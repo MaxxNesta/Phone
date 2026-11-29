@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { MM_VIEW, MM_REGIONS, MM_NAY_PYI_TAW } from "@/lib/myanmar-map";
 import type { Markets, MarketFig } from "@/lib/markets";
+import { useMapZoom, MapZoomControls } from "@/components/map-zoom";
 
 /**
  * The Executive dashboard's Markets tab (2026-11-28): where the money came
@@ -49,8 +50,10 @@ export function ExecMarkets({ data, period }: { data: Markets; period: string })
   const unsold = ALL.filter((n) => !(R[n]?.sales > 0));
   const share = (n: number) => (totals.sales ? Math.round((n / totals.sales) * 100) : 0);
 
-  const fly = (to: typeof view, done: () => void) => {
-    const from = view, t0 = performance.now(), ms = 650;
+  // + / − and drag on top of the fly-in: at full extent the map is exactly `view`.
+  const z = useMapZoom(phase === "towns" && file ? { x: 0, y: 0, w: file.view.w, h: file.view.h } : view, `${zoom}|${phase}`);
+  const fly = (to: typeof view, done: () => void, from: typeof view = view) => {
+    const t0 = performance.now(), ms = 650;
     const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
     const step = (now: number) => {
       const t = Math.min(1, (now - t0) / ms), e = ease(t);
@@ -65,9 +68,12 @@ export function ExecMarkets({ data, period }: { data: Markets; period: string })
     const b = el.getBBox(), pad = 14, ratio = MM_VIEW.w / MM_VIEW.h;
     let w = b.width + pad * 2, h = b.height + pad * 2;
     if (w / h > ratio) h = w / ratio; else w = h * ratio;
+    // Zoomed in by hand: fly on from what is on screen, not from the whole country.
+    const [vx, vy, vw, vh] = z.viewBox.split(" ").map(Number);
     setZoom(name); setHover(null); setPhase("flying");
     const load = loadTowns(name).catch(() => null);
-    fly({ x: b.x + b.width / 2 - w / 2, y: b.y + b.height / 2 - h / 2, w, h }, () => load.then((f) => { setFile(f); setPhase("towns"); }));
+    fly({ x: b.x + b.width / 2 - w / 2, y: b.y + b.height / 2 - h / 2, w, h }, () => load.then((f) => { setFile(f); setPhase("towns"); }),
+        { x: vx, y: vy, w: vw, h: vh });
   };
   const back = () => {
     setPhase("flying"); setFile(null); setHover(null);
@@ -121,7 +127,10 @@ export function ExecMarkets({ data, period }: { data: Markets; period: string })
           <div className="mk-stage" ref={stage} onMouseLeave={() => setHover(null)}>
             {zoom && <button type="button" className="mk-back" onClick={back} disabled={phase !== "towns"}>← Myanmar</button>}
 
-            <svg className={`mk-svg${phase === "towns" ? " gone" : ""}`} viewBox={`${view.x} ${view.y} ${view.w} ${view.h}`} role="img" aria-label="Myanmar by region">
+            {phase !== "flying" && <MapZoomControls z={z} className="mk-zoom" />}
+            <svg className={`mk-svg${phase === "towns" ? " gone" : ""}${z.panning && phase === "country" ? " pan" : ""}`}
+                 viewBox={phase === "country" ? z.viewBox : `${view.x} ${view.y} ${view.w} ${view.h}`} role="img" aria-label="Myanmar by region"
+                 style={phase === "country" ? z.style : undefined} {...(phase === "country" ? z.handlers : {})}>
               {MM_REGIONS.map((r) => {
                 const f = R[r.name];
                 return (
@@ -131,7 +140,7 @@ export function ExecMarkets({ data, period }: { data: Markets; period: string })
                         onMouseEnter={() => setHover(r.name)} onFocus={() => setHover(r.name)} onClick={() => open(r.name)} onKeyDown={(e) => keys(e, r.name)} />
                 );
               })}
-              <circle ref={(el) => { paths.current[MM_NAY_PYI_TAW.name] = el; }} cx={MM_NAY_PYI_TAW.x} cy={MM_NAY_PYI_TAW.y} r={7}
+              <circle ref={(el) => { paths.current[MM_NAY_PYI_TAW.name] = el; }} cx={MM_NAY_PYI_TAW.x} cy={MM_NAY_PYI_TAW.y} r={7 / (phase === "country" ? z.k : 1)}
                       fill={shade(R[MM_NAY_PYI_TAW.name]?.[measure] ?? 0, max)} className={`mk-dot${hover === MM_NAY_PYI_TAW.name ? " on" : ""}`}
                       tabIndex={phase === "country" ? 0 : -1} role="button" aria-label={`Nay Pyi Taw. Show its townships.`}
                       onMouseEnter={() => setHover(MM_NAY_PYI_TAW.name)} onClick={() => open(MM_NAY_PYI_TAW.name)} onKeyDown={(e) => keys(e, MM_NAY_PYI_TAW.name)} />
@@ -142,17 +151,17 @@ export function ExecMarkets({ data, period }: { data: Markets; period: string })
             </svg>
 
             {phase === "towns" && file && (
-              <svg className="mk-svg mk-towns" viewBox={`0 0 ${file.view.w} ${file.view.h}`} role="img" aria-label={`${zoom} by township`}>
+              <svg className={`mk-svg mk-towns${z.panning ? " pan" : ""}`} viewBox={z.viewBox} role="img" aria-label={`${zoom} by township`} style={z.style} {...z.handlers}>
                 {file.townships.map((t) => (
                   <path key={t.name} d={t.d} fill={shade(tm(t.name), townMax)} className={hover === t.name ? "on" : undefined} onMouseEnter={() => setHover(t.name)} />
                 ))}
                 {file.dots.map((d) => (
-                  <circle key={d.name} cx={d.x} cy={d.y} r={11} fill={shade(tm(`city:${d.name}`), townMax)} className={`mk-dot${hover === d.name ? " on" : ""}`} onMouseEnter={() => setHover(d.name)} />
+                  <circle key={d.name} cx={d.x} cy={d.y} r={11 / z.k} fill={shade(tm(`city:${d.name}`), townMax)} className={`mk-dot${hover === d.name ? " on" : ""}`} onMouseEnter={() => setHover(d.name)} />
                 ))}
                 {Object.keys(tv).filter((n) => tm(n) > 0).sort((a, b) => tm(b) - tm(a)).slice(0, 4).map((n) => {
                   const nm = n.replace(/^city:/, "");
                   const t = file.townships.find((x) => x.name === nm), d = file.dots.find((x) => x.name === nm);
-                  const at = t ? { x: t.cx, y: t.cy, my: t.my } : d ? { x: d.x, y: d.y - (d.my ? 34 : 18), my: d.my } : null;
+                  const at = t ? { x: t.cx, y: t.cy, my: t.my } : d ? { x: d.x, y: d.y - (d.my ? 34 : 18) / z.k, my: d.my } : null;
                   return at ? (
                     <text key={n} x={at.x} y={at.y} className="mk-label">
                       <tspan x={at.x} dy={at.my ? "-0.4em" : 0}>{nm}</tspan>

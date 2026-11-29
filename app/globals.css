@@ -12437,7 +12437,7 @@ html:has(.ie3) body, .main:has(.ie3) { background: var(--u-bg); }
 .rmap-stage > svg { width: 100%; height: 420px; display: block; }
 .rmap-wait { color: var(--muted); font-size: var(--t-sm); }
 .rmap-back { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; }
-.rmap-stage path, .rmap-stage circle { stroke: var(--surface); stroke-width: 1; cursor: pointer; transition: fill .15s; outline: none; }
+.rmap-stage > svg path, .rmap-stage > svg circle { stroke: var(--surface); stroke-width: 1; cursor: pointer; transition: fill .15s; outline: none; }
 .rmap-stage .rmap-npt { stroke-width: 2; }
 .rmap-stage .rmap-hl { fill: none; stroke: var(--ink); stroke-width: 1.5; pointer-events: none; }
 .rmap-stage circle.on, .rmap-stage path:focus-visible, .rmap-stage circle:focus-visible { stroke: var(--ink); stroke-width: 1.5; }
@@ -12674,3 +12674,28 @@ a.icmp-cell:hover { color: var(--link); border-bottom-color: var(--link); }
 .xd .mk-label-my { font-size: 0.8em; fill: var(--xd-mute); }
 .rmap-my { display: block; margin: 2px 0 6px; font-family: var(--font-myanmar), "Myanmar Text", sans-serif; font-size: 13px; color: var(--muted); }
 .xd .mk-spot-my { font-family: var(--font-myanmar), "Myanmar Text", sans-serif; font-size: 0.95rem; opacity: 0.7; margin-top: -2px; }
+
+/* Map zoom (2026-11-29): + / − over the top-right of a map; drag to move once zoomed in. */
+.mapzoom { position: absolute; top: 8px; right: 8px; z-index: 3; display: flex; flex-direction: column; overflow: hidden;
+  border: 1px solid var(--line, #d2d2d7); border-radius: 10px; background: var(--surface, #fff); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08); }
+.mapzoom button { appearance: none; display: grid; place-items: center; width: 32px; height: 32px; min-height: 0; padding: 0; border: 0;
+  border-radius: 0; background: none; box-shadow: none; color: var(--ink, #1d1d1f); cursor: pointer; }
+.mapzoom button + button { border-top: 1px solid var(--line, #d2d2d7); }
+.mapzoom button:hover:not(:disabled) { background: var(--hover, rgba(0, 0, 0, 0.05)); }
+.mapzoom button:disabled { color: var(--muted, #86868b); opacity: 0.45; cursor: default; }
+.mapzoom button:focus-visible { outline: 2px solid var(--link, #0071e3); outline-offset: -2px; }
+.rmap-stage { position: relative; }
+.rmap-stage > svg.pan, .xd .mk-svg.pan { cursor: grab; touch-action: none; }
+.rmap-stage > svg.pan:active, .xd .mk-svg.pan:active { cursor: grabbing; }
+.xd .mapzoom { border-color: var(--xd-line); background: var(--xd-bg); }
+.xd .mapzoom button { color: var(--xd-ink); }
+.xd .mapzoom button + button { border-top-color: var(--xd-line); }
+.xd .mapzoom button:hover:not(:disabled) { background: var(--xh-0); }
+.xd .mk-zoom { top: 0; right: 0; }
+
+/* Zoomed in: labels stay their size on screen, and no drop shadow (its filter box shows a hard edge when clipped). */
+.rmap-label { font-size: calc(14px / var(--zk, 1)); stroke-width: calc(4px / var(--zk, 1)); }
+.xd .mk-label { font-size: calc(13px / var(--zk, 1)); stroke-width: calc(4px / var(--zk, 1)); }
+.xd .mk-towns .mk-label { font-size: calc(14px / var(--zk, 1)); }
+.rmap-label-my, .xd .mk-label-my { stroke-width: calc(2.5px / var(--zk, 1)); }
+.xd .mk-svg.pan path:hover, .xd .mk-svg.pan path.on, .xd .mk-svg.pan circle.on { filter: none; }

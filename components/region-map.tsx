@@ -4,6 +4,7 @@ import { ArrowLeft } from "lucide-react";
 import { MM_VIEW, MM_REGIONS, MM_NAY_PYI_TAW } from "@/lib/myanmar-map";
 import { CITY_KEYS, mapTownshipKey, placeKey } from "@/lib/myanmar-townships";
 import { money } from "@/lib/format";
+import { useMapZoom, MapZoomControls } from "@/components/map-zoom";
 
 /**
  * Net sales on a map of Myanmar's states and regions (2026-11-27). One blue,
@@ -58,6 +59,9 @@ export function RegionMap({ rows, towns = [], currency }: { rows: Row[]; towns?:
     loadTowns(zoom).then((f) => live && setFile(f)).catch((e) => live && setFailed(String(e.message ?? e)));
     return () => { live = false; };
   }, [zoom]);
+  // + / − and drag, on whichever map is showing; back to the whole extent when another opens.
+  const z = useMapZoom(zoom && file ? { x: 0, y: 0, w: file.view.w, h: file.view.h } : { x: 0, y: 0, w: MM_VIEW.w, h: MM_VIEW.h },
+                       zoom ? (file ? zoom : "") : "country");
 
   const byKey = new Map(rows.map((r) => [keyOf(r.name), r]));
   const total = rows.reduce((s, r) => s + r.revenue, 0);
@@ -92,9 +96,10 @@ export function RegionMap({ rows, towns = [], currency }: { rows: Row[]; towns?:
         <div className="rmap-stage">
           {!file && !failed && <div className="rmap-wait">Loading {zoom}’s townships…</div>}
           {failed && <div className="rmap-wait">{failed}</div>}
+          {file && <MapZoomControls z={z} />}
           {file && (
-            <svg viewBox={`0 0 ${file.view.w} ${file.view.h}`} role="img" aria-label={`Net sales by township in ${zoom}`}
-                 onMouseLeave={() => setHover(null)}>
+            <svg viewBox={z.viewBox} role="img" aria-label={`Net sales by township in ${zoom}`} className={z.panning ? "pan" : undefined} style={z.style}
+                 onMouseLeave={() => setHover(null)} {...z.handlers}>
               {file.townships.map((t) => {
                 const k = placeKey(t.name), r = placed.get(k);
                 return (
@@ -114,7 +119,7 @@ export function RegionMap({ rows, towns = [], currency }: { rows: Row[]; towns?:
               {file.dots.map((d) => {
                 const k = `dot:${keyOf(d.name)}`, r = placed.get(k);
                 return (
-                  <circle key={d.name} cx={d.x} cy={d.y} r={9} fill={shade(r?.revenue ?? 0, max)} className={`rmap-npt${k === hover ? " on" : ""}`}
+                  <circle key={d.name} cx={d.x} cy={d.y} r={9 / z.k} fill={shade(r?.revenue ?? 0, max)} className={`rmap-npt${k === hover ? " on" : ""}`}
                           tabIndex={0} aria-label={`${d.name} (city): ${fig(r)}`}
                           onMouseEnter={() => setHover(k)} onFocus={() => setHover(k)} onBlur={() => setHover(null)}>
                     <title>{`${d.name} (city): ${fig(r)}`}</title>
@@ -128,7 +133,7 @@ export function RegionMap({ rows, towns = [], currency }: { rows: Row[]; towns?:
                 </text>
               ))}
               {file.dots.filter((d) => top3.has(`dot:${keyOf(d.name)}`)).map((d) => (
-                <text key={d.name} x={d.x} y={d.y - (d.my ? 30 : 16)} className="rmap-label">
+                <text key={d.name} x={d.x} y={d.y - (d.my ? 30 : 16) / z.k} className="rmap-label">
                   <tspan x={d.x} dy={d.my ? "-0.4em" : 0}>{d.name}</tspan>
                   {d.my && <tspan x={d.x} dy="1.45em" className="rmap-label-my">{d.my}</tspan>}
                 </text>
@@ -195,7 +200,8 @@ export function RegionMap({ rows, towns = [], currency }: { rows: Row[]; towns?:
   return (
     <div className="rmap">
       <div className="rmap-stage">
-        <svg viewBox={`0 0 ${MM_VIEW.w} ${MM_VIEW.h}`} role="img"
+        <MapZoomControls z={z} />
+        <svg viewBox={z.viewBox} role="img" className={z.panning ? "pan" : undefined} style={z.style} {...z.handlers}
              aria-label={`Net sales by region${top ? `, highest in ${top.name}` : ""}`} onMouseLeave={() => setHover(null)}>
           {MM_REGIONS.map((r) => (
             <path key={r.name} d={r.d} fill={shade(byKey.get(keyOf(r.name))?.revenue ?? 0, max)}
@@ -208,7 +214,7 @@ export function RegionMap({ rows, towns = [], currency }: { rows: Row[]; towns?:
           {hover && keyOf(hover) !== "naypyitaw" && (
             <path className="rmap-hl" d={MM_REGIONS.find((r) => keyOf(r.name) === keyOf(hover))?.d ?? ""} />
           )}
-          <circle cx={MM_NAY_PYI_TAW.x} cy={MM_NAY_PYI_TAW.y} r={6} fill={shade(npt?.revenue ?? 0, max)}
+          <circle cx={MM_NAY_PYI_TAW.x} cy={MM_NAY_PYI_TAW.y} r={6 / z.k} fill={shade(npt?.revenue ?? 0, max)}
                   className={`rmap-npt${keyOf(hover ?? "") === "naypyitaw" ? " on" : ""}`} tabIndex={0} role="button"
                   aria-label={`${tip(MM_NAY_PYI_TAW.name)}. Show its townships.`}
                   onClick={() => open(MM_NAY_PYI_TAW.name)} onKeyDown={(e) => keys(e, MM_NAY_PYI_TAW.name)}
