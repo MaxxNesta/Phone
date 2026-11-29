@@ -36,7 +36,7 @@ import { DocStats, type DocStat } from "@/components/doc-stats";
 import { InvoiceProgress } from "@/components/invoice-progress";
 import {
   PackageCheck, FileText, Clock, Wallet, CircleDollarSign, Boxes, Truck, Tags,
-  FilePlus2, FileMinus2, Undo2,
+  FilePlus2, FileMinus2, Undo2, TriangleAlert, ScanBarcode,
 } from "lucide-react";
 import { CloseOrder } from "@/components/close-order";
 import { CorrectOrder, type CorrectableLine } from "@/components/correct-order";
@@ -553,8 +553,10 @@ export default async function DocumentPage({
        replacement_id: string | null; replacement_no: string | null;
      } | undefined : undefined;
   const openToMatch = match ? match.lines.some((l) => l.remaining > 0) : grirOutstanding;
-  const needsInvoiceMatch = isGr && openToMatch;
-  const needsReceiptMatch = isPi && openToMatch;
+  // A voided document and the reversal that undid it are finished: nothing bills or receives against them.
+  const live = doc.status === "POSTED" && !doc.reverses_document_id;
+  const needsInvoiceMatch = isGr && live && openToMatch;
+  const needsReceiptMatch = isPi && live && openToMatch;
 
   // A delivery with no invoice against it yet — the sales-side mirror of
   // needsInvoiceMatch, just off the chain link itself rather than a
@@ -585,6 +587,17 @@ export default async function DocumentPage({
           label: "Records a supplier return, filled in from this receipt" };
   })();
 
+  // Units of an optional-serial product from this receipt still on the shelf without a serial (2026-11-29).
+  const [serialRoom] = doc.doc_type === "GOODS_RECEIPT" && doc.status === "POSTED" && !doc.reverses_document_id ? await sql`
+    select exists (
+      select 1 from document_line dl
+        join item i on i.id = dl.item_id and i.identity = 'OPTIONAL'
+        join stock_movement sm on sm.document_line_id = dl.id and sm.qty > 0
+        join stock_lot lot on lot.stock_movement_id = sm.id
+        join v_stock_lot_open o on o.lot_id = lot.id
+       where dl.document_id = ${doc.id}
+         and o.qty_remaining > (select count(*) from v_stock_serial_available a where a.stock_lot_id = lot.id)
+    ) as any` : [];
   // Units this receipt refused (D-P7), and how many still wait in quarantine.
   const refused = doc.doc_type === "GOODS_RECEIPT" ? await rejectedOnReceipt(doc.id) as any[] : [];
   // Units of this receipt still on the shelf, which could yet be found faulty (0224).
@@ -1386,10 +1399,16 @@ export default async function DocumentPage({
      keeps only the step that usually comes next; void stays last in the menu. */
   const moreActions = (
     <>
+      {serialRoom?.any && can(user, "inventory.manage") && (
+        <Link href={`/purchases/receive/${doc.id}/serials`} className="btn ghost"
+          title="Units of this receipt came in without a serial: type or scan one for each. Nothing else on the receipt or its bill changes.">
+          <ScanBarcode size={14} aria-hidden="true" /> Add serials
+        </Link>
+      )}
       {reportable?.any && can(user, "inventory.manage") && (
         <Link href={`/purchases/receive/${doc.id}/faulty`} className="btn ghost"
           title="A unit from this receipt failed after it was received: write it down and move it to quarantine.">
-          Report faulty
+          <TriangleAlert size={14} aria-hidden="true" /> Report faulty
         </Link>
       )}
       {isTradeIn && (
@@ -1708,7 +1727,8 @@ export default async function DocumentPage({
                 {landed.count > 0 && (
                   <Link href={`/purchases/landed-costs?gr=${doc.id}`} className="btn ghost tiny">{others > 0 ? "Landed costs" : "Carriage inward"} ({landed.count})</Link>
                 )}
-                {can(user, "purchase.post") && (
+                {/* Carriage goes on a live receipt, never on a voided one or its reversal. */}
+                {can(user, "purchase.post") && doc.status === "POSTED" && !doc.reverses_document_id && (
                   <>
                     {/* The usual case is a courier's charge arriving after the goods, so
                         that is the one filled button; a full landed cost is the exception. */}

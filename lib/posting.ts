@@ -12848,3 +12848,101 @@ export async function reportFaulty(input: FaultReportInput, outer?: TransactionS
     return { transferIds: transfers };
   });
 }
+
+// ------------------------------------------------- serials added after posting --
+
+export type ReceiptSerialsInput = {
+  companyId: string;
+  receiptId: string;
+  userId?: string | null;
+  lines: { receiptLineId: string; serials: string[] }[];
+};
+
+/**
+ * Serials added to a posted receipt (2026-11-29). A product whose serial is
+ * optional can be received without one — the Apple Pencil Pro came in as an
+ * accessory — and only later need each unit known. Until now the only way
+ * was to void the bill and import it again. This writes nothing to the ledger
+ * and changes no quantity or price: each serial is attached to the lot its
+ * line received, as a unit of it, and recorded as received on this receipt
+ * with a note that it was added afterwards. The bill is not touched (a serial
+ * belongs to the goods, not to the charge), whether the receipt came from the
+ * form or was written by an imported bill.
+ *
+ * Only units still on the shelf without a serial can be given one, so every
+ * serial names a unit that is there: per lot, what remains less the serials
+ * already standing on it. Serials are unique across the company, as at receipt.
+ */
+export async function addReceiptSerials(input: ReceiptSerialsInput, outer?: TransactionSql) {
+  const run = async (tx: TransactionSql) => {
+    const [gr] = await tx`
+      select id, doc_no, status, reverses_document_id from document
+       where id = ${input.receiptId} and company_id = ${input.companyId} and doc_type = 'GOODS_RECEIPT'
+       for update`;
+    if (!gr) throw new Error("That goods receipt was not found.");
+    if (gr.status !== "POSTED" || gr.reverses_document_id) throw new Error(`${gr.doc_no} is not a posted receipt, so nothing can be added to it.`);
+
+    const lines = input.lines.map((l) => ({ ...l, serials: l.serials.map((s) => s.trim()).filter(Boolean) })).filter((l) => l.serials.length);
+    const all = lines.flatMap((l) => l.serials);
+    if (!all.length) throw new Error("Enter at least one serial.");
+    const seen = new Set<string>();
+    for (const s of all) {
+      if (seen.has(s.toLowerCase())) throw new Error(`${s} is entered twice.`);
+      seen.add(s.toLowerCase());
+    }
+    const clash = await tx`
+      select serial_no from stock_serial
+       where company_id = ${input.companyId}
+         and (lower(serial_no) = any(${all.map((s) => s.toLowerCase())}) or lower(imei2) = any(${all.map((s) => s.toLowerCase())})
+              or lower(device_serial) = any(${all.map((s) => s.toLowerCase())}))
+       limit 1`;
+    if (clash.length) throw new Error(`${clash[0].serial_no} is already recorded on another unit.`);
+
+    let added = 0;
+    for (const l of lines) {
+      const [line] = await tx`
+        select dl.id, i.id as item_id, i.code, i.identity
+          from document_line dl join item i on i.id = dl.item_id
+         where dl.id = ${l.receiptLineId} and dl.document_id = ${gr.id}`;
+      if (!line) throw new Error("A line chosen is not on this receipt.");
+      if (line.identity !== "OPTIONAL") {
+        throw new Error(`${line.code} does not take serials added later — only a product whose serial is optional does.`);
+      }
+      // The line's lots, locked, so two people adding at once cannot both use the last unit.
+      const lotIds = (await tx`
+        select l.id from stock_lot l join stock_movement sm on sm.id = l.stock_movement_id
+         where sm.document_line_id = ${line.id} and sm.qty > 0
+         order by l.created_at
+         for update of l`).map((r) => r.id as string);
+      const lots = lotIds.length ? await tx`
+        select l.id, l.location_id, l.stock_movement_id,
+               coalesce((select o.qty_remaining from v_stock_lot_open o where o.lot_id = l.id), 0)::float as remaining,
+               (select count(*) from v_stock_serial_available a where a.stock_lot_id = l.id)::int as serialised
+          from stock_lot l where l.id = any(${lotIds}::uuid[]) order by l.created_at` : [];
+      const room = lots.reduce((t, x) => t + Math.max(0, Math.floor(Number(x.remaining)) - Number(x.serialised)), 0);
+      if (l.serials.length > room) {
+        throw new Error(room === 0
+          ? `${line.code}: every unit from this receipt still on the shelf already has a serial.`
+          : `${line.code}: only ${room} unit${room === 1 ? "" : "s"} from this receipt ${room === 1 ? "is" : "are"} still on the shelf without a serial; ${l.serials.length} entered.`);
+      }
+      let i = 0;
+      for (const lot of lots) {
+        let free = Math.max(0, Math.floor(Number(lot.remaining)) - Number(lot.serialised));
+        while (free > 0 && i < l.serials.length) {
+          const [unit] = await tx`
+            insert into stock_serial (company_id, item_id, serial_no, stock_lot_id, stock_movement_id)
+            values (${input.companyId}, ${line.item_id}, ${l.serials[i]}, ${lot.id}, ${lot.stock_movement_id})
+            returning id`;
+          await tx`
+            insert into stock_serial_event (company_id, serial_id, event, document_id, to_location_id, lot_id, note, acted_by)
+            values (${input.companyId}, ${unit.id}, 'RECEIVED', ${gr.id}, ${lot.location_id}, ${lot.id},
+                    'Serial added after the receipt was posted',
+                    (select id from app_user where id = ${input.userId ?? null}::uuid))`;
+          free--; i++; added++;
+        }
+      }
+    }
+    return { receiptId: gr.id as string, docNo: gr.doc_no as string, added };
+  };
+  return outer ? run(outer) : sql.begin(run);
+}
