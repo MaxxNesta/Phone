@@ -1335,7 +1335,9 @@ export default async function DocumentPage({
      button's explanation is its tooltip rather than a sentence in the page. */
   const headActions = (
     <>
-      {notArrived[0] && can(user, "sales.post") && (
+      {/* Arrival is a deliveries question: a shop with orders & deliveries switched off sells and hands
+          over in one go, so an imported sale's stock-moving delivery is not something to confirm (2026-11-29). */}
+      {notArrived[0] && can(user, "sales.post") && ordersAndDeliveriesOn(company) && (
         <ConfirmDelivered deliveryId={notArrived[0].id} deliveryNo={notArrived[0].doc_no} />
       )}
       {/* Money still owed on an invoice: the first thing anyone opening it does. */}

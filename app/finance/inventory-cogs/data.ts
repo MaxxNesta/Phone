@@ -114,6 +114,10 @@ export async function getInventoryCogsData({ from, to, branch }: Params) {
   const voidedDeliveries = r4(recon.consumption
     .filter((c) => c.doc_type === "DELIVERY" && c.reversed && c.account_id === recon.cogsId)
     .reduce((t, c) => t + n(c.value), 0));
+  // Free items given with a delivery (FOC lines): cost straight to cost of sales, never through the holding account.
+  const freeOnDeliveries = r4(recon.consumption
+    .filter((c) => c.doc_type === "DELIVERY" && c.free && !c.reversed && c.account_id === recon.cogsId)
+    .reduce((t, c) => t + n(c.value), 0));
   const why = {
     fifo: explainGap(fifoGap, [
       { label: "Manual journal entries to the inventory account", value: -manualNet,
@@ -122,6 +126,8 @@ export async function getInventoryCogsData({ from, to, branch }: Params) {
     shipped: explainGap(shippedGap, [
       { label: "Deliveries since voided", value: voidedDeliveries,
         detail: "A delivery undone (on its own, or with the sale it was made for) keeps its use of stock on record while its holding-account entry is reversed. Nothing to fix." },
+      { label: "Free items given with deliveries", value: freeOnDeliveries,
+        detail: "Items given free with a sale (FOC) are never invoiced, so their cost goes straight to cost of sales instead of waiting in the holding account. Nothing to fix." },
     ]),
     held: explainGap(heldGap, []),
     cogs: explainGap(cogsGap, []),

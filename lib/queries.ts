@@ -7857,19 +7857,23 @@ export async function getInventoryCogsReconciliation(
              -- Drawn by a document since undone: its stock came back as a new
              -- layer while this consumption stays on record.
              (d.status = 'REVERSED') as reversed,
+             -- Given free with the sale (a FOC line): its cost goes straight to
+             -- cost of sales, since no invoice will ever bill it (2026-11-29).
+             (dl.foc_reason_id is not null) as free,
              coalesce(sum(c.qty * c.unit_cost), 0) as value
         from stock_lot_consumption c
         join stock_movement sm on sm.id = c.stock_movement_id
         join location l on l.id = sm.location_id
         left join document d on d.id = sm.document_id
+        left join document_line dl on dl.id = sm.document_line_id
         left join account a on a.id = c.expense_account_id
        where c.company_id = ${companyId}
          and sm.movement_date between ${from}::date and ${to}::date
          ${branchId ? sql`and (l.id = ${branchId} or l.parent_id = ${branchId})` : sql``}
-       group by a.id, a.code, a.name, d.doc_type, (d.status = 'REVERSED')
+       group by a.id, a.code, a.name, d.doc_type, (d.status = 'REVERSED'), (dl.foc_reason_id is not null)
        having coalesce(sum(c.qty * c.unit_cost), 0) <> 0
        order by a.code`) as unknown as Array<{
-        account_id: string | null; code: string | null; name: string | null; doc_type: string | null; reversed: boolean | null; value: string;
+        account_id: string | null; code: string | null; name: string | null; doc_type: string | null; reversed: boolean | null; free: boolean | null; value: string;
       }>;
 
     /* Goods put back by a customer return credit cost of sales, so the ledger's
