@@ -12538,10 +12538,6 @@ a.icmp-cell:hover { color: var(--link); border-bottom-color: var(--link); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .xd { --mk-top: #C9D8FF; } }
 
 .xd .mk > header { align-items: center; }
-.xd .mk-measures { margin-left: auto; }
-.xd .mk-measures button { padding: 6px 12px; border: 2px solid var(--xd-ink); background: none; color: var(--xd-ink); font: inherit; font-weight: 600; font-size: 0.85rem; cursor: pointer; margin-left: -2px; }
-.xd .mk-measures button[aria-pressed="true"] { background: var(--xd-ink); color: var(--xd-bg); }
-.xd .mk-measures button:disabled { opacity: 0.35; cursor: default; }
 
 .xd .mk-body { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(300px, 1fr); gap: 36px; align-items: start; }
 .xd .mk-stage { position: relative; height: min(78vh, 760px); }
@@ -12657,3 +12653,17 @@ a.icmp-cell:hover { color: var(--link); border-bottom-color: var(--link); }
 .xd .mk-spot-town i { grid-column: 1 / -1; height: 3px; background: var(--xh-3); }
 .xd .mk-spot-hint { margin: 10px 0 0; font-size: 0.78rem; opacity: 0.5; }
 @media (prefers-reduced-motion: reduce) { .xd .mk-spot-in { animation: none; } .xd .mk-spot-share i { transition: none; } }
+
+/* Markets measure switch (2026-11-29): a segmented control after Astryx — one
+   track, the chosen segment raised on a thumb that slides between them. */
+.xd .mk-seg { --n: 4; position: relative; display: inline-grid; grid-auto-flow: column; grid-auto-columns: 1fr; margin-left: auto;
+  padding: 3px; border-radius: 10px; background: var(--xh-0); isolation: isolate; }
+.xd .mk-seg-thumb { position: absolute; z-index: -1; top: 3px; bottom: 3px; left: 3px; width: calc((100% - 6px) / var(--n)); border-radius: 7px;
+  background: var(--xd-bg); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12), 0 2px 8px rgba(0, 0, 0, 0.06);
+  transform: translateX(calc(var(--i) * 100%)); transition: transform 0.28s cubic-bezier(.2, .8, .2, 1); }
+.xd .mk-seg button { appearance: none; border: 0; background: none; box-shadow: none; min-height: 0; padding: 7px 16px; border-radius: 7px;
+  font: inherit; font-size: 0.875rem; font-weight: 500; color: var(--xd-mute); cursor: pointer; white-space: nowrap; transition: color 0.2s ease; }
+.xd .mk-seg button:hover { color: var(--xd-ink); background: none; }
+.xd .mk-seg button[aria-checked="true"] { color: var(--xd-ink); font-weight: 600; }
+.xd .mk-seg button:focus-visible { outline: 2px solid var(--xd-pos); outline-offset: 1px; }
+@media (prefers-reduced-motion: reduce) { .xd .mk-seg-thumb { transition: none; } }

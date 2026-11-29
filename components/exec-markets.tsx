@@ -80,7 +80,8 @@ export function ExecMarkets({ data, period }: { data: Markets; period: string })
   });
 
   const tv = zoom ? data.towns[zoom] ?? {} : {};
-  const townMax = Math.max(0, ...Object.values(tv));
+  const tm = (k: string) => tv[k]?.[measure] ?? 0;
+  const townMax = Math.max(0, ...Object.keys(tv).map(tm));
   const keys = (e: React.KeyboardEvent, n: string) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(n); } };
   const isMoney = measure === "sales" || measure === "gp";
 
@@ -107,9 +108,11 @@ export function ExecMarkets({ data, period }: { data: Markets; period: string })
         <header>
           <h2>{zoom ? `${zoom}, by township` : "Where it sold"}</h2>
           <span>{zoom ? "Dots are cities of several townships · Esc to go back" : `${period} · click a region to fly into its townships`}</span>
-          <div className="mk-measures" role="group" aria-label="Measure">
+          <div className="mk-seg" role="radiogroup" aria-label="Measure"
+               style={{ "--i": (Object.keys(MEASURES) as Measure[]).indexOf(measure) } as React.CSSProperties}>
+            <i className="mk-seg-thumb" aria-hidden="true" />
             {(Object.keys(MEASURES) as Measure[]).map((m) => (
-              <button key={m} type="button" aria-pressed={m === measure} onClick={() => setMeasure(m)} disabled={!!zoom && m !== "sales"}>{MEASURES[m]}</button>
+              <button key={m} type="button" role="radio" aria-checked={m === measure} onClick={() => setMeasure(m)}>{MEASURES[m]}</button>
             ))}
           </div>
         </header>
@@ -141,12 +144,12 @@ export function ExecMarkets({ data, period }: { data: Markets; period: string })
             {phase === "towns" && file && (
               <svg className="mk-svg mk-towns" viewBox={`0 0 ${file.view.w} ${file.view.h}`} role="img" aria-label={`${zoom} by township`}>
                 {file.townships.map((t) => (
-                  <path key={t.name} d={t.d} fill={shade(tv[t.name] ?? 0, townMax)} className={hover === t.name ? "on" : undefined} onMouseEnter={() => setHover(t.name)} />
+                  <path key={t.name} d={t.d} fill={shade(tm(t.name), townMax)} className={hover === t.name ? "on" : undefined} onMouseEnter={() => setHover(t.name)} />
                 ))}
                 {file.dots.map((d) => (
-                  <circle key={d.name} cx={d.x} cy={d.y} r={11} fill={shade(tv[`city:${d.name}`] ?? 0, townMax)} className={`mk-dot${hover === d.name ? " on" : ""}`} onMouseEnter={() => setHover(d.name)} />
+                  <circle key={d.name} cx={d.x} cy={d.y} r={11} fill={shade(tm(`city:${d.name}`), townMax)} className={`mk-dot${hover === d.name ? " on" : ""}`} onMouseEnter={() => setHover(d.name)} />
                 ))}
-                {Object.entries(tv).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([n]) => {
+                {Object.keys(tv).filter((n) => tm(n) > 0).sort((a, b) => tm(b) - tm(a)).slice(0, 4).map((n) => {
                   const nm = n.replace(/^city:/, "");
                   const t = file.townships.find((x) => x.name === nm), d = file.dots.find((x) => x.name === nm);
                   return t ? <text key={n} x={t.cx} y={t.cy} className="mk-label">{nm}</text> : d ? <text key={n} x={d.x} y={d.y - 18} className="mk-label">{nm}</text> : null;
@@ -160,17 +163,17 @@ export function ExecMarkets({ data, period }: { data: Markets; period: string })
           <div className="mk-side">
           <Spotlight data={data} measure={measure} hover={hover} zoom={zoom} ranked={ranked} total={total} />
           <ol className="mk-rank">
-            {(zoom ? Object.entries(tv).map(([n, v]) => [n.replace(/^city:/, ""), v, n.startsWith("city:")] as const).sort((a, b) => b[1] - a[1])
+            {(zoom ? Object.keys(tv).map((n) => [n.replace(/^city:/, ""), tm(n), n.startsWith("city:")] as const).sort((a, b) => b[1] - a[1])
                    : ranked.map(([n, f]) => [n, f[measure], false] as const)).map(([n, v, city], i, all) => (
               <li key={n} className={hover === n ? "on" : undefined} onMouseEnter={() => setHover(n)} onMouseLeave={() => setHover(null)} onClick={() => !zoom && open(n)}>
                 <span className="mk-rank-n">{i + 1}</span>
                 <span className="mk-rank-name">{n}{city && <em> city</em>}</span>
-                <span className="mk-rank-v">{isMoney || zoom ? short(v) : kyat(v)}</span>
+                <span className="mk-rank-v">{isMoney ? short(v) : kyat(v)}</span>
                 <span className="mk-rank-bar"><i style={{ width: `${Math.max(0, (v / (all[0]?.[1] || 1)) * 100)}%` }} /></span>
               </li>
             ))}
-            {zoom && data.noTownship[zoom] ? (
-              <li className="mk-rank-none"><span className="mk-rank-n">·</span><span className="mk-rank-name">No township on the customer</span><span className="mk-rank-v">{short(data.noTownship[zoom])}</span></li>
+            {zoom && data.noTownship[zoom]?.[measure] ? (
+              <li className="mk-rank-none"><span className="mk-rank-n">·</span><span className="mk-rank-name">No township on the customer</span><span className="mk-rank-v">{isMoney ? short(data.noTownship[zoom][measure]) : kyat(data.noTownship[zoom][measure])}</span></li>
             ) : null}
             {!zoom && R["No region"]?.sales ? (
               <li className="mk-rank-none"><span className="mk-rank-n">·</span><span className="mk-rank-name">No region on the customer</span><span className="mk-rank-v">{short(R["No region"][measure])}</span></li>
@@ -216,22 +219,24 @@ function Spotlight({ data, measure, hover, zoom, ranked, total }: {
 }) {
   const R = data.regions;
   const isMoney = measure === "sales" || measure === "gp";
+  const fmtM = (n: number) => (isMoney ? short(n) : kyat(n));
+  const unit = `${isMoney ? "MMK " : ""}${MEASURES[measure].toLowerCase()}`;
   const towns = (region: string) => Object.entries(data.towns[region] ?? {})
-    .map(([n, v]) => [n.replace(/^city:/, ""), v] as const).sort((a, b) => b[1] - a[1]);
+    .map(([n, f]) => [n.replace(/^city:/, ""), f[measure]] as const).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
 
   if (zoom) {
-    const list = towns(zoom), z = R[zoom], regionSales = z?.sales ?? 0;
+    const list = towns(zoom), z = R[zoom], regionSales = z?.sales ?? 0, regionV = z?.[measure] ?? 0;
     const i = hover ? list.findIndex(([n]) => n === hover) : -1;
     // Mandalay city shares its region's name: a place in the list is the place, not the region.
     const town = hover && (i >= 0 || hover !== zoom) ? { name: hover, v: i >= 0 ? list[i][1] : 0 } : null;
-    const v = town ? town.v : regionSales;
-    const pct = regionSales ? (v / regionSales) * 100 : 0;
+    const v = town ? town.v : regionV;
+    const pct = regionV ? (v / regionV) * 100 : 0;
     return (
       <div className="mk-spot" aria-live="polite">
         <div className="mk-spot-in" key={town?.name ?? zoom}>
           <span className="mk-spot-eyebrow">{town ? (i >= 0 ? `#${i + 1} of ${list.length} places in ${zoom}` : `In ${zoom}`) : `${zoom} · all townships`}</span>
           <h3 className="mk-spot-name">{town?.name ?? zoom}</h3>
-          <p className="mk-spot-big"><Count v={v} fmt={kyat} /><small> MMK net sales</small></p>
+          <p className="mk-spot-big"><Count v={v} fmt={(n) => kyat(Math.round(n))} /><small> {unit}</small></p>
           {town ? (
             <>
               <div className="mk-spot-share"><i style={{ width: `${Math.min(100, pct)}%` }} /></div>
@@ -239,12 +244,7 @@ function Spotlight({ data, measure, hover, zoom, ranked, total }: {
             </>
           ) : (
             <>
-              <dl className="mk-spot-grid">
-                <div><dt>Gross profit</dt><dd>{short(z?.gp ?? 0)}</dd></div>
-                <div><dt>Margin</dt><dd>{regionSales ? `${(((z?.gp ?? 0) / regionSales) * 100).toFixed(1)}%` : "—"}</dd></div>
-                <div><dt>Invoices</dt><dd>{kyat(z?.invoices ?? 0)}</dd></div>
-                <div><dt>Units</dt><dd>{kyat(z?.units ?? 0)}</dd></div>
-              </dl>
+              <Others f={z} measure={measure} />
               <p className="mk-spot-hint">Point at a township to see its share.</p>
             </>
           )}
@@ -263,21 +263,16 @@ function Spotlight({ data, measure, hover, zoom, ranked, total }: {
       <div className="mk-spot-in" key={name}>
         <span className="mk-spot-eyebrow">{f ? `#${rank + 1} of ${ranked.length} regions${hover ? "" : " · leading"}` : "No sales yet"}</span>
         <h3 className="mk-spot-name">{name}</h3>
-        <p className="mk-spot-big"><Count v={v} fmt={(n) => kyat(Math.round(n))} /><small> {isMoney ? "MMK " : ""}{MEASURES[measure].toLowerCase()}</small></p>
+        <p className="mk-spot-big"><Count v={v} fmt={(n) => kyat(Math.round(n))} /><small> {unit}</small></p>
         <div className="mk-spot-share"><i style={{ width: `${Math.min(100, pct)}%` }} /></div>
         <p className="mk-spot-sub">{pct.toFixed(1)}% of the total</p>
-        <dl className="mk-spot-grid">
-          <div><dt>Net sales</dt><dd>{short(f?.sales ?? 0)}</dd></div>
-          <div><dt>Margin</dt><dd>{f?.sales ? `${((f.gp / f.sales) * 100).toFixed(1)}%` : "—"}</dd></div>
-          <div><dt>Invoices</dt><dd>{kyat(f?.invoices ?? 0)}</dd></div>
-          <div><dt>Units</dt><dd>{kyat(f?.units ?? 0)}</dd></div>
-        </dl>
+        <Others f={f} measure={measure} />
         {top.length > 0 && (
           <div className="mk-spot-towns">
             <span className="mk-spot-eyebrow">Where in {name}</span>
             {top.map(([n, t]) => (
               <div key={n} className="mk-spot-town">
-                <span>{n}</span><b>{short(t)}</b>
+                <span>{n}</span><b>{fmtM(t)}</b>
                 <i style={{ width: `${(t / (top[0][1] || 1)) * 100}%` }} />
               </div>
             ))}
@@ -286,5 +281,20 @@ function Spotlight({ data, measure, hover, zoom, ranked, total }: {
         <p className="mk-spot-hint">Click the region to fly into its townships.</p>
       </div>
     </div>
+  );
+}
+
+/** The four figures the big number is not: net sales, gross profit, margin, invoices, units, less the one shown. */
+function Others({ f, measure }: { f: MarketFig | undefined; measure: Measure }) {
+  const sales = f?.sales ?? 0, gp = f?.gp ?? 0;
+  const all: [string, string, Measure | null][] = [
+    ["Net sales", short(sales), "sales"], ["Gross profit", short(gp), "gp"],
+    ["Margin", sales ? `${((gp / sales) * 100).toFixed(1)}%` : "—", null],
+    ["Invoices", kyat(f?.invoices ?? 0), "invoices"], ["Units", kyat(f?.units ?? 0), "units"],
+  ];
+  return (
+    <dl className="mk-spot-grid">
+      {all.filter(([, , m]) => m !== measure).slice(0, 4).map(([l, v]) => <div key={l}><dt>{l}</dt><dd>{v}</dd></div>)}
+    </dl>
   );
 }
