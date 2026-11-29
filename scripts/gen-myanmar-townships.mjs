@@ -167,6 +167,7 @@ const r1 = (n) => Math.round(n * 10) / 10;
 const feats = geo.features.filter((f) => f.properties.adm3_name !== "Cocokyun")
   .map((f) => ({ name: f.properties.adm3_name, code: f.properties.adm3_pcode, region: region(f.properties.adm1_name), ps: polys(f.geometry) }));
 
+const myOf = new Map(a3.map((r) => [r.adm3_pcode, r.adm3_name1]));
 mkdirSync(new URL("../lib/mm-townships/", import.meta.url), { recursive: true });
 let totalKb = 0;
 for (const reg of [...new Set(feats.map((t) => t.region))].sort()) {
@@ -184,10 +185,11 @@ for (const reg of [...new Set(feats.map((t) => t.region))].sort()) {
     const d = parts.map((p) => p.filter((r) => r.length >= 3).map((r) => "M" + r.map(([x, y]) => `${r1(x)},${r1(y)}`).join("L") + "Z").join("")).join("");
     const main = parts.map((p) => p[0]).sort((a, b) => Math.abs(ringArea(b)) - Math.abs(ringArea(a)))[0];
     const [cx, cy] = centroid(main);
-    return { name: t.name, code: t.code, d, cx: r1(cx), cy: r1(cy) };
+    // The Myanmar name rides with the shape, for the small second line under a label (2026-11-29).
+    return { name: t.name, code: t.code, d, cx: r1(cx), cy: r1(cy), my: myOf.get(t.code) };
   }).sort((a, b) => a.name.localeCompare(b.name));
   const dots = Object.entries(CITY_DOT).filter(([c]) => CITY[c].region === reg)
-    .map(([name, ll]) => { const [x, y] = proj(ll); return { name, x: r1(x), y: r1(y) }; });
+    .map(([name, ll]) => { const [x, y] = proj(ll); return { name, x: r1(x), y: r1(y), my: CITY[name].my }; });
   const json = JSON.stringify({ region: reg, view: { w: W, h: H }, townships: out, dots });
   writeFileSync(new URL(`../lib/mm-townships/${keyOf(reg)}.json`, import.meta.url), json);
   totalKb += json.length / 1024;

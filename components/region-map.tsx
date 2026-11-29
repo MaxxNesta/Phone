@@ -16,7 +16,7 @@ import { money } from "@/lib/format";
  */
 type Row = { name: string; revenue: number; qty: number; marginPct: number | null };
 type Town = Row & { region: string };
-type TownFile = { region: string; view: { w: number; h: number }; townships: { name: string; d: string; cx: number; cy: number }[]; dots: { name: string; x: number; y: number }[] };
+type TownFile = { region: string; view: { w: number; h: number }; townships: { name: string; d: string; cx: number; cy: number; my?: string }[]; dots: { name: string; x: number; y: number; my?: string }[] };
 
 const ALIAS: Record<string, string> = {
   naypyidaw: "naypyitaw", naypyitawunionterritory: "naypyitaw", tanitharyi: "tanintharyi",
@@ -85,6 +85,8 @@ export function RegionMap({ rows, towns = [], currency }: { rows: Row[]; towns?:
     const hovered = hover ? placed.get(hover) : undefined;
     const hoverName = hover ? (hover.startsWith("dot:") ? file?.dots.find((d) => `dot:${keyOf(d.name)}` === hover)?.name
       : file?.townships.find((t) => placeKey(t.name) === hover)?.name) : null;
+    const hoverMy = hover ? (hover.startsWith("dot:") ? file?.dots.find((d) => `dot:${keyOf(d.name)}` === hover)?.my
+      : file?.townships.find((t) => placeKey(t.name) === hover)?.my) : undefined;
     return (
       <div className="rmap">
         <div className="rmap-stage">
@@ -120,10 +122,16 @@ export function RegionMap({ rows, towns = [], currency }: { rows: Row[]; towns?:
                 );
               })}
               {file.townships.filter((t) => top3.has(placeKey(t.name))).map((t) => (
-                <text key={t.name} x={t.cx} y={t.cy} className="rmap-label">{t.name}</text>
+                <text key={t.name} x={t.cx} y={t.cy} className="rmap-label">
+                  <tspan x={t.cx} dy={t.my ? "-0.4em" : 0}>{t.name}</tspan>
+                  {t.my && <tspan x={t.cx} dy="1.45em" className="rmap-label-my">{t.my}</tspan>}
+                </text>
               ))}
               {file.dots.filter((d) => top3.has(`dot:${keyOf(d.name)}`)).map((d) => (
-                <text key={d.name} x={d.x} y={d.y - 16} className="rmap-label">{d.name}</text>
+                <text key={d.name} x={d.x} y={d.y - (d.my ? 30 : 16)} className="rmap-label">
+                  <tspan x={d.x} dy={d.my ? "-0.4em" : 0}>{d.name}</tspan>
+                  {d.my && <tspan x={d.x} dy="1.45em" className="rmap-label-my">{d.my}</tspan>}
+                </text>
               ))}
             </svg>
           )}
@@ -136,6 +144,7 @@ export function RegionMap({ rows, towns = [], currency }: { rows: Row[]; towns?:
             {hover && hoverName ? (
               <>
                 <strong>{hoverName}{hover.startsWith("dot:") ? " (city)" : ""}</strong>
+                {hoverMy && <span className="rmap-my" lang="my">{hoverMy}</span>}
                 {hovered ? (
                   <dl>
                     <dt>Net sales</dt><dd>{money(String(Math.round(hovered.revenue)))} <small>{currency}</small></dd>

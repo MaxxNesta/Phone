@@ -14,7 +14,7 @@ import type { Markets, MarketFig } from "@/lib/markets";
  */
 type Measure = keyof MarketFig;
 const MEASURES: Record<Measure, string> = { sales: "Net sales", gp: "Gross profit", units: "Units", invoices: "Invoices" };
-type TownFile = { region: string; view: { w: number; h: number }; townships: { name: string; d: string; cx: number; cy: number }[]; dots: { name: string; x: number; y: number }[] };
+type TownFile = { region: string; view: { w: number; h: number }; townships: { name: string; d: string; cx: number; cy: number; my?: string }[]; dots: { name: string; x: number; y: number; my?: string }[] };
 const ALL = [...MM_REGIONS.map((r) => r.name), MM_NAY_PYI_TAW.name];
 
 const placeKey = (s: string) => s.toLowerCase().replace(/[^a-z]/g, "");
@@ -152,7 +152,13 @@ export function ExecMarkets({ data, period }: { data: Markets; period: string })
                 {Object.keys(tv).filter((n) => tm(n) > 0).sort((a, b) => tm(b) - tm(a)).slice(0, 4).map((n) => {
                   const nm = n.replace(/^city:/, "");
                   const t = file.townships.find((x) => x.name === nm), d = file.dots.find((x) => x.name === nm);
-                  return t ? <text key={n} x={t.cx} y={t.cy} className="mk-label">{nm}</text> : d ? <text key={n} x={d.x} y={d.y - 18} className="mk-label">{nm}</text> : null;
+                  const at = t ? { x: t.cx, y: t.cy, my: t.my } : d ? { x: d.x, y: d.y - (d.my ? 34 : 18), my: d.my } : null;
+                  return at ? (
+                    <text key={n} x={at.x} y={at.y} className="mk-label">
+                      <tspan x={at.x} dy={at.my ? "-0.4em" : 0}>{nm}</tspan>
+                      {at.my && <tspan x={at.x} dy="1.45em" className="mk-label-my">{at.my}</tspan>}
+                    </text>
+                  ) : null;
                 })}
               </svg>
             )}
@@ -161,7 +167,8 @@ export function ExecMarkets({ data, period }: { data: Markets; period: string })
           </div>
 
           <div className="mk-side">
-          <Spotlight data={data} measure={measure} hover={hover} zoom={zoom} ranked={ranked} total={total} />
+          <Spotlight data={data} measure={measure} hover={hover} zoom={zoom} ranked={ranked} total={total}
+                     my={file ? Object.fromEntries([...file.townships, ...file.dots].filter((x) => x.my).map((x) => [x.name, x.my!])) : {}} />
           <ol className="mk-rank">
             {(zoom ? Object.keys(tv).map((n) => [n.replace(/^city:/, ""), tm(n), n.startsWith("city:")] as const).sort((a, b) => b[1] - a[1])
                    : ranked.map(([n, f]) => [n, f[measure], false] as const)).map(([n, v, city], i, all) => (
@@ -213,9 +220,9 @@ function Count({ v, fmt }: { v: number; fmt: (n: number) => string }) {
  * in the chosen measure, its share and rank, the four numbers that matter,
  * and where inside it the money came from.
  */
-function Spotlight({ data, measure, hover, zoom, ranked, total }: {
+function Spotlight({ data, measure, hover, zoom, ranked, total, my }: {
   data: Markets; measure: Measure; hover: string | null; zoom: string | null;
-  ranked: [string, MarketFig][]; total: number;
+  ranked: [string, MarketFig][]; total: number; my: Record<string, string>;
 }) {
   const R = data.regions;
   const isMoney = measure === "sales" || measure === "gp";
@@ -236,6 +243,7 @@ function Spotlight({ data, measure, hover, zoom, ranked, total }: {
         <div className="mk-spot-in" key={town?.name ?? zoom}>
           <span className="mk-spot-eyebrow">{town ? (i >= 0 ? `#${i + 1} of ${list.length} places in ${zoom}` : `In ${zoom}`) : `${zoom} · all townships`}</span>
           <h3 className="mk-spot-name">{town?.name ?? zoom}</h3>
+          {town && my[town.name] && <span className="mk-spot-my" lang="my">{my[town.name]}</span>}
           <p className="mk-spot-big"><Count v={v} fmt={(n) => kyat(Math.round(n))} /><small> {unit}</small></p>
           {town ? (
             <>
