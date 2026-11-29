@@ -12561,13 +12561,6 @@ a.icmp-cell:hover { color: var(--link); border-bottom-color: var(--link); }
 .xd .mk-back { position: absolute; top: 0; left: 0; z-index: 3; padding: 7px 14px; border: 2px solid var(--xd-ink); background: var(--xd-bg); color: var(--xd-ink); font: inherit; font-weight: 600; font-size: 0.9rem; cursor: pointer; }
 .xd .mk-back:hover:not(:disabled) { background: var(--xd-ink); color: var(--xd-bg); }
 
-.xd .mk-tip { position: absolute; z-index: 4; pointer-events: none; display: grid; gap: 3px; min-width: 210px; padding: 12px 14px;
-  background: var(--xd-ink); color: var(--xd-bg); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25); font-size: 0.85rem; }
-.xd .mk-tip strong { font-size: 0.95rem; letter-spacing: 0.01em; }
-.xd .mk-tip-big { font-size: 1.6rem; font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; }
-.xd .mk-tip-big small { font-size: 0.8rem; font-weight: 500; opacity: 0.75; color: inherit !important; }
-.xd .mk-tip * { color: inherit !important; }
-.xd .mk-tip span:not(.mk-tip-big) { opacity: 0.8; }
 
 .xd .mk-legend { position: absolute; bottom: 0; left: 0; display: flex; align-items: center; gap: 3px; font-size: 0.78rem; font-weight: 600; color: var(--xd-mute); }
 .xd .mk-legend i { width: 26px; height: 10px; display: inline-block; }
@@ -12638,3 +12631,29 @@ a.icmp-cell:hover { color: var(--link); border-bottom-color: var(--link); }
 .cp-dialog .cp-seg button[aria-checked="true"], .cp-dialog .cp-seg button[aria-checked="true"]:hover, .cp-dialog .cp-seg button[aria-checked="true"]:focus { background: var(--u-raised); color: var(--pl3-ink); box-shadow: 0 1px 3px rgb(0 0 0 / 0.12); }
 .cp-dialog .cp-seg button:hover:not([aria-checked="true"]) { color: var(--pl3-ink); }
 .pl3-field input::placeholder, .cp-dialog input::placeholder { color: var(--u-faint); opacity: 1; }
+
+/* Markets spotlight (2026-11-29): the figures beside the map, not on the pointer. */
+.xd .mk-side { display: flex; flex-direction: column; gap: 28px; min-width: 0; }
+.xd .mk-spot { position: relative; padding: 24px 24px 20px; background: var(--xd-ink); color: var(--xd-bg); overflow: hidden; min-height: 300px; }
+.xd .mk-spot::before { content: ""; position: absolute; right: -60px; bottom: -80px; width: 260px; height: 260px; border-radius: 50%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--xh-3) 50%, transparent), transparent 70%); pointer-events: none; }
+.xd .mk-spot * { color: inherit; }
+.xd .mk-spot-in { position: relative; display: grid; gap: 6px; animation: mk-spot 0.28s cubic-bezier(.2, .8, .2, 1) both; }
+@keyframes mk-spot { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.xd .mk-spot-eyebrow { font-size: 0.75rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.6; }
+.xd .mk-spot-name { margin: 0; font-size: 1.9rem; font-weight: 700; letter-spacing: -0.02em; line-height: 1.1; }
+.xd .mk-spot-big { margin: 6px 0 2px; font-size: 2.6rem; font-weight: 700; letter-spacing: -0.03em; line-height: 1; font-variant-numeric: tabular-nums; }
+.xd .mk-spot-big small { font-size: 0.85rem; font-weight: 500; letter-spacing: 0; opacity: 0.6; }
+.xd .mk-spot-share { height: 4px; margin-top: 8px; background: color-mix(in srgb, var(--xd-bg) 18%, transparent); }
+.xd .mk-spot-share i { display: block; height: 100%; background: var(--xh-2); transition: width 0.35s cubic-bezier(.2, .8, .2, 1); }
+.xd .mk-spot-sub { margin: 0; font-size: 0.85rem; opacity: 0.7; }
+.xd .mk-spot-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 20px; margin: 16px 0 4px; padding-top: 16px; border-top: 1px solid color-mix(in srgb, var(--xd-bg) 18%, transparent); }
+.xd .mk-spot-grid div { display: grid; gap: 2px; }
+.xd .mk-spot-grid dt { font-size: 0.75rem; opacity: 0.6; }
+.xd .mk-spot-grid dd { margin: 0; font-size: 1.15rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.xd .mk-spot-towns { display: grid; gap: 8px; margin-top: 12px; padding-top: 14px; border-top: 1px solid color-mix(in srgb, var(--xd-bg) 18%, transparent); }
+.xd .mk-spot-town { display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto 3px; gap: 4px 12px; font-size: 0.9rem; }
+.xd .mk-spot-town b { font-variant-numeric: tabular-nums; }
+.xd .mk-spot-town i { grid-column: 1 / -1; height: 3px; background: var(--xh-3); }
+.xd .mk-spot-hint { margin: 10px 0 0; font-size: 0.78rem; opacity: 0.5; }
+@media (prefers-reduced-motion: reduce) { .xd .mk-spot-in { animation: none; } .xd .mk-spot-share i { transition: none; } }
