@@ -1,5 +1,7 @@
 "use server";
 
+import { asActor } from "./actor";
+import { currentUser } from "./auth";
 import { str } from "./input";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -287,7 +289,7 @@ export async function payRunAction(_prev: unknown, fd: FormData): Promise<Action
 }
 
 /** Voids the run's journal through the usual void; the run then reads Reversed and its recoveries stop counting. */
-export async function reverseRunAction(_prev: unknown, fd: FormData): Promise<ActionResult> {
+async function reverseRunActionInner(_prev: unknown, fd: FormData): Promise<ActionResult> {
   const user = await requirePermission("hr.payroll.post");
   const co = user.companyId, id = str(fd, "run_id");
   try {
@@ -334,4 +336,12 @@ export async function saveHrSettings(_prev: unknown, fd: FormData): Promise<Acti
   }
   revalidatePath("/hr", "layout");
   return { ok: true };
+}
+
+// ---- who acted (2026-11-29) ----------------------------------------------
+// Each action that voids or corrects runs as the person signed in, so the
+// history it writes says who did it (lib/actor.ts).
+
+export async function reverseRunAction(...args: Parameters<typeof reverseRunActionInner>): ReturnType<typeof reverseRunActionInner> {
+  return asActor((await currentUser())?.id, () => reverseRunActionInner(...args));
 }

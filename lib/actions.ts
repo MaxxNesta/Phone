@@ -1,4 +1,6 @@
 "use server";
+import { asActor } from "./actor";
+import { currentUser } from "./auth";
 import { str, num } from "./input";
 import { todayLocal } from "@/lib/format";
 import { ordersAndDeliveriesOn, serialTrackingOn, unitPacksOn } from "./features";
@@ -3995,7 +3997,7 @@ function correctionLines(fd: FormData) {
  * part is blocked — a payment against one of those invoices — nothing moves
  * and the message names the document in the way.
  */
-export async function correctOrder(
+async function correctOrderInner(
   _prev: unknown, fd: FormData,
 ): Promise<CorrectionResult> {
   await requirePermission("documents.void");
@@ -4108,7 +4110,7 @@ export async function previewInvoiceCorrection(
  * which books carry it, and changing it silently would move money between
  * branches under the same document number.
  */
-export async function correctVoucher(
+async function correctVoucherInner(
   _prev: unknown, fd: FormData,
 ): Promise<ActionResult> {
   await requirePermission("documents.void");
@@ -4162,7 +4164,7 @@ export async function correctVoucher(
  * wearing this one's number, and moving the date would split the reversal and
  * its replacement across periods.
  */
-export async function correctSettlement(
+async function correctSettlementInner(
   _prev: unknown, fd: FormData,
 ): Promise<ActionResult> {
   await requirePermission("documents.void");
@@ -4211,7 +4213,7 @@ export async function correctSettlement(
   redirectWithToast(`/documents/${landOn}`, "Correction posted");
 }
 
-export async function correctInvoice(
+async function correctInvoiceInner(
   _prev: unknown, fd: FormData,
 ): Promise<CorrectionResult> {
   await requirePermission("documents.void");
@@ -8146,7 +8148,7 @@ export async function reconcileNegativeStockAction(
  * on top of a document between looking at it and pressing the button, and a
  * half-undone chain is worse than a refusal.
  */
-export async function voidDocumentAction(_prev: unknown, fd: FormData): Promise<ActionResult> {
+async function voidDocumentActionInner(_prev: unknown, fd: FormData): Promise<ActionResult> {
   await requirePermission("documents.void");
   let msg: string;
   let docId: string;
@@ -9134,4 +9136,24 @@ export async function serialsOnFile(values: string[]): Promise<Record<string, st
   const out: Record<string, string> = {};
   for (const r of rows) for (const x of [r.serial_no, r.imei2, r.device_serial]) if (x && v.includes(x)) out[x] = label(r);
   return out;
+}
+
+// ---- who acted (2026-11-29) ----------------------------------------------
+// Each action that voids or corrects runs as the person signed in, so the
+// history it writes says who did it (lib/actor.ts).
+
+export async function correctOrder(...args: Parameters<typeof correctOrderInner>): ReturnType<typeof correctOrderInner> {
+  return asActor((await currentUser())?.id, () => correctOrderInner(...args));
+}
+export async function correctVoucher(...args: Parameters<typeof correctVoucherInner>): ReturnType<typeof correctVoucherInner> {
+  return asActor((await currentUser())?.id, () => correctVoucherInner(...args));
+}
+export async function correctSettlement(...args: Parameters<typeof correctSettlementInner>): ReturnType<typeof correctSettlementInner> {
+  return asActor((await currentUser())?.id, () => correctSettlementInner(...args));
+}
+export async function correctInvoice(...args: Parameters<typeof correctInvoiceInner>): ReturnType<typeof correctInvoiceInner> {
+  return asActor((await currentUser())?.id, () => correctInvoiceInner(...args));
+}
+export async function voidDocumentAction(...args: Parameters<typeof voidDocumentActionInner>): ReturnType<typeof voidDocumentActionInner> {
+  return asActor((await currentUser())?.id, () => voidDocumentActionInner(...args));
 }

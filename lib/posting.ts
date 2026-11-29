@@ -1,3 +1,4 @@
+import { currentActor } from "./actor";
 import { imeiProblem, lookupKeys } from "./imei";
 import { todayLocal } from "@/lib/format";
 import type { TransactionSql } from "postgres";
@@ -10817,8 +10818,8 @@ async function voidDocumentIn(
     }
 
     await tx`
-      insert into document_history (company_id, document_id, action, reason, related_id, detail)
-      values (${doc.company_id}, ${doc.id}, 'VOID', ${input.reason ?? null}, ${reversal.id},
+      insert into document_history (company_id, document_id, action, acted_by, reason, related_id, detail)
+      values (${doc.company_id}, ${doc.id}, 'VOID', (select id from app_user where id = ${currentActor()}::uuid), ${input.reason ?? null}, ${reversal.id},
               ${tx.json({
                 doc_no: doc.doc_no,
                 doc_type: doc.doc_type,
@@ -10983,8 +10984,8 @@ export async function amendDocumentIn<T>(tx: TransactionSql, input: AmendInput<T
       select gross_total from document where id = ${replacement.id}`;
 
     await tx`
-      insert into document_history (company_id, document_id, action, reason, related_id, detail)
-      values (${input.companyId}, ${orig.id}, 'AMEND', ${input.reason.trim()},
+      insert into document_history (company_id, document_id, action, acted_by, reason, related_id, detail)
+      values (${input.companyId}, ${orig.id}, 'AMEND', (select id from app_user where id = ${currentActor()}::uuid), ${input.reason.trim()},
               ${replacement.id},
               ${tx.json({
                 doc_no: orig.doc_no,
@@ -12030,8 +12031,8 @@ export async function linkAmendment(input: {
        where id = ${repl.id}`;
 
     await tx`
-      insert into document_history (company_id, document_id, action, reason, related_id, detail)
-      values (${input.companyId}, ${orig.id}, 'AMEND', ${input.reason ?? null}, ${repl.id},
+      insert into document_history (company_id, document_id, action, acted_by, reason, related_id, detail)
+      values (${input.companyId}, ${orig.id}, 'AMEND', (select id from app_user where id = ${currentActor()}::uuid), ${input.reason ?? null}, ${repl.id},
               ${tx.json({
                 replaced_by: repl.doc_no,
                 total_before: Number(orig.gross_total),

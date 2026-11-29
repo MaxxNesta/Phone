@@ -146,6 +146,8 @@
     "purchasingReports": "Purchasing",
     "inventoryReports": "Inventory",
     "financeReports": "Finance",
+    "auditReports": "Audit",
+    "voidsCorrections": "Voids & corrections",
     "fxRevaluation": "Exchange revaluation",
     "parcelsOut": "Parcels out",
     "delivery": "Delivery",

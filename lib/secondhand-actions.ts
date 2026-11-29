@@ -1,5 +1,7 @@
 "use server";
 
+import { asActor } from "./actor";
+import { currentUser } from "./auth";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { sql } from "./db";
@@ -100,7 +102,7 @@ export async function createTradeIn(_prev: unknown, fd: FormData): Promise<Actio
 }
 
 /** Undo a whole trade-in: its settlement, its sale and its old phone's purchase, together or not at all. */
-export async function voidWholeTradeIn(_prev: unknown, fd: FormData): Promise<ActionResult> {
+async function voidWholeTradeInInner(_prev: unknown, fd: FormData): Promise<ActionResult> {
   await requirePermission("documents.void");
   const saleId = str(fd, "sale_id");
   try {
@@ -116,3 +118,10 @@ export async function voidWholeTradeIn(_prev: unknown, fd: FormData): Promise<Ac
   return done(`/documents/${saleId}`, "Trade-in undone");
 }
 
+// ---- who acted (2026-11-29) ----------------------------------------------
+// Each action that voids or corrects runs as the person signed in, so the
+// history it writes says who did it (lib/actor.ts).
+
+export async function voidWholeTradeIn(...args: Parameters<typeof voidWholeTradeInInner>): ReturnType<typeof voidWholeTradeInInner> {
+  return asActor((await currentUser())?.id, () => voidWholeTradeInInner(...args));
+}
