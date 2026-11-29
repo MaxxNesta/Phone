@@ -60,9 +60,9 @@ export function useMapZoom(base: Box, resetKey: unknown) {
 export function MapZoomControls({ z, className = "" }: { z: ReturnType<typeof useMapZoom>; className?: string }) {
   return (
     <div className={`mapzoom ${className}`} role="group" aria-label="Zoom the map">
-      <button type="button" onClick={z.zoomIn} disabled={z.k >= 8} aria-label="Zoom in" title="Zoom in"><Plus size={16} aria-hidden="true" /></button>
-      <button type="button" onClick={z.zoomOut} disabled={z.k <= 1} aria-label="Zoom out" title="Zoom out"><Minus size={16} aria-hidden="true" /></button>
-      {z.k > 1 && <button type="button" onClick={z.reset} aria-label="Show the whole map" title="Show the whole map"><RotateCcw size={14} aria-hidden="true" /></button>}
+      <button type="button" onClick={z.zoomIn} disabled={z.k >= 8} aria-label="Zoom in" title="Zoom in"><Plus size={13} strokeWidth={2.25} aria-hidden="true" /></button>
+      <button type="button" onClick={z.zoomOut} disabled={z.k <= 1} aria-label="Zoom out" title="Zoom out"><Minus size={13} strokeWidth={2.25} aria-hidden="true" /></button>
+      {z.k > 1 && <button type="button" onClick={z.reset} aria-label="Show the whole map" title="Show the whole map"><RotateCcw size={11} strokeWidth={2.25} aria-hidden="true" /></button>}
     </div>
   );
 }

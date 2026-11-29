@@ -75,6 +75,8 @@ export function ExecMarkets({ data, period }: { data: Markets; period: string })
     fly({ x: b.x + b.width / 2 - w / 2, y: b.y + b.height / 2 - h / 2, w, h }, () => load.then((f) => { setFile(f); setPhase("towns"); }),
         { x: vx, y: vy, w: vw, h: vh });
   };
+  // Pointing at a region starts fetching its townships, so the click rarely waits (2026-11-29).
+  const peek = (name: string) => { setHover(name); loadTowns(name).catch(() => {}); };
   const back = () => {
     setPhase("flying"); setFile(null); setHover(null);
     fly({ x: 0, y: 0, w: MM_VIEW.w, h: MM_VIEW.h }, () => { setZoom(null); setPhase("country"); });
@@ -137,13 +139,13 @@ export function ExecMarkets({ data, period }: { data: Markets; period: string })
                   <path key={r.name} ref={(el) => { paths.current[r.name] = el; }} d={r.d} fill={shade(f?.[measure] ?? 0, max)}
                         className={`${hover === r.name ? "on" : ""}${zoom && zoom !== r.name ? " dim" : ""}`}
                         tabIndex={phase === "country" ? 0 : -1} role="button" aria-label={`${r.name}: ${f ? kyat(f[measure]) : "no sales"}. Show its townships.`}
-                        onMouseEnter={() => setHover(r.name)} onFocus={() => setHover(r.name)} onClick={() => open(r.name)} onKeyDown={(e) => keys(e, r.name)} />
+                        onMouseEnter={() => peek(r.name)} onFocus={() => peek(r.name)} onClick={() => open(r.name)} onKeyDown={(e) => keys(e, r.name)} />
                 );
               })}
               <circle ref={(el) => { paths.current[MM_NAY_PYI_TAW.name] = el; }} cx={MM_NAY_PYI_TAW.x} cy={MM_NAY_PYI_TAW.y} r={7 / (phase === "country" ? z.k : 1)}
                       fill={shade(R[MM_NAY_PYI_TAW.name]?.[measure] ?? 0, max)} className={`mk-dot${hover === MM_NAY_PYI_TAW.name ? " on" : ""}`}
                       tabIndex={phase === "country" ? 0 : -1} role="button" aria-label={`Nay Pyi Taw. Show its townships.`}
-                      onMouseEnter={() => setHover(MM_NAY_PYI_TAW.name)} onClick={() => open(MM_NAY_PYI_TAW.name)} onKeyDown={(e) => keys(e, MM_NAY_PYI_TAW.name)} />
+                      onMouseEnter={() => peek(MM_NAY_PYI_TAW.name)} onClick={() => open(MM_NAY_PYI_TAW.name)} onKeyDown={(e) => keys(e, MM_NAY_PYI_TAW.name)} />
               {phase === "country" && ranked.slice(0, 3).map(([n]) => {
                 const r = MM_REGIONS.find((x) => x.name === n);
                 return r ? <text key={n} x={r.cx} y={r.cy} className="mk-label">{n}</text> : null;
@@ -181,7 +183,7 @@ export function ExecMarkets({ data, period }: { data: Markets; period: string })
           <ol className="mk-rank">
             {(zoom ? Object.keys(tv).map((n) => [n.replace(/^city:/, ""), tm(n), n.startsWith("city:")] as const).sort((a, b) => b[1] - a[1])
                    : ranked.map(([n, f]) => [n, f[measure], false] as const)).map(([n, v, city], i, all) => (
-              <li key={n} className={hover === n ? "on" : undefined} onMouseEnter={() => setHover(n)} onMouseLeave={() => setHover(null)} onClick={() => !zoom && open(n)}>
+              <li key={n} className={hover === n ? "on" : undefined} onMouseEnter={() => (zoom ? setHover(n) : peek(n))} onMouseLeave={() => setHover(null)} onClick={() => !zoom && open(n)}>
                 <span className="mk-rank-n">{i + 1}</span>
                 <span className="mk-rank-name">{n}{city && <em> city</em>}</span>
                 <span className="mk-rank-v">{isMoney ? short(v) : kyat(v)}</span>

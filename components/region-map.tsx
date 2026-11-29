@@ -67,6 +67,9 @@ export function RegionMap({ rows, towns = [], currency }: { rows: Row[]; towns?:
   const total = rows.reduce((s, r) => s + r.revenue, 0);
   const fig = (r: Row | undefined) => (r ? `${money(String(Math.round(r.revenue)))} ${currency}` : "no sales");
   const open = (name: string) => { setHover(null); setZoom(name); };
+  // Pointing at a region starts fetching its townships, so the click rarely waits (2026-11-29).
+  const peek = (name: string) => { setHover(name); loadTowns(name).catch(() => {}); };
+
   const keys = (e: React.KeyboardEvent, name: string) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(name); } };
 
   // ------------------------------------------------------------ zoomed --
@@ -207,7 +210,7 @@ export function RegionMap({ rows, towns = [], currency }: { rows: Row[]; towns?:
             <path key={r.name} d={r.d} fill={shade(byKey.get(keyOf(r.name))?.revenue ?? 0, max)}
                   tabIndex={0} role="button" aria-label={`${tip(r.name)}. Show its townships.`}
                   onClick={() => open(r.name)} onKeyDown={(e) => keys(e, r.name)}
-                  onMouseEnter={() => setHover(r.name)} onFocus={() => setHover(r.name)} onBlur={() => setHover(null)}>
+                  onMouseEnter={() => peek(r.name)} onFocus={() => peek(r.name)} onBlur={() => setHover(null)}>
               <title>{tip(r.name)}</title>
             </path>
           ))}
@@ -218,7 +221,7 @@ export function RegionMap({ rows, towns = [], currency }: { rows: Row[]; towns?:
                   className={`rmap-npt${keyOf(hover ?? "") === "naypyitaw" ? " on" : ""}`} tabIndex={0} role="button"
                   aria-label={`${tip(MM_NAY_PYI_TAW.name)}. Show its townships.`}
                   onClick={() => open(MM_NAY_PYI_TAW.name)} onKeyDown={(e) => keys(e, MM_NAY_PYI_TAW.name)}
-                  onMouseEnter={() => setHover(MM_NAY_PYI_TAW.name)} onFocus={() => setHover(MM_NAY_PYI_TAW.name)} onBlur={() => setHover(null)}>
+                  onMouseEnter={() => peek(MM_NAY_PYI_TAW.name)} onFocus={() => peek(MM_NAY_PYI_TAW.name)} onBlur={() => setHover(null)}>
             <title>{tip(MM_NAY_PYI_TAW.name)}</title>
           </circle>
           {MM_REGIONS.filter((r) => labelled.has(keyOf(r.name))).map((r) => (

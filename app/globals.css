@@ -12699,3 +12699,7 @@ a.icmp-cell:hover { color: var(--link); border-bottom-color: var(--link); }
 .xd .mk-towns .mk-label { font-size: calc(14px / var(--zk, 1)); }
 .rmap-label-my, .xd .mk-label-my { stroke-width: calc(2.5px / var(--zk, 1)); }
 .xd .mk-svg.pan path:hover, .xd .mk-svg.pan path.on, .xd .mk-svg.pan circle.on { filter: none; }
+
+/* Smaller zoom buttons (2026-11-29). */
+.mapzoom { border-radius: 8px; }
+.mapzoom button { width: 26px; height: 26px; }
