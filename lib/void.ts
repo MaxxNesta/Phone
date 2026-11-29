@@ -77,7 +77,7 @@ export async function planVoid(documentId: string): Promise<VoidPlan | null> {
  * un-voidable between the confirmation screen and the button — someone else
  * billing the receipt, say — is caught rather than half-undone.
  */
-export async function planVoidIn(db: Db, documentId: string): Promise<VoidPlan> {
+export async function planVoidIn(db: Db, documentId: string, opts: { viaOwner?: boolean } = {}): Promise<VoidPlan> {
   const [doc] = await db`
     select d.id, d.company_id, d.doc_no, d.doc_type, d.status, d.gross_total,
            d.lifecycle_owner_id, d.ar_on_handover,
@@ -88,6 +88,23 @@ export async function planVoidIn(db: Db, documentId: string): Promise<VoidPlan> 
   if (!doc) throw new Error("That document no longer exists");
 
   const blockers: VoidBlocker[] = [];
+
+  // ---- a document that belongs to another ----------------------------------
+  // A receipt an imported bill wrote, or a counter sale's delivery, is undone
+  // with what owns it, in the same breath. Voided on its own it slipped past
+  // the "raised from this" check below, which leaves the owner out because the
+  // owner is normally the one being voided (2026-11-29: a billed receipt was
+  // voided under its standing bill, which then charged for goods it no longer
+  // had). So on its own it is refused, pointing at the owner.
+  if (doc.lifecycle_owner_id && !opts.viaOwner) {
+    const [owner] = await db`select id, doc_no, status from document where id = ${doc.lifecycle_owner_id}`;
+    if (owner && owner.status === "POSTED") {
+      blockers.push({
+        reason: `${doc.doc_no} was written by ${owner.doc_no} and goes with it. Void ${owner.doc_no} instead — that undoes both together.`,
+        docNo: owner.doc_no as string, docId: owner.id as string,
+      });
+    }
+  }
   const effects: string[] = [];
 
   if (doc.status === "DRAFT") {
@@ -461,6 +478,17 @@ export async function planVoidIn(db: Db, documentId: string): Promise<VoidPlan> 
       reason: `${doc.posting_date} is in a closed period and today is too, so the reversal ` +
               `has nowhere to post. Open a period first.`,
     });
+  }
+
+  // ---- what the documents it owns refuse --------------------------------------
+  // They go with it, so their own rules are this void's rules too: a bill whose
+  // receipt's stock was sold on, or carriage spread onto, cannot go either. Asked
+  // here so the screen says so, instead of offering Void and failing on the click.
+  const owned = await db`
+    select id from document where lifecycle_owner_id = ${documentId} and status = 'POSTED'`;
+  for (const o of owned as unknown as { id: string }[]) {
+    const sub = await planVoidIn(db, o.id, { viaOwner: true });
+    for (const b of sub.blockers) if (!blockers.some((x) => x.reason === b.reason)) blockers.push(b);
   }
 
   // ---- what it would do -----------------------------------------------------

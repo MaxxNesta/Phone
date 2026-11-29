@@ -10383,7 +10383,9 @@ export async function voidDocument(input: {
  */
 async function voidDocumentIn(
   tx: TransactionSql,
-  input: { documentId: string; reason?: string | null; goodsBack?: boolean; claimed?: boolean }
+  input: { documentId: string; reason?: string | null; goodsBack?: boolean; claimed?: boolean;
+           /** Set only when the document's owner is being voided and takes this with it. */
+           viaOwner?: boolean }
 ) {
   const { documentId } = input;
   {
@@ -10409,7 +10411,7 @@ async function voidDocumentIn(
     // database as it is now rather than as it was when the screen was drawn.
     // Something downstream can be posted between looking and confirming, and
     // that is exactly the case worth catching.
-    const plan = await planVoidIn(tx, documentId);
+    const plan = await planVoidIn(tx, documentId, { viaOwner: input.viaOwner === true });
     if (!plan.canVoid) {
       throw new Error(plan.blockers.map((b: VoidBlocker) => b.reason).join(" "));
     }
@@ -10465,6 +10467,7 @@ async function voidDocumentIn(
     for (const child of owned as unknown as { id: string; doc_no: string }[]) {
       await voidDocumentIn(tx, {
         claimed: true,
+        viaOwner: true,
         documentId: child.id,
         reason: input.reason
           ? `${input.reason} (with ${doc.doc_no})`
