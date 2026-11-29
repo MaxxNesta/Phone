@@ -16,7 +16,7 @@ import {
 } from "@/components/erp-worklist";
 
 type Delivery = {
-  id: string; doc_no: string | null; doc_date: string; status: string;
+  id: string; doc_no: string | null; doc_date: string; status: string; reverses_document_id: string | null;
   gross_total: string; partner_name: string | null; location_code: string | null;
   source_id: string | null; source_no: string | null;
   line_count: number;
@@ -93,7 +93,9 @@ export default async function Deliver({
     });
   }
 
-  const posted = history.filter((d) => d.status === "POSTED");
+  // A reversal and the document it cancels both stay out of the total (2026-11-29): counting
+  // only POSTED ones took in the reversal's minus but not the original's plus.
+  const posted = history.filter((d) => d.status === "POSTED" && !d.reverses_document_id);
   const deliveredValue = posted.reduce((s, d) => s + Number(d.gross_total), 0);
   const unbilled = new Set(stillToBill.map((d) => d.id));
   const notInvoiced = posted.filter((d) => unbilled.has(d.id)).length;

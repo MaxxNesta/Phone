@@ -16,7 +16,7 @@ import {
 } from "@/components/erp-worklist";
 
 type Receipt = {
-  id: string; doc_no: string | null; doc_date: string; status: string;
+  id: string; doc_no: string | null; doc_date: string; status: string; reverses_document_id: string | null;
   gross_total: string; partner_id: string | null; partner_name: string | null;
   location_code: string | null; source_id: string | null;
   source_no: string | null; source_type: string | null;
@@ -99,7 +99,9 @@ export default async function Receive({
 
   // Received and not yet billed: the clearing balance itself, so the figure on
   // screen and the one in GR/IR Clearing cannot disagree.
-  const posted = history.filter((r) => r.status === "POSTED");
+  // A reversal and the document it cancels both stay out of the total (2026-11-29): counting
+  // only POSTED ones took in the reversal's minus but not the original's plus.
+  const posted = history.filter((r) => r.status === "POSTED" && !r.reverses_document_id);
   const receivedValue = posted.reduce((s, r) => s + Number(r.gross_total), 0);
 
   /**

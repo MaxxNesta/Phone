@@ -2702,7 +2702,7 @@ export async function getOpenOrdersAwaitingGoods(
  */
 export async function getGoodsReceiptHistory(companyId: string, locs: string[] | null = null) {
   return sql`
-    select d.id, d.doc_no, d.doc_date, d.status, d.gross_total,
+    select d.id, d.doc_no, d.doc_date, d.status, d.gross_total, d.reverses_document_id,
            d.partner_id, p.name as partner_name,
            l.code as location_code,
            src.id as source_id, src.doc_no as source_no, src.doc_type as source_type,
@@ -2738,7 +2738,7 @@ export async function getGoodsReceiptHistory(companyId: string, locs: string[] |
  */
 export async function getDeliveryHistory(companyId: string, locs: string[] | null = null) {
   return sql`
-    select d.id, d.doc_no, d.doc_date, d.status, d.gross_total,
+    select d.id, d.doc_no, d.doc_date, d.status, d.gross_total, d.reverses_document_id,
            d.partner_id, p.name as partner_name,
            l.code as location_code,
            src.id as source_id, src.doc_no as source_no, src.doc_type as source_type,
