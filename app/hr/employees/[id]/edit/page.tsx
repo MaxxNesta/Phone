@@ -6,6 +6,7 @@ import { faBranches } from "@/lib/fixed-assets";
 import { employee } from "@/lib/hr";
 import { saveEmployee } from "@/lib/hr-actions";
 import { EmployeeForm } from "@/components/hr-forms";
+import { attendancePicks } from "@/lib/attendance";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 
 export const metadata = { title: "Edit employee" };
@@ -22,7 +23,7 @@ export default async function EditEmployee({ params }: { params: Promise<{ id: s
   return (
     <div className="fa">
       <Breadcrumbs trail={[{ label: "HR & Payroll", href: "/hr" }, { label: "Employees", href: "/hr/employees" }, { label: e.code, href: `/hr/employees/${e.id}` }, { label: "Edit" }]} />
-      <EmployeeForm action={saveEmployee} branches={branches} logins={logins as never} showBank={showBank}
+      <EmployeeForm action={saveEmployee} {...(await attendancePicks(co))} branches={branches} logins={logins as never} showBank={showBank}
         value={showBank ? e : { ...e, bank_name: null, bank_account_name: null, bank_account_no: null }} />
     </div>
   );

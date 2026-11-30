@@ -58,9 +58,19 @@ export async function saveEmployee(_prev: unknown, fd: FormData): Promise<Action
     }
     // Bank details are pay data: kept as they are by someone who may not see salaries.
     const bank = can(user, "hr.salary.view");
+    // Attendance settings, when the form carried them.
+    let att = {};
+    if (str(fd, "attendance_fields")) {
+      const clockIn = str(fd, "clock_in") || "SITE", shift = opt(fd, "shift_id"), manager = opt(fd, "manager_id");
+      if (!["SITE", "ANYWHERE", "NONE"].includes(clockIn)) return { error: "Choose how they clock in." };
+      if (manager && manager === id) return { error: "An employee cannot be their own line manager." };
+      if (shift) { const [s] = await sql`select 1 from hr_shift where id = ${shift} and company_id = ${co}`; if (!s) return { error: "That shift is not in this company." }; }
+      if (manager) { const [m] = await sql`select 1 from employee where id = ${manager} and company_id = ${co}`; if (!m) return { error: "That line manager is not in this company." }; }
+      att = { clock_in: clockIn, shift_id: shift, manager_id: manager };
+    }
     const v = {
       full_name: name, phone: opt(fd, "phone"), branch_id: branch, department: opt(fd, "department"), position: opt(fd, "position"),
-      joined_on: joined, status, pay_method: pay, notes: opt(fd, "notes"), user_id: login,
+      joined_on: joined, status, pay_method: pay, notes: opt(fd, "notes"), user_id: login, ...att,
       ...(bank ? { bank_name: opt(fd, "bank_name"), bank_account_name: opt(fd, "bank_account_name"), bank_account_no: opt(fd, "bank_account_no") } : {}),
     };
     if (id) {

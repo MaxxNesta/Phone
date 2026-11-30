@@ -76,6 +76,7 @@ export type EmployeeRow = {
   department: string | null; position: string | null; joined_on: string | null; status: "ACTIVE" | "INACTIVE";
   pay_method: "CASH" | "BANK"; bank_name: string | null; bank_account_name: string | null; bank_account_no: string | null;
   notes: string | null; user_id: string | null; login: string | null;
+  shift_id: string | null; clock_in: string; manager_id: string | null;
 };
 
 export async function employeeList(co: string, seen: string[] | null) {
@@ -83,7 +84,8 @@ export async function employeeList(co: string, seen: string[] | null) {
     select e.id, e.code, e.full_name, e.phone, e.branch_id, l.name as branch, e.department, e.position,
            to_char(e.joined_on, 'YYYY-MM-DD') as joined_on, e.status, e.pay_method,
            -- Bank details only on the employee's own page, for those who may see pay.
-           null as bank_name, null as bank_account_name, null as bank_account_no, e.notes, e.user_id, u.name as login
+           null as bank_name, null as bank_account_name, null as bank_account_no, e.notes, e.user_id, u.name as login,
+           e.shift_id, e.clock_in, e.manager_id
       from employee e join location l on l.id = e.branch_id left join app_user u on u.id = e.user_id
      where e.company_id = ${co} ${where(seen, "e.branch_id")}
      order by e.code`) as unknown as EmployeeRow[];
@@ -93,7 +95,7 @@ export async function employee(co: string, id: string) {
   const [e] = await sql`
     select e.id, e.code, e.full_name, e.phone, e.branch_id, l.name as branch, e.department, e.position,
            to_char(e.joined_on, 'YYYY-MM-DD') as joined_on, e.status, e.pay_method, e.bank_name, e.bank_account_name,
-           e.bank_account_no, e.notes, e.user_id, u.name as login
+           e.bank_account_no, e.notes, e.user_id, u.name as login, e.shift_id, e.clock_in, e.manager_id
       from employee e join location l on l.id = e.branch_id left join app_user u on u.id = e.user_id
      where e.company_id = ${co} and e.id = ${id}`;
   return (e ?? null) as EmployeeRow | null;

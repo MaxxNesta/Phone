@@ -41,10 +41,12 @@ export type EmployeeValue = {
   id?: string; code: string; full_name: string; phone: string | null; branch_id: string; department: string | null; position: string | null;
   joined_on: string | null; status: string; pay_method: string; bank_name: string | null; bank_account_name: string | null;
   bank_account_no: string | null; notes: string | null; user_id: string | null;
+  shift_id?: string | null; clock_in?: string; manager_id?: string | null;
 };
 
-export function EmployeeForm({ action, value, branches, logins, showBank }: {
+export function EmployeeForm({ action, value, branches, logins, showBank, shifts = [], managers = [] }: {
   action: Action; value: EmployeeValue; branches: Opt[]; logins: Opt[]; showBank: boolean;
+  shifts?: Opt[]; managers?: Opt[];
 }) {
   const { onSubmit, pending, alert } = useForm(action);
   const [pay, setPay] = useState(value.pay_method);
@@ -77,6 +79,21 @@ export function EmployeeForm({ action, value, branches, logins, showBank }: {
               <select name="status" defaultValue={v.status}><option value="ACTIVE">Active</option><option value="INACTIVE">Inactive</option></select></label>
             <label className="ie-field"><span>Linked login <small className="fa-muted">(optional)</small></span>
               <Pick name="user_id" list={logins} value={v.user_id} empty="None" /></label>
+          </div>
+        </section>
+        <section className="ie-card">
+          <h3>Attendance</h3>
+          <input type="hidden" name="attendance_fields" value="1" />
+          <div className="ie-grid3">
+            <label className="ie-field"><span>Clock-in</span>
+              <select name="clock_in" defaultValue={v.clock_in ?? "SITE"}>
+                <option value="SITE">At the branch (GPS checked)</option>
+                <option value="ANYWHERE">Anywhere (drivers, reps)</option>
+                <option value="NONE">Not on attendance</option>
+              </select></label>
+            <label className="ie-field"><span>Shift</span><Pick name="shift_id" list={shifts} value={v.shift_id} empty="The default shift" /></label>
+            <label className="ie-field"><span>Line manager <small className="fa-muted">(approves first)</small></span>
+              <Pick name="manager_id" list={managers.filter((m) => m.id !== v.id)} value={v.manager_id} empty="None" /></label>
           </div>
         </section>
         <section className="ie-card">
