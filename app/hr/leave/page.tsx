@@ -1,35 +1,49 @@
 import Link from "next/link";
-import { Hourglass, UserCheck, Plane, CalendarDays, Settings2 } from "lucide-react";
 import { requirePermission, can } from "@/lib/auth";
 import { seenLocations } from "@/lib/branch-scope";
-import { staff, shopNow } from "@/lib/attendance";
-import { leaveTypes, leaveRequests, holidaySet, LEAVE_STATUS, leaveStatus, fmtDays, leaveSpan } from "@/lib/leave";
+import { staff, shopNow, holidays } from "@/lib/attendance";
+import { leaveTypes, leaveRequests, holidaySet, leaveStatus, fmtDays, leaveSpan } from "@/lib/leave";
+import { daysBetween, weekday } from "@/lib/attendance-calc";
 import { requestLeave, decideLeave, cancelLeave } from "@/lib/leave-actions";
-import { LeaveForm, DecideLeave, CancelLeave } from "@/components/leave-forms";
+import { LeaveAsk, DecideLeave, CancelLeave } from "@/components/leave-forms";
+import { monthRange } from "@/components/attendance-view";
+import { Badge, Who, initials } from "@/components/hr3-view";
 import { DataTable, type DataRow } from "@/components/data-table";
-import { Breadcrumbs } from "@/components/breadcrumbs";
-import { KpiCard } from "@/components/kpi-card";
-import { HelpHint } from "@/components/help-hint";
 
 export const metadata = { title: "Leave" };
 
-/** The team's leave: what waits, who is off today, every request, and leave HR records for someone. */
-export default async function Leave() {
+const TONE: Record<string, string> = { due: "waiting", partial: "waiting", posted: "approved", exception: "rejected", none: "" };
+const MONTH = (m: string) => new Date(`${m}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
+const shift = (m: string, n: number) => { const d = new Date(`${m}-01T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() + n); return d.toISOString().slice(0, 7); };
+
+/**
+ * Leave (2026-11-30): the month as a timeline (a row per person, leave as
+ * bars), what waits for this person to decide, who is off today, every
+ * request, and leave HR records for someone. Look: the Astryx preview (.hr3).
+ */
+export default async function Leave({ searchParams }: { searchParams: Promise<{ month?: string }> }) {
   const user = await requirePermission("hr.attendance.view");
   const co = user.companyId;
   const seen = await seenLocations();
   const { today } = shopNow();
+  const sp = await searchParams;
+  const month = /^\d{4}-\d{2}$/.test(sp.month ?? "") ? sp.month! : today.slice(0, 7);
+  const { from, to } = monthRange(month);
   const year = Number(today.slice(0, 4));
   const hr = can(user, "hr.leave.manage");
-  const [types, all, people, hols] = await Promise.all([
-    leaveTypes(co, true), leaveRequests(co, seen), staff(co, seen), holidaySet(co, `${year - 1}-01-01`, `${year + 1}-12-31`),
+  const [types, all, people, hols, holSet] = await Promise.all([
+    leaveTypes(co, true), leaveRequests(co, seen), staff(co, seen), holidays(co, from, to), holidaySet(co, `${year - 1}-01-01`, `${year + 1}-12-31`),
   ]);
-  const waitingManager = all.filter((r) => r.status === "PENDING" && r.manager_user_id);
-  const waitingHr = all.filter((r) => r.status === "MANAGER_APPROVED" || (r.status === "PENDING" && !r.manager_user_id));
+  const days = daysBetween(from, to);
+  const holidayOn = new Map(hols.map((h) => [h.day, h.name]));
+  const typeIdx = new Map(types.map((t, i) => [t.code, i % 6]));
+  const live = all.filter((r) => ["APPROVED", "PENDING", "MANAGER_APPROVED"].includes(r.status) && r.end_date >= from && r.start_date <= to);
+  const withLeave = new Set(live.map((r) => r.employee_id));
+  const rowsOrder = [...people.filter((p) => withLeave.has(p.id)), ...people.filter((p) => !withLeave.has(p.id))];
   const offToday = all.filter((r) => r.status === "APPROVED" && r.start_date <= today && r.end_date >= today);
-  // HR decides anything open; a line manager here decides only their own team's first step.
   const decidable = all.filter((r) => r.employee_user_id !== user.id &&
     (hr ? r.status === "PENDING" || r.status === "MANAGER_APPROVED" : r.status === "PENDING" && r.manager_user_id === user.id));
+  const col = (d: string) => Number(d.slice(8)) + 1;
 
   const data: DataRow[] = all.map((r) => {
     const [label, cls] = leaveStatus(r);
@@ -42,14 +56,12 @@ export default async function Leave() {
         part: r.part, days: Number(r.days), status: label, reason: r.reason ?? "", decided: r.decided_by ?? "" },
       node: (
         <tr key={r.id}>
-          <td><Link href={`/hr/attendance/${r.employee_id}?month=${r.start_date.slice(0, 7)}`}>{r.employee_code}</Link><div className="subline">{r.employee_name}</div></td>
+          <td><Link href={`/hr/attendance/${r.employee_id}?month=${r.start_date.slice(0, 7)}`}>{r.employee_name}</Link><div className="subline">{r.employee_code}</div></td>
           <td>{r.type_name}{!r.paid && <span className="fa-muted"> · unpaid</span>}</td>
           <td className="nowrap">{leaveSpan(r)}</td>
           <td className="r num">{fmtDays(r.days)}</td>
           <td className="wrap">{r.reason ?? "—"}{r.decision_note && <div className="subline">{r.decision_note}</div>}</td>
-          <td><span className={`fa-pill ${cls}`}>{label}</span>
-            {r.manager_by && <div className="subline">manager: {r.manager_by}</div>}
-            {r.decided_by && r.status !== "MANAGER_APPROVED" && <div className="subline">by {r.decided_by}</div>}</td>
+          <td><Badge label={label} tone={TONE[cls] ?? ""} />{r.decided_by && r.status !== "MANAGER_APPROVED" && <div className="subline">by {r.decided_by}</div>}</td>
           <td className="r">{hr && r.status === "APPROVED" && <CancelLeave action={cancelLeave} id={r.id} />}</td>
         </tr>
       ),
@@ -57,62 +69,90 @@ export default async function Leave() {
   });
 
   return (
-    <div className="fa">
-      <Breadcrumbs trail={[{ label: "HR & Payroll", href: "/hr" }, { label: "Leave" }]} />
-      <div className="fa-head">
-        <div><h1>Leave <HelpHint label="About leave">The line manager approves first, then HR. HR approving at either step completes it. Leave HR records for someone is approved as recorded.</HelpHint></h1></div>
-        <div className="fa-head-actions">
-          <Link className="ie-btn" href="/hr/leave/calendar"><CalendarDays size={15} aria-hidden="true" /> Calendar</Link>
-          {hr && <Link className="ie-btn" href="/hr/leave/setup"><Settings2 size={15} aria-hidden="true" /> Types &amp; days</Link>}
+    <div className="hr3">
+      <header className="hr3-head">
+        <div><div className="hr3-kicker">{people.length} people{decidable.length ? ` · ${decidable.length} waiting for you` : ""}</div><h1>Leave</h1></div>
+        <div className="hr3-actions">
+          <Link className="hr3-btn ghost" href={`/hr/leave?month=${shift(month, -1)}`} aria-label="Previous month">‹</Link>
+          <b style={{ minWidth: 130, textAlign: "center" }}>{MONTH(month)}</b>
+          <Link className="hr3-btn ghost" href={`/hr/leave?month=${shift(month, 1)}`} aria-label="Next month">›</Link>
+          {month !== today.slice(0, 7) && <Link className="hr3-btn" href="/hr/leave">This month</Link>}
+          {hr && <a className="hr3-btn" href="#record">Record leave</a>}
+          {hr && <Link className="hr3-btn ghost" href="/hr/leave/setup">Types &amp; days</Link>}
         </div>
-      </div>
+      </header>
 
-      <div className="kpis kpis-tiled kpis-compact fa-kpis">
-        <KpiCard icon={<Hourglass size={16} aria-hidden="true" />} label="Waiting for manager" value={waitingManager.length} hint="Asked for; the line manager has not decided yet. HR may approve straight away." />
-        <KpiCard icon={<UserCheck size={16} aria-hidden="true" />} label="Waiting for HR" value={waitingHr.length} tone={waitingHr.length ? "warn" : undefined} hint="Approved by the line manager, or with no line manager to ask; HR approves next." />
-        <KpiCard icon={<Plane size={16} aria-hidden="true" />} label="On leave today" value={offToday.length} hint="Approved leave covering today." />
-      </div>
-
-      {decidable.length > 0 && (
-        <section className="card fa-panel">
-          <div className="fa-panel-head"><h2>Waiting for you</h2></div>
-          <div className="tablewrap"><table>
-            <thead><tr><th>Employee</th><th>Leave</th><th>Dates</th><th className="r">Days</th><th>Reason</th><th>Step</th><th /></tr></thead>
-            <tbody>{decidable.map((r) => (
-              <tr key={r.id}><td>{r.employee_name}<div className="subline">{r.employee_code}</div></td><td>{r.type_name}</td>
-                <td className="nowrap">{leaveSpan(r)}</td><td className="r num">{fmtDays(r.days)}</td><td className="wrap">{r.reason ?? "—"}</td>
-                <td>{r.status === "PENDING" ? (r.manager_user_id ? "Manager" : "No line manager") : `Manager approved${r.manager_by ? ` (${r.manager_by})` : ""}`}</td>
-                <td className="r"><DecideLeave action={decideLeave} id={r.id} label={hr ? "Approve" : "Approve, send to HR"} /></td></tr>
-            ))}</tbody>
-          </table></div>
+      <div className="hr3-cal">
+        <section className="hr3-card">
+          <div className="tl" style={{ ["--days" as string]: days.length }}>
+            <div className="tl-head">
+              <span className="tl-name" />
+              {days.map((d) => (
+                <span key={d} style={{ gridColumn: col(d) }} title={holidayOn.get(d)}
+                  className={`tl-day${weekday(d) === 7 || holidayOn.has(d) ? " sun" : ""}${d === today ? " now" : ""}`}>
+                  <small>{"MTWTFSS"[weekday(d) - 1]}</small>{Number(d.slice(8))}
+                </span>
+              ))}
+            </div>
+            {rowsOrder.map((p) => (
+              <div key={p.id} className="tl-row">
+                <Link className="tl-name" href={`/hr/attendance/${p.id}?month=${month}`}><span className="hr3-av sm" aria-hidden="true">{initials(p.full_name)}</span>{p.full_name}</Link>
+                {days.map((d) => <span key={d} style={{ gridColumn: col(d) }} className={`tl-cell${weekday(d) === 7 || holidayOn.has(d) ? " sun" : ""}`} />)}
+                {live.filter((r) => r.employee_id === p.id).map((r) => {
+                  const s = r.start_date < from ? from : r.start_date, e = r.end_date > to ? to : r.end_date;
+                  const wait = r.status !== "APPROVED";
+                  const span = col(e) - col(s);
+                  return (
+                    <span key={r.id} title={`${r.type_name} · ${leaveSpan(r)} · ${leaveStatus(r)[0]}`} style={{ gridColumn: `${col(s)} / ${col(e) + 1}` }}
+                      className={`tl-bar t${typeIdx.get(r.type_code) ?? 0}${wait ? " wait" : ""}${r.part !== "FULL" ? ` half${r.part === "PM" ? " pm" : ""}` : ""}`}>
+                      {span >= 1 ? r.type_name.replace(/ leave$/i, "") : ""}
+                    </span>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+          <div className="tl-legend">
+            {types.map((t) => <span key={t.id}><i className={`t${typeIdx.get(t.code)}`} />{t.name.replace(/ leave$/i, "")}</span>)}
+            <span><i className="wait" />Waiting</span><span><i className="sun" />Sunday or holiday</span>
+          </div>
         </section>
-      )}
 
-      {offToday.length > 0 && (
-        <section className="card fa-panel">
-          <div className="fa-panel-head"><h2>On leave today</h2></div>
-          <div className="lv-today">{offToday.map((r) => (
-            <div key={r.id} className="lv-person"><strong>{r.employee_name}</strong><span className="fa-muted">{r.type_name} · {leaveSpan(r)}</span></div>
-          ))}</div>
-        </section>
-      )}
+        <aside className="hr3-card">
+          <div className="hr3-cardhead"><h2>Waiting for you</h2>{decidable.length > 0 && <Badge label={String(decidable.length)} tone="waiting" />}</div>
+          {decidable.length === 0 && <div className="hr3-appr"><span className="hr3-muted">Nothing to decide.</span></div>}
+          {decidable.map((r) => (
+            <div key={r.id} className="hr3-appr">
+              <Who name={r.employee_name} sub={r.status === "PENDING" ? (r.manager_user_id ? "Manager step" : "No line manager") : `Approved by ${r.manager_by ?? "manager"}`} />
+              <div><b>{r.type_name.replace(/ leave$/i, "")} · {leaveSpan(r)}</b><div className="hr3-muted">{fmtDays(r.days)}{r.reason ? ` · ${r.reason}` : ""}</div></div>
+              <DecideLeave action={decideLeave} id={r.id} label={hr ? "Approve" : "Approve, send to HR"} />
+            </div>
+          ))}
+          <div className="hr3-cardhead" style={{ borderTop: "1px solid var(--line)" }}><h3>Off today</h3></div>
+          {offToday.length === 0 && <div className="hr3-appr" style={{ borderTop: 0, paddingTop: 0 }}><span className="hr3-muted">Everyone is in.</span></div>}
+          {offToday.map((r) => (
+            <div key={r.id} className="hr3-appr" style={{ borderTop: 0, paddingTop: 0 }}><Who small name={r.employee_name} sub={`${r.type_name}${r.part !== "FULL" ? ` · ${r.part === "AM" ? "morning" : "afternoon"}` : ""}`} /></div>
+          ))}
+        </aside>
+      </div>
 
       {hr && (
-        <section className="card fa-panel">
-          <div className="fa-panel-head"><h2>Record leave for someone</h2></div>
-          <p className="fa-muted">For staff without a login, or leave agreed in person. It is approved as recorded and still counts against their days.</p>
-          <LeaveForm action={requestLeave} today={today} workDays={null} holidays={[...hols]}
+        <section className="hr3-card hr3-pad" id="record">
+          <h2 style={{ margin: 0, fontSize: 16 }}>Record leave for someone</h2>
+          <p className="hr3-muted" style={{ margin: "4px 0 0" }}>For staff without a login, or leave agreed in person. Approved as recorded; it still counts against their days.</p>
+          <LeaveAsk action={requestLeave} today={today} workDays={null} holidays={[...holSet]}
             employees={people.map((p) => ({ id: p.id, label: `${p.code} · ${p.full_name}` }))}
             types={types.map((t) => ({ id: t.id, name: t.name, counts: t.counts, half_days: t.half_days, left: null }))} />
         </section>
       )}
 
-      <section className="card">
-        {all.length === 0 ? <div className="fa-empty"><strong>No leave yet</strong><span>Staff ask from My leave; HR can record it here.</span></div> : (
+      <section className="hr3-card">
+        <div className="hr3-cardhead"><h2>All requests</h2></div>
+        {all.length === 0 ? <div className="hr3-row"><span className="hr3-muted">No leave yet. Staff ask from My leave; HR can record it above.</span></div> : (
           <DataTable rows={data} storageKey="hr-leave" csvFilename="leave.csv" searchPlaceholder="Search name, type, reason…"
             defaultSort={{ key: "start", dir: "desc" }}
             filters={[
-              { key: "status", allLabel: "All statuses", label: "Status", options: Object.entries(LEAVE_STATUS).map(([v, [l]]) => ({ value: v, label: l })) },
+              { key: "status", allLabel: "All statuses", label: "Status", options: [["PENDING", "Waiting for manager"], ["MANAGER_APPROVED", "Waiting for HR"], ["APPROVED", "Approved"], ["REJECTED", "Rejected"], ["CANCELLED", "Cancelled"]].map(([value, label]) => ({ value, label })) },
               { key: "type", allLabel: "All types", label: "Type", options: types.map((t) => ({ value: t.code, label: t.name })) },
             ]}
             columns={[

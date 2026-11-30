@@ -146,3 +146,112 @@ export function EntitlementCell({ action, employeeId, typeId, year, own, days, f
     </form>
   );
 }
+
+// ------------------------------------------------- the preview's ask form --
+
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const iso = (y: number, m: number, d: number) => `${y}-${String(m + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+
+/**
+ * A month grid that picks a first and last day, in the shape of the Astryx
+ * Calendar (range mode): Monday first, days before min disabled, days off
+ * greyed, holidays dotted.
+ */
+export function RangeCalendar({ from, to, onChange, min, workDays, holidays, today }: {
+  from: string; to: string; onChange: (from: string, to: string) => void; min?: string;
+  workDays: number[] | null; holidays: Set<string>; today: string;
+}) {
+  const [view, setView] = useState(() => ({ y: Number(from.slice(0, 4)), m: Number(from.slice(5, 7)) - 1 }));
+  const [picking, setPicking] = useState(false);
+  const first = new Date(Date.UTC(view.y, view.m, 1));
+  const lead = (first.getUTCDay() + 6) % 7;
+  const count = new Date(Date.UTC(view.y, view.m + 1, 0)).getUTCDate();
+  const work = workDays ?? [1, 2, 3, 4, 5, 6];
+  const move = (n: number) => setView((v) => { const d = new Date(Date.UTC(v.y, v.m + n, 1)); return { y: d.getUTCFullYear(), m: d.getUTCMonth() }; });
+  const pick = (d: string) => {
+    if (!picking || d < from) { onChange(d, d); setPicking(true); }
+    else { onChange(from, d); setPicking(false); }
+  };
+  return (
+    <div className="rc">
+      <div className="rc-head">
+        <button type="button" className="hr3-btn ghost sm" onClick={() => move(-1)} aria-label="Previous month">‹</button>
+        <b>{MONTHS[view.m]} {view.y}</b>
+        <button type="button" className="hr3-btn ghost sm" onClick={() => move(1)} aria-label="Next month">›</button>
+      </div>
+      <div className="rc-grid">
+        {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((w) => <span key={w} className="rc-wd">{w}</span>)}
+        {Array.from({ length: lead }, (_, i) => <span key={`x${i}`} className="rc-d out" />)}
+        {Array.from({ length: count }, (_, i) => {
+          const d = iso(view.y, view.m, i + 1);
+          const wd = ((lead + i) % 7) + 1;
+          const inRange = d >= from && d <= to;
+          const cls = ["rc-d", !work.includes(wd) ? "off" : "", holidays.has(d) ? "hol" : "", d === today ? "today" : "",
+            inRange && d === from ? "first" : "", inRange && d === to ? "last" : "", inRange && d !== from && d !== to ? "mid" : ""].filter(Boolean).join(" ");
+          return <button key={d} type="button" className={cls} disabled={!!min && d < min} onClick={() => pick(d)} aria-pressed={inRange}><span>{i + 1}</span></button>;
+        })}
+      </div>
+    </div>
+  );
+}
+
+const shortDate = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+
+/** Ask for leave (or, with employees, record it as HR): calendar on the left, choices and the count on the right. */
+export function LeaveAsk({ action, types, workDays, holidays, today, employees, min }: {
+  action: Action; types: TypeOpt[]; workDays: number[] | null; holidays: string[]; today: string;
+  employees?: { id: string; label: string }[]; min?: string;
+}) {
+  const { submit, pending, alert } = useAct(action, employees ? "Leave recorded" : "Leave requested", true);
+  const [typeId, setTypeId] = useState(types[0]?.id ?? "");
+  const [from, setFrom] = useState(today), [to, setTo] = useState(today);
+  const [part, setPart] = useState<"FULL" | "AM" | "PM">("FULL");
+  const hol = useMemo(() => new Set(holidays), [holidays]);
+  const t = types.find((x) => x.id === typeId);
+  const single = from === to;
+  const usePart = single && t?.half_days ? part : "FULL";
+  const days = t ? leaveDays({ from, to, part: usePart, counts: t.counts, workDays, holidays: hol }) : 0;
+  const over = t?.left != null && days > t.left;
+  const span = single ? shortDate(from) : `${shortDate(from)} – ${shortDate(to)}`;
+  return (
+    <form onSubmit={submit}>
+      <input type="hidden" name="leave_type_id" value={typeId} />
+      <input type="hidden" name="start_date" value={from} />
+      <input type="hidden" name="end_date" value={to} />
+      <input type="hidden" name="part" value={usePart} />
+      <div className="hr3-askbody">
+        <RangeCalendar from={from} to={to} onChange={(f, l) => { setFrom(f); setTo(l); }} min={min} workDays={workDays} holidays={hol} today={today} />
+        <div className="hr3-askside">
+          {employees && (<><span>Employee</span>
+            <select name="employee_id" required defaultValue="" className="hr3-input"><option value="">Choose…</option>{employees.map((e) => <option key={e.id} value={e.id}>{e.label}</option>)}</select></>)}
+          <span>Type</span>
+          <div className="hr3-seg" role="radiogroup" aria-label="Type of leave">
+            {types.map((x) => (
+              <button key={x.id} type="button" role="radio" aria-checked={x.id === typeId} className={x.id === typeId ? "on" : ""} onClick={() => setTypeId(x.id)}>
+                {x.name.replace(/ leave$/i, "")}
+              </button>
+            ))}
+          </div>
+          {single && t?.half_days && (<><span>Day</span>
+            <div className="hr3-seg fill" role="radiogroup" aria-label="Part of the day">
+              {([["FULL", "Whole day"], ["AM", "Morning"], ["PM", "Afternoon"]] as const).map(([v, l]) => (
+                <button key={v} type="button" role="radio" aria-checked={part === v} className={part === v ? "on" : ""} onClick={() => setPart(v)}>{l}</button>
+              ))}
+            </div></>)}
+          <span>Reason <small className="hr3-muted">(optional)</small></span>
+          <input name="reason" maxLength={300} className="hr3-input" />
+          {alert}
+          <div className="hr3-sum">
+            <div>
+              <b className={over ? "over" : ""}>{days > 0 ? `${fmt(days)}${t?.counts === "CALENDAR" ? " (calendar)" : ""}` : "No working days picked"}</b>
+              <div className="hr3-muted">{span}{t?.left != null && !employees ? ` · ${over ? `only ${fmt(t.left)} left` : `leaves ${fmt(t.left - days)} of ${t.name.toLowerCase()}`}` : ""}</div>
+            </div>
+            <button type="submit" className="hr3-btn primary lg" disabled={pending || days <= 0 || over}>
+              {pending ? "Sending…" : employees ? `Record ${days > 0 ? fmt(days) : "leave"}` : `Ask for ${days > 0 ? fmt(days) : "leave"}`}
+            </button>
+          </div>
+        </div>
+      </div>
+    </form>
+  );
+}

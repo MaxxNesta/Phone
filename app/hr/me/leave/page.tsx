@@ -2,14 +2,17 @@ import { requireUser, can } from "@/lib/auth";
 import { myEmployee, shopNow } from "@/lib/attendance";
 import { balances, leaveRequests, workDaysOf, holidaySet, leaveStatus, fmtDays, leaveSpan } from "@/lib/leave";
 import { requestLeave, decideLeave, cancelLeave } from "@/lib/leave-actions";
-import { LeaveForm, DecideLeave, CancelLeave } from "@/components/leave-forms";
-import { Breadcrumbs } from "@/components/breadcrumbs";
+import { LeaveAsk, DecideLeave, CancelLeave } from "@/components/leave-forms";
+import { Badge, Bar, Who } from "@/components/hr3-view";
 
 export const metadata = { title: "My leave" };
 
+const TONE: Record<string, string> = { due: "waiting", partial: "waiting", posted: "approved", exception: "rejected", none: "" };
+
 /**
- * My leave (2026-11-30): balances for the year, asking for leave, my requests,
- * and — for a line manager — the team's requests waiting for them.
+ * My leave (2026-11-30): balances for the year, asking for leave on a range
+ * calendar, my requests, and (for a line manager) the team's requests that
+ * wait for them. Look: the Astryx preview (.hr3).
  */
 export default async function MyLeave() {
   const user = await requireUser();
@@ -17,11 +20,10 @@ export default async function MyLeave() {
   const me = await myEmployee(co, user.id);
   if (!me || me.status !== "ACTIVE") {
     return (
-      <div className="fa">
-        <Breadcrumbs trail={[{ label: "HR & Payroll", href: "/hr" }, { label: "My leave" }]} />
-        <section className="card"><div className="fa-empty"><strong>Your login is not linked to an employee</strong>
-          <span>Ask HR to choose your login under Linked login on your employee page.</span></div></section>
-      </div>
+      <div className="hr3"><div className="hr3-card hr3-pad">
+        <h2 style={{ margin: 0, fontSize: 18 }}>Your login is not linked to an employee</h2>
+        <p className="hr3-muted">Ask HR to choose your login under Linked login on your employee page.</p>
+      </div></div>
     );
   }
   const { today } = shopNow();
@@ -29,7 +31,6 @@ export default async function MyLeave() {
   const [{ byEmployee }, mine, team, workDays, hols] = await Promise.all([
     balances(co, [me.id], year),
     leaveRequests(co, null, { employeeId: me.id }),
-    // Requests from the people I manage that wait for me.
     leaveRequests(co, null, { managerOf: me.id, status: "PENDING" }),
     workDaysOf(co, me.id),
     holidaySet(co, `${year}-01-01`, `${year + 1}-12-31`),
@@ -38,58 +39,69 @@ export default async function MyLeave() {
   const isHr = can(user, "hr.leave.manage");
 
   return (
-    <div className="fa">
-      <Breadcrumbs trail={[{ label: "HR & Payroll", href: "/hr" }, { label: "My leave" }]} />
-      <div className="fa-head"><div><h1>My leave</h1><p className="page-sub">{me.full_name} · {year}{me.manager ? ` · approved by ${me.manager}, then HR` : " · approved by HR"}</p></div></div>
+    <div className="hr3">
+      <header className="hr3-head">
+        <div>
+          <div className="hr3-kicker">{year} · approved by {me.manager ? `${me.manager}, then HR` : "HR"}</div>
+          <h1>My leave</h1>
+        </div>
+      </header>
 
-      <div className="lv-balances">
+      <div className="hr3-balances">
         {bal.map((b) => (
-          <div key={b.type.id} className="lv-bal">
-            <span className="lv-bal-name">{b.type.name}</span>
-            <strong>{b.left == null ? "No limit" : fmtDays(b.left)}</strong>
-            <span className="fa-muted">{b.entitled == null ? `${fmtDays(b.taken)} taken` : `left of ${fmtDays(b.entitled)}`}{b.waiting ? ` · ${fmtDays(b.waiting)} waiting` : ""}{!b.type.paid ? " · unpaid" : ""}</span>
-          </div>
+          <section key={b.type.id} className="hr3-card hr3-balance">
+            <span className="hr3-muted">{b.type.name}</span>
+            <strong>{b.left == null ? "No limit" : <>{b.left}<small> of {b.entitled}</small></>}</strong>
+            {b.entitled != null && <Bar value={b.left ?? 0} max={b.entitled} />}
+            <span className="hr3-muted">
+              {[b.waiting ? `${fmtDays(b.waiting)} waiting` : "", b.entitled == null ? `${fmtDays(b.taken)} taken` : "",
+                b.type.counts === "CALENDAR" ? "calendar days" : "", !b.type.paid ? "unpaid" : ""].filter(Boolean).join(" · ") || " "}
+            </span>
+          </section>
         ))}
       </div>
 
       {team.length > 0 && (
-        <section className="card fa-panel">
-          <div className="fa-panel-head"><h2>Waiting for you</h2></div>
-          <div className="tablewrap"><table>
-            <thead><tr><th>Employee</th><th>Leave</th><th>Dates</th><th className="r">Days</th><th>Reason</th><th /></tr></thead>
-            <tbody>{team.map((r) => (
-              <tr key={r.id}><td>{r.employee_name}<div className="subline">{r.employee_code}</div></td><td>{r.type_name}</td>
-                <td className="nowrap">{leaveSpan(r)}</td><td className="r num">{fmtDays(r.days)}</td><td className="wrap">{r.reason ?? "—"}</td>
-                <td className="r"><DecideLeave action={decideLeave} id={r.id} label={isHr ? "Approve" : "Approve, send to HR"} /></td></tr>
-            ))}</tbody>
-          </table></div>
+        <section className="hr3-card">
+          <div className="hr3-cardhead"><h2>Waiting for you</h2><Badge label={String(team.length)} tone="waiting" /></div>
+          {team.map((r) => (
+            <div key={r.id} className="hr3-appr">
+              <Who name={r.employee_name} sub={r.employee_code} />
+              <div><b>{r.type_name} · {leaveSpan(r)}</b><div className="hr3-muted">{fmtDays(r.days)}{r.reason ? ` · ${r.reason}` : ""}</div></div>
+              <DecideLeave action={decideLeave} id={r.id} label={isHr ? "Approve" : "Approve, send to HR"} />
+            </div>
+          ))}
         </section>
       )}
 
-      <section className="card fa-panel">
-        <div className="fa-panel-head"><h2>Ask for leave</h2></div>
-        <LeaveForm action={requestLeave} today={today} minDate={today} workDays={workDays} holidays={[...hols]}
-          types={bal.map((b) => ({ id: b.type.id, name: b.type.name, counts: b.type.counts, half_days: b.type.half_days, left: b.left }))} />
-      </section>
+      <div className="hr3-ask">
+        <section className="hr3-card hr3-pad">
+          <h2 style={{ margin: 0, fontSize: 16 }}>Ask for leave</h2>
+          <LeaveAsk action={requestLeave} today={today} min={today} workDays={workDays} holidays={[...hols]}
+            types={bal.map((b) => ({ id: b.type.id, name: b.type.name, counts: b.type.counts, half_days: b.type.half_days, left: b.left }))} />
+        </section>
 
-      <section className="card">
-        <div className="card-head"><h2>My requests</h2></div>
-        {mine.length === 0 ? <div className="fa-empty"><span>No leave asked for yet.</span></div> : (
-          <div className="tablewrap"><table>
-            <thead><tr><th>Leave</th><th>Dates</th><th className="r">Days</th><th>Reason</th><th>Status</th><th /></tr></thead>
-            <tbody>{mine.map((r) => {
-              const [label, cls] = leaveStatus(r);
-              const cancellable = r.status === "PENDING" || r.status === "MANAGER_APPROVED" || (r.status === "APPROVED" && r.start_date > today);
-              return (
-                <tr key={r.id}><td>{r.type_name}</td><td className="nowrap">{leaveSpan(r)}</td><td className="r num">{fmtDays(r.days)}</td>
-                  <td className="wrap">{r.reason ?? "—"}{r.decision_note && <div className="subline">{r.decision_note}</div>}</td>
-                  <td><span className={`fa-pill ${cls}`}>{label}</span>{r.decided_by && r.status !== "PENDING" && <div className="subline">by {r.decided_by}</div>}</td>
-                  <td className="r">{cancellable && <CancelLeave action={cancelLeave} id={r.id} />}</td></tr>
-              );
-            })}</tbody>
-          </table></div>
-        )}
-      </section>
+        <section className="hr3-card">
+          <div className="hr3-cardhead"><h2>My requests</h2></div>
+          {mine.length === 0 && <div className="hr3-row"><span className="hr3-muted">No leave asked for yet.</span></div>}
+          {mine.map((r) => {
+            const [label, cls] = leaveStatus(r);
+            const cancellable = r.status === "PENDING" || r.status === "MANAGER_APPROVED" || (r.status === "APPROVED" && r.start_date > today);
+            return (
+              <div key={r.id} className="hr3-row">
+                <div>
+                  <b>{r.type_name} · {leaveSpan(r)}</b>
+                  <span className="hr3-muted">{fmtDays(r.days)}{r.reason ? ` · ${r.reason}` : ""}{r.decision_note ? ` · ${r.decision_note}` : ""}</span>
+                </div>
+                <div className="hr3-row-end">
+                  <Badge label={label} tone={TONE[cls] ?? ""} />
+                  {cancellable && <CancelLeave action={cancelLeave} id={r.id} />}
+                </div>
+              </div>
+            );
+          })}
+        </section>
+      </div>
     </div>
   );
 }

@@ -1,22 +1,25 @@
 import Link from "next/link";
-import { CalendarCheck, Clock, AlarmClock, Timer, Plane } from "lucide-react";
 import { requireUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { myEmployee, attendanceDays, corrections, lastPunch, shopNow } from "@/lib/attendance";
 import { hhmm, hours, MAX_SESSION_MIN } from "@/lib/attendance-calc";
+import { balances } from "@/lib/leave";
 import { punchNow, requestCorrection, cancelCorrection } from "@/lib/attendance-actions";
 import { PunchCard, CorrectionForm, CancelButton } from "@/components/attendance-forms";
-import { DayTable, MonthNav, StatusPill, CorrectionStatus, monthRange } from "@/components/attendance-view";
-import { Breadcrumbs } from "@/components/breadcrumbs";
-import { KpiCard } from "@/components/kpi-card";
+import { MonthNav, monthRange } from "@/components/attendance-view";
+import { DayBadge, DayRows, Badge, Bar } from "@/components/hr3-view";
 import { timeOfDay } from "@/lib/format";
 
 export const metadata = { title: "My attendance" };
 
+const greeting = (min: number) => (min < 12 * 60 ? "Good morning" : min < 17 * 60 ? "Good afternoon" : "Good evening");
+const longDate = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
+const CORR: Record<string, [string, string]> = { PENDING: ["Waiting", "waiting"], APPROVED: ["Approved", "approved"], REJECTED: ["Rejected", "rejected"], CANCELLED: ["Cancelled", ""] };
+
 /**
- * My attendance (2026-11-30): clock in and out, this month's days, and
+ * My attendance (2026-11-30): clock in and out, the month, leave left, and
  * corrections. Open to any login linked to an employee; it is what the staff
- * phone app will show.
+ * phone app will show. Look: the Astryx preview (.hr3).
  */
 export default async function MyAttendance({ searchParams }: { searchParams: Promise<{ month?: string }> }) {
   const user = await requireUser();
@@ -24,81 +27,98 @@ export default async function MyAttendance({ searchParams }: { searchParams: Pro
   const me = await myEmployee(co, user.id);
   if (!me || me.status !== "ACTIVE" || me.clock_in === "NONE") {
     return (
-      <div className="fa">
-        <Breadcrumbs trail={[{ label: "HR & Payroll", href: "/hr" }, { label: "My attendance" }]} />
-        <section className="card"><div className="fa-empty">
-          <strong>{!me ? "Your login is not linked to an employee" : "You are not on attendance"}</strong>
-          <span>{!me ? "Ask HR to choose your login under Linked login on your employee page." : "Ask HR if you should be clocking in."}</span>
-        </div></section>
+      <div className="hr3">
+        <div className="hr3-card hr3-pad">
+          <h2 style={{ margin: 0, fontSize: 18 }}>{!me ? "Your login is not linked to an employee" : "You are not on attendance"}</h2>
+          <p className="hr3-muted">{!me ? "Ask HR to choose your login under Linked login on your employee page." : "Ask HR if you should be clocking in."}</p>
+        </div>
       </div>
     );
   }
 
   const sp = await searchParams;
-  const { today } = shopNow();
+  const { today, nowMin } = shopNow();
   const month = /^\d{4}-\d{2}$/.test(sp.month ?? "") ? sp.month! : today.slice(0, 7);
   const { from, to } = monthRange(month);
-  const [{ rows }, last, mine, [site]] = await Promise.all([
+  const [{ rows }, last, mine, [site], bal] = await Promise.all([
     attendanceDays(co, [me], from, to),
     lastPunch(me.id),
     corrections(co, null, { employeeId: me.id }),
     sql`select geo_lat::float8 as lat, geo_lng::float8 as lng, geo_radius_m as radius from location where id = ${me.branch_id}`,
+    balances(co, [me.id], Number(today.slice(0, 4))),
   ]);
   const { days, summary: s, shift } = rows[0];
   const isIn = !!last && last.kind === "IN" && last.hours_ago * 60 <= MAX_SESSION_MIN;
   const todayRow = days.find((d) => d.day === today);
+  const left = (bal.byEmployee.get(me.id) ?? []).filter((b) => b.entitled != null && b.type.counts === "WORKDAYS").slice(0, 3);
 
   return (
-    <div className="fa">
-      <Breadcrumbs trail={[{ label: "HR & Payroll", href: "/hr" }, { label: "My attendance" }]} />
-      <div className="fa-head">
+    <div className="hr3">
+      <header className="hr3-head">
         <div>
-          <h1>My attendance</h1>
-          <p className="page-sub">{me.full_name} · {me.branch}{shift ? ` · ${shift.name} ${hhmm(shift.start)}–${hhmm(shift.end)}` : " · no shift set"}</p>
+          <div className="hr3-kicker">{longDate(today)} · {me.branch}</div>
+          <h1>{greeting(nowMin)}, {me.full_name}</h1>
         </div>
-        <div className="fa-head-actions"><Link className="ie-btn" href="/hr/me/leave"><Plane size={15} aria-hidden="true" /> My leave</Link></div>
-      </div>
+        <div className="hr3-actions">
+          <Link className="hr3-btn" href="/hr/me/leave">Ask for leave</Link>
+          <a className="hr3-btn ghost" href="#fix">Fix a day</a>
+        </div>
+      </header>
 
-      <div className="att-top">
-        <section className="card att-today-card">
-          <div className="att-today-head">
-            <span>Today</span>
-            {todayRow && <StatusPill status={todayRow.status} late={todayRow.late} />}
-            {todayRow?.holiday && <span className="fa-pill planned">{todayRow.holiday}</span>}
+      <div className="hr3-me">
+        <section className="hr3-card hr3-pad">
+          <div className="hr3-today-top">
+            <span className="hr3-muted">Today{shift ? ` · ${shift.name} ${hhmm(shift.start)}–${hhmm(shift.end)}` : " · no shift set"}</span>
+            {todayRow && <DayBadge day={todayRow} />}
           </div>
+          <div className="hr3-clock">{hhmm(nowMin)}</div>
+          <span className="hr3-muted">{isIn && last ? `Clocked in since ${timeOfDay(last.at)}` : "Not clocked in"}{todayRow?.holiday ? ` · ${todayRow.holiday}` : ""}</span>
           <PunchCard action={punchNow} isIn={isIn} since={isIn && last ? timeOfDay(last.at) : null} mode={me.clock_in === "ANYWHERE" ? "ANYWHERE" : "SITE"}
             site={site?.lat != null && site?.radius != null ? { lat: site.lat, lng: site.lng, radius: site.radius } : null} />
         </section>
-        <div className="kpis kpis-tiled kpis-compact att-kpis">
-          <KpiCard icon={<CalendarCheck size={16} aria-hidden="true" />} label="Present" value={`${s.present}/${s.workDays}`} hint="Working days you clocked in, out of working days so far this month." />
-          <KpiCard icon={<Clock size={16} aria-hidden="true" />} label="Average in" value={hhmm(s.avgIn)} hint="Your average first clock-in this month." />
-          <KpiCard icon={<AlarmClock size={16} aria-hidden="true" />} label="Average out" value={hhmm(s.avgOut)} hint="Your average last clock-out this month." />
-          <KpiCard icon={<Timer size={16} aria-hidden="true" />} label="Hours worked" value={hours(s.worked)} hint="Time between clock-in and clock-out this month, less the shift break." />
-        </div>
+
+        <section className="hr3-card">
+          <div className="hr3-stats">
+            <div className="hr3-stat"><span>Present</span><b>{s.present}<small>/ {s.workDays} days</small></b></div>
+            <div className="hr3-stat"><span>Average in</span><b>{hhmm(s.avgIn)}</b></div>
+            <div className="hr3-stat"><span>Average out</span><b>{hhmm(s.avgOut)}</b></div>
+            <div className="hr3-stat"><span>Worked</span><b>{hours(s.worked)}</b></div>
+          </div>
+          <div className="hr3-left">
+            <span style={{ fontSize: 13, fontWeight: 600 }}>Leave left this year</span>
+            {left.length === 0 && <span className="hr3-muted">No leave types with yearly days yet.</span>}
+            {left.map((b) => (
+              <div key={b.type.id} className="hr3-left-row">
+                <span>{b.type.name.replace(/ leave$/i, "")}</span>
+                <Bar value={b.left ?? 0} max={b.entitled ?? 0} />
+                <b>{b.left}<small> / {b.entitled}</small></b>
+              </div>
+            ))}
+            {(s.late > 0 || s.absent > 0) && <span className="hr3-muted">This month: {s.late} late · {s.absent} absent</span>}
+          </div>
+        </section>
       </div>
 
-      <section className="card">
-        <div className="card-head"><h2>Days</h2><MonthNav month={month} base="/hr/me" /></div>
-        <DayTable days={days} today={today} />
+      <section className="hr3-card">
+        <div className="hr3-cardhead"><h2>Days</h2><MonthNav month={month} base="/hr/me" /></div>
+        <DayRows days={days} today={today} />
       </section>
 
-      <section className="card fa-panel">
-        <div className="fa-panel-head"><h2>Ask for a correction</h2></div>
-        <p className="fa-muted">Forgot to clock in or out, or clocked the wrong time? Your manager approves the change.</p>
+      <section className="hr3-card hr3-pad" id="fix">
+        <h2 style={{ margin: "0 0 4px", fontSize: 16 }}>Fix a day</h2>
+        <p className="hr3-muted" style={{ marginTop: 0 }}>Forgot to clock in or out, or clocked the wrong time? Your manager approves the change.</p>
         <CorrectionForm action={requestCorrection} today={today} applies={false} />
         {mine.length > 0 && (
-          <div className="tablewrap" style={{ marginTop: "var(--s3)" }}>
-            <table>
-              <thead><tr><th>Day</th><th className="r">In</th><th className="r">Out</th><th>Reason</th><th>Status</th><th /></tr></thead>
-              <tbody>{mine.map((c) => (
-                <tr key={c.id}>
-                  <td className="nowrap">{c.day}</td><td className="r num">{c.in_at ?? "—"}</td><td className="r num">{c.out_at ?? "—"}</td>
-                  <td className="wrap">{c.reason}{c.decision_note && <div className="subline">{c.decision_note}</div>}</td>
-                  <td><CorrectionStatus status={c.status} by={c.decided_by} /></td>
-                  <td className="r">{c.status === "PENDING" && <CancelButton action={cancelCorrection} id={c.id} />}</td>
-                </tr>
-              ))}</tbody>
-            </table>
+          <div style={{ marginTop: 14 }}>
+            {mine.map((c) => (
+              <div key={c.id} className="hr3-row" style={{ paddingInline: 0 }}>
+                <div><b>{c.day}</b><span className="hr3-muted">{c.in_at ?? "—"} – {c.out_at ?? "—"} · {c.reason}{c.decision_note ? ` · ${c.decision_note}` : ""}</span></div>
+                <div className="hr3-row-end">
+                  <Badge label={CORR[c.status][0]} tone={CORR[c.status][1]} />
+                  {c.status === "PENDING" && <CancelButton action={cancelCorrection} id={c.id} />}
+                </div>
+              </div>
+            ))}
           </div>
         )}
       </section>
