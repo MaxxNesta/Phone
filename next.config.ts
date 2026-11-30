@@ -39,10 +39,25 @@ const nextConfig: NextConfig = {
         { key: "X-Frame-Options", value: "DENY" },
         { key: "X-Content-Type-Options", value: "nosniff" },
         { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
-        { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+        // Location for this site only: clocking in (/hr/me, /staff) and pinning a branch.
+        { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(self)" },
         { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
       ],
+    }, {
+      // The staff web app (built from D:/phone/staff-app, npm run export:erp): plain
+      // static files, so it gets its own policy instead of middleware's nonce one.
+      source: "/staff/:path*",
+      headers: [{ key: "Content-Security-Policy", value: "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" }],
     }];
+  },
+  async rewrites() {
+    // Anything under /staff that is not one of its files gets the app's own
+    // static page, never an ERP page (which would draw the signed-in shell).
+    return {
+      beforeFiles: [],
+      afterFiles: [{ source: "/staff", destination: "/staff/index.html" }],
+      fallback: [{ source: "/staff/:path+", destination: "/staff/index.html" }],
+    };
   },
 };
 

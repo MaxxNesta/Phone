@@ -136,5 +136,7 @@ export const config = {
   // Everything but Next's own built assets, which live only under /_next.
   // A path is not skipped for ending in .css or .png: that is what cache
   // deception relies on (/account/check.css), and it skipped the sign-in check.
-  matcher: ["/((?!_next/static/|_next/image|favicon.ico).*)"],
+  // /staff is the staff web app: public static files with their own policy
+  // (next.config.ts); it signs in to /api/staff with the phone's key, as the app does.
+  matcher: ["/((?!_next/static/|_next/image|favicon.ico|staff$|staff/).*)"],
 };

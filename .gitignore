@@ -10,6 +10,7 @@ scratchpad/
 
 # Dependencies
 node_modules/
+!public/staff/assets/node_modules/
 __pycache__/
 *.py[cod]
 .venv/
