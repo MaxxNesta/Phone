@@ -3,7 +3,8 @@ import { myEmployee, shopNow } from "@/lib/attendance";
 import { balances, leaveRequests, workDaysOf, holidaySet, leaveStatus, fmtDays, leaveSpan } from "@/lib/leave";
 import { requestLeave, decideLeave, cancelLeave } from "@/lib/leave-actions";
 import { LeaveAsk, DecideLeave, CancelLeave } from "@/components/leave-forms";
-import { Badge, Bar, Who } from "@/components/hr3-view";
+import { Badge, Who } from "@/components/hr3-view";
+import { jakarta, TINTS, LeaveCard } from "@/components/me3-view";
 
 export const metadata = { title: "My leave" };
 
@@ -12,7 +13,7 @@ const TONE: Record<string, string> = { due: "waiting", partial: "waiting", poste
 /**
  * My leave (2026-11-30): balances for the year, asking for leave on a range
  * calendar, my requests, and (for a line manager) the team's requests that
- * wait for them. Look: the Astryx preview (.hr3).
+ * wait for them. Look: the staff app's (.me3, 2026-12-01) on top of .hr3.
  */
 export default async function MyLeave() {
   const user = await requireUser();
@@ -20,7 +21,7 @@ export default async function MyLeave() {
   const me = await myEmployee(co, user.id);
   if (!me || me.status !== "ACTIVE") {
     return (
-      <div className="hr3"><div className="hr3-card hr3-pad">
+      <div className={`hr3 me3 ${jakarta.variable}`}><div className="me3-card">
         <h2 style={{ margin: 0, fontSize: 18 }}>Your login is not linked to an employee</h2>
         <p className="hr3-muted">Ask HR to choose your login under Linked login on your employee page.</p>
       </div></div>
@@ -39,31 +40,19 @@ export default async function MyLeave() {
   const isHr = can(user, "hr.leave.manage");
 
   return (
-    <div className="hr3">
-      <header className="hr3-head">
-        <div>
-          <div className="hr3-kicker">{year} · approved by {me.manager ? `${me.manager}, then HR` : "HR"}</div>
-          <h1>My leave</h1>
-        </div>
+    <div className={`hr3 me3 ${jakarta.variable}`}>
+      <header className="me3-head">
+        <div><h1>Leave Management</h1><span className="me3-sub">Manage your time off · {year} · approved by {me.manager ? `${me.manager}, then HR` : "HR"}</span></div>
+        <div className="me3-actions"><a className="me3-btn ink" href="#ask">Apply for Leave</a><a className="me3-btn" href="/hr/me">My attendance</a></div>
       </header>
 
-      <div className="hr3-balances">
-        {bal.map((b) => (
-          <section key={b.type.id} className="hr3-card hr3-balance">
-            <span className="hr3-muted">{b.type.name}</span>
-            <strong>{b.left == null ? "No limit" : <>{b.left}<small> of {b.entitled}</small></>}</strong>
-            {b.entitled != null && <Bar value={b.left ?? 0} max={b.entitled} />}
-            <span className="hr3-muted">
-              {[b.waiting ? `${fmtDays(b.waiting)} waiting` : "", b.entitled == null ? `${fmtDays(b.taken)} taken` : "",
-                b.type.counts === "CALENDAR" ? "calendar days" : "", !b.type.paid ? "unpaid" : ""].filter(Boolean).join(" · ") || " "}
-            </span>
-          </section>
-        ))}
+      <div className="me3-tiles">
+        {bal.map((b, i) => <LeaveCard key={b.type.id} name={b.type.name} left={b.left} entitled={b.entitled} taken={b.taken} waiting={b.waiting} tint={TINTS[i % TINTS.length]} />)}
       </div>
 
       {team.length > 0 && (
-        <section className="hr3-card">
-          <div className="hr3-cardhead"><h2>Waiting for you</h2><Badge label={String(team.length)} tone="waiting" /></div>
+        <section className="me3-card me3-flush">
+          <div className="me3-cardhead"><h2>Waiting for you</h2><Badge label={String(team.length)} tone="waiting" /></div>
           {team.map((r) => (
             <div key={r.id} className="hr3-appr">
               <Who name={r.employee_name} sub={r.employee_code} />
@@ -75,14 +64,14 @@ export default async function MyLeave() {
       )}
 
       <div className="hr3-ask">
-        <section className="hr3-card hr3-pad">
-          <h2 style={{ margin: 0, fontSize: 16 }}>Ask for leave</h2>
+        <section className="me3-card" id="ask">
+          <h2>Ask for leave</h2>
           <LeaveAsk action={requestLeave} today={today} min={today} workDays={workDays} holidays={[...hols]}
             types={bal.map((b) => ({ id: b.type.id, name: b.type.name, counts: b.type.counts, half_days: b.type.half_days, left: b.left }))} />
         </section>
 
-        <section className="hr3-card">
-          <div className="hr3-cardhead"><h2>My requests</h2></div>
+        <section className="me3-card me3-flush">
+          <div className="me3-cardhead"><h2>Leave History</h2></div>
           {mine.length === 0 && <div className="hr3-row"><span className="hr3-muted">No leave asked for yet.</span></div>}
           {mine.map((r) => {
             const [label, cls] = leaveStatus(r);
