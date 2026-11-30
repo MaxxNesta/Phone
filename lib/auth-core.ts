@@ -48,7 +48,8 @@ export type Permission =
   | "hr.payroll.pay"       // record salary payments
   | "hr.payroll.accounting" // a run's totals and journal, without per-person figures
   | "hr.attendance.view"   // the team's attendance boards and sheets
-  | "hr.attendance.manage"; // shifts, holidays, branch pins; fix days and approve corrections
+  | "hr.attendance.manage" // shifts, holidays, branch pins; fix days and approve corrections
+  | "hr.leave.manage";     // leave types and days, HR's approval, leave recorded for someone
 
 const ALL: Permission[] = [
   "pos.sell", "sales.view", "sales.post", "sales.return", "documents.void",
@@ -58,7 +59,7 @@ const ALL: Permission[] = [
   "receipts.manage",
   "hr.employees.view", "hr.employees.edit", "hr.salary.view", "hr.salary.edit", "hr.advances",
   "hr.payroll.prepare", "hr.payroll.post", "hr.payroll.pay", "hr.payroll.accounting",
-  "hr.attendance.view", "hr.attendance.manage",
+  "hr.attendance.view", "hr.attendance.manage", "hr.leave.manage",
 ];
 
 /** Pay is the owner's to see: a manager keeps the staff list and advances, not salaries or payroll. */
@@ -264,6 +265,8 @@ export const PATH_PERMISSIONS: Array<[string, Permission]> = [
   // Attendance: the team's boards. Clocking in yourself is /hr/me, open to any
   // login linked to an employee.
   ["/hr/attendance", "hr.attendance.view"],
+  // The team's leave; asking for your own is /hr/me/leave.
+  ["/hr/leave", "hr.attendance.view"],
 ];
 
 /**

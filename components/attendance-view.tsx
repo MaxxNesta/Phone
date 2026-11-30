@@ -37,7 +37,7 @@ export function DayTable({ days, today, action }: { days: Day[]; today: string; 
               <td className="r num">{hours(d.worked)}</td>
               <td className="r num">{d.late ? hours(d.late) : "—"}</td>
               <td className="r num">{d.over ? hours(d.over) : "—"}</td>
-              <td><Flags day={d} />{d.holiday && d.in == null && <span className="fa-muted">{d.holiday}</span>}</td>
+              <td><Flags day={d} />{d.holiday && d.in == null && <span className="fa-muted">{d.holiday}</span>}{d.leave && <span className="fa-muted">{d.leave}</span>}</td>
               {action && <td className="r">{action(d)}</td>}
             </tr>
           ))}

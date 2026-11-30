@@ -162,9 +162,9 @@ export function computeDays(opts: {
       const openNow = !last.outP;
       status = openNow ? (opts.nowMs - last.inP.ms <= MAX_SESSION_MIN * 60_000 ? "WORKING" : "INCOMPLETE")
         : late > 0 ? "LATE" : "PRESENT";
-    } else if (leave) status = "LEAVE";
-    else if (holiday) status = "HOLIDAY";
+    } else if (holiday) status = "HOLIDAY";
     else if (!scheduled) status = "OFF";
+    else if (leave) status = "LEAVE";
     else if (day > today) status = "UPCOMING";
     else if (day < today) status = "ABSENT";
     else if (nowMin <= shift!.start + shift!.grace) status = "DUE";
@@ -202,4 +202,21 @@ export function distanceM(lat1: number, lng1: number, lat2: number, lng2: number
   const dLat = (lat2 - lat1) * rad, dLng = (lng2 - lng1) * rad;
   const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dLng / 2) ** 2;
   return Math.round(2 * r * Math.asin(Math.sqrt(a)));
+}
+
+/**
+ * How many days a leave request takes. WORKDAYS: the person's working days
+ * (their shift's weekdays; Monday to Saturday with no shift), less holidays.
+ * CALENDAR: every day. A half day is 0.5.
+ */
+export function leaveDays(opts: {
+  from: string; to: string; part: "FULL" | "AM" | "PM"; counts: "WORKDAYS" | "CALENDAR";
+  workDays: number[] | null; holidays: Set<string>;
+}): number {
+  if (opts.to < opts.from) return 0;
+  const days = daysBetween(opts.from, opts.to);
+  const work = opts.workDays ?? [1, 2, 3, 4, 5, 6];
+  const n = opts.counts === "CALENDAR" ? days.length
+    : days.filter((d) => work.includes(weekday(d)) && !opts.holidays.has(d)).length;
+  return opts.part === "FULL" ? n : n * 0.5;
 }

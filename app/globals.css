@@ -12746,3 +12746,35 @@ a.icmp-cell:hover { color: var(--link); border-bottom-color: var(--link); }
   .att-site { grid-template-columns: minmax(0, 1fr); }
   .att-days .att-default { margin-left: 0; }
 }
+
+/* --------------------------------------------------------------- leave -- */
+.lv-balances { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: var(--s2); margin-bottom: var(--s3); }
+.lv-bal { background: var(--card, #fff); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 2px; }
+.lv-bal-name { font-size: 13px; color: var(--ink-soft); }
+.lv-bal strong { font-size: 22px; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.lv-bal .fa-muted { font-size: 12px; }
+.lv-form { display: flex; flex-direction: column; gap: var(--s2); }
+.lv-reason { grid-column: span 2; }
+.lv-over { color: #b91c1c; font-weight: 600; }
+.lv-note { width: 150px; }
+.lv-today { display: flex; flex-wrap: wrap; gap: 10px; }
+.lv-person { display: flex; flex-direction: column; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; }
+.lv-cal { border-collapse: separate; border-spacing: 0; font-size: 12px; }
+.lv-cal th, .lv-cal td { padding: 0; width: 28px; min-width: 28px; height: 30px; text-align: center; border-bottom: 1px solid var(--line); }
+.lv-cal th { font-weight: 600; font-size: 11px; line-height: 1.2; padding: 4px 0; }
+.lv-cal th span { display: block; color: var(--ink-soft); font-weight: 400; }
+.lv-cal .lv-cal-name { width: auto; min-width: 160px; text-align: left; padding: 0 10px; position: sticky; left: 0; background: var(--card, #fff); white-space: nowrap; }
+table.lv-cal tbody tr td.lv-sun, table.lv-cal thead tr th.lv-sun { background: var(--ground); }
+.lv-cal th.lv-now { color: var(--link); }
+table.lv-cal tbody tr td.lv-on { background: var(--link); color: #fff; font-weight: 600; }
+table.lv-cal tbody tr td.lv-wait { box-shadow: inset 0 0 0 2px var(--link); color: var(--link); font-weight: 600; background: transparent; }
+table.lv-cal tbody tr td.lv-half.lv-on { background: linear-gradient(135deg, var(--link) 50%, transparent 50%); color: var(--ink); }
+.lv-legend { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; color: var(--ink-soft); margin: var(--s2) 0 0; }
+.lv-key { display: inline-block; width: 14px; height: 14px; border-radius: 3px; margin-left: 8px; }
+.lv-key.lv-on { background: var(--link); }
+.lv-key.lv-wait { box-shadow: inset 0 0 0 2px var(--link); }
+.lv-key.lv-sun { background: var(--ground); border: 1px solid var(--line); }
+.lv-cell input { width: 70px; text-align: right; }
+.lv-cell input.lv-own { font-weight: 700; border-color: var(--link); }
+.lv-grid td { vertical-align: top; }
+@media (max-width: 700px) { .lv-reason { grid-column: auto; } }

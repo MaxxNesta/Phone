@@ -1,5 +1,6 @@
 import { sql } from "./db";
 import { DISPLAY_TZ, todayLocal } from "./format";
+import { leaveByDay } from "./leave";
 import { addDays, computeDays, summarise, toMin, type Day, type Punch, type Shift } from "./attendance-calc";
 
 /**
@@ -113,7 +114,8 @@ export function shopNow() {
 
 /** Each employee's days from..to, with the shift each works (their own, else the default). */
 export async function attendanceDays(co: string, people: StaffRow[], from: string, to: string) {
-  const [shiftList, hols, byEmp] = await Promise.all([shifts(co), holidays(co, from, to), punches(co, people.map((p) => p.id), from, to)]);
+  const ids = people.map((p) => p.id);
+  const [shiftList, hols, byEmp, leave] = await Promise.all([shifts(co), holidays(co, from, to), punches(co, ids, from, to), leaveByDay(co, ids, from, to)]);
   const fallback = shiftList.find((s) => s.is_default && s.is_active) ?? null;
   const shiftOf = (p: StaffRow) => shiftList.find((s) => s.id === p.shift_id) ?? fallback;
   const holidayMap = new Map(hols.map((h) => [h.day, h.name]));
@@ -123,7 +125,7 @@ export async function attendanceDays(co: string, people: StaffRow[], from: strin
     rows: people.map((p) => {
       const shift = shiftOf(p);
       const start = p.since > from ? p.since : from;
-      const days: Day[] = start > to ? [] : computeDays({ from: start, to, ...now, shift, punches: byEmp.get(p.id) ?? [], holidays: holidayMap });
+      const days: Day[] = start > to ? [] : computeDays({ from: start, to, ...now, shift, punches: byEmp.get(p.id) ?? [], holidays: holidayMap, leave: leave.get(p.id) });
       return { person: p, shift, days, summary: summarise(days, now.today) };
     }),
   };

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Users, AlarmClockOff, UserX, MapPinOff, ClipboardCheck, Settings2 } from "lucide-react";
+import { Users, AlarmClockOff, UserX, MapPinOff, ClipboardCheck, Settings2, Plane } from "lucide-react";
 import { requirePermission, can } from "@/lib/auth";
 import { seenLocations } from "@/lib/branch-scope";
 import { staff, attendanceDays, pendingCorrections, shopNow } from "@/lib/attendance";
@@ -28,6 +28,7 @@ export default async function Attendance({ searchParams }: { searchParams: Promi
   const late = list.filter((r) => r.d.status === "LATE" || (r.d.status === "WORKING" && r.d.late > 0)).length;
   const missing = list.filter((r) => r.d.status === "ABSENT" || r.d.status === "NOT_IN").length;
   const flagged = list.filter((r) => r.d.flags.some((f) => f !== "MANUAL")).length;
+  const onLeave = list.filter((r) => r.d.status === "LEAVE" || (r.d.leave && r.d.scheduled)).length;
   const manage = can(user, "hr.attendance.manage");
   const departments = [...new Set(people.map((p) => p.department).filter(Boolean))].sort() as string[];
   const statuses = [...new Set(list.map((r) => r.d.status))].filter((s) => s !== "UPCOMING");
@@ -50,7 +51,7 @@ export default async function Attendance({ searchParams }: { searchParams: Promi
         <td className="r num">{hhmm(d.in)}</td>
         <td className="r num">{d.out != null ? hhmm(d.out) : "—"}</td>
         <td className="r num">{hours(d.worked)}</td>
-        <td><Flags day={d} /></td>
+        <td><Flags day={d} />{d.leave && <span className="fa-muted">{d.leave}</span>}</td>
       </tr>
     ),
   }));
@@ -82,6 +83,7 @@ export default async function Attendance({ searchParams }: { searchParams: Promi
         <KpiCard icon={<Users size={16} aria-hidden="true" />} label="Present" value={`${inCount}/${scheduled.length}`} hint="Clocked in, out of everyone due to work this day." />
         <KpiCard icon={<AlarmClockOff size={16} aria-hidden="true" />} label="Late" value={late} tone={late ? "warn" : undefined} hint="Clocked in after the shift start plus its grace minutes." />
         <KpiCard icon={<UserX size={16} aria-hidden="true" />} label={day === today ? "Not in / absent" : "Absent"} value={missing} tone={missing ? "bad" : undefined} hint="Due to work and no clock-in: not in yet while the shift is on, absent once it is over." />
+        <KpiCard icon={<Plane size={16} aria-hidden="true" />} label="On leave" value={onLeave} hint="Approved leave on this day, full or half." />
         <KpiCard icon={<MapPinOff size={16} aria-hidden="true" />} label="Flagged" value={flagged} tone={flagged ? "warn" : undefined} hint="Clocked in outside the branch radius, with no location, or with a fake location." />
       </div>
 

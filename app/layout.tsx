@@ -106,9 +106,11 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   else dbError = companyResult.reason instanceof Error ? companyResult.reason.message : String(companyResult.reason);
   const user = bare || dbError || userResult.status === "rejected" ? null : userResult.value;
   const may = (p: Permission) => can(user, p);
-  // My attendance shows for a login linked to an employee who clocks in (one indexed lookup).
-  const clocksIn = Boolean(user && hasModule(company, "hr") &&
-    (await sql`select 1 from employee where user_id = ${user.id} and status = 'ACTIVE' and clock_in <> 'NONE'`.catch(() => [])).length);
+  // My leave shows for a login linked to an active employee; My attendance if they also clock in (one indexed lookup).
+  const [linked] = user && hasModule(company, "hr")
+    ? await sql`select clock_in from employee where user_id = ${user.id} and status = 'ACTIVE'`.catch(() => [])
+    : [];
+  const clocksIn = Boolean(linked && linked.clock_in !== "NONE");
   const previewing = Boolean(user && previewAllowed() && (await cookies()).get(PREVIEW_ROLE_COOKIE)?.value);
   const previewBranchName = previewing && user?.branchId
     ? ((await sql`select name from location where id = ${user.branchId}`)[0]?.name as string | undefined) : undefined;
@@ -302,10 +304,12 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               </NavGroup>
             )}
 
-            {(clocksIn || may("hr.employees.view") || may("hr.advances") || may("hr.salary.view") || may("hr.payroll.accounting") || may("hr.attendance.view")) && hasModule(company, "hr") && (
+            {(linked || may("hr.employees.view") || may("hr.advances") || may("hr.salary.view") || may("hr.payroll.accounting") || may("hr.attendance.view")) && hasModule(company, "hr") && (
               <NavGroup label={n("hrPayroll")} icon={<Briefcase size={15} />} match={["/hr"]}>
-                {clocksIn && <NavLink href="/hr/me">{n("myAttendance")}</NavLink>}
+                {clocksIn && <NavLink href="/hr/me" exact>{n("myAttendance")}</NavLink>}
+                {linked && <NavLink href="/hr/me/leave">{n("myLeave")}</NavLink>}
                 {may("hr.attendance.view") && <NavLink href="/hr/attendance">{n("attendance")}</NavLink>}
+                {may("hr.attendance.view") && <NavLink href="/hr/leave">{n("leave")}</NavLink>}
                 {may("hr.employees.view") && <NavLink href="/hr/employees">{n("employees")}</NavLink>}
                 {may("hr.advances") && <NavLink href="/hr/advances">{n("salaryAdvances")}</NavLink>}
                 {(may("hr.salary.view") || may("hr.payroll.accounting") || may("hr.payroll.prepare")) && <NavLink href="/hr/payroll">{n("payroll")}</NavLink>}

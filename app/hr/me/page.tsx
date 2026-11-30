@@ -1,4 +1,5 @@
-import { CalendarCheck, Clock, AlarmClock, Timer } from "lucide-react";
+import Link from "next/link";
+import { CalendarCheck, Clock, AlarmClock, Timer, Plane } from "lucide-react";
 import { requireUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { myEmployee, attendanceDays, corrections, lastPunch, shopNow } from "@/lib/attendance";
@@ -55,6 +56,7 @@ export default async function MyAttendance({ searchParams }: { searchParams: Pro
           <h1>My attendance</h1>
           <p className="page-sub">{me.full_name} · {me.branch}{shift ? ` · ${shift.name} ${hhmm(shift.start)}–${hhmm(shift.end)}` : " · no shift set"}</p>
         </div>
+        <div className="fa-head-actions"><Link className="ie-btn" href="/hr/me/leave"><Plane size={15} aria-hidden="true" /> My leave</Link></div>
       </div>
 
       <div className="att-top">
