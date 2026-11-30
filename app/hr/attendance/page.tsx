@@ -57,7 +57,7 @@ export default async function Attendance({ searchParams }: { searchParams: Promi
           <form method="get" className="hr3-actions"><input type="date" name="date" defaultValue={day} max={today} className="hr3-input" style={{ width: 150 }} aria-label="Day" /><button type="submit" className="hr3-btn">Show</button></form>
           {day < today && <Link className="hr3-btn ghost" href={`/hr/attendance?date=${addDays(day, 1)}`} aria-label="Next day">›</Link>}
           {day !== today && <Link className="hr3-btn" href="/hr/attendance">Today</Link>}
-          <Link className="hr3-btn" href="/hr/attendance/corrections">Corrections{pending ? ` · ${pending}` : ""}</Link>
+          <Link className="hr3-btn" href="/hr/attendance/corrections">Corrections &amp; overtime{pending ? ` · ${pending}` : ""}</Link>
           {manage && <Link className="hr3-btn ghost" href="/hr/attendance/setup">Shifts &amp; locations</Link>}
         </div>
       </header>

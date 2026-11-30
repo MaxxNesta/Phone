@@ -272,3 +272,73 @@ export async function saveAttendanceFrom(_prev: unknown, fd: FormData): Promise<
   revalidatePath("/hr/me");
   return { ok: true };
 }
+
+// --------------------------------------------------------------- overtime --
+
+/**
+ * Overtime (2026-11-30): hours past the shift, paid at the overtime multiple
+ * once approved. The employee asks for their own; a manager (line manager or
+ * attendance manager) records it approved, e.g. from the month sheet's
+ * "worked past the shift" figure.
+ */
+export async function requestOvertime(_prev: unknown, fd: FormData): Promise<ActionResult> {
+  const user = await requireUser();
+  const co = user.companyId;
+  const me = await myEmployee(co, user.id);
+  const employeeId = str(fd, "employee_id") || me?.id || "";
+  if (!employeeId) return { error: "Your login is not linked to an employee." };
+  const day = str(fd, "day"), reason = str(fd, "reason") || null;
+  const minutes = Math.round(Number(str(fd, "hours") || 0) * 60) + Math.round(Number(str(fd, "minutes") || 0));
+  if (!DATE.test(day) || day > todayLocal()) return { error: "Choose the day the overtime was worked." };
+  if (!Number.isFinite(minutes) || minutes < 1 || minutes > 1440) return { error: "Enter the overtime in hours and minutes." };
+  const own = me?.id === employeeId;
+  const decides = !own && (await mayDecide(user, employeeId));
+  if (!own && !decides) return { error: "You may record overtime only for yourself, or your team." };
+  try {
+    const [e] = await sql`select branch_id from employee where id = ${employeeId} and company_id = ${co}`;
+    if (!e) return { error: "That employee no longer exists." };
+    if (!own) await assertMyBranch(e.branch_id);
+    const [dup] = await sql`select 1 from hr_overtime where employee_id = ${employeeId} and day = ${day}::text::date and status in ('PENDING', 'APPROVED')`;
+    if (dup) return { error: "Overtime is already asked for or approved on that day." };
+    await sql`insert into hr_overtime (company_id, employee_id, day, minutes, reason, status, requested_by, decided_by, decided_at)
+              values (${co}, ${employeeId}, ${day}::text::date, ${minutes}, ${reason}, ${decides ? "APPROVED" : "PENDING"},
+                      ${user.id}, ${decides ? user.id : null}, ${decides ? sql`now()` : null})`;
+  } catch (e) { return err(e); }
+  revalidatePath("/hr/me");
+  revalidatePath("/hr/attendance", "layout");
+  return { ok: true };
+}
+
+export async function decideOvertime(_prev: unknown, fd: FormData): Promise<ActionResult> {
+  const user = await requireUser();
+  const id = str(fd, "id"), decision = str(fd, "decision"), note = str(fd, "note") || null;
+  if (decision !== "APPROVED" && decision !== "REJECTED") return { error: "Approve or reject." };
+  try {
+    const [o] = await sql`select o.employee_id, e.branch_id, e.user_id from hr_overtime o join employee e on e.id = o.employee_id
+                           where o.id = ${id} and o.company_id = ${user.companyId}`;
+    if (!o) return { error: "That request no longer exists." };
+    if (o.user_id === user.id) return { error: "You cannot decide your own overtime." };
+    if (!(await mayDecide(user, o.employee_id))) return { error: "Only an attendance manager or their line manager can decide this." };
+    await assertMyBranch(o.branch_id);
+    const [u] = await sql`update hr_overtime set status = ${decision}, decided_by = ${user.id}, decided_at = now(), decision_note = ${note}
+                           where id = ${id} and status = 'PENDING' returning id`;
+    if (!u) return { error: "Someone has already decided this request." };
+  } catch (e) { return err(e); }
+  revalidatePath("/hr/me");
+  revalidatePath("/hr/attendance", "layout");
+  return { ok: true };
+}
+
+export async function cancelOvertime(_prev: unknown, fd: FormData): Promise<ActionResult> {
+  const user = await requireUser();
+  const me = await myEmployee(user.companyId, user.id);
+  const manage = can(user, "hr.attendance.manage");
+  const [u] = await sql`update hr_overtime set status = 'CANCELLED', decided_by = ${user.id}, decided_at = now()
+                         where id = ${str(fd, "id")} and company_id = ${user.companyId}
+                           and ((employee_id = ${me?.id ?? null} and status = 'PENDING') or (${manage} and status in ('PENDING', 'APPROVED')))
+                         returning id`;
+  if (!u) return { error: "That overtime cannot be cancelled." };
+  revalidatePath("/hr/me");
+  revalidatePath("/hr/attendance", "layout");
+  return { ok: true };
+}

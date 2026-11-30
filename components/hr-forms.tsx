@@ -41,7 +41,7 @@ export type EmployeeValue = {
   id?: string; code: string; full_name: string; phone: string | null; branch_id: string; department: string | null; position: string | null;
   joined_on: string | null; status: string; pay_method: string; bank_name: string | null; bank_account_name: string | null;
   bank_account_no: string | null; notes: string | null; user_id: string | null;
-  shift_id?: string | null; clock_in?: string; manager_id?: string | null;
+  shift_id?: string | null; clock_in?: string; manager_id?: string | null; ssb_enrolled?: boolean; ssb_no?: string | null;
 };
 
 export function EmployeeForm({ action, value, branches, logins, showBank, shifts = [], managers = [] }: {
@@ -82,7 +82,7 @@ export function EmployeeForm({ action, value, branches, logins, showBank, shifts
           </div>
         </section>
         <section className="ie-card">
-          <h3>Attendance</h3>
+          <h3>Attendance &amp; SSB</h3>
           <input type="hidden" name="attendance_fields" value="1" />
           <div className="ie-grid3">
             <label className="ie-field"><span>Clock-in</span>
@@ -94,6 +94,11 @@ export function EmployeeForm({ action, value, branches, logins, showBank, shifts
             <label className="ie-field"><span>Shift</span><Pick name="shift_id" list={shifts} value={v.shift_id} empty="The default shift" /></label>
             <label className="ie-field"><span>Line manager <small className="fa-muted">(approves first)</small></span>
               <Pick name="manager_id" list={managers.filter((m) => m.id !== v.id)} value={v.manager_id} empty="None" /></label>
+          </div>
+          <div className="ie-grid3" style={{ marginTop: "var(--s2)" }}>
+            <label className="ie-field" style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <input type="checkbox" name="ssb_enrolled" defaultChecked={v.ssb_enrolled !== false} /><span>In Social Security (SSB)</span></label>
+            <label className="ie-field"><span>SSB card number <small className="fa-muted">(optional)</small></span><input name="ssb_no" defaultValue={v.ssb_no ?? ""} /></label>
           </div>
         </section>
         <section className="ie-card">
@@ -276,7 +281,8 @@ export function SlipForm({ action, slipId, lines, advances }: {
   const recalc = (f: HTMLFormElement) => {
     const fd = new FormData(f), k = fd.getAll("kind").map(String), a = fd.getAll("amount").map((x) => Number(String(x).replace(/,/g, "")) || 0);
     const earn = new Set(["BASIC", "ALLOWANCE", "OVERTIME", "COMMISSION", "BONUS", "OTHER_EARNING"]);
-    setTot({ gross: k.reduce((t, x, i) => t + (earn.has(x) ? a[i] : 0), 0), ded: k.reduce((t, x, i) => t + (earn.has(x) ? 0 : a[i]), 0) });
+    // The employer's SSB is the company's cost: neither gross nor a deduction.
+    setTot({ gross: k.reduce((t, x, i) => t + (earn.has(x) ? a[i] : 0), 0), ded: k.reduce((t, x, i) => t + (earn.has(x) || x === "EMPLOYER_SSB" ? 0 : a[i]), 0) });
   };
   const n = (s?: string) => (s ? String(Number(s)) : "");
   const row = (kind: string, text: React.ReactNode, amt: string, extra?: { label?: string; editLabel?: boolean; advance?: string; max?: string }) => (
@@ -298,9 +304,9 @@ export function SlipForm({ action, slipId, lines, advances }: {
         <table className="ie-table">
           <thead><tr><th>Earnings</th><th className="r">MMK</th></tr></thead>
           <tbody>
-            {row("BASIC", "Basic salary", n(one("BASIC")?.amount))}
+            {row("BASIC", one("BASIC")?.label ?? "Basic salary", n(one("BASIC")?.amount), { label: one("BASIC")?.label })}
             {allow.map((a, i) => row("ALLOWANCE", null, n(a.amount), { label: a.label, editLabel: true }))}
-            {EARN_KINDS.slice(1).map(([k, t]) => row(k, t, n(one(k)?.amount)))}
+            {EARN_KINDS.slice(1).map(([k, t]) => row(k, one(k)?.label ?? t, n(one(k)?.amount), { label: one(k)?.label }))}
             {row("OTHER_EARNING", null, n(one("OTHER_EARNING")?.amount), { label: one("OTHER_EARNING")?.label ?? "", editLabel: true })}
           </tbody>
           <tfoot><tr><th>Gross pay</th><th className="r">{fmt(tot.gross)}</th></tr></tfoot>
@@ -310,7 +316,7 @@ export function SlipForm({ action, slipId, lines, advances }: {
           <tbody>
             {advances.map((a) => row("ADVANCE", `Advance ${a.advance_no}`, n(lines.find((l) => l.advance_id === a.id)?.amount),
               { label: `Advance ${a.advance_no}`, advance: a.id, max: a.outstanding }))}
-            {DED_KINDS.map(([k, t]) => row(k, t, n(one(k)?.amount)))}
+            {DED_KINDS.map(([k, t]) => row(k, one(k)?.label ?? t, n(one(k)?.amount), { label: one(k)?.label }))}
             {row("OTHER_DEDUCTION", null, n(one("OTHER_DEDUCTION")?.amount), { label: one("OTHER_DEDUCTION")?.label ?? "", editLabel: true })}
           </tbody>
           <tfoot>
@@ -319,7 +325,13 @@ export function SlipForm({ action, slipId, lines, advances }: {
           </tfoot>
         </table>
       </div>
-      <p className="ie-note">Tax and contributions are entered by hand; MTK does not calculate them. An advance can be recovered up to what is outstanding.</p>
+      {one("EMPLOYER_SSB") && (
+        <table className="ie-table" style={{ marginTop: "var(--s3)" }}>
+          <thead><tr><th>Company&apos;s cost (not taken from pay)</th><th className="r">MMK</th></tr></thead>
+          <tbody>{row("EMPLOYER_SSB", one("EMPLOYER_SSB")!.label, n(one("EMPLOYER_SSB")?.amount), { label: one("EMPLOYER_SSB")!.label })}</tbody>
+        </table>
+      )}
+      <p className="ie-note">Unpaid days, approved overtime and SSB (when switched on in Settings) are worked out when the payroll is prepared; change any amount here. Income tax is entered by hand. An advance can be recovered up to what is outstanding.</p>
       <div className="fa-head-actions">
         <button type="button" className="ie-btn" onClick={() => setAllow([...allow, { label: "", amount: "" }])}><Plus size={14} aria-hidden="true" /> Add allowance</button>
         <button className="ie-btn primary" disabled={pending}>{pending ? "Saving…" : "Save payslip"}</button>
@@ -391,6 +403,7 @@ const SETTINGS: [string, string, string][] = [
   ["bonus_account_id", "Bonus expense", "expense"], ["other_earning_account_id", "Other earnings expense", "expense"],
   ["tax_account_id", "Income tax withheld (payable)", "liability"], ["statutory_account_id", "Employee contributions (payable)", "liability"],
   ["other_deduction_account_id", "Other deductions", "any"],
+  ["employer_ssb_account_id", "Employer SSB expense", "expense"],
 ];
 
 export function HrSettingsForm({ action, value, accounts }: {
@@ -408,6 +421,36 @@ export function HrSettingsForm({ action, value, accounts }: {
       </div>
       <p className="ie-note">Payroll runs monthly. Accounts are chosen from your chart; none are created. A payroll will not post while an account it needs is not set.</p>
       <div><button className="ie-btn primary" disabled={pending}>{pending ? "Saving…" : "Save settings"}</button></div>
+    </form>
+  );
+}
+
+/** How payroll reads attendance, and SSB. */
+export function PaySettingsForm({ action, value }: { action: Action; value: Record<string, unknown> }) {
+  const { onSubmit, pending, alert } = useForm(action, "Settings saved.");
+  const v = value;
+  const [ssb, setSsb] = useState(Boolean(v.ssb_enabled));
+  return (
+    <form onSubmit={onSubmit} className="fas-form">
+      {alert}
+      <div className="ie-grid3">
+        <label className="ie-field"><span>Day rate</span>
+          <select name="day_rate_basis" defaultValue={String(v.day_rate_basis ?? "MONTH_30")}>
+            <option value="MONTH_30">Basic ÷ 30</option><option value="WORKING_DAYS">Basic ÷ working days in the month</option></select></label>
+        <label className="ie-field"><span>Overtime pays (× the hour rate)</span><input name="overtime_multiplier" inputMode="decimal" defaultValue={String(v.overtime_multiplier ?? 2)} /></label>
+        <span />
+      </div>
+      <label className="ie-field" style={{ flexDirection: "row", alignItems: "center", gap: 8 }}><input type="checkbox" name="deduct_absence" defaultChecked={v.deduct_absence !== false} /><span>Absent days come off basic salary</span></label>
+      <label className="ie-field" style={{ flexDirection: "row", alignItems: "center", gap: 8 }}><input type="checkbox" name="deduct_unpaid_leave" defaultChecked={v.deduct_unpaid_leave !== false} /><span>Unpaid leave comes off basic salary</span></label>
+      <label className="ie-field" style={{ flexDirection: "row", alignItems: "center", gap: 8, marginTop: "var(--s2)" }}>
+        <input type="checkbox" name="ssb_enabled" checked={ssb} onChange={(e) => setSsb(e.target.checked)} /><span>Work out Social Security (SSB) on payroll</span></label>
+      <div className="ie-grid3" style={{ opacity: ssb ? 1 : 0.5 }}>
+        <label className="ie-field"><span>Employee share %</span><input name="ssb_employee_pct" inputMode="decimal" defaultValue={String(v.ssb_employee_pct ?? 2)} /></label>
+        <label className="ie-field"><span>Employer share %</span><input name="ssb_employer_pct" inputMode="decimal" defaultValue={String(v.ssb_employer_pct ?? 3)} /></label>
+        <label className="ie-field"><span>Wage cap (MMK, blank for none)</span><input name="ssb_wage_cap" inputMode="decimal" defaultValue={v.ssb_wage_cap == null ? "" : String(Number(v.ssb_wage_cap))} /></label>
+      </div>
+      <p className="ie-note">Check the SSB rates and cap with the Social Security Board before switching it on. Each employee can be left out on their employee page. These apply to payroll prepared from now on.</p>
+      <div><button className="ie-btn primary" disabled={pending}>{pending ? "Saving…" : "Save"}</button></div>
     </form>
   );
 }

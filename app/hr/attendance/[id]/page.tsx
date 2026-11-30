@@ -3,10 +3,10 @@ import { CalendarCheck, Clock, AlarmClock, Timer, AlarmClockOff, UserX } from "l
 import { requirePermission, can } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { seenLocations } from "@/lib/branch-scope";
-import { staff, attendanceDays, corrections, shopNow } from "@/lib/attendance";
+import { staff, attendanceDays, corrections, shopNow, overtime } from "@/lib/attendance";
 import { hhmm, hours } from "@/lib/attendance-calc";
-import { requestCorrection } from "@/lib/attendance-actions";
-import { CorrectionForm } from "@/components/attendance-forms";
+import { requestCorrection, requestOvertime, cancelOvertime } from "@/lib/attendance-actions";
+import { CorrectionForm, ApproveOvertime, CancelButton } from "@/components/attendance-forms";
 import { DayTable, MonthNav, CorrectionStatus, monthRange } from "@/components/attendance-view";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { KpiCard } from "@/components/kpi-card";
@@ -24,10 +24,11 @@ export default async function Sheet({ params, searchParams }: { params: Promise<
   const sp = await searchParams;
   const month = /^\d{4}-\d{2}$/.test(sp.month ?? "") ? sp.month! : today.slice(0, 7);
   const { from, to } = monthRange(month);
-  const [{ rows }, list, [mgr]] = await Promise.all([
+  const [{ rows }, list, [mgr], ot] = await Promise.all([
     attendanceDays(co, [person], from, to),
     corrections(co, null, { employeeId: id }),
     sql`select 1 from employee e join employee m on m.id = e.manager_id where e.id = ${id} and m.user_id = ${user.id}`,
+    overtime(co, null, { employeeId: id, from, to }),
   ]);
   const { days, summary: s, shift } = rows[0];
   // Attendance managers and the line manager correct at once; nobody corrects their own days here.
@@ -63,6 +64,32 @@ export default async function Sheet({ params, searchParams }: { params: Promise<
           <div className="fa-panel-head"><h2>Correct a day</h2></div>
           <p className="fa-muted">Sets the day&rsquo;s clock-in and/or clock-out. The original punches are kept, marked as replaced.</p>
           <CorrectionForm action={requestCorrection} employeeId={id} today={today} applies />
+        </section>
+      )}
+
+      {(ot.length > 0 || (mayFix && days.some((d) => d.over > 0))) && (
+        <section className="card">
+          <div className="card-head"><h2>Overtime</h2><span className="page-sub">Approved this month: {hours(ot.filter((o) => o.status === "APPROVED").reduce((t, o) => t + o.minutes, 0))}</span></div>
+          <div className="tablewrap"><table>
+            <thead><tr><th>Day</th><th className="r">Past the shift</th><th className="r">Overtime</th><th>Reason</th><th>Status</th><th /></tr></thead>
+            <tbody>
+              {days.filter((d) => d.over > 0 || ot.some((o) => o.day === d.day)).reverse().map((d) => {
+                const o = ot.find((x) => x.day === d.day && (x.status === "APPROVED" || x.status === "PENDING")) ?? ot.find((x) => x.day === d.day);
+                const open = !o || o.status === "REJECTED" || o.status === "CANCELLED";
+                return (
+                  <tr key={d.day}>
+                    <td className="nowrap">{d.day}</td><td className="r num">{d.over ? hours(d.over) : "—"}</td><td className="r num">{o && !open ? hours(o.minutes) : "—"}</td>
+                    <td className="wrap">{o?.reason ?? "—"}</td>
+                    <td>{o ? <CorrectionStatus status={o.status} by={o.decided_by} /> : <span className="fa-muted">Not asked</span>}</td>
+                    <td className="r">
+                      {mayFix && open && d.over > 0 && <ApproveOvertime action={requestOvertime} employeeId={id} day={d.day} minutes={d.over} label={hours(d.over)} />}
+                      {o?.status === "APPROVED" && can(user, "hr.attendance.manage") && <CancelButton action={cancelOvertime} id={o.id} />}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table></div>
         </section>
       )}
 

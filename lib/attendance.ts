@@ -153,10 +153,13 @@ export async function corrections(co: string, seen: string[] | null, opts: { emp
 }
 
 export async function pendingCorrections(co: string, seen: string[] | null) {
+  // Corrections and overtime waiting for a decision.
   const [r] = await sql`
-    select count(*)::int as n from hr_attendance_correction c join employee e on e.id = c.employee_id
-     where c.company_id = ${co} and c.status = 'PENDING' ${where(seen, "e.branch_id")}`;
-  return r.n as number;
+    select (select count(*) from hr_attendance_correction c join employee e on e.id = c.employee_id
+             where c.company_id = ${co} and c.status = 'PENDING' ${where(seen, "e.branch_id")})
+         + (select count(*) from hr_overtime o join employee e on e.id = o.employee_id
+             where o.company_id = ${co} and o.status = 'PENDING' ${where(seen, "e.branch_id")}) as n`;
+  return Number(r.n);
 }
 
 /** The last live punch of one employee: whether they are in now. */
@@ -174,4 +177,22 @@ export async function attendancePicks(co: string) {
     sql`select id, code, full_name as name from employee where company_id = ${co} and status = 'ACTIVE' order by code`,
   ]);
   return { shifts: s as unknown as { id: string; code: string; name: string }[], managers: m as unknown as { id: string; code: string; name: string }[] };
+}
+
+export type OvertimeRow = {
+  id: string; employee_id: string; employee_code: string; employee_name: string; day: string; minutes: number;
+  reason: string | null; status: string; requested_by: string | null; decided_by: string | null; decision_note: string | null; employee_user_id: string | null;
+};
+export async function overtime(co: string, seen: string[] | null, opts: { employeeId?: string; status?: string; from?: string; to?: string } = {}) {
+  return (await sql`
+    select o.id, o.employee_id, e.code as employee_code, e.full_name as employee_name, to_char(o.day, 'YYYY-MM-DD') as day, o.minutes,
+           o.reason, o.status, ru.name as requested_by, du.name as decided_by, o.decision_note, e.user_id as employee_user_id
+      from hr_overtime o join employee e on e.id = o.employee_id
+      left join app_user ru on ru.id = o.requested_by left join app_user du on du.id = o.decided_by
+     where o.company_id = ${co} ${where(seen, "e.branch_id")}
+       ${opts.employeeId ? sql`and o.employee_id = ${opts.employeeId}` : sql``}
+       ${opts.status ? sql`and o.status = ${opts.status}` : sql``}
+       ${opts.from ? sql`and o.day >= ${opts.from}::text::date` : sql``}
+       ${opts.to ? sql`and o.day <= ${opts.to}::text::date` : sql``}
+     order by (o.status = 'PENDING') desc, o.day desc limit 500`) as unknown as OvertimeRow[];
 }

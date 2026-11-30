@@ -1,11 +1,11 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
-import { myEmployee, attendanceDays, corrections, lastPunch, shopNow } from "@/lib/attendance";
+import { myEmployee, attendanceDays, corrections, lastPunch, shopNow, overtime } from "@/lib/attendance";
 import { hhmm, hours, MAX_SESSION_MIN } from "@/lib/attendance-calc";
 import { balances } from "@/lib/leave";
-import { punchNow, requestCorrection, cancelCorrection } from "@/lib/attendance-actions";
-import { PunchCard, CorrectionForm, CancelButton } from "@/components/attendance-forms";
+import { punchNow, requestCorrection, cancelCorrection, requestOvertime, cancelOvertime } from "@/lib/attendance-actions";
+import { PunchCard, CorrectionForm, CancelButton, OvertimeForm } from "@/components/attendance-forms";
 import { MonthNav, monthRange } from "@/components/attendance-view";
 import { DayBadge, DayRows, Badge, Bar } from "@/components/hr3-view";
 import { timeOfDay } from "@/lib/format";
@@ -40,12 +40,13 @@ export default async function MyAttendance({ searchParams }: { searchParams: Pro
   const { today, nowMin } = shopNow();
   const month = /^\d{4}-\d{2}$/.test(sp.month ?? "") ? sp.month! : today.slice(0, 7);
   const { from, to } = monthRange(month);
-  const [{ rows }, last, mine, [site], bal] = await Promise.all([
+  const [{ rows }, last, mine, [site], bal, ot] = await Promise.all([
     attendanceDays(co, [me], from, to),
     lastPunch(me.id),
     corrections(co, null, { employeeId: me.id }),
     sql`select geo_lat::float8 as lat, geo_lng::float8 as lng, geo_radius_m as radius from location where id = ${me.branch_id}`,
     balances(co, [me.id], Number(today.slice(0, 4))),
+    overtime(co, null, { employeeId: me.id }),
   ]);
   const { days, summary: s, shift } = rows[0];
   const isIn = !!last && last.kind === "IN" && last.hours_ago * 60 <= MAX_SESSION_MIN;
@@ -62,6 +63,7 @@ export default async function MyAttendance({ searchParams }: { searchParams: Pro
         <div className="hr3-actions">
           <Link className="hr3-btn" href="/hr/me/leave">Ask for leave</Link>
           <a className="hr3-btn ghost" href="#fix">Fix a day</a>
+          <a className="hr3-btn ghost" href="#overtime">Overtime</a>
         </div>
       </header>
 
@@ -116,6 +118,25 @@ export default async function MyAttendance({ searchParams }: { searchParams: Pro
                 <div className="hr3-row-end">
                   <Badge label={CORR[c.status][0]} tone={CORR[c.status][1]} />
                   {c.status === "PENDING" && <CancelButton action={cancelCorrection} id={c.id} />}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section className="hr3-card hr3-pad" id="overtime">
+        <h2 style={{ margin: "0 0 4px", fontSize: 16 }}>Overtime</h2>
+        <p className="hr3-muted" style={{ marginTop: 0 }}>Worked past your shift? Ask for it here; approved overtime is paid with your salary.</p>
+        <OvertimeForm action={requestOvertime} today={today} />
+        {ot.length > 0 && (
+          <div style={{ marginTop: 14 }}>
+            {ot.map((o) => (
+              <div key={o.id} className="hr3-row" style={{ paddingInline: 0 }}>
+                <div><b>{o.day} · {hours(o.minutes)}</b><span className="hr3-muted">{o.reason ?? "—"}{o.decision_note ? ` · ${o.decision_note}` : ""}</span></div>
+                <div className="hr3-row-end">
+                  <Badge label={CORR[o.status][0]} tone={CORR[o.status][1]} />
+                  {o.status === "PENDING" && <CancelButton action={cancelOvertime} id={o.id} />}
                 </div>
               </div>
             ))}

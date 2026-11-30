@@ -3,7 +3,10 @@ import { sql } from "./db";
 import { postJournalVoucher, postCashVoucher, postBankVoucher } from "./posting";
 import { toUnits, fromUnits } from "./fa-engine";
 import { can, type SessionUser } from "./auth-core";
-import { slipTotals, suggestRecovery, runJournal, KIND_LABEL, KINDS, type Kind, type Line } from "./hr-calc";
+import { slipTotals, suggestRecovery, runJournal, attendancePay, ssbShares, KIND_LABEL, KINDS, type Kind, type Line } from "./hr-calc";
+import { attendanceForPay } from "./payroll-attendance";
+import { hours } from "./attendance-calc";
+import type { ImportRefs } from "./employee-import";
 
 /**
  * HR & Payroll (migration 0186): reads, and the postings that reach the
@@ -76,7 +79,7 @@ export type EmployeeRow = {
   department: string | null; position: string | null; joined_on: string | null; status: "ACTIVE" | "INACTIVE";
   pay_method: "CASH" | "BANK"; bank_name: string | null; bank_account_name: string | null; bank_account_no: string | null;
   notes: string | null; user_id: string | null; login: string | null;
-  shift_id: string | null; clock_in: string; manager_id: string | null;
+  shift_id: string | null; clock_in: string; manager_id: string | null; ssb_enrolled: boolean; ssb_no: string | null;
 };
 
 export async function employeeList(co: string, seen: string[] | null) {
@@ -85,7 +88,7 @@ export async function employeeList(co: string, seen: string[] | null) {
            to_char(e.joined_on, 'YYYY-MM-DD') as joined_on, e.status, e.pay_method,
            -- Bank details only on the employee's own page, for those who may see pay.
            null as bank_name, null as bank_account_name, null as bank_account_no, e.notes, e.user_id, u.name as login,
-           e.shift_id, e.clock_in, e.manager_id
+           e.shift_id, e.clock_in, e.manager_id, e.ssb_enrolled, e.ssb_no
       from employee e join location l on l.id = e.branch_id left join app_user u on u.id = e.user_id
      where e.company_id = ${co} ${where(seen, "e.branch_id")}
      order by e.code`) as unknown as EmployeeRow[];
@@ -95,7 +98,7 @@ export async function employee(co: string, id: string) {
   const [e] = await sql`
     select e.id, e.code, e.full_name, e.phone, e.branch_id, l.name as branch, e.department, e.position,
            to_char(e.joined_on, 'YYYY-MM-DD') as joined_on, e.status, e.pay_method, e.bank_name, e.bank_account_name,
-           e.bank_account_no, e.notes, e.user_id, u.name as login, e.shift_id, e.clock_in, e.manager_id
+           e.bank_account_no, e.notes, e.user_id, u.name as login, e.shift_id, e.clock_in, e.manager_id, e.ssb_enrolled, e.ssb_no
       from employee e join location l on l.id = e.branch_id left join app_user u on u.id = e.user_id
      where e.company_id = ${co} and e.id = ${id}`;
   return (e ?? null) as EmployeeRow | null;
@@ -305,7 +308,7 @@ export async function createRuns(tx: TransactionSql, n: NewRun) {
       values (${n.co}, ${no}, ${n.kind}, ${n.periodStart}, ${n.periodEnd}, ${n.postingDate}, ${branchId}, ${n.notes}, ${n.userId})
       returning id`;
     const staff = await tx`
-      select e.id, e.code, e.full_name, e.department, e.position, sal.id as salary_id, sal.basic::text as basic,
+      select e.id, e.code, e.full_name, e.department, e.position, sal.id as salary_id, sal.basic::text as basic, e.ssb_enrolled,
              exists (select 1 from hr_payslip s join hr_payroll_run o on o.id = s.run_id
                       left join document od on od.id = o.document_id
                       where s.employee_id = e.id and o.id <> ${r.id} and o.kind = 'REGULAR' and ${n.kind} = 'REGULAR'
@@ -322,6 +325,10 @@ export async function createRuns(tx: TransactionSql, n: NewRun) {
       const allowances = await tx`select salary_id, name, amount::text from hr_salary_allowance
                                    where salary_id = any(${take.map((e) => e.salary_id)}) order by name`;
       const advances = n.kind === "REGULAR" ? await openAdvances(take.map((e) => e.id), tx) : [];
+      // Attendance and SSB (2026-11-30): absent days and unpaid leave off basic, approved
+      // overtime paid, SSB worked out. Only suggestions: the draft payslip can change them.
+      const set = await hrSettings(n.co, tx);
+      const att = n.kind === "REGULAR" ? await attendanceForPay(n.co, take.map((e) => e.id), n.periodStart, n.periodEnd) : new Map();
       const slips = await tx`insert into hr_payslip ${tx(take.map((e) => ({
         company_id: n.co, run_id: r.id, employee_id: e.id, employee_code: e.code, employee_name: e.full_name,
         department: e.department, position: e.position, salary_id: e.salary_id })))} returning id, employee_id`;
@@ -331,12 +338,30 @@ export async function createRuns(tx: TransactionSql, n: NewRun) {
         const payslip_id = slipOf.get(e.id);
         const earn: { kind: Kind; label: string; amount: string }[] = [];
         // A supplementary run starts empty: its bonus or correction is typed in.
+        const own: { kind: Kind; label: string; amount: string }[] = [];
         if (n.kind === "REGULAR") {
-          if (toUnits(e.basic) > 0n) earn.push({ kind: "BASIC", label: KIND_LABEL.BASIC, amount: e.basic });
-          for (const a of allowances.filter((a) => a.salary_id === e.salary_id)) earn.push({ kind: "ALLOWANCE", label: a.name, amount: a.amount });
+          const a = att.get(e.id);
+          const unpaidDays = a ? (set.deduct_absence ? a.absent : 0) + (set.deduct_unpaid_leave ? a.unpaidLeave : 0) : 0;
+          const pay = attendancePay({ basic: Number(e.basic), basis: (set.day_rate_basis ?? "MONTH_30") as "MONTH_30",
+            workDays: a?.workDays ?? 0, hoursPerDay: a?.hoursPerDay ?? 8, unpaidDays,
+            overtimeMinutes: a?.overtimeMinutes ?? 0, multiplier: Number(set.overtime_multiplier ?? 2) });
+          const why = [a && set.deduct_absence && a.absent ? `${a.absent} absent` : "", a && set.deduct_unpaid_leave && a.unpaidLeave ? `${a.unpaidLeave} unpaid leave` : ""].filter(Boolean).join(", ");
+          if (pay.basicAfter > 0) earn.push({ kind: "BASIC", label: pay.deduction ? `${KIND_LABEL.BASIC} · less ${unpaidDays} day${unpaidDays === 1 ? "" : "s"} (${why})` : KIND_LABEL.BASIC, amount: String(pay.basicAfter) });
+          for (const al of allowances.filter((al) => al.salary_id === e.salary_id)) earn.push({ kind: "ALLOWANCE", label: al.name, amount: al.amount });
+          if (pay.overtime > 0) {
+            const m = a!.overtimeMinutes;
+            earn.push({ kind: "OVERTIME", label: `Overtime ${hours(m)} × ${Number(set.overtime_multiplier ?? 2)}`, amount: String(pay.overtime) });
+          }
+          if (set.ssb_enabled && e.ssb_enrolled) {
+            const wage = earn.reduce((t, l) => t + Number(l.amount), 0);
+            const ssb = ssbShares(wage, Number(set.ssb_employee_pct ?? 2), Number(set.ssb_employer_pct ?? 3), set.ssb_wage_cap == null ? null : Number(set.ssb_wage_cap));
+            if (ssb.employee > 0) own.push({ kind: "STATUTORY", label: `SSB ${Number(set.ssb_employee_pct)}%`, amount: String(ssb.employee) });
+            if (ssb.employer > 0) own.push({ kind: "EMPLOYER_SSB", label: `Employer SSB ${Number(set.ssb_employer_pct)}%`, amount: String(ssb.employer) });
+          }
         }
         earn.forEach((l, i) => lines.push({ payslip_id, seq: i, ...l, advance_id: null }));
-        const gross = earn.reduce((t, l) => t + toUnits(l.amount), 0n);
+        own.forEach((l, i) => lines.push({ payslip_id, seq: 50 + i, ...l, advance_id: null }));
+        const gross = earn.reduce((t, l) => t + toUnits(l.amount), 0n) - own.filter((l) => l.kind === "STATUTORY").reduce((t, l) => t + toUnits(l.amount), 0n);
         const mine = advances.filter((a) => a.employee_id === e.id);
         for (const s of suggestRecovery(mine.map((a) => ({ id: a.id, outstanding: toUnits(a.outstanding), method: a.recovery_method,
           fixed: a.recovery_amount ? toUnits(a.recovery_amount) : null, firstPeriod: a.first_period })), n.periodStart, gross)) {
@@ -512,4 +537,14 @@ export async function hidesPay(user: Pick<SessionUser, "role">, documentId: stri
   if (can(user, "hr.salary.view")) return false;
   const [r] = await sql`select fn_hr_restricted(${documentId}::uuid) as hidden`;
   return Boolean(r?.hidden);
+}
+
+/** The lists an employee sheet is checked against (lib/employee-import). */
+export async function employeeImportRefs(co: string) {
+  const [branches, shifts, existing] = await Promise.all([
+    sql`select id, code, name from location where company_id = ${co} and parent_id is null and is_active order by code`,
+    sql`select id, code, name from hr_shift where company_id = ${co} and is_active order by code`,
+    sql`select code, full_name from employee where company_id = ${co}`,
+  ]);
+  return { branches, shifts, existing } as unknown as ImportRefs;
 }

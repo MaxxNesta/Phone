@@ -233,3 +233,34 @@ export function SiteForm({ action, id, lat, lng, radius }: { action: Action; id:
     </form>
   );
 }
+
+// --------------------------------------------------------------- overtime --
+
+export function OvertimeForm({ action, today }: { action: Action; today: string }) {
+  const { submit, pending, alert } = useAct(action, "Overtime requested", true);
+  return (
+    <form className="att-correct" onSubmit={(e) => submit(e)}>
+      <div className="ie-grid4">
+        <label className="ie-field"><span>Day</span><input type="date" name="day" max={today} defaultValue={today} required /></label>
+        <label className="ie-field"><span>Hours</span><input type="number" name="hours" min={0} max={24} defaultValue={1} /></label>
+        <label className="ie-field"><span>Minutes</span><input type="number" name="minutes" min={0} max={59} step={5} defaultValue={0} /></label>
+        <label className="ie-field"><span>Reason <small className="fa-muted">(optional)</small></span><input name="reason" maxLength={300} placeholder="Stock count after closing" /></label>
+      </div>
+      {alert}
+      <div className="att-row-end"><span className="fa-muted">Paid once your manager approves it.</span>
+        <button type="submit" className="ie-btn primary" disabled={pending}>{pending ? "Sending…" : "Ask for overtime"}</button></div>
+    </form>
+  );
+}
+
+/** One click on the month sheet: approve the time a person worked past their shift as overtime. */
+export function ApproveOvertime({ action, employeeId, day, minutes, label }: { action: Action; employeeId: string; day: string; minutes: number; label: string }) {
+  const { submit, pending, alert } = useAct(action, "Overtime approved");
+  return (
+    <form onSubmit={(e) => submit(e)} style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
+      <input type="hidden" name="employee_id" value={employeeId} /><input type="hidden" name="day" value={day} />
+      <input type="hidden" name="minutes" value={minutes} /><input type="hidden" name="reason" value="Worked past the shift end" />
+      <button type="submit" className="ie-btn sm" disabled={pending}>Pay {label} overtime</button>{alert}
+    </form>
+  );
+}

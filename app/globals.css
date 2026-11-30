@@ -12805,7 +12805,7 @@ table.lv-cal tbody tr td.lv-half.lv-on { background: linear-gradient(135deg, var
 .hr3 .hr3-btn:disabled { opacity: .5; cursor: default; }
 .hr3 .hr3-badge { display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap;
   background: var(--ground); color: var(--ink-soft); }
-.hr3 .hr3-badge.in, .hr3 .hr3-badge.approved, .hr3 .hr3-badge.leave { background: color-mix(in srgb, #0a84ff 14%, transparent); color: #0062cc; }
+.hr3 .hr3-badge.in, .hr3 .hr3-badge.approved, .hr3 .hr3-badge.leave { background: color-mix(in srgb, var(--blue) 14%, transparent); color: var(--blue-ink); }
 .hr3 .hr3-badge.present { background: var(--ground); color: var(--ink); }
 .hr3 .hr3-badge.late, .hr3 .hr3-badge.waiting { background: #fef3c7; color: #92400e; }
 .hr3 .hr3-badge.absent, .hr3 .hr3-badge.incomplete, .hr3 .hr3-badge.rejected { background: #fee2e2; color: #b91c1c; }
@@ -12847,7 +12847,7 @@ table.lv-cal tbody tr td.lv-half.lv-on { background: linear-gradient(135deg, var
 .hr3 .hr3-left-row b { text-align: right; font-variant-numeric: tabular-nums; }
 .hr3 .hr3-left-row b small { color: var(--ink-soft); font-weight: 400; }
 .hr3 .hr3-day { display: grid; grid-template-columns: 80px 170px 130px 90px minmax(0, 1fr); gap: 12px; align-items: center; padding: 11px 20px; border-top: 1px solid var(--line); font-size: 14px; }
-.hr3 .hr3-day.today { background: color-mix(in srgb, #0a84ff 5%, transparent); }
+.hr3 .hr3-day.today { background: color-mix(in srgb, var(--blue) 5%, transparent); }
 .hr3 .hr3-day.dim { color: var(--ink-soft); }
 .hr3 .hr3-day > b { font-weight: 600; }
 
@@ -12884,7 +12884,7 @@ table.lv-cal tbody tr td.lv-half.lv-on { background: linear-gradient(135deg, var
 .hr3 .rc-d.last::before { right: 50%; }
 .hr3 .rc-d.first.last::before { display: none; }
 .hr3 .rc-d.first span, .hr3 .rc-d.last span, .hr3 .rc-d.first:hover span, .hr3 .rc-d.last:hover span { background: var(--ink); color: var(--surface); }
-.hr3 .rc-d.today span { box-shadow: inset 0 0 0 1.5px #0a84ff; }
+.hr3 .rc-d.today span { box-shadow: inset 0 0 0 1.5px var(--blue); }
 
 /* Team today */
 .hr3 .hr3-summary { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 28px; align-items: center; }
@@ -12905,21 +12905,21 @@ table.lv-cal tbody tr td.lv-half.lv-on { background: linear-gradient(135deg, var
 .hr3 .tl-head { border-bottom: 1px solid var(--line); }
 .hr3 .tl-day { grid-row: 1; text-align: center; font-size: 12px; font-weight: 600; padding: 8px 0 6px; display: flex; flex-direction: column; font-variant-numeric: tabular-nums; }
 .hr3 .tl-day small { font-weight: 400; color: var(--ink-soft); font-size: 10px; }
-.hr3 .tl-day.now { color: #0a84ff; }
+.hr3 .tl-day.now { color: var(--blue); }
 .hr3 .tl-name { grid-row: 1; grid-column: 1; display: flex; align-items: center; gap: 8px; padding: 0 12px 0 16px; font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden;
   position: sticky; left: 0; background: var(--surface); z-index: 2; height: 100%; color: inherit; text-decoration: none; }
 .hr3 .tl-row { height: 44px; border-bottom: 1px solid var(--line); }
 .hr3 .tl-cell { grid-row: 1; height: 100%; }
 .hr3 .tl-cell.sun, .hr3 .tl-day.sun { background: var(--ground); }
 .hr3 .tl-bar { grid-row: 1; height: 24px; margin: 0 2px; border-radius: 6px; font-size: 11px; font-weight: 600; display: flex; align-items: center; padding: 0 8px; overflow: hidden; white-space: nowrap; z-index: 1; position: relative; color: #fff; }
-.hr3 .tl-bar.t0, .hr3 .tl-legend .t0 { background: #0a84ff; }
+.hr3 .tl-bar.t0, .hr3 .tl-legend .t0 { background: var(--blue); }
 .hr3 .tl-bar.t1, .hr3 .tl-legend .t1 { background: #1d1d1f; }
 .hr3 .tl-bar.t2, .hr3 .tl-legend .t2 { background: #5e5ce6; }
 .hr3 .tl-bar.t3, .hr3 .tl-legend .t3 { background: #8e8e93; }
 .hr3 .tl-bar.t4, .hr3 .tl-legend .t4 { background: #ff9f0a; }
 .hr3 .tl-bar.t5, .hr3 .tl-legend .t5 { background: #30b0c7; }
-.hr3 .tl-bar.wait { background: repeating-linear-gradient(-45deg, rgba(10,132,255,.13) 0 6px, rgba(10,132,255,.04) 6px 12px); color: #0062cc; box-shadow: inset 0 0 0 1.5px #0a84ff; }
-.hr3 .tl-legend i.wait { box-shadow: inset 0 0 0 1.5px #0a84ff; background: rgba(10,132,255,.1); }
+.hr3 .tl-bar.wait { background: repeating-linear-gradient(-45deg, color-mix(in srgb, var(--blue) 13%, transparent) 0 6px, color-mix(in srgb, var(--blue) 4%, transparent) 6px 12px); color: var(--blue-ink); box-shadow: inset 0 0 0 1.5px var(--blue); }
+.hr3 .tl-legend i.wait { box-shadow: inset 0 0 0 1.5px var(--blue); background: color-mix(in srgb, var(--blue) 10%, transparent); }
 .hr3 .tl-legend i.sun { background: var(--ground); border: 1px solid var(--line); }
 .hr3 .tl-bar.half { width: 50%; }
 .hr3 .tl-bar.half.pm { justify-self: end; }
@@ -12959,3 +12959,5 @@ table.lv-cal tbody tr td.lv-half.lv-on { background: linear-gradient(135deg, var
 .hr3 .rc-head { flex-direction: row; }
 .hr3 .rc-head .hr3-btn { width: 32px; padding: 0; flex: none; }
 .hr3 .hr3-sum .hr3-btn { width: 100%; }
+/* Astryx's success green for being in, present and approved (owner, 2026-11-30: no colour is forced). */
+.hr3 .hr3-badge.in, .hr3 .hr3-badge.present, .hr3 .hr3-badge.approved { background: #dcfce7; color: #15803d; }

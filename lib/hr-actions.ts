@@ -11,8 +11,10 @@ import { assertMyBranch, seenLocations } from "./branch-scope";
 import { postOnce } from "./idempotency";
 import { voidDocument } from "./posting";
 import type { ActionResult } from "./actions";
-import { createAdvance, repayAdvance, createRuns, saveSlip, postRun, payRun, nextEmployeeCode, type SlipLineInput } from "./hr";
+import { createAdvance, repayAdvance, createRuns, saveSlip, postRun, payRun, nextEmployeeCode, employeeImportRefs, type SlipLineInput } from "./hr";
 import { KINDS, KIND_ACCOUNT, type Kind } from "./hr-calc";
+import { reviewEmployees, type EmployeeDraft } from "./employee-import";
+import { todayLocal } from "./format";
 
 const MONEY = /^\d{1,14}(\.\d{1,4})?$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -66,7 +68,7 @@ export async function saveEmployee(_prev: unknown, fd: FormData): Promise<Action
       if (manager && manager === id) return { error: "An employee cannot be their own line manager." };
       if (shift) { const [s] = await sql`select 1 from hr_shift where id = ${shift} and company_id = ${co}`; if (!s) return { error: "That shift is not in this company." }; }
       if (manager) { const [m] = await sql`select 1 from employee where id = ${manager} and company_id = ${co}`; if (!m) return { error: "That line manager is not in this company." }; }
-      att = { clock_in: clockIn, shift_id: shift, manager_id: manager };
+      att = { clock_in: clockIn, shift_id: shift, manager_id: manager, ssb_enrolled: str(fd, "ssb_enrolled") === "on", ssb_no: opt(fd, "ssb_no") };
     }
     const v = {
       full_name: name, phone: opt(fd, "phone"), branch_id: branch, department: opt(fd, "department"), position: opt(fd, "position"),
@@ -320,6 +322,7 @@ const TYPES: Record<string, string[]> = {
   basic_account_id: ["EXPENSE"], allowance_account_id: ["EXPENSE"], overtime_account_id: ["EXPENSE"],
   commission_account_id: ["EXPENSE"], bonus_account_id: ["EXPENSE"], other_earning_account_id: ["EXPENSE"],
   tax_account_id: ["LIABILITY"], statutory_account_id: ["LIABILITY"], other_deduction_account_id: ["LIABILITY", "ASSET", "REVENUE"],
+  employer_ssb_account_id: ["EXPENSE"],
 };
 
 export async function saveHrSettings(_prev: unknown, fd: FormData): Promise<ActionResult> {
@@ -354,4 +357,84 @@ export async function saveHrSettings(_prev: unknown, fd: FormData): Promise<Acti
 
 export async function reverseRunAction(...args: Parameters<typeof reverseRunActionInner>): ReturnType<typeof reverseRunActionInner> {
   return asActor((await currentUser())?.id, () => reverseRunActionInner(...args));
+}
+
+/** How payroll reads attendance, and SSB (2026-11-30). */
+export async function savePaySettings(_prev: unknown, fd: FormData): Promise<ActionResult> {
+  const user = await requirePermission("settings.manage");
+  const num = (k: string) => Number(amount(str(fd, k)));
+  const basis = str(fd, "day_rate_basis") === "WORKING_DAYS" ? "WORKING_DAYS" : "MONTH_30";
+  const mult = num("overtime_multiplier"), emp = num("ssb_employee_pct"), er = num("ssb_employer_pct");
+  const capText = amount(str(fd, "ssb_wage_cap")).trim();
+  const cap = capText === "" ? null : Number(capText);
+  if (!Number.isFinite(mult) || mult < 0 || mult > 10) return { error: "Overtime pays 0 to 10 times the hour rate." };
+  if (![emp, er].every((x) => Number.isFinite(x) && x >= 0 && x <= 100)) return { error: "SSB shares are percentages, 0 to 100." };
+  if (cap != null && (!Number.isFinite(cap) || cap <= 0)) return { error: "The SSB wage cap is an amount above zero, or blank for none." };
+  const v = { day_rate_basis: basis, overtime_multiplier: mult, deduct_absence: str(fd, "deduct_absence") === "on",
+    deduct_unpaid_leave: str(fd, "deduct_unpaid_leave") === "on", ssb_enabled: str(fd, "ssb_enabled") === "on",
+    ssb_employee_pct: emp, ssb_employer_pct: er, ssb_wage_cap: cap };
+  await sql`insert into hr_setting ${sql({ company_id: user.companyId, ...v })}
+            on conflict (company_id) do update set ${sql(v)}, updated_at = now()`;
+  revalidatePath("/hr", "layout");
+  return { ok: true };
+}
+
+// ---------------------------------------------------------- import (Excel) --
+
+export type EmployeeImportResult = { ok: true; added: number; salaries: number } | { error: string };
+
+/**
+ * Adds pasted employees (2026-11-30), reviewed again here. All or nothing:
+ * a row with a problem stops the import. Line managers are matched by ID or
+ * name among existing staff and the sheet itself. Basic salary is saved only
+ * for someone who may set salaries, from the joining date (else today).
+ */
+export async function importEmployees(drafts: EmployeeDraft[], defaultBranchId: string | null): Promise<EmployeeImportResult> {
+  const user = await requirePermission("hr.employees.edit");
+  const co = user.companyId;
+  if (!Array.isArray(drafts) || drafts.length === 0) return { error: "Nothing to import." };
+  if (drafts.length > 2000) return { error: "Import at most 2,000 employees at a time." };
+  const rows = reviewEmployees(drafts, await employeeImportRefs(co), { defaultBranchId });
+  const bad = rows.filter((r) => r.errors.length);
+  if (bad.length) return { error: `Fix these rows first: ${bad.slice(0, 5).map((r) => `row ${r.line} (${r.errors[0]})`).join(", ")}${bad.length > 5 ? "…" : ""}` };
+  const salaries = can(user, "hr.salary.edit"), bank = can(user, "hr.salary.view");
+  try {
+    await assertMyBranch(...new Set(rows.map((r) => r.branch_id!)));
+    let salaryCount = 0;
+    await sql.begin(async (tx) => {
+      await tx`select pg_advisory_xact_lock(hashtext(${"employee-code:" + co}))`;
+      const [n] = await tx`select coalesce(max(substring(code from '^EMP-([0-9]+)$')::int), 0) as n from employee where company_id = ${co}`;
+      let next = Number(n.n);
+      const taken = new Set(rows.map((r) => r.code).filter(Boolean));
+      const today = todayLocal();
+      const made: { id: string; code: string; name: string; manager: string }[] = [];
+      for (const r of rows) {
+        let code = r.code;
+        while (!code || (code !== r.code && taken.has(code))) code = `EMP-${String(++next).padStart(4, "0")}`;
+        const [e] = await tx`insert into employee ${tx({
+          company_id: co, code, full_name: r.full_name, phone: r.phone || null, branch_id: r.branch_id!,
+          department: r.department || null, position: r.position || null, joined_on: r.joined_on, status: "ACTIVE",
+          pay_method: r.pay_method, clock_in: r.clock, shift_id: r.shift_id, ssb_enrolled: r.ssb_enrolled, ssb_no: r.ssb_no || null,
+          ...(bank ? { bank_name: r.bank_name || null, bank_account_name: r.bank_account_name || null, bank_account_no: r.bank_account_no || null } : {}),
+        })} returning id`;
+        made.push({ id: e.id, code, name: r.full_name, manager: r.manager });
+        if (salaries && r.basic_amount != null) {
+          await tx`insert into hr_salary (company_id, employee_id, effective_from, basic, notes, created_by)
+                   values (${co}, ${e.id}, ${r.joined_on ?? today}::text::date, ${r.basic_amount}, 'Imported', ${user.id})`;
+          salaryCount++;
+        }
+      }
+      // Line managers, once everyone in the sheet exists.
+      const everyone = await tx`select id, code, lower(full_name) as name from employee where company_id = ${co}`;
+      for (const m of made.filter((x) => x.manager)) {
+        const key = m.manager.toLowerCase();
+        const boss = everyone.find((e) => e.code.toUpperCase() === m.manager.toUpperCase()) ?? everyone.find((e) => e.name === key);
+        if (boss && boss.id !== m.id) await tx`update employee set manager_id = ${boss.id} where id = ${m.id}`;
+      }
+    });
+    revalidatePath("/hr", "layout");
+    return { ok: true, added: rows.length, salaries: salaryCount };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : String(e) };
+  }
 }

@@ -50,7 +50,7 @@ export default async function Employees() {
       <Breadcrumbs trail={[{ label: "HR & Payroll", href: "/hr" }, { label: "Employees" }]} />
       <div className="fa-head">
         <div><h1>Employees <HelpHint label="About Employees">People on the payroll. An employee is not a login and takes no seat; a login can be linked.</HelpHint></h1></div>
-        {canEdit && <div className="fa-head-actions"><Link className="ie-btn primary" href="/hr/employees/new"><Plus size={15} aria-hidden="true" /> Add employee</Link></div>}
+        {canEdit && <div className="fa-head-actions"><Link className="ie-btn" href="/hr/employees/import">Import from Excel</Link><Link className="ie-btn primary" href="/hr/employees/new"><Plus size={15} aria-hidden="true" /> Add employee</Link></div>}
       </div>
 
       <div className="kpis kpis-tiled kpis-compact fa-kpis">

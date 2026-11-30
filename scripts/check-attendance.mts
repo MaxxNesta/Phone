@@ -1,6 +1,8 @@
 // The day logic of lib/attendance-calc.ts, checked without a database.
 //   node node_modules/tsx/dist/cli.mjs scripts/check-attendance.mts
 import assert from "node:assert/strict";
+import { attendancePay, ssbShares, runJournal } from "../lib/hr-calc";
+import { readDate, readSheet, reviewEmployees } from "../lib/employee-import";
 import { computeDays, summarise, distanceM, leaveDays, type Punch, type Shift } from "../lib/attendance-calc";
 
 const DAY: Shift = { id: "s", code: "DAY", name: "Day", start: 9 * 60, end: 18 * 60, grace: 10, brk: 60, days: [1, 2, 3, 4, 5, 6] };
@@ -72,5 +74,32 @@ assert.equal(leaveDays({ from: "2026-12-06", to: "2026-12-06", part: "FULL", cou
 const lv = computeDays({ from: "2026-11-28", to: "2026-11-30", today: "2026-12-05", nowMin: 0, nowMs: at("2026-12-05", "00:00"), shift: DAY, punches: [],
   holidays: new Map(), leave: new Map([["2026-11-28", "Casual"], ["2026-11-29", "Casual"], ["2026-11-30", "Casual"]]) });
 assert.deepEqual(lv.map((x) => x.status), ["LEAVE", "OFF", "LEAVE"]);
+
+// Pay: 300,000 basic, a 30-day month, 8-hour days → 10,000 a day, 1,250 an hour.
+let pay = attendancePay({ basic: 300000, basis: "MONTH_30", workDays: 26, hoursPerDay: 8, unpaidDays: 1.5, overtimeMinutes: 90, multiplier: 2 });
+assert.equal(pay.deduction, 15000); assert.equal(pay.basicAfter, 285000); assert.equal(pay.overtime, 3750);
+pay = attendancePay({ basic: 260000, basis: "WORKING_DAYS", workDays: 26, hoursPerDay: 8, unpaidDays: 40, overtimeMinutes: 0, multiplier: 2 });
+assert.equal(pay.basicAfter, 0); // never below zero
+// SSB: 2% and 3% of the wage up to a 300,000 cap.
+assert.deepEqual(ssbShares(450000, 2, 3, 300000), { base: 300000, employee: 6000, employer: 9000 });
+assert.deepEqual(ssbShares(200000, 2, 3, null), { base: 200000, employee: 4000, employer: 6000 });
+// The employer's share: cost debited, statutory credited, net pay (salary payable) untouched.
+const j = runJournal([{ kind: "BASIC", amount: 100n }, { kind: "STATUTORY", amount: 2n }, { kind: "EMPLOYER_SSB", amount: 3n }],
+  { basic_account_id: "B", statutory_account_id: "S", employer_ssb_account_id: "E" }, "P");
+assert.deepEqual(Object.fromEntries(j.lines.map((l) => [l.accountId, l.amount])), { B: 100n, S: -5n, E: 3n, P: -98n });
+
+// Employee import: dates day first, headings in any order, problems named per row.
+assert.equal(readDate("05/03/2024"), "2024-03-05"); assert.equal(readDate("2024-03-05"), "2024-03-05");
+assert.equal(readDate("5-Mar-24"), "2024-03-05"); assert.equal(readDate("31/02/2024"), null);
+const sheet = readSheet([
+  "Staff list",
+  ["Phone", "Full name", "Branch", "Joined", "Basic salary", "ID"].join("\t"),
+  ["0911", "Mya Mya", "MAIN", "01/11/2026", "350,000", ""].join("\t"),
+  ["", "Ko Ko", "NOPE", "soon", "abc", "EMP-0001"].join("\t"),
+].join("\n"))!;
+assert.equal(sheet.drafts.length, 2); assert.equal(sheet.drafts[0].full_name, "Mya Mya"); assert.equal(sheet.drafts[0].basic, "350,000");
+const rev = reviewEmployees(sheet.drafts, { branches: [{ id: "b1", code: "MAIN", name: "Main Store" }], shifts: [], existing: [{ code: "EMP-0001", full_name: "Aung Aung" }] }, { defaultBranchId: null });
+assert.deepEqual(rev[0].errors, []); assert.equal(rev[0].basic_amount, 350000); assert.equal(rev[0].joined_on, "2026-11-01");
+assert.equal(rev[1].errors.length, 4); // taken ID, unknown branch, bad date, bad amount
 
 console.log("attendance checks passed");

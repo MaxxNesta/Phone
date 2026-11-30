@@ -4,7 +4,7 @@ import { requirePermission, can } from "@/lib/auth";
 import { seenLocations } from "@/lib/branch-scope";
 import { sql } from "@/lib/db";
 import { slip, openAdvances } from "@/lib/hr";
-import { kyat, isEarning } from "@/lib/hr-calc";
+import { kyat, isEarning, isEmployerCost } from "@/lib/hr-calc";
 import { saveSlipAction } from "@/lib/hr-actions";
 import { SlipForm } from "@/components/hr-forms";
 import { PrintButton } from "@/components/print-button";
@@ -25,7 +25,8 @@ export default async function PayslipPage({ params }: { params: Promise<{ id: st
   const editable = draft && can(user, "hr.payroll.prepare");
   // Open advances plus any this draft already recovers from, with what is outstanding.
   const advances = editable ? await openAdvances([s.employee_id]) : [];
-  const earnings = s.lines.filter((l) => isEarning(l.kind)), deductions = s.lines.filter((l) => !isEarning(l.kind));
+  const earnings = s.lines.filter((l) => isEarning(l.kind)), deductions = s.lines.filter((l) => !isEarning(l.kind) && !isEmployerCost(l.kind));
+  const employer = s.lines.filter((l) => isEmployerCost(l.kind));
   const status = draft ? "Draft" : s.journal_status !== "POSTED" ? "Reversed"
     : Number(s.paid) >= Number(s.net) ? "Paid" : Number(s.paid) > 0 ? `Partially paid (${kyat(s.paid)})` : "Unpaid";
 
@@ -64,6 +65,7 @@ export default async function PayslipPage({ params }: { params: Promise<{ id: st
                 <tr><th>Net pay</th><th className="r">{kyat(s.net)}</th></tr>
               </tfoot>
             </table>
+            {employer.length > 0 && <p className="ie-note">Paid by the company on top of this pay: {employer.map((l) => `${l.label} ${kyat(l.amount)}`).join(", ")}.</p>}
           </section>
           <div className="fa-side">
             <section className="card fa-panel">
