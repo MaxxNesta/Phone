@@ -51,10 +51,15 @@ export async function GET(req: Request, ctx: Ctx) {
   try {
     if (route === "me") return reply(await me(p));
     if (route === "days") {
-      const month = /^\d{4}-\d{2}$/.test(new URL(req.url).searchParams.get("month") ?? "") ? new URL(req.url).searchParams.get("month")! : shopNow().today.slice(0, 7);
+      // A month (?month=YYYY-MM), or any span up to 62 days (?from=&to=): a week can cross two months.
+      const q = new URL(req.url).searchParams;
+      const month = /^\d{4}-\d{2}$/.test(q.get("month") ?? "") ? q.get("month")! : shopNow().today.slice(0, 7);
+      let { from, to } = monthRange(month);
+      const D = /^\d{4}-\d{2}-\d{2}$/;
+      if (D.test(q.get("from") ?? "") && D.test(q.get("to") ?? "") && q.get("from")! <= q.get("to")!
+          && (Date.parse(q.get("to")!) - Date.parse(q.get("from")!)) / 86_400_000 <= 62) { from = q.get("from")!; to = q.get("to")!; }
       const [row] = await staff(p.co, null, p.emp.id);
       if (!row) return reply({ month, days: [], summary: null });
-      const { from, to } = monthRange(month);
       const { rows } = await attendanceDays(p.co, [row], from, to);
       return reply({ month, days: rows[0].days.map(dayOut), summary: rows[0].summary });
     }
@@ -171,12 +176,15 @@ async function me(p: Phone) {
   const now = shopNow();
   const { from, to } = monthRange(now.today.slice(0, 7));
   const [row] = await staff(p.co, null, p.emp.id);
-  const [att, last, bal, [site], waiting] = await Promise.all([
+  const [att, last, bal, [site], waiting, [mine]] = await Promise.all([
     row ? attendanceDays(p.co, [row], from, to) : Promise.resolve(null),
     lastPunch(p.emp.id),
     balances(p.co, [p.emp.id], Number(now.today.slice(0, 4))),
     sql`select geo_lat::float8 as lat, geo_lng::float8 as lng, geo_radius_m as radius from location where id = ${p.emp.branch_id}`,
     p.user ? asUser(p.user, async () => (await approvalsFor(p.user!, await seenLocations())).length) : Promise.resolve(0),
+    sql`select (select count(*) from hr_attendance_correction where employee_id = ${p.emp.id} and status = 'PENDING')
+             + (select count(*) from hr_overtime where employee_id = ${p.emp.id} and status = 'PENDING')
+             + (select count(*) from hr_leave_request where employee_id = ${p.emp.id} and status in ('PENDING', 'MANAGER_APPROVED')) as n`,
   ]);
   const r = att?.rows[0];
   const isIn = !!last && last.kind === "IN" && last.hours_ago * 60 <= MAX_SESSION_MIN;
@@ -193,6 +201,8 @@ async function me(p: Phone) {
     month: r?.summary ?? null,
     leave: (bal.byEmployee.get(p.emp.id) ?? []).map((b) => ({ name: b.type.name, left: b.left, entitled: b.entitled, waiting: b.waiting })),
     waitingForMe: waiting,
+    myPending: Number(mine?.n ?? 0),
+    position: p.emp.position,
     canSeeTeam: !!p.user && can(p.user, "hr.attendance.view"),
   };
 }
