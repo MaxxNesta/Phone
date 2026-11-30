@@ -6,7 +6,9 @@ import { requirePermission, can } from "@/lib/auth";
 import { seenLocations } from "@/lib/branch-scope";
 import { employee, salaryHistory, advanceList, slipList, advanceState, ADVANCE_STATE, EMPLOYEE_STATUS, RECOVERY_LABEL } from "@/lib/hr";
 import { kyat } from "@/lib/hr-calc";
-import { saveSalary } from "@/lib/hr-actions";
+import { saveSalary, issuePhoneCode, revokePhone } from "@/lib/hr-actions";
+import { devicesOf } from "@/lib/staff-api";
+import { PhonePairing } from "@/components/phone-pairing";
 import { SalaryForm } from "@/components/hr-forms";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { KpiCard } from "@/components/kpi-card";
@@ -21,8 +23,10 @@ export default async function EmployeePage({ params }: { params: Promise<{ id: s
   const e = await employee(co, (await params).id);
   if (!e || (seen && !seen.includes(e.branch_id))) notFound();
   const pay = can(user, "hr.salary.view"), adv = can(user, "hr.advances");
-  const [salaries, advances, slips] = await Promise.all([
-    pay ? salaryHistory(e.id) : [], adv ? advanceList(co, seen, e.id) : [], pay ? slipList(co, seen, { employeeId: e.id }) : []]);
+  const editor = can(user, "hr.employees.edit");
+  const [salaries, advances, slips, phones] = await Promise.all([
+    pay ? salaryHistory(e.id) : [], adv ? advanceList(co, seen, e.id) : [], pay ? slipList(co, seen, { employeeId: e.id }) : [],
+    editor ? devicesOf(e.id) : []]);
   const current = salaries.find((s) => s.effective_from <= todayLocal()) ?? null;
   const outstanding = advances.filter((a) => a.doc_status === "POSTED").reduce((t, a) => t + Number(a.outstanding), 0);
   const today = todayLocal();
@@ -138,6 +142,7 @@ export default async function EmployeePage({ params }: { params: Promise<{ id: s
               <div><dt>Linked login</dt><dd>{e.login ?? "None"}</dd></div>
             </dl>
           </section>
+          {editor && <PhonePairing issue={issuePhoneCode} revoke={revokePhone} employeeId={e.id} devices={phones} active={e.status === "ACTIVE"} />}
           {e.notes && (
             <section className="card fa-panel">
               <div className="fa-panel-head"><h2>Notes</h2></div>

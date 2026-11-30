@@ -15,6 +15,9 @@ import { createAdvance, repayAdvance, createRuns, saveSlip, postRun, payRun, nex
 import { KINDS, KIND_ACCOUNT, type Kind } from "./hr-calc";
 import { reviewEmployees, type EmployeeDraft } from "./employee-import";
 import { todayLocal } from "./format";
+import { headers } from "next/headers";
+import QRCode from "qrcode";
+import { issueCode } from "./staff-api";
 
 const MONEY = /^\d{1,14}(\.\d{1,4})?$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -437,4 +440,41 @@ export async function importEmployees(drafts: EmployeeDraft[], defaultBranchId: 
   } catch (e) {
     return { error: e instanceof Error ? e.message : String(e) };
   }
+}
+
+// ------------------------------------------------------------ staff phones --
+
+export type PhoneCode = { ok: true; code: string; qr: string; payload: string } | { error: string };
+
+/**
+ * A ten-minute code that pairs the staff app to this employee (2026-11-30),
+ * with its QR: the app scans it, sends the code to this server, and gets the
+ * phone's own key back. The QR carries the server address, so one app works
+ * for every shop.
+ */
+export async function issuePhoneCode(employeeId: string): Promise<PhoneCode> {
+  const user = await requirePermission("hr.employees.edit");
+  try {
+    const [e] = await sql`select branch_id, status from employee where id = ${employeeId} and company_id = ${user.companyId}`;
+    if (!e || e.status !== "ACTIVE") return { error: "Only an active employee can connect a phone." };
+    await assertMyBranch(e.branch_id);
+    const code = await issueCode(user.companyId, employeeId, user.id);
+    const h = await headers();
+    const host = h.get("x-forwarded-host") ?? h.get("host") ?? "";
+    const proto = h.get("x-forwarded-proto") ?? (host.startsWith("127.0.0.1") || host.startsWith("localhost") ? "http" : "https");
+    const payload = JSON.stringify({ erp: `${proto}://${host}`, code });
+    const qr = await QRCode.toString(payload, { type: "svg", margin: 1, errorCorrectionLevel: "M" });
+    return { ok: true, code, qr, payload };
+  } catch (e) { return { error: e instanceof Error ? e.message : String(e) }; }
+}
+
+export async function revokePhone(deviceId: string): Promise<ActionResult> {
+  const user = await requirePermission("hr.employees.edit");
+  const [d] = await sql`select d.employee_id, e.branch_id from hr_device d join employee e on e.id = d.employee_id
+                         where d.id = ${deviceId} and d.company_id = ${user.companyId} and d.revoked_at is null`;
+  if (!d) return { error: "That phone is already disconnected." };
+  await assertMyBranch(d.branch_id);
+  await sql`update hr_device set revoked_at = now(), revoked_by = ${user.id} where id = ${deviceId}`;
+  revalidatePath(`/hr/employees/${d.employee_id}`);
+  return { ok: true };
 }

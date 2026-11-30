@@ -7,9 +7,9 @@ import { requireUser, requirePermission, can } from "./auth";
 import { assertMyBranch } from "./branch-scope";
 import { str } from "./input";
 import type { ActionResult } from "./actions";
-import { leaveDays } from "./attendance-calc";
 import { myEmployee } from "./attendance";
-import { ensureLeaveTypes, workDaysOf, holidaySet, fmtDays } from "./leave";
+import { ensureLeaveTypes } from "./leave";
+import { askLeave } from "./staff-core";
 
 /**
  * Leave writes (2026-11-30). Asking: the employee for themselves, or HR for
@@ -41,54 +41,14 @@ export async function requestLeave(_prev: unknown, fd: FormData): Promise<Action
 
   const typeId = str(fd, "leave_type_id"), from = str(fd, "start_date"), to = str(fd, "end_date") || from;
   const part = (str(fd, "part") || "FULL") as "FULL" | "AM" | "PM";
-  const reason = str(fd, "reason") || null;
-  if (!typeId) return { error: "Choose the type of leave." };
-  if (!DATE.test(from) || !DATE.test(to) || to < from) return { error: "Choose the first and last day of leave." };
-  if (from.slice(0, 4) !== to.slice(0, 4)) return { error: "Leave cannot run across 31 December. Ask for the days in each year separately." };
-  if (!["FULL", "AM", "PM"].includes(part) || (part !== "FULL" && from !== to)) return { error: "A half day is one day: the morning or the afternoon." };
-  if (own && !hr && to < todayLocal()) return { error: "Leave already over is recorded by HR." };
-
   try {
-    const [t] = await sql`select * from hr_leave_type where id = ${typeId} and company_id = ${co} and is_active`;
-    if (!t) return { error: "That type of leave is not in use." };
-    if (part !== "FULL" && !t.half_days) return { error: `${t.name} is taken in whole days.` };
-    const [e] = await sql`select id, branch_id, status, joined_on, to_char(joined_on, 'YYYY-MM-DD') as joined from employee where id = ${employeeId} and company_id = ${co}`;
-    if (!e || e.status !== "ACTIVE") return { error: "That employee is not active." };
-    if (!own) await assertMyBranch(e.branch_id);
-    if (t.min_service_months > 0 && e.joined) {
-      const [ok] = await sql`select (${e.joined}::text::date + make_interval(months => ${t.min_service_months})) <= ${from}::text::date as ok`;
-      if (!ok.ok) return { error: `${t.name} needs ${t.min_service_months} months of service; they joined on ${e.joined}.` };
+    if (!own) {
+      const [e] = await sql`select branch_id from employee where id = ${employeeId} and company_id = ${co}`;
+      if (!e) return { error: "That employee no longer exists." };
+      await assertMyBranch(e.branch_id);
     }
-    const days = leaveDays({ from, to, part, counts: t.counts, workDays: await workDaysOf(co, employeeId), holidays: await holidaySet(co, from, to) });
-    if (days <= 0) return { error: "Those dates have no working days to take as leave." };
-
     // Recorded by HR for someone else: approved as made.
-    const approved = !own && hr;
-    await sql.begin(async (tx) => {
-      // One request at a time per person, so two at once cannot both pass the checks.
-      await tx`select 1 from employee where id = ${employeeId} for update`;
-      const clash = await tx`
-        select to_char(start_date, 'YYYY-MM-DD') as s, part from hr_leave_request
-         where employee_id = ${employeeId} and status in ('PENDING', 'MANAGER_APPROVED', 'APPROVED')
-           and start_date <= ${to}::text::date and end_date >= ${from}::text::date`;
-      // A morning and an afternoon of the same day may sit side by side.
-      const real = clash.filter((c) => !(part !== "FULL" && c.part !== "FULL" && c.part !== part));
-      if (real.length) throw new Error("There is already leave asked for or approved on some of those days.");
-      if (t.days_per_year != null) {
-        const year = Number(from.slice(0, 4));
-        const [b] = await tx`
-          select coalesce((select days from hr_leave_entitlement where employee_id = ${employeeId} and leave_type_id = ${typeId} and year = ${year}), ${t.days_per_year})::float8 as entitled,
-                 coalesce((select sum(days) from hr_leave_request where employee_id = ${employeeId} and leave_type_id = ${typeId}
-                            and extract(year from start_date) = ${year} and status in ('PENDING', 'MANAGER_APPROVED', 'APPROVED')), 0)::float8 as used`;
-        const left = Number(b.entitled) - Number(b.used);
-        if (days > left) throw new Error(`Only ${fmtDays(Math.max(0, left))} of ${t.name.toLowerCase()} left for ${year}; this asks for ${fmtDays(days)}.`);
-      }
-      await tx`
-        insert into hr_leave_request (company_id, employee_id, leave_type_id, start_date, end_date, part, days, reason, status,
-                                      requested_by, decided_by, decided_at)
-        values (${co}, ${employeeId}, ${typeId}, ${from}::text::date, ${to}::text::date, ${part}, ${days}, ${reason},
-                ${approved ? "APPROVED" : "PENDING"}, ${user.id}, ${approved ? user.id : null}, ${approved ? tx`now()` : null})`;
-    });
+    await askLeave(co, employeeId, { typeId, from, to, part, reason: str(fd, "reason") || null }, user.id, !own && hr ? user.id : null);
   } catch (e) { return err(e); }
   refresh();
   return { ok: true };

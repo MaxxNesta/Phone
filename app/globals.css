@@ -13050,3 +13050,12 @@ table.lv-cal tbody tr td.lv-half.lv-on { background: linear-gradient(135deg, var
   .hr3 .hr3-sheet-r > :nth-child(6):empty { display: none; }
   .hr3 .hr3-set input:not([type=checkbox]), .hr3 .hr3-set select { width: 150px; }
 }
+
+/* Staff app pairing on the employee page (2026-11-30) */
+.phone-pair h2 { display: inline-flex; align-items: center; gap: 6px; }
+.phone-pair .phone-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
+.phone-pair .phone-row > div { display: flex; flex-direction: column; min-width: 0; }
+.phone-pair .phone-qr { display: grid; grid-template-columns: 148px minmax(0, 1fr); gap: 14px; align-items: center; margin: 10px 0; padding: 12px; border-radius: 12px; background: var(--ground); }
+.phone-pair .phone-qr-img svg { width: 148px; height: 148px; display: block; background: #fff; border-radius: 8px; }
+.phone-pair .phone-qr > div:last-child { display: flex; flex-direction: column; gap: 6px; }
+.phone-pair .phone-code { font: 700 22px/1.1 var(--mono); letter-spacing: .06em; }

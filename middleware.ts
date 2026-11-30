@@ -7,7 +7,9 @@ import { begin, heavyKindFor, TooBusy } from "@/lib/heavy";
 // Server actions post to the page they came from, so they pass this gate too
 // — and each one checks its own permission again (lib/actions.ts).
 
-const PUBLIC = ["/login", "/setup"];
+// /api/staff is the staff phone app's: it signs each request with the phone's
+// own key (lib/staff-api.ts) and carries no session cookie.
+const PUBLIC = ["/login", "/setup", "/api/staff"];
 
 /**
  * The page may run only the scripts this response vouches for: Next's own,

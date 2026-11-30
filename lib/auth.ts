@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { randomBytes } from "node:crypto";
 import { cache } from "react";
 import { cookies } from "next/headers";
@@ -59,7 +60,19 @@ export const PREVIEW_BRANCH_COOKIE = "preview_branch";
 export const PREVIEW_PLAN_COOKIE = "preview_plan";
 export const previewAllowed = () => !authRequired() && process.env.VERCEL_ENV !== "production";
 
-export const currentUser = cache(async (): Promise<SessionUser | null> => {
+/**
+ * A request from the staff phone app (app/api/staff) acts as the login linked
+ * to the phone's employee, through the same checks as the website: every
+ * permission, branch and "not your own" rule reads the user from here.
+ */
+const actingAs = new AsyncLocalStorage<SessionUser>();
+export function asUser<T>(user: SessionUser, fn: () => Promise<T>): Promise<T> {
+  return actingAs.run(user, fn);
+}
+
+export const currentUser = async (): Promise<SessionUser | null> => actingAs.getStore() ?? sessionUser();
+
+const sessionUser = cache(async (): Promise<SessionUser | null> => {
   // Sign-in off: everyone is the owner — or, on a test site, the role being previewed.
   if (!authRequired()) {
     const owner = await ownerUser();

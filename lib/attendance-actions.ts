@@ -8,8 +8,8 @@ import { requireUser, requirePermission, can } from "./auth";
 import { assertMyBranch } from "./branch-scope";
 import { str } from "./input";
 import type { ActionResult } from "./actions";
-import { distanceM, MAX_SESSION_MIN } from "./attendance-calc";
 import { myEmployee } from "./attendance";
+import { recordPunch, askCorrection, askOvertime, applyCorrection } from "./staff-core";
 
 /**
  * Attendance writes (2026-11-30). Clocking in and out is the employee's own
@@ -31,33 +31,10 @@ export async function punchNow(_prev: unknown, fd: FormData): Promise<ActionResu
   if (kind !== "IN" && kind !== "OUT") return { error: "Choose clock in or clock out." };
   const me = await myEmployee(co, user.id);
   if (!me) return { error: "Your login is not linked to an employee. Ask HR to link it on your employee page." };
-  if (me.status !== "ACTIVE") return { error: "Your employee record is inactive." };
-  if (me.clock_in === "NONE") return { error: "You are not on attendance." };
 
   const lat = num(str(fd, "lat")), lng = num(str(fd, "lng")), acc = num(str(fd, "accuracy"));
-  const hasPos = lat != null && lng != null && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
   try {
-    await sql.begin(async (tx) => {
-      // One punch at a time per person: a double click waits, then sees the first.
-      await tx`select 1 from employee where id = ${me.id} for update`;
-      const [last] = await tx`
-        select kind, to_char(at at time zone ${DISPLAY_TZ}, 'HH24:MI') as t, extract(epoch from now() - at) / 60 as mins
-          from hr_punch where employee_id = ${me.id} and voided_at is null order by at desc limit 1`;
-      const openIn = last && last.kind === "IN" && Number(last.mins) <= MAX_SESSION_MIN;
-      if (kind === "IN" && openIn) throw new Error(`You are already clocked in since ${last.t}.`);
-      if (kind === "OUT" && !openIn) throw new Error("You are not clocked in.");
-
-      const [site] = await tx`select geo_lat::float8 as lat, geo_lng::float8 as lng, geo_radius_m as r from location where id = ${me.branch_id}`;
-      let distance: number | null = null, inside: boolean | null = null;
-      if (hasPos && site?.lat != null && site?.r != null) {
-        distance = distanceM(lat!, lng!, site.lat, site.lng);
-        inside = me.clock_in === "SITE" ? distance <= site.r : null;
-      }
-      await tx`
-        insert into hr_punch (company_id, employee_id, kind, at, source, location_id, lat, lng, accuracy_m, distance_m, inside, created_by)
-        values (${co}, ${me.id}, ${kind}, now(), 'WEB', ${me.branch_id}, ${hasPos ? lat : null}, ${hasPos ? lng : null},
-                ${hasPos && acc != null ? Math.round(acc) : null}, ${distance}, ${inside}, ${user.id})`;
-    });
+    await recordPunch(co, me, kind, { lat, lng, accuracy: acc }, user.id, "WEB");
   } catch (e) { return err(e); }
   revalidatePath("/hr/me");
   revalidatePath("/hr/attendance", "layout");
@@ -75,44 +52,6 @@ async function mayDecide(user: Awaited<ReturnType<typeof requireUser>>, employee
   return !!r;
 }
 
-/** The times on a correction, as instants in the shop's zone. An OUT before the IN is the next morning. */
-function instants(day: string, inT: string, outT: string) {
-  const inAt = inT ? `${day} ${inT}` : null;
-  let outDay = day;
-  if (inT && outT && outT <= inT) {
-    const d = new Date(`${day}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + 1); outDay = d.toISOString().slice(0, 10);
-  }
-  return { inAt, outAt: outT ? `${outDay} ${outT}` : null };
-}
-
-/**
- * Applies an approved correction: the day's IN (and/or OUT) punches are voided
- * and manual ones written at the corrected times, in the caller's transaction.
- * ponytail: an OUT is looked for from the day's midnight to noon the next day,
- * which covers day and night shifts; a split shift needing two sessions a day
- * would need per-session corrections.
- */
-async function applyCorrection(tx: TransactionSql, id: string, userId: string) {
-  // The day as text: a bound date or timestamp is read in the server's own zone (lib/db.ts), the shop's day is not.
-  const [c] = await tx`select *, to_char(day, 'YYYY-MM-DD') as day_text from hr_attendance_correction where id = ${id}`;
-  const dayStart = tx`(${c.day_text}::text::date)::timestamp at time zone ${DISPLAY_TZ}`;
-  const [{ branch_id }] = await tx`select branch_id from employee where id = ${c.employee_id}`;
-  if (c.in_at) {
-    await tx`update hr_punch set voided_at = now(), voided_by = ${userId}, void_reason = 'Replaced by a correction'
-              where employee_id = ${c.employee_id} and kind = 'IN' and voided_at is null
-                and at >= ${dayStart} and at < ${dayStart} + interval '1 day'`;
-    await tx`insert into hr_punch (company_id, employee_id, kind, at, source, location_id, correction_id, created_by)
-             values (${c.company_id}, ${c.employee_id}, 'IN', ${c.in_at}, 'MANUAL', ${branch_id}, ${c.id}, ${userId})`;
-  }
-  if (c.out_at) {
-    await tx`update hr_punch set voided_at = now(), voided_by = ${userId}, void_reason = 'Replaced by a correction'
-              where employee_id = ${c.employee_id} and kind = 'OUT' and voided_at is null
-                and at >= ${dayStart} and at < ${dayStart} + interval '36 hours'`;
-    await tx`insert into hr_punch (company_id, employee_id, kind, at, source, location_id, correction_id, created_by)
-             values (${c.company_id}, ${c.employee_id}, 'OUT', ${c.out_at}, 'MANUAL', ${branch_id}, ${c.id}, ${userId})`;
-  }
-}
-
 /**
  * Asks to set a day's times. From the employee: waits for approval. From
  * someone who may decide it (an attendance manager or the line manager, not
@@ -125,10 +64,6 @@ export async function requestCorrection(_prev: unknown, fd: FormData): Promise<A
   const employeeId = str(fd, "employee_id") || me?.id || "";
   if (!employeeId) return { error: "Your login is not linked to an employee." };
   const day = str(fd, "day"), inT = str(fd, "in_time"), outT = str(fd, "out_time"), reason = str(fd, "reason");
-  if (!DATE.test(day)) return { error: "Choose the day to correct." };
-  if (!inT && !outT) return { error: "Enter the clock-in time, the clock-out time, or both." };
-  if ((inT && !TIME.test(inT)) || (outT && !TIME.test(outT))) return { error: "Enter times as HH:MM." };
-  if (!reason) return { error: "Say why the day needs correcting." };
   const own = me?.id === employeeId;
   const decides = !own && (await mayDecide(user, employeeId));
   if (!own && !decides) return { error: "You may correct only your own days, or your team's." };
@@ -136,20 +71,7 @@ export async function requestCorrection(_prev: unknown, fd: FormData): Promise<A
     const [e] = await sql`select branch_id from employee where id = ${employeeId} and company_id = ${co}`;
     if (!e) return { error: "That employee no longer exists." };
     if (!own) await assertMyBranch(e.branch_id);
-    const { inAt, outAt } = instants(day, inT, outT);
-    await sql.begin(async (tx) => {
-      const [c] = await tx`
-        insert into hr_attendance_correction (company_id, employee_id, day, in_at, out_at, reason, status,
-                                              requested_by, decided_by, decided_at)
-        values (${co}, ${employeeId}, ${day},
-                ${inAt ? tx`(${inAt}::text::timestamp at time zone ${DISPLAY_TZ})` : null},
-                ${outAt ? tx`(${outAt}::text::timestamp at time zone ${DISPLAY_TZ})` : null},
-                ${reason}, ${decides ? "APPROVED" : "PENDING"}, ${user.id},
-                ${decides ? user.id : null}, ${decides ? tx`now()` : null})
-        returning id, in_at, out_at, (in_at > now() or out_at > now()) as future`;
-      if (c.future) throw new Error("A correction cannot set a time that has not come yet.");
-      if (decides) await applyCorrection(tx, c.id, user.id);
-    });
+    await askCorrection(co, employeeId, { day, inT, outT, reason }, user.id, decides ? user.id : null);
   } catch (e) { return err(e); }
   revalidatePath("/hr/me");
   revalidatePath("/hr/attendance", "layout");
@@ -289,8 +211,6 @@ export async function requestOvertime(_prev: unknown, fd: FormData): Promise<Act
   if (!employeeId) return { error: "Your login is not linked to an employee." };
   const day = str(fd, "day"), reason = str(fd, "reason") || null;
   const minutes = Math.round(Number(str(fd, "hours") || 0) * 60) + Math.round(Number(str(fd, "minutes") || 0));
-  if (!DATE.test(day) || day > todayLocal()) return { error: "Choose the day the overtime was worked." };
-  if (!Number.isFinite(minutes) || minutes < 1 || minutes > 1440) return { error: "Enter the overtime in hours and minutes." };
   const own = me?.id === employeeId;
   const decides = !own && (await mayDecide(user, employeeId));
   if (!own && !decides) return { error: "You may record overtime only for yourself, or your team." };
@@ -298,11 +218,7 @@ export async function requestOvertime(_prev: unknown, fd: FormData): Promise<Act
     const [e] = await sql`select branch_id from employee where id = ${employeeId} and company_id = ${co}`;
     if (!e) return { error: "That employee no longer exists." };
     if (!own) await assertMyBranch(e.branch_id);
-    const [dup] = await sql`select 1 from hr_overtime where employee_id = ${employeeId} and day = ${day}::text::date and status in ('PENDING', 'APPROVED')`;
-    if (dup) return { error: "Overtime is already asked for or approved on that day." };
-    await sql`insert into hr_overtime (company_id, employee_id, day, minutes, reason, status, requested_by, decided_by, decided_at)
-              values (${co}, ${employeeId}, ${day}::text::date, ${minutes}, ${reason}, ${decides ? "APPROVED" : "PENDING"},
-                      ${user.id}, ${decides ? user.id : null}, ${decides ? sql`now()` : null})`;
+    await askOvertime(co, employeeId, { day, minutes, reason }, user.id, decides ? user.id : null);
   } catch (e) { return err(e); }
   revalidatePath("/hr/me");
   revalidatePath("/hr/attendance", "layout");

@@ -167,6 +167,18 @@ export async function userForToken(token: string | undefined): Promise<SessionUs
            seesAllBranches: Boolean(u.sees_all_branches), seatPlan: (u.seat_plan as string | null) ?? null, seat: (u.seat as string) ?? "package" };
 }
 
+/** An active login by id, as a session would carry it: the staff phone app acts as its employee's login. */
+export async function userById(id: string | null | undefined): Promise<SessionUser | null> {
+  if (!id) return null;
+  const [u] = await sql`
+    select u.id, u.company_id, u.name, u.initials, u.email, u.role, u.branch_id, u.sees_all_branches, u.seat_plan, u.seat
+      from app_user u where u.id = ${id} and u.is_active`;
+  if (!u) return null;
+  return { id: u.id, companyId: u.company_id, name: u.name, initials: u.initials,
+           email: u.email, role: u.role as Role, branchId: u.branch_id ?? null,
+           seesAllBranches: Boolean(u.sees_all_branches), seatPlan: (u.seat_plan as string | null) ?? null, seat: (u.seat as string) ?? "package" };
+}
+
 /**
  * Whether anyone has to sign in: the developer switch SIGN_IN_REQUIRED in
  * lib/features.ts. Off, every request acts as the owner. On, it fails closed:
