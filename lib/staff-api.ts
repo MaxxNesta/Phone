@@ -17,11 +17,19 @@ export type Phone = {
   user: SessionUser | null;
 };
 
-/** No cookies are read, so any origin may call (the app's web preview needs this). */
-export const CORS = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-  "Access-Control-Allow-Headers": "Authorization, Content-Type",
+/**
+ * Who may call from a browser. The phone app is not a browser (no CORS), and
+ * the web app is served by this site at /staff (same origin); only the app's
+ * local preview (expo start --web, port 8081) calls from elsewhere, so other
+ * sites get no CORS header at all and their pages cannot read the answers.
+ */
+export const CORS: Record<string, string> = {
+  ...(process.env.NODE_ENV === "production" ? {} : {
+    "Access-Control-Allow-Origin": "http://localhost:8081",
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Authorization, Content-Type",
+    Vary: "Origin",
+  }),
   "Cache-Control": "no-store",
 };
 export const reply = (data: unknown, status = 200) => Response.json(data, { status, headers: CORS });
