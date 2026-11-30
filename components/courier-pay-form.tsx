@@ -100,6 +100,7 @@ export function CourierPayForm({ action, couriers, charges, branches, accounts, 
                   <td className="r">{fmt(c.open)}</td>
                   <td className="narrow pricecell">
                     <input type="number" min="0" step="any" value={amounts[c.id] ?? ""} disabled={!ticked[c.id]} aria-label={`Amount for ${c.lcNo}`}
+                      style={{ width: "9.5rem", textAlign: "right" }}
                       onChange={(e) => setAmounts((m) => ({ ...m, [c.id]: e.target.value }))} />
                   </td>
                 </tr>
