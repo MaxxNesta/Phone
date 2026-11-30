@@ -12961,3 +12961,92 @@ table.lv-cal tbody tr td.lv-half.lv-on { background: linear-gradient(135deg, var
 .hr3 .hr3-sum .hr3-btn { width: 100%; }
 /* Astryx's success green for being in, present and approved (owner, 2026-11-30: no colour is forced). */
 .hr3 .hr3-badge.in, .hr3 .hr3-badge.present, .hr3 .hr3-badge.approved { background: #dcfce7; color: #15803d; }
+
+/* hr3, forms and calculations (2026-11-30, Astryx preview #setup #sheet #requests #payslip #settings) */
+.hr3 .hr3-slip { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.hr3 .hr3-pay-sec { padding: 12px 20px 4px; font-size: 12px; font-weight: 600; color: var(--ink-soft); border-top: 1px solid var(--line); }
+.hr3 .hr3-pay { display: grid; grid-template-columns: minmax(0, 1fr) 160px; gap: 12px; align-items: center; padding: 8px 20px; }
+.hr3 .hr3-pay > span:first-child { display: flex; flex-direction: column; min-width: 0; }
+.hr3 .hr3-pay small { color: var(--ink-soft); font-size: 12px; }
+.hr3 .hr3-pay.muted { color: var(--ink-soft); border-top: 1px solid var(--line); padding: 14px 20px; }
+.hr3 .hr3-total { display: flex; justify-content: space-between; align-items: baseline; padding: 16px 20px; border-top: 1px solid var(--line); font-size: 15px; font-weight: 600; }
+.hr3 .hr3-total b { font-size: 26px; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.hr3 .hr3-calc { padding: 4px 20px 12px; }
+.hr3 .hr3-calc-r { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-top: 1px dashed var(--line); font-size: 14px; }
+.hr3 .hr3-calc-r:first-child { border-top: 0; }
+.hr3 .hr3-calc-r span { color: var(--ink-soft); }
+.hr3 .hr3-calc-r b { text-align: right; }
+.hr3 .hr3-cardfoot { padding: 12px 20px; border-top: 1px solid var(--line); font-size: 13px; color: var(--ink-soft); }
+/* The draft payslip editor (SlipForm) inside the card: ruled rows, right-aligned amounts. */
+.hr3 .hr3-slipform .fa-grid { display: flex; flex-direction: column; gap: 14px; }
+.hr3 .hr3-slipform .ie-table { width: 100%; border-collapse: collapse; }
+.hr3 .hr3-slipform .ie-table th { font-size: 12px; font-weight: 600; color: var(--ink-soft); text-align: left; padding: 6px 0; background: none; border-bottom: 1px solid var(--line); }
+.hr3 .hr3-slipform .ie-table td { padding: 6px 0; border-bottom: 1px solid var(--line-soft, var(--line)); font-size: 14px; }
+.hr3 .hr3-slipform .ie-table tfoot th { color: var(--ink); font-size: 14px; border-bottom: 0; padding-top: 10px; }
+.hr3 .hr3-slipform .ie-table .r { text-align: right; }
+.hr3 .hr3-slipform .ie-table input { height: 34px; border: 1px solid var(--line); border-radius: 9px; padding: 0 10px; font: inherit; background: var(--surface); }
+.hr3 .hr3-slipform .ie-table td.r input { width: 150px; text-align: right; font-variant-numeric: tabular-nums; }
+.hr3 .hr3-slipform .ie-table td:first-child input { width: 100%; }
+.hr3 .hr3-slipform .fa-head-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.hr3 .hr3-slipform .ie-note { font-size: 13px; color: var(--ink-soft); }
+
+/* Setup lists and inline editors */
+.hr3 .hr3-two { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.hr3 .hr3-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.hr3 .hr3-setrow { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 12px; align-items: center; padding: 12px 20px; border-top: 1px solid var(--line); }
+.hr3 .hr3-setrow > div:first-child { min-width: 0; }
+.hr3 .hr3-setrow.retired { opacity: .55; }
+.hr3 details.hr3-edit { border-top: 1px solid var(--line); }
+.hr3 details.hr3-edit > summary { list-style: none; cursor: pointer; padding: 12px 20px; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 12px; align-items: center; }
+.hr3 details.hr3-edit > summary::-webkit-details-marker { display: none; }
+.hr3 details.hr3-edit > summary .hr3-editlink { color: var(--blue-ink); font-size: 13px; font-weight: 500; }
+.hr3 details.hr3-edit[open] > summary .hr3-editlink { color: var(--ink-soft); }
+.hr3 details.hr3-edit[open] > div { background: var(--ground); padding: 16px 20px; border-top: 1px solid var(--line); }
+.hr3 .ie-grid4, .hr3 .ie-grid3 { gap: 12px; }
+.hr3 .att-days { gap: 6px; }
+.hr3 .att-days legend { font-size: 13px; font-weight: 600; color: var(--ink); width: 100%; margin-bottom: 6px; }
+.hr3 .att-days label:has(input[name=work_days]) { position: relative; }
+.hr3 .att-days label:has(input[name=work_days]) input { position: absolute; opacity: 0; pointer-events: none; }
+.hr3 .att-days label:has(input[name=work_days]) { height: 34px; min-width: 50px; padding: 0 12px; justify-content: center; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); font-size: 13px; cursor: pointer; }
+.hr3 .att-days label:has(input[name=work_days]:checked) { background: var(--ink); border-color: var(--ink); color: var(--surface); }
+.hr3 .att-days label:has(input[name=work_days]:focus-visible) { outline: 2px solid var(--blue); outline-offset: 2px; }
+.hr3 .att-days .att-default { margin-left: 0; flex-basis: 100%; }
+/* A checkbox drawn as a switch: <label class="hr3-switch"><input type=checkbox><i></i>Text</label> */
+.hr3 .hr3-switch { display: inline-flex; align-items: center; gap: 10px; cursor: pointer; font-size: 14px; }
+.hr3 .hr3-switch input { position: absolute; opacity: 0; pointer-events: none; }
+.hr3 .hr3-switch i { width: 40px; height: 24px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 18%, transparent); position: relative; flex: none; transition: background .15s; }
+.hr3 .hr3-switch i::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.25); transition: transform .15s; }
+.hr3 .hr3-switch input:checked + i { background: var(--ink); }
+.hr3 .hr3-switch input:checked + i::after { transform: translateX(16px); }
+.hr3 .hr3-switch input:focus-visible + i { outline: 2px solid var(--blue); outline-offset: 2px; }
+/* Setting rows: what it is on the left, the control on the right */
+.hr3 .hr3-set { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; align-items: center; padding: 14px 20px; border-top: 1px solid var(--line); }
+.hr3 .hr3-set > div:first-child { display: flex; flex-direction: column; min-width: 0; }
+.hr3 .hr3-set > div:first-child small { color: var(--ink-soft); font-size: 12px; }
+.hr3 .hr3-set > :last-child { justify-self: end; }
+.hr3 .hr3-set input:not([type=checkbox]), .hr3 .hr3-set select { height: 36px; border: 1px solid var(--line); border-radius: 9px; padding: 0 10px; font: inherit; background: var(--surface); width: 200px; }
+.hr3 .hr3-set input.short { width: 90px; text-align: right; }
+.hr3 .hr3-off { opacity: .45; }
+/* Requests inbox */
+.hr3 .hr3-req { display: grid; grid-template-columns: 220px minmax(0, 1fr) auto; gap: 16px; align-items: center; padding: 16px 20px; border-top: 1px solid var(--line); }
+.hr3 .hr3-req .att-decide { justify-content: flex-end; }
+/* Month sheet */
+.hr3 .hr3-stats.six { grid-template-columns: repeat(6, minmax(0, 1fr)); border-bottom: 0; }
+.hr3 .hr3-sheet-h, .hr3 .hr3-sheet-r { display: grid; grid-template-columns: 80px 140px 140px 80px 90px minmax(0, 1fr) 150px; gap: 12px; align-items: center; padding: 10px 20px; font-size: 14px; }
+.hr3 .hr3-sheet-h { font-size: 12px; color: var(--ink-soft); background: var(--ground); border-top: 1px solid var(--line); }
+.hr3 .hr3-sheet-r { border-top: 1px solid var(--line); }
+.hr3 .hr3-sheet-r.today { background: color-mix(in srgb, var(--blue) 5%, transparent); }
+.hr3 .hr3-sheet-r.dim { color: var(--ink-soft); }
+.hr3 .hr3-sheet-r > :last-child { justify-self: end; }
+@media (max-width: 900px) {
+  .hr3 .hr3-slip, .hr3 .hr3-two { grid-template-columns: minmax(0, 1fr); }
+  .hr3 .hr3-req { grid-template-columns: minmax(0, 1fr); }
+  .hr3 .hr3-req .att-decide { justify-content: flex-start; }
+  .hr3 .hr3-stats.six { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .hr3 .hr3-sheet-h { display: none; }
+  .hr3 .hr3-sheet-r { grid-template-columns: 64px auto minmax(0, 1fr) auto; }
+  .hr3 .hr3-sheet-r > :nth-child(4), .hr3 .hr3-sheet-r > :nth-child(5) { display: none; }
+  .hr3 .hr3-sheet-r > :nth-child(6) { grid-column: 1 / -1; }
+  .hr3 .hr3-sheet-r > :nth-child(6):empty { display: none; }
+  .hr3 .hr3-set input:not([type=checkbox]), .hr3 .hr3-set select { width: 150px; }
+}

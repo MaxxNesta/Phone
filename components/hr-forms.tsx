@@ -425,32 +425,47 @@ export function HrSettingsForm({ action, value, accounts }: {
   );
 }
 
-/** How payroll reads attendance, and SSB. */
+/** How payroll reads attendance, and SSB: one row per setting, as the Astryx preview (#settings). */
 export function PaySettingsForm({ action, value }: { action: Action; value: Record<string, unknown> }) {
   const { onSubmit, pending, alert } = useForm(action, "Settings saved.");
   const v = value;
   const [ssb, setSsb] = useState(Boolean(v.ssb_enabled));
+  const [basis, setBasis] = useState(String(v.day_rate_basis ?? "MONTH_30"));
+  const [emp, setEmp] = useState(String(Number(v.ssb_employee_pct ?? 2))), [er, setEr] = useState(String(Number(v.ssb_employer_pct ?? 3)));
+  const [cap, setCap] = useState(v.ssb_wage_cap == null ? "" : Number(v.ssb_wage_cap).toLocaleString("en-US"));
+  const capN = Number(cap.replace(/,/g, "")) || null;
+  const ex = capN ? Math.max(capN * 1.5, 100000) : 450000, base = capN && ex > capN ? capN : ex;
+  const k = (n: number) => Math.round(n).toLocaleString("en-US");
+  const sw = (name: string, label: string, checked?: boolean, onChange?: (c: boolean) => void) => (
+    <label className="hr3-switch"><input type="checkbox" name={name} {...(onChange ? { checked, onChange: (e) => onChange(e.target.checked) } : { defaultChecked: checked })} /><i />{label}</label>
+  );
   return (
-    <form onSubmit={onSubmit} className="fas-form">
+    <form onSubmit={onSubmit}>
       {alert}
-      <div className="ie-grid3">
-        <label className="ie-field"><span>Day rate</span>
-          <select name="day_rate_basis" defaultValue={String(v.day_rate_basis ?? "MONTH_30")}>
-            <option value="MONTH_30">Basic ÷ 30</option><option value="WORKING_DAYS">Basic ÷ working days in the month</option></select></label>
-        <label className="ie-field"><span>Overtime pays (× the hour rate)</span><input name="overtime_multiplier" inputMode="decimal" defaultValue={String(v.overtime_multiplier ?? 2)} /></label>
-        <span />
+      <div className="hr3-cardhead"><h2>Pay from attendance</h2></div>
+      <input type="hidden" name="day_rate_basis" value={basis} />
+      <div className="hr3-set"><div><b>Day rate</b><small>What one day of basic is worth; the hour rate is this ÷ the shift&apos;s hours.</small></div>
+        <div className="hr3-seg" role="radiogroup" aria-label="Day rate">
+          {[["MONTH_30", "Basic ÷ 30"], ["WORKING_DAYS", "÷ working days"]].map(([val, l]) => (
+            <button key={val} type="button" role="radio" aria-checked={basis === val} className={basis === val ? "on" : ""} onClick={() => setBasis(val)}>{l}</button>
+          ))}
+        </div></div>
+      <div className="hr3-set"><div><b>Overtime pays</b><small>Times the hour rate, for approved overtime.</small></div>
+        <span><input className="short" name="overtime_multiplier" inputMode="decimal" defaultValue={String(Number(v.overtime_multiplier ?? 2))} aria-label="Overtime multiple" /> ×</span></div>
+      <div className="hr3-set"><div><b>Absent days come off basic</b><small>Working days with no clock-in and no leave.</small></div>{sw("deduct_absence", "", v.deduct_absence !== false)}</div>
+      <div className="hr3-set"><div><b>Unpaid leave comes off basic</b><small>Approved leave of an unpaid type.</small></div>{sw("deduct_unpaid_leave", "", v.deduct_unpaid_leave !== false)}</div>
+
+      <div className="hr3-cardhead" style={{ borderTop: "1px solid var(--line)" }}><h2>Social Security (SSB)</h2>{sw("ssb_enabled", ssb ? "On" : "Off", ssb, setSsb)}</div>
+      <div className={ssb ? "" : "hr3-off"}>
+        <div className="hr3-set"><div><b>Employee share</b><small>Taken from pay.</small></div><span><input className="short" name="ssb_employee_pct" inputMode="decimal" value={emp} onChange={(e) => setEmp(e.target.value)} aria-label="Employee share" /> %</span></div>
+        <div className="hr3-set"><div><b>Employer share</b><small>Paid by the company on top; set its expense account below.</small></div><span><input className="short" name="ssb_employer_pct" inputMode="decimal" value={er} onChange={(e) => setEr(e.target.value)} aria-label="Employer share" /> %</span></div>
+        <div className="hr3-set"><div><b>Wage cap</b><small>Wages above this are not counted. Blank for none.</small></div><input name="ssb_wage_cap" inputMode="decimal" value={cap} onChange={(e) => setCap(e.target.value)} placeholder="No cap" aria-label="Wage cap" /></div>
+        <div className="hr3-set"><div><b>Example</b><small>A {k(ex)} wage pays on {k(base)}.</small></div><b className="num">{k(base * (Number(emp) || 0) / 100)} + {k(base * (Number(er) || 0) / 100)}</b></div>
       </div>
-      <label className="ie-field" style={{ flexDirection: "row", alignItems: "center", gap: 8 }}><input type="checkbox" name="deduct_absence" defaultChecked={v.deduct_absence !== false} /><span>Absent days come off basic salary</span></label>
-      <label className="ie-field" style={{ flexDirection: "row", alignItems: "center", gap: 8 }}><input type="checkbox" name="deduct_unpaid_leave" defaultChecked={v.deduct_unpaid_leave !== false} /><span>Unpaid leave comes off basic salary</span></label>
-      <label className="ie-field" style={{ flexDirection: "row", alignItems: "center", gap: 8, marginTop: "var(--s2)" }}>
-        <input type="checkbox" name="ssb_enabled" checked={ssb} onChange={(e) => setSsb(e.target.checked)} /><span>Work out Social Security (SSB) on payroll</span></label>
-      <div className="ie-grid3" style={{ opacity: ssb ? 1 : 0.5 }}>
-        <label className="ie-field"><span>Employee share %</span><input name="ssb_employee_pct" inputMode="decimal" defaultValue={String(v.ssb_employee_pct ?? 2)} /></label>
-        <label className="ie-field"><span>Employer share %</span><input name="ssb_employer_pct" inputMode="decimal" defaultValue={String(v.ssb_employer_pct ?? 3)} /></label>
-        <label className="ie-field"><span>Wage cap (MMK, blank for none)</span><input name="ssb_wage_cap" inputMode="decimal" defaultValue={v.ssb_wage_cap == null ? "" : String(Number(v.ssb_wage_cap))} /></label>
+      <div className="hr3-cardfoot" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+        <span>Check the SSB rates and cap with the Social Security Board. Each employee can be left out on their page. These apply to payroll prepared from now on.</span>
+        <button className="hr3-btn primary" disabled={pending}>{pending ? "Saving…" : "Save"}</button>
       </div>
-      <p className="ie-note">Check the SSB rates and cap with the Social Security Board before switching it on. Each employee can be left out on their employee page. These apply to payroll prepared from now on.</p>
-      <div><button className="ie-btn primary" disabled={pending}>{pending ? "Saving…" : "Save"}</button></div>
     </form>
   );
 }

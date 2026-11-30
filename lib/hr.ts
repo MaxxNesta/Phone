@@ -3,9 +3,8 @@ import { sql } from "./db";
 import { postJournalVoucher, postCashVoucher, postBankVoucher } from "./posting";
 import { toUnits, fromUnits } from "./fa-engine";
 import { can, type SessionUser } from "./auth-core";
-import { slipTotals, suggestRecovery, runJournal, attendancePay, ssbShares, KIND_LABEL, KINDS, type Kind, type Line } from "./hr-calc";
+import { slipTotals, suggestRecovery, runJournal, planSlip, paySetup, isEarning, KIND_LABEL, KINDS, type Kind, type Line } from "./hr-calc";
 import { attendanceForPay } from "./payroll-attendance";
-import { hours } from "./attendance-calc";
 import type { ImportRefs } from "./employee-import";
 
 /**
@@ -247,13 +246,13 @@ export async function run(co: string, id: string) {
 export type SlipRow = {
   id: string; run_id: string; run_no: string; run_kind: string; employee_id: string; employee_code: string; employee_name: string;
   department: string | null; position: string | null; branch_id: string; period_start: string; period_end: string; posting_date: string;
-  run_status: string; journal_status: string | null; gross: string; deductions: string; net: string; paid: string;
+  run_status: string; journal_status: string | null; gross: string; deductions: string; net: string; paid: string; salary_id: string | null;
 };
 const SLIP_SELECT = sql`
   select s.id, s.run_id, s.run_no, s.run_kind, s.employee_id, s.employee_code, s.employee_name, s.department, s.position, s.branch_id,
          to_char(s.period_start, 'YYYY-MM-DD') as period_start, to_char(s.period_end, 'YYYY-MM-DD') as period_end,
          to_char(s.posting_date, 'YYYY-MM-DD') as posting_date, s.run_status, s.journal_status,
-         s.gross::text, s.deductions::text, s.net::text, s.paid::text
+         s.gross::text, s.deductions::text, s.net::text, s.paid::text, s.salary_id
     from v_hr_payslip s`;
 
 export async function slipList(co: string, seen: string[] | null, by: { runId?: string; employeeId?: string } = {}) {
@@ -336,32 +335,15 @@ export async function createRuns(tx: TransactionSql, n: NewRun) {
       const lines: Record<string, unknown>[] = [];
       for (const e of take) {
         const payslip_id = slipOf.get(e.id);
-        const earn: { kind: Kind; label: string; amount: string }[] = [];
-        // A supplementary run starts empty: its bonus or correction is typed in.
-        const own: { kind: Kind; label: string; amount: string }[] = [];
-        if (n.kind === "REGULAR") {
-          const a = att.get(e.id);
-          const unpaidDays = a ? (set.deduct_absence ? a.absent : 0) + (set.deduct_unpaid_leave ? a.unpaidLeave : 0) : 0;
-          const pay = attendancePay({ basic: Number(e.basic), basis: (set.day_rate_basis ?? "MONTH_30") as "MONTH_30",
-            workDays: a?.workDays ?? 0, hoursPerDay: a?.hoursPerDay ?? 8, unpaidDays,
-            overtimeMinutes: a?.overtimeMinutes ?? 0, multiplier: Number(set.overtime_multiplier ?? 2) });
-          const why = [a && set.deduct_absence && a.absent ? `${a.absent} absent` : "", a && set.deduct_unpaid_leave && a.unpaidLeave ? `${a.unpaidLeave} unpaid leave` : ""].filter(Boolean).join(", ");
-          if (pay.basicAfter > 0) earn.push({ kind: "BASIC", label: pay.deduction ? `${KIND_LABEL.BASIC} · less ${unpaidDays} day${unpaidDays === 1 ? "" : "s"} (${why})` : KIND_LABEL.BASIC, amount: String(pay.basicAfter) });
-          for (const al of allowances.filter((al) => al.salary_id === e.salary_id)) earn.push({ kind: "ALLOWANCE", label: al.name, amount: al.amount });
-          if (pay.overtime > 0) {
-            const m = a!.overtimeMinutes;
-            earn.push({ kind: "OVERTIME", label: `Overtime ${hours(m)} × ${Number(set.overtime_multiplier ?? 2)}`, amount: String(pay.overtime) });
-          }
-          if (set.ssb_enabled && e.ssb_enrolled) {
-            const wage = earn.reduce((t, l) => t + Number(l.amount), 0);
-            const ssb = ssbShares(wage, Number(set.ssb_employee_pct ?? 2), Number(set.ssb_employer_pct ?? 3), set.ssb_wage_cap == null ? null : Number(set.ssb_wage_cap));
-            if (ssb.employee > 0) own.push({ kind: "STATUTORY", label: `SSB ${Number(set.ssb_employee_pct)}%`, amount: String(ssb.employee) });
-            if (ssb.employer > 0) own.push({ kind: "EMPLOYER_SSB", label: `Employer SSB ${Number(set.ssb_employer_pct)}%`, amount: String(ssb.employer) });
-          }
-        }
-        earn.forEach((l, i) => lines.push({ payslip_id, seq: i, ...l, advance_id: null }));
-        own.forEach((l, i) => lines.push({ payslip_id, seq: 50 + i, ...l, advance_id: null }));
-        const gross = earn.reduce((t, l) => t + toUnits(l.amount), 0n) - own.filter((l) => l.kind === "STATUTORY").reduce((t, l) => t + toUnits(l.amount), 0n);
+        // A supplementary run starts empty: its bonus or correction is typed in. A regular one
+        // follows planSlip (hr-calc): attendance, overtime and SSB, explained on the payslip page.
+        const plan = n.kind === "REGULAR" ? planSlip({
+          basic: Number(e.basic), att: att.get(e.id), set: paySetup(set), ssbEnrolled: e.ssb_enrolled,
+          allowances: allowances.filter((al) => al.salary_id === e.salary_id).map((al) => ({ name: al.name, amount: Number(al.amount) })),
+        }).lines : [];
+        plan.forEach((l, i) => lines.push({ payslip_id, seq: i, ...l, advance_id: null }));
+        const gross = plan.filter((l) => isEarning(l.kind)).reduce((t, l) => t + toUnits(l.amount), 0n)
+          - plan.filter((l) => l.kind === "STATUTORY").reduce((t, l) => t + toUnits(l.amount), 0n);
         const mine = advances.filter((a) => a.employee_id === e.id);
         for (const s of suggestRecovery(mine.map((a) => ({ id: a.id, outstanding: toUnits(a.outstanding), method: a.recovery_method,
           fixed: a.recovery_amount ? toUnits(a.recovery_amount) : null, firstPeriod: a.first_period })), n.periodStart, gross)) {
@@ -547,4 +529,26 @@ export async function employeeImportRefs(co: string) {
     sql`select code, full_name from employee where company_id = ${co}`,
   ]);
   return { branches, shifts, existing } as unknown as ImportRefs;
+}
+
+/**
+ * How a regular payslip is worked out from today's attendance and settings
+ * (planSlip's steps), and whether its lines still match what that gives —
+ * they differ once someone edits the draft or attendance changes after it was
+ * prepared.
+ */
+export async function slipWorking(co: string, s: { employee_id: string; salary_id: string | null; run_kind: string; period_start: string; period_end: string; lines: { kind: Kind; amount: string }[] }) {
+  if (s.run_kind !== "REGULAR" || !s.salary_id) return null;
+  const [[sal], allowances, set, att, [emp]] = await Promise.all([
+    sql`select basic::float8 as basic from hr_salary where id = ${s.salary_id}`,
+    sql`select name, amount::float8 as amount from hr_salary_allowance where salary_id = ${s.salary_id} order by name`,
+    hrSettings(co),
+    attendanceForPay(co, [s.employee_id], s.period_start, s.period_end),
+    sql`select ssb_enrolled from employee where id = ${s.employee_id}`,
+  ]);
+  if (!sal) return null;
+  const plan = planSlip({ basic: Number(sal.basic), allowances: allowances.map((a) => ({ name: a.name, amount: Number(a.amount) })),
+    att: att.get(s.employee_id), set: paySetup(set), ssbEnrolled: emp?.ssb_enrolled !== false });
+  const key = (ls: { kind: string; amount: string }[]) => ls.filter((l) => l.kind !== "ADVANCE").map((l) => `${l.kind}:${Math.round(Number(l.amount))}`).sort().join("|");
+  return { steps: plan.steps, matches: key(plan.lines) === key(s.lines) };
 }

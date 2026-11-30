@@ -1,7 +1,7 @@
 // The day logic of lib/attendance-calc.ts, checked without a database.
 //   node node_modules/tsx/dist/cli.mjs scripts/check-attendance.mts
 import assert from "node:assert/strict";
-import { attendancePay, ssbShares, runJournal } from "../lib/hr-calc";
+import { attendancePay, ssbShares, runJournal, planSlip } from "../lib/hr-calc";
 import { readDate, readSheet, reviewEmployees } from "../lib/employee-import";
 import { computeDays, summarise, distanceM, leaveDays, type Punch, type Shift } from "../lib/attendance-calc";
 
@@ -87,6 +87,13 @@ assert.deepEqual(ssbShares(200000, 2, 3, null), { base: 200000, employee: 4000, 
 const j = runJournal([{ kind: "BASIC", amount: 100n }, { kind: "STATUTORY", amount: 2n }, { kind: "EMPLOYER_SSB", amount: 3n }],
   { basic_account_id: "B", statutory_account_id: "S", employer_ssb_account_id: "E" }, "P");
 assert.deepEqual(Object.fromEntries(j.lines.map((l) => [l.accountId, l.amount])), { B: 100n, S: -5n, E: 3n, P: -98n });
+
+// The payslip plan: Su Su's November (1 absent, 1h 20m overtime, SSB on with a cap).
+const plan = planSlip({ basic: 300000, allowances: [], ssbEnrolled: true,
+  att: { workDays: 25, hoursPerDay: 8, absent: 1, unpaidLeave: 0, overtimeMinutes: 80 },
+  set: { basis: "MONTH_30", multiplier: 2, deductAbsence: true, deductUnpaid: true, ssb: { employeePct: 2, employerPct: 3, cap: 300000 } } });
+assert.deepEqual(plan.lines.map((l) => [l.kind, l.amount]), [["BASIC", "290000"], ["OVERTIME", "3333"], ["STATUTORY", "5867"], ["EMPLOYER_SSB", "8800"]]);
+assert.ok(plan.steps.some(([l, v]) => l === "Overtime" && v === "1h 20m × 1,250 × 2 = 3,333"));
 
 // Employee import: dates day first, headings in any order, problems named per row.
 assert.equal(readDate("05/03/2024"), "2024-03-05"); assert.equal(readDate("2024-03-05"), "2024-03-05");

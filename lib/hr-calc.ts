@@ -117,3 +117,60 @@ export function ssbShares(wage: number, employeePct: number, employerPct: number
 
 /** Kyat as the pages show them. */
 export const kyat = (v: string | number | null | undefined) => Number(v ?? 0).toLocaleString("en-US", { maximumFractionDigits: 2 });
+
+export type PaySetup = {
+  basis: "MONTH_30" | "WORKING_DAYS"; multiplier: number; deductAbsence: boolean; deductUnpaid: boolean;
+  ssb: { employeePct: number; employerPct: number; cap: number | null } | null;
+};
+export type PayAttendanceIn = { workDays: number; hoursPerDay: number; absent: number; unpaidLeave: number; overtimeMinutes: number };
+const k = (n: number) => Math.round(n).toLocaleString("en-US");
+const hm = (m: number) => (m < 60 ? `${m}m` : `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ""}`);
+
+/**
+ * One regular payslip as payroll suggests it (2026-11-30): the lines, and the
+ * steps that explain them ("Day rate: 300,000 ÷ 30 = 10,000"). createRuns
+ * writes the lines; the payslip page shows the steps beside them, so the two
+ * cannot disagree. att is undefined for staff not on attendance.
+ */
+export function planSlip(o: { basic: number; allowances: { name: string; amount: number }[]; att?: PayAttendanceIn; set: PaySetup; ssbEnrolled: boolean }) {
+  const lines: { kind: Kind; label: string; amount: string }[] = [];
+  const steps: [string, string][] = [["Basic salary", k(o.basic)]];
+  const a = o.att;
+  const absent = a && o.set.deductAbsence ? a.absent : 0, unpaid = a && o.set.deductUnpaid ? a.unpaidLeave : 0;
+  const days = absent + unpaid;
+  const pay = attendancePay({ basic: o.basic, basis: o.set.basis, workDays: a?.workDays ?? 0, hoursPerDay: a?.hoursPerDay ?? 8,
+    unpaidDays: days, overtimeMinutes: a?.overtimeMinutes ?? 0, multiplier: o.set.multiplier });
+  if (a) {
+    steps.push(["Day rate", o.set.basis === "WORKING_DAYS" ? `${k(o.basic)} ÷ ${a.workDays} working days = ${k(pay.dayRate)}` : `${k(o.basic)} ÷ 30 = ${k(pay.dayRate)}`]);
+    steps.push(["Hour rate", `${k(pay.dayRate)} ÷ ${+a.hoursPerDay.toFixed(2)} h = ${k(pay.hourRate)}`]);
+    const why = [absent ? `${absent} absent` : "", unpaid ? `${unpaid} unpaid leave` : ""].filter(Boolean).join(", ");
+    steps.push(["Unpaid days", days ? why : "None"]);
+    if (days) steps.push(["Taken off", `${days} × ${k(pay.dayRate)} = ${k(pay.deduction)}`]);
+  } else steps.push(["Attendance", "Not on attendance: basic paid in full"]);
+  if (pay.basicAfter > 0) lines.push({ kind: "BASIC", label: pay.deduction ? `${KIND_LABEL.BASIC} · less ${days} day${days === 1 ? "" : "s"} (${[absent ? `${absent} absent` : "", unpaid ? `${unpaid} unpaid leave` : ""].filter(Boolean).join(", ")})` : KIND_LABEL.BASIC, amount: String(pay.basicAfter) });
+  for (const al of o.allowances) lines.push({ kind: "ALLOWANCE", label: al.name, amount: String(al.amount) });
+  if (o.allowances.length) steps.push(["Allowances", k(o.allowances.reduce((t, x) => t + x.amount, 0))]);
+  if (pay.overtime > 0) {
+    lines.push({ kind: "OVERTIME", label: `Overtime ${hm(a!.overtimeMinutes)} × ${o.set.multiplier}`, amount: String(pay.overtime) });
+    steps.push(["Overtime", `${hm(a!.overtimeMinutes)} × ${k(pay.hourRate)} × ${o.set.multiplier} = ${k(pay.overtime)}`]);
+  }
+  if (o.set.ssb && o.ssbEnrolled) {
+    const wage = lines.reduce((t, l) => t + Number(l.amount), 0);
+    const s = ssbShares(wage, o.set.ssb.employeePct, o.set.ssb.employerPct, o.set.ssb.cap);
+    steps.push(["SSB base", o.set.ssb.cap != null && wage > o.set.ssb.cap ? `${k(s.base)} (wage ${k(wage)} over the cap)` : `${k(s.base)}${o.set.ssb.cap != null ? ` (under the ${k(o.set.ssb.cap)} cap)` : ""}`]);
+    steps.push([`Employee ${o.set.ssb.employeePct}%`, k(s.employee)], [`Employer ${o.set.ssb.employerPct}%`, k(s.employer)]);
+    if (s.employee > 0) lines.push({ kind: "STATUTORY", label: `SSB ${o.set.ssb.employeePct}%`, amount: String(s.employee) });
+    if (s.employer > 0) lines.push({ kind: "EMPLOYER_SSB", label: `Employer SSB ${o.set.ssb.employerPct}%`, amount: String(s.employer) });
+  } else if (o.set.ssb) steps.push(["SSB", "Not enrolled"]);
+  return { lines, steps };
+}
+
+/** hr_setting as planSlip reads it. */
+export function paySetup(s: Record<string, unknown>): PaySetup {
+  return {
+    basis: s.day_rate_basis === "WORKING_DAYS" ? "WORKING_DAYS" : "MONTH_30",
+    multiplier: Number(s.overtime_multiplier ?? 2),
+    deductAbsence: s.deduct_absence !== false, deductUnpaid: s.deduct_unpaid_leave !== false,
+    ssb: s.ssb_enabled ? { employeePct: Number(s.ssb_employee_pct ?? 2), employerPct: Number(s.ssb_employer_pct ?? 3), cap: s.ssb_wage_cap == null ? null : Number(s.ssb_wage_cap) } : null,
+  };
+}

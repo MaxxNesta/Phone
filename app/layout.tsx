@@ -108,7 +108,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const may = (p: Permission) => can(user, p);
   // My leave shows for a login linked to an active employee; My attendance if they also clock in (one indexed lookup).
   const [linked] = user && hasModule(company, "hr")
-    ? await sql`select clock_in from employee where user_id = ${user.id} and status = 'ACTIVE'`.catch(() => [])
+    ? await sql`select clock_in, exists (select 1 from employee r where r.manager_id = employee.id and r.status = 'ACTIVE') as manages
+                  from employee where user_id = ${user.id} and status = 'ACTIVE'`.catch(() => [])
     : [];
   const clocksIn = Boolean(linked && linked.clock_in !== "NONE");
   const previewing = Boolean(user && previewAllowed() && (await cookies()).get(PREVIEW_ROLE_COOKIE)?.value);
@@ -308,6 +309,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               <NavGroup label={n("hrPayroll")} icon={<Briefcase size={15} />} match={["/hr"]}>
                 {clocksIn && <NavLink href="/hr/me" exact>{n("myAttendance")}</NavLink>}
                 {linked && <NavLink href="/hr/me/leave">{n("myLeave")}</NavLink>}
+                {(linked?.manages || may("hr.attendance.manage") || may("hr.leave.manage")) && <NavLink href="/hr/approvals">{n("approvals")}</NavLink>}
                 {may("hr.attendance.view") && <NavLink href="/hr/attendance">{n("attendance")}</NavLink>}
                 {may("hr.attendance.view") && <NavLink href="/hr/leave">{n("leave")}</NavLink>}
                 {may("hr.employees.view") && <NavLink href="/hr/employees">{n("employees")}</NavLink>}
