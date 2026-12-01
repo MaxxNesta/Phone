@@ -13288,7 +13288,7 @@ table.lv-cal tbody tr td.lv-half.lv-on { background: linear-gradient(135deg, var
 .hrx-shell input[type=checkbox], .hrx-shell input[type=radio] { accent-color: var(--hx-forest); }
 .hrx-shell table th { color: var(--hx-sub); font-weight: 400; background: transparent; }
 .hrx-shell table td, .hrx-shell table th { border-color: var(--hx-line); }
-.hrx-shell table:not(.linetable) tbody tr:nth-child(even) > td { background: transparent; }
+.hrx-shell .hrx-table tbody tr:nth-child(even) > td { background: transparent !important; }
 .hrx-shell .hr3-seg { background: var(--hx-bg); border-radius: 999px; }
 .hrx-shell .hr3-seg button, .hrx-shell .hr3-seg a { border-radius: 999px; }
 .hrx-shell .hr3-seg .on { background: var(--hx-forest); color: var(--hx-forest-ink); box-shadow: none; }
@@ -13369,7 +13369,7 @@ table.lv-cal tbody tr td.lv-half.lv-on { background: linear-gradient(135deg, var
 .hrx-person { display: flex; align-items: center; gap: 12px; padding: 9px 0; min-width: 0; color: inherit; text-decoration: none; }
 .hrx-list .hrx-person + .hrx-person { border-top: 1px solid var(--hx-line); }
 .hrx-person > span:nth-child(2) { flex: 1; display: flex; flex-direction: column; min-width: 0; }
-.hrx-person b { font-size: 14px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hrx-person b { color: var(--hx-ink); font-size: 14px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hrx-person small { font-size: 12px; color: var(--hx-sub); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hrx-person.plain { padding: 0; }
 .hrx-av { flex: none; width: 36px; height: 36px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600; }
@@ -13418,9 +13418,13 @@ table.lv-cal tbody tr td.lv-half.lv-on { background: linear-gradient(135deg, var
 }
 @media (prefers-reduced-motion: reduce) { .hrx-nav a { transition: none; } }
 @media print { .hrx-top { display: none; } .hrx-shell { background: #fff; } }
-/* the page behind the shell, so a short page has no grey band under it */
-body.hrx-body { background: #EFF1E8; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) body.hrx-body { background: #121412; } }
+/* While the HR area shows (app/hr/layout.tsx), the ERP's own chrome steps
+   aside: no sidebar, phone header or top bar, and its frame adds nothing. */
+body:has(.hrx-shell) { background: #EFF1E8; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) body:has(.hrx-shell) { background: #121412; } }
+body:has(.hrx-shell) .sidebar, body:has(.hrx-shell) .navbar, body:has(.hrx-shell) .topbar { display: none !important; }
+body:has(.hrx-shell) .shell, body:has(.hrx-shell) .main, body:has(.hrx-shell) .inner {
+  display: block; padding: 0; margin: 0; max-width: none; min-height: 0; background: transparent; }
 
 /* .hrf: the employee form in the HR area's look: one sheet, sections, no boxes */
 .hrf { display: flex; flex-direction: column; gap: 18px; }
@@ -13477,5 +13481,5 @@ body.hrx-body { background: #EFF1E8; }
 .hrf-btn { height: 48px; padding: 0 22px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--hx-ink, #1B1B1F) 16%, transparent); background: transparent; color: var(--hx-ink, var(--ink)); display: inline-flex; align-items: center; font: inherit; font-size: 14px; font-weight: 500; text-decoration: none; cursor: pointer; }
 .hrf-btn.ink { background: var(--hx-ink, #1B1B1F); color: var(--hx-card, #fff); border-color: transparent; }
 .hrf-btn:disabled { opacity: .6; }
-@media (max-width: 760px) { .hrf-sheet { padding: 0 18px; } .hrf-aside { max-width: none; } .hrf-head h1 { font-size: 30px; } }
+@media (max-width: 760px) { .hrf-sheet { padding: 0 18px; } .hrf-aside { max-width: none; order: 2; } .hrf-head h1 { font-size: 30px; } }
 @media (prefers-reduced-motion: reduce) { .hrf-track, .hrf-track i { transition: none; } }

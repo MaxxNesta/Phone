@@ -3,25 +3,19 @@ import { AccessBanner } from "@/components/access-banner";
 import { TopSearch } from "@/components/top-search";
 import { PlanMark } from "@/components/plan-mark";
 import { DeniedDialog } from "@/components/denied-dialog";
-import { previewRole } from "@/lib/preview-actions";
-import { PREVIEW_ROLE_COOKIE, previewAllowed } from "@/lib/auth";
-import { cookies } from "next/headers";
-import { sql } from "@/lib/db";
 import { Noto_Sans_Myanmar, Geist } from "next/font/google";
 import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getMessages, getTranslations } from "next-intl/server";
 import { ordersAndDeliveriesOn, serialTrackingOn } from "@/lib/features";
-import { LanguageSwitcher } from "@/components/language-switcher";
 import "flag-icons/css/flag-icons.min.css";
 import "./globals.css";
 import Link from "next/link";
 import { getCompany } from "@/lib/queries";
 import { planIncludes, hasModule } from "@/lib/plans";
 import { NavLink, NavGroup, NavSubGroup } from "./nav";
-import { HrTopNav } from "@/components/hr-topnav";
-import { hrNavItems, backToErp } from "@/lib/hr-nav";
-import { jakarta } from "@/components/me3-view";
 import { MobileNav } from "@/components/mobile-nav";
+import { ShellUser } from "@/components/shell-user";
+import { linkedEmployee } from "@/lib/hr-shell";
 import { SidebarCollapse } from "@/components/sidebar-collapse";
 import { Toast } from "@/components/toast";
 import {
@@ -29,8 +23,7 @@ import {
   Smartphone, FileText, PieChart, Briefcase,
 } from "lucide-react";
 import { headers } from "next/headers";
-import { currentUser, can, authRequired, seesMainDashboard, type Permission } from "@/lib/auth";
-import { signOut } from "@/lib/auth-actions";
+import { currentUser, can, seesMainDashboard, type Permission } from "@/lib/auth";
 import { DatePickerFix } from "@/components/date-picker-fix";
 import { NavTracker } from "@/components/back-link";
 import { Analytics } from "@vercel/analytics/next";
@@ -110,20 +103,13 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const user = bare || dbError || userResult.status === "rejected" ? null : userResult.value;
   const may = (p: Permission) => can(user, p);
   // My leave shows for a login linked to an active employee; My attendance if they also clock in (one indexed lookup).
-  const [linked] = user && hasModule(company, "hr")
-    ? await sql`select clock_in, exists (select 1 from employee r where r.manager_id = employee.id and r.status = 'ACTIVE') as manages
-                  from employee where user_id = ${user.id} and status = 'ACTIVE'`.catch(() => [])
-    : [];
+  const linked = user && hasModule(company, "hr") ? await linkedEmployee(user.id) : null;
   const clocksIn = Boolean(linked && linked.clock_in !== "NONE");
-  const previewing = Boolean(user && previewAllowed() && (await cookies()).get(PREVIEW_ROLE_COOKIE)?.value);
-  const previewBranchName = previewing && user?.branchId
-    ? ((await sql`select name from location where id = ${user.branchId}`)[0]?.name as string | undefined) : undefined;
   // The interface language: English, or Myanmar laid over it (i18n/request.ts).
   const locale = await getLocale();
   const messages = await getMessages();
   const n = await getTranslations("nav");
   const sh = await getTranslations("shell");
-  const roleT = await getTranslations("roles");
   // Distribution screens (orders, deliveries, routes) only in the trading flow.
   const wholesale = company ? !company.retail_mode : false;
   // Per-company switches (company.features, lib/features.ts).
@@ -135,65 +121,6 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     return (
       <html lang={locale} className={`${geist.variable} ${notoMyanmar.variable}`}>
         <body><NextIntlClientProvider locale={locale} messages={messages}><main className="bare">{children}</main><Toast /></NextIntlClientProvider><Analytics /></body>
-      </html>
-    );
-  }
-
-  const userMenu = user && (
-    <details className="usermenu">
-      <summary aria-label={`${user.name}, ${roleT(user.role)}`}>{user.initials}</summary>
-      <div className="usermenu-pop">
-        <strong>{user.name}</strong>
-        <span>{roleT(user.role)}</span>
-        {authRequired()
-          ? <form action={signOut}><button className="linkish">{sh("signOut")}</button></form>
-          : <span>{sh("signInOff")}</span>}
-      </div>
-    </details>
-  );
-  const previewBar = previewing && user && (
-    <form action={previewRole} className="preview-bar">
-      <span>Viewing as <strong>{roleT(user.role)}</strong>{" · "}{user.branchId ? (previewBranchName ?? "one branch") : "all branches"}</span>
-      <button type="submit" className="btn tiny">Stop</button>
-    </form>
-  );
-
-  // HR is its own space (2026-12-01): a top menu instead of the sidebar, the
-  // same whether HR is sold alone or inside the ERP; "Back to ERP" only for
-  // someone with work outside HR (lib/hr-nav.ts). No extra queries: the menu
-  // reads the role and the linked employee looked up above.
-  if (user && company && hasModule(company, "hr") && (path === "/hr" || path.startsWith("/hr/"))) {
-    const back = backToErp(user, company);
-    return (
-      <html lang={locale} className={`${geist.variable} ${notoMyanmar.variable} ${jakarta.variable}`}>
-        <body className="hrx-body">
-          <NextIntlClientProvider locale={locale} messages={messages}>
-          <DatePickerFix />
-          <NavTracker />
-          <div className="hrx-shell">
-            <header className="hrx-top noprint">
-              <Link href="/hr" className="hrx-brand" aria-label={`${company.name} ${n("hrShort")}`} title={company.name}>
-                <span className="hrx-mark" aria-hidden="true">M</span>
-                <span className="hrx-brand-hr" aria-hidden="true">{n("hrShort")}</span>
-              </Link>
-              <HrTopNav items={hrNavItems(user, linked as { clock_in: string; manages: boolean } | undefined, (k) => n(k as never))} label={n("hrPayroll")} />
-              <div className="hrx-right">
-                {back && <Link href={back} className="hrx-back" aria-label={n("backToErp")} title={n("backToErp")}>{n("back")}</Link>}
-                {previewBar}
-                <LanguageSwitcher compact />
-                {userMenu}
-              </div>
-            </header>
-            <DeniedDialog />
-            <main className="hrx-main">
-              <AccessBanner until={company.access_until} status={company.access_status} />
-              {children}
-            </main>
-          </div>
-          <Toast />
-          </NextIntlClientProvider>
-          <Analytics />
-        </body>
       </html>
     );
   }
@@ -496,9 +423,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             {user && (
               <header className="topbar noprint">
                 <TopSearch placeholder={sh(serials ? "searchPlaceholder" : "searchPlaceholderNoSerial")} label={sh("searchLabel")} />
-                {previewBar}
-                <LanguageSwitcher />
-                {userMenu}
+                <ShellUser />
               </header>
             )}
             {user && <DeniedDialog />}
