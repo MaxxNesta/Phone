@@ -13,11 +13,11 @@ export type ImportRefs = {
 export type EmployeeDraft = {
   line: number; code: string; full_name: string; phone: string; branch: string; department: string; position: string;
   joined: string; basic: string; paid_by: string; bank_name: string; bank_account_name: string; bank_account_no: string;
-  manager: string; shift: string; clock_in: string; ssb: string; ssb_no: string;
+  manager: string; shift: string; clock_in: string; ssb: string; ssb_no: string; born: string;
 };
 
 export type ReviewedEmployee = EmployeeDraft & {
-  branch_id: string | null; shift_id: string | null; joined_on: string | null; basic_amount: number | null;
+  branch_id: string | null; shift_id: string | null; joined_on: string | null; birth_date: string | null; basic_amount: number | null;
   pay_method: "CASH" | "BANK"; clock: "SITE" | "ANYWHERE" | "NONE"; ssb_enrolled: boolean;
   errors: string[]; warnings: string[];
 };
@@ -31,6 +31,7 @@ const FIELDS: Record<keyof Omit<EmployeeDraft, "line">, string[]> = {
   department: ["department", "dept"],
   position: ["position", "title", "jobtitle", "role", "designation"],
   joined: ["joined", "joiningdate", "joindate", "startdate", "datejoined", "joinedon"],
+  born: ["birthday", "birthdate", "dob", "dateofbirth", "born"],
   basic: ["basic", "basicsalary", "salary", "monthlysalary"],
   paid_by: ["paidby", "paymethod", "payment"],
   bank_name: ["bank", "bankname"],
@@ -114,6 +115,8 @@ export function reviewEmployees(drafts: EmployeeDraft[], refs: ImportRefs, opts:
     else if (!branch_id) errors.push("Choose a branch for rows without one");
     const joined_on = readDate(d.joined);
     if (d.joined && !joined_on) errors.push(`"${d.joined}" is not a date`);
+    const birth_date = d.born ? readDate(d.born) : null;
+    if (d.born && !birth_date) errors.push(`"${d.born}" is not a birthday`);
     const basicText = d.basic.replace(/[,\s]|MMK|Ks/gi, "");
     const basic_amount = basicText === "" ? null : Number(basicText);
     if (basicText !== "" && (!Number.isFinite(basic_amount) || basic_amount! < 0)) errors.push(`"${d.basic}" is not an amount`);
@@ -125,6 +128,6 @@ export function reviewEmployees(drafts: EmployeeDraft[], refs: ImportRefs, opts:
     const ssb_enrolled = !no(d.ssb);
     if (d.manager && !names.has(d.manager.toLowerCase()) && !refs.existing.some((e) => e.full_name.toLowerCase() === d.manager.toLowerCase() || e.code.toUpperCase() === d.manager.toUpperCase())
         && !sheetCodes.includes(d.manager.toUpperCase())) warnings.push(`No one called "${d.manager}" to report to`);
-    return { ...d, code, branch_id, shift_id: shift?.id ?? null, joined_on, basic_amount, pay_method, clock, ssb_enrolled, errors, warnings };
+    return { ...d, code, branch_id, shift_id: shift?.id ?? null, joined_on, birth_date, basic_amount, pay_method, clock, ssb_enrolled, errors, warnings };
   });
 }

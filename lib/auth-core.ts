@@ -274,6 +274,7 @@ export const PATH_PERMISSIONS: Array<[string, Permission]> = [
   ["/hr/employees", "hr.employees.view"],
   ["/hr/advances", "hr.advances"],
   ["/hr/payslips", "hr.salary.view"],
+  ["/hr/bonuses", "hr.salary.view"],
   // Attendance: the team's boards. Clocking in yourself is /hr/me, open to any
   // login linked to an employee.
   ["/hr/attendance", "hr.attendance.view"],

@@ -1,6 +1,6 @@
 "use client";
 
-import { startTransition, useActionState, useEffect, useRef, useState } from "react";
+import { Fragment, startTransition, useActionState, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Plus, Trash2 } from "lucide-react";
 import type { ActionResult } from "@/lib/actions";
@@ -11,7 +11,7 @@ type Opt = { id: string; code?: string; name: string };
 const label = (o: Opt) => (o.code ? `${o.code} · ${o.name}` : o.name);
 
 /** The FA forms' wiring: action state, the toast, and the error banner. */
-function useForm(action: Action, ok?: string, confirmFirst?: string) {
+export function useForm(action: Action, ok?: string, confirmFirst?: string) {
   const [state, formAction, pending] = useActionState<ActionResult | null, FormData>(action as never, null);
   useNotice(state, ok ? { ok } : {});
   const alert = state && "error" in state ? <div className="alert" role="alert">{state.error}</div> : null;
@@ -39,7 +39,7 @@ const Pick = ({ name, list, value, required, empty = "Choose…" }: { name: stri
 
 export type EmployeeValue = {
   id?: string; code: string; full_name: string; phone: string | null; branch_id: string; department: string | null; position: string | null;
-  joined_on: string | null; status: string; pay_method: string; bank_name: string | null; bank_account_name: string | null;
+  joined_on: string | null; birth_date?: string | null; status: string; pay_method: string; bank_name: string | null; bank_account_name: string | null;
   bank_account_no: string | null; notes: string | null; user_id: string | null;
   shift_id?: string | null; clock_in?: string; manager_id?: string | null; ssb_enrolled?: boolean; ssb_no?: string | null;
 };
@@ -50,9 +50,9 @@ export type EmployeeValue = {
  * are as before: the choices are radio pills carrying the same values the
  * selects did, and bank details still show only to someone who may see pay.
  */
-export function EmployeeForm({ action, value, branches, logins, showBank, shifts = [], managers = [] }: {
+export function EmployeeForm({ action, value, branches, logins, showBank, shifts = [], managers = [], org }: {
   action: Action; value: EmployeeValue; branches: Opt[]; logins: Opt[]; showBank: boolean;
-  shifts?: Opt[]; managers?: Opt[];
+  shifts?: Opt[]; managers?: Opt[]; org?: { departments: string[]; positions: { name: string; department: string | null }[] };
 }) {
   const { onSubmit, pending, alert } = useForm(action);
   const [pay, setPay] = useState(value.pay_method);
@@ -102,6 +102,7 @@ export function EmployeeForm({ action, value, branches, logins, showBank, shifts
               <label className="hrf-f"><span>Employee ID</span>
                 <input name="code" defaultValue={v.code} className="mono" style={{ textTransform: "uppercase" }} disabled={Boolean(v.id)} placeholder={v.id ? undefined : "Blank for the next number"} /></label>
               <label className="hrf-f"><span>Joining date</span><input type="date" name="joined_on" defaultValue={v.joined_on ?? ""} /></label>
+              <label className="hrf-f"><span>Birthday <small>for the dashboard</small></span><input type="date" name="birth_date" defaultValue={v.birth_date ?? ""} /></label>
             </div>
           </section>
 
@@ -110,8 +111,10 @@ export function EmployeeForm({ action, value, branches, logins, showBank, shifts
             <div className="hrf-fields">
               <label className="hrf-f"><span>Branch <em>required</em></span><Pick name="branch_id" list={branches} value={v.branch_id} required /></label>
               <label className="hrf-f"><span>Line manager <small>approves first</small></span><Pick name="manager_id" list={managers.filter((m) => m.id !== v.id)} value={v.manager_id} empty="None" /></label>
-              <label className="hrf-f"><span>Department</span><input name="department" defaultValue={v.department ?? ""} /></label>
-              <label className="hrf-f"><span>Position</span><input name="position" defaultValue={v.position ?? ""} /></label>
+              <label className="hrf-f"><span>Department <small>pick or type a new one</small></span><input name="department" list="hr-departments" defaultValue={v.department ?? ""} autoComplete="off" /></label>
+              <label className="hrf-f"><span>Position</span><input name="position" list="hr-positions" defaultValue={v.position ?? ""} autoComplete="off" /></label>
+              <datalist id="hr-departments">{(org?.departments ?? []).map((d) => <option key={d} value={d} />)}</datalist>
+              <datalist id="hr-positions">{(org?.positions ?? []).map((p) => <option key={p.name} value={p.name}>{p.department ?? ""}</option>)}</datalist>
               <fieldset className="hrf-f">
                 <legend>Status</legend>
                 <div className="hrf-pills">
@@ -320,8 +323,11 @@ export function RunForm({ action, branches, period }: { action: Action; branches
 }
 
 type SlipLine = { kind: string; label: string; amount: string; advance_id: string | null };
-const EARN_KINDS = [["BASIC", "Basic salary"], ["OVERTIME", "Overtime"], ["COMMISSION", "Commission"], ["BONUS", "Bonus"]] as const;
-const DED_KINDS = [["TAX", "Income tax"], ["STATUTORY", "Employee contribution"]] as const;
+const EARN_KINDS = [["BASIC", "Basic salary"], ["OVERTIME", "Overtime"], ["COMMISSION", "Commission"]] as const;
+const DED_KINDS = [["LATE", "Late arrivals"], ["TAX", "Income tax"], ["STATUTORY", "Employee contribution"]] as const;
+/** Kinds a payslip can hold several of, each with its own description. */
+const MULTI = ["ALLOWANCE", "BONUS", "FINE"] as const;
+type Multi = (typeof MULTI)[number];
 
 /** A draft payslip: every amount editable, totals as you type, net never below zero. */
 export function SlipForm({ action, slipId, lines, advances }: {
@@ -330,10 +336,12 @@ export function SlipForm({ action, slipId, lines, advances }: {
 }) {
   const { onSubmit, pending, alert } = useForm(action);
   const one = (k: string) => lines.find((l) => l.kind === k);
-  const [allow, setAllow] = useState(lines.filter((l) => l.kind === "ALLOWANCE").map((l) => ({ label: l.label, amount: l.amount })));
+  const [multi, setMulti] = useState(() => Object.fromEntries(MULTI.map((m) => [m, lines.filter((l) => l.kind === m).map((l) => ({ label: l.label, amount: l.amount }))])) as Record<Multi, { label: string; amount: string }[]>);
+  const add = (m: Multi) => setMulti({ ...multi, [m]: [...multi[m], { label: "", amount: "" }] });
+  const count = MULTI.reduce((t, m) => t + multi[m].length, 0);
   const [tot, setTot] = useState({ gross: 0, ded: 0 });
   const ref = useRef<HTMLFormElement>(null);
-  useEffect(() => { if (ref.current) recalc(ref.current); }, [allow.length]);
+  useEffect(() => { if (ref.current) recalc(ref.current); }, [count]);
   const recalc = (f: HTMLFormElement) => {
     const fd = new FormData(f), k = fd.getAll("kind").map(String), a = fd.getAll("amount").map((x) => Number(String(x).replace(/,/g, "")) || 0);
     const earn = new Set(["BASIC", "ALLOWANCE", "OVERTIME", "COMMISSION", "BONUS", "OTHER_EARNING"]);
@@ -345,7 +353,7 @@ export function SlipForm({ action, slipId, lines, advances }: {
     <tr key={kind + (extra?.advance ?? "") + (extra?.label ?? "")}>
       <td>{extra?.editLabel
         ? <input name="label" defaultValue={extra.label} aria-label="Description"
-          placeholder={kind === "ALLOWANCE" ? "Allowance name" : kind === "OTHER_EARNING" ? "Other earning: describe" : "Other deduction: describe"} />
+          placeholder={kind === "ALLOWANCE" ? "Allowance name" : kind === "BONUS" ? "Bonus: what for" : kind === "FINE" ? "Fine: what for" : kind === "OTHER_EARNING" ? "Other earning: describe" : "Other deduction: describe"} />
         : <><input type="hidden" name="label" value={extra?.label ?? ""} />{text}</>}
         <input type="hidden" name="kind" value={kind} /><input type="hidden" name="advance_id" value={extra?.advance ?? ""} /></td>
       <td className="r"><input name="amount" defaultValue={amt} inputMode="decimal" placeholder={extra?.max ? `up to ${Number(extra.max).toLocaleString("en-US")}` : "0"} aria-label="Amount" /></td>
@@ -361,8 +369,9 @@ export function SlipForm({ action, slipId, lines, advances }: {
           <thead><tr><th>Earnings</th><th className="r">MMK</th></tr></thead>
           <tbody>
             {row("BASIC", one("BASIC")?.label ?? "Basic salary", n(one("BASIC")?.amount), { label: one("BASIC")?.label })}
-            {allow.map((a, i) => row("ALLOWANCE", null, n(a.amount), { label: a.label, editLabel: true }))}
+            {multi.ALLOWANCE.map((a, i) => <Fragment key={`al${i}`}>{row("ALLOWANCE", null, n(a.amount), { label: a.label, editLabel: true })}</Fragment>)}
             {EARN_KINDS.slice(1).map(([k, t]) => row(k, one(k)?.label ?? t, n(one(k)?.amount), { label: one(k)?.label }))}
+            {multi.BONUS.map((a, i) => <Fragment key={`bo${i}`}>{row("BONUS", null, n(a.amount), { label: a.label, editLabel: true })}</Fragment>)}
             {row("OTHER_EARNING", null, n(one("OTHER_EARNING")?.amount), { label: one("OTHER_EARNING")?.label ?? "", editLabel: true })}
           </tbody>
           <tfoot><tr><th>Gross pay</th><th className="r">{fmt(tot.gross)}</th></tr></tfoot>
@@ -373,6 +382,7 @@ export function SlipForm({ action, slipId, lines, advances }: {
             {advances.map((a) => row("ADVANCE", `Advance ${a.advance_no}`, n(lines.find((l) => l.advance_id === a.id)?.amount),
               { label: `Advance ${a.advance_no}`, advance: a.id, max: a.outstanding }))}
             {DED_KINDS.map(([k, t]) => row(k, one(k)?.label ?? t, n(one(k)?.amount), { label: one(k)?.label }))}
+            {multi.FINE.map((a, i) => <Fragment key={`fi${i}`}>{row("FINE", null, n(a.amount), { label: a.label, editLabel: true })}</Fragment>)}
             {row("OTHER_DEDUCTION", null, n(one("OTHER_DEDUCTION")?.amount), { label: one("OTHER_DEDUCTION")?.label ?? "", editLabel: true })}
           </tbody>
           <tfoot>
@@ -387,9 +397,11 @@ export function SlipForm({ action, slipId, lines, advances }: {
           <tbody>{row("EMPLOYER_SSB", one("EMPLOYER_SSB")!.label, n(one("EMPLOYER_SSB")?.amount), { label: one("EMPLOYER_SSB")!.label })}</tbody>
         </table>
       )}
-      <p className="ie-note">Unpaid days, approved overtime and SSB (when switched on in Settings) are worked out when the payroll is prepared; change any amount here. Income tax is entered by hand. An advance can be recovered up to what is outstanding.</p>
+      <p className="ie-note">Unpaid days, approved overtime, late arrivals, perfect attendance, bonuses and fines given in the period, and SSB are worked out when the payroll is prepared (rules in Settings); change any amount here. Income tax is entered by hand. An advance can be recovered up to what is outstanding.</p>
       <div className="fa-head-actions">
-        <button type="button" className="ie-btn" onClick={() => setAllow([...allow, { label: "", amount: "" }])}><Plus size={14} aria-hidden="true" /> Add allowance</button>
+        <button type="button" className="ie-btn" onClick={() => add("ALLOWANCE")}><Plus size={14} aria-hidden="true" /> Allowance</button>
+        <button type="button" className="ie-btn" onClick={() => add("BONUS")}><Plus size={14} aria-hidden="true" /> Bonus</button>
+        <button type="button" className="ie-btn" onClick={() => add("FINE")}><Plus size={14} aria-hidden="true" /> Fine</button>
         <button className="ie-btn primary" disabled={pending}>{pending ? "Saving…" : "Save payslip"}</button>
       </div>
     </form>
@@ -458,7 +470,7 @@ const SETTINGS: [string, string, string][] = [
   ["overtime_account_id", "Overtime expense", "expense"], ["commission_account_id", "Commission expense", "expense"],
   ["bonus_account_id", "Bonus expense", "expense"], ["other_earning_account_id", "Other earnings expense", "expense"],
   ["tax_account_id", "Income tax withheld (payable)", "liability"], ["statutory_account_id", "Employee contributions (payable)", "liability"],
-  ["other_deduction_account_id", "Other deductions", "any"],
+  ["other_deduction_account_id", "Other deductions, lates & fines", "any"],
   ["employer_ssb_account_id", "Employer SSB expense", "expense"],
 ];
 
@@ -489,6 +501,17 @@ export function PaySettingsForm({ action, value }: { action: Action; value: Reco
   const [basis, setBasis] = useState(String(v.day_rate_basis ?? "MONTH_30"));
   const [emp, setEmp] = useState(String(Number(v.ssb_employee_pct ?? 2))), [er, setEr] = useState(String(Number(v.ssb_employer_pct ?? 3)));
   const [cap, setCap] = useState(v.ssb_wage_cap == null ? "" : Number(v.ssb_wage_cap).toLocaleString("en-US"));
+  const [late, setLate] = useState(String(v.late_mode ?? "OFF"));
+  const [lateAmt, setLateAmt] = useState(v.late_amount == null ? "" : String(Number(v.late_amount)));
+  const [lateFree, setLateFree] = useState(String(Number(v.late_free ?? 0)));
+  const [every, setEvery] = useState(String(Number(v.late_every ?? 3))), [part, setPart] = useState(String(Number(v.late_days ?? 0.5)));
+  const lateEx = (() => {
+    const a = Number(lateAmt.replace(/,/g, "")) || 0, free = Number(lateFree) || 0, paid = Math.max(0, 5 - free);
+    if (late === "PER_TIME") return `Late 5 times: ${paid} × ${a.toLocaleString("en-US")} = ${(paid * a).toLocaleString("en-US")}`;
+    if (late === "PER_MINUTE") return `Late 5 times, 15 min each: ${paid * 15} min × ${a.toLocaleString("en-US")} = ${(paid * 15 * a).toLocaleString("en-US")}`;
+    if (late === "PER_LATES") { const u = Math.floor(paid / Math.max(1, Number(every) || 1)); return `Late 5 times: ${u} × ${part === "1" ? "a day" : "half a day"} of pay`; }
+    return "";
+  })();
   const capN = Number(cap.replace(/,/g, "")) || null;
   const ex = capN ? Math.max(capN * 1.5, 100000) : 450000, base = capN && ex > capN ? capN : ex;
   const k = (n: number) => Math.round(n).toLocaleString("en-US");
@@ -510,6 +533,41 @@ export function PaySettingsForm({ action, value }: { action: Action; value: Reco
         <span><input className="short" name="overtime_multiplier" inputMode="decimal" defaultValue={String(Number(v.overtime_multiplier ?? 2))} aria-label="Overtime multiple" /> ×</span></div>
       <div className="hr3-set"><div><b>Absent days come off basic</b><small>Working days with no clock-in and no leave.</small></div>{sw("deduct_absence", "", v.deduct_absence !== false)}</div>
       <div className="hr3-set"><div><b>Unpaid leave comes off basic</b><small>Approved leave of an unpaid type.</small></div>{sw("deduct_unpaid_leave", "", v.deduct_unpaid_leave !== false)}</div>
+
+      <div className="hr3-cardhead" style={{ borderTop: "1px solid var(--line)" }}><h2>Late arrivals</h2></div>
+      <input type="hidden" name="late_mode" value={late} />
+      <div className="hr3-set"><div><b>Late costs</b><small>Late means after the shift&apos;s grace minutes (Attendance setup).</small></div>
+        <div className="hr3-seg" role="radiogroup" aria-label="Late costs">
+          {[["OFF", "Nothing"], ["PER_TIME", "Each time"], ["PER_MINUTE", "Per minute"], ["PER_LATES", "Every few lates"]].map(([val, l]) => (
+            <button key={val} type="button" role="radio" aria-checked={late === val} className={late === val ? "on" : ""} onClick={() => setLate(val)}>{l}</button>
+          ))}
+        </div></div>
+      <div className={late === "OFF" ? "hr3-off" : ""}>
+        {(late === "PER_TIME" || late === "PER_MINUTE") && (
+          <div className="hr3-set"><div><b>{late === "PER_TIME" ? "Amount each time" : "Amount per minute late"}</b><small>Kyat taken from pay.</small></div>
+            <input className="short" name="late_amount" inputMode="decimal" value={lateAmt} onChange={(e) => setLateAmt(e.target.value)} aria-label="Late amount" /></div>
+        )}
+        {late === "PER_LATES" && (
+          <div className="hr3-set"><div><b>Every</b><small>So many lates in a month cost part of a day&apos;s pay (the day rate above).</small></div>
+            <span className="hr3-inline">
+              <input className="short" name="late_every" inputMode="numeric" value={every} onChange={(e) => setEvery(e.target.value)} aria-label="Lates" /> lates =
+              <span className="hr3-seg" role="radiogroup" aria-label="Part of a day">
+                {[["0.5", "½ day"], ["1", "1 day"]].map(([val, l]) => <button key={val} type="button" role="radio" aria-checked={part === val} className={part === val ? "on" : ""} onClick={() => setPart(val)}>{l}</button>)}
+              </span>
+              <input type="hidden" name="late_days" value={part} />
+            </span></div>
+        )}
+        <div className="hr3-set"><div><b>Free lates each month</b><small>The first ones cost nothing.</small></div>
+          <input className="short" name="late_free" inputMode="numeric" value={lateFree} onChange={(e) => setLateFree(e.target.value)} aria-label="Free lates" /></div>
+        {lateEx && <div className="hr3-set"><div><b>Example</b><small>Shown on the payslip as its own line; change it there if needed.</small></div><b className="num">{lateEx}</b></div>}
+      </div>
+
+      <div className="hr3-cardhead" style={{ borderTop: "1px solid var(--line)" }}><h2>Perfect attendance bonus</h2></div>
+      <div className="hr3-set"><div><b>Bonus</b><small>Paid to staff on attendance with no absent day and no unpaid leave in the month. Blank for none.</small></div>
+        <input name="perfect_bonus" inputMode="decimal" defaultValue={v.perfect_bonus == null || Number(v.perfect_bonus) === 0 ? "" : Number(v.perfect_bonus).toLocaleString("en-US")} placeholder="No bonus" aria-label="Perfect attendance bonus" /></div>
+      <div className="hr3-set"><div><b>Lates allowed</b><small>More lates than this and the bonus is not paid.</small></div>
+        <input className="short" name="perfect_max_late" inputMode="numeric" defaultValue={String(Number(v.perfect_max_late ?? 0))} aria-label="Lates allowed" /></div>
+      <div className="hr3-set"><div><b>Paid leave keeps the bonus</b><small>Off: any day on leave loses it.</small></div>{sw("perfect_leave_ok", "", v.perfect_leave_ok !== false)}</div>
 
       <div className="hr3-cardhead" style={{ borderTop: "1px solid var(--line)" }}><h2>Social Security (SSB)</h2>{sw("ssb_enabled", ssb ? "On" : "Off", ssb, setSsb)}</div>
       <div className={ssb ? "" : "hr3-off"}>

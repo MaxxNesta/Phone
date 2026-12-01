@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Cake } from "lucide-react";
 import { redirect } from "next/navigation";
 import { requireUser, can } from "@/lib/auth";
 import { hrDashboard, type TodayRow } from "@/lib/hr-dashboard";
@@ -79,6 +80,7 @@ export default async function HrHome() {
         <div className="hrx-heads">
           {d.heads && <div><b>{d.heads.active}{d.heads.joined > 0 && <em>+{d.heads.joined}</em>}</b><span>Employees</span></div>}
           {d.can.att && <div><b>{inNow.length}{due.length > 0 && <em>{Math.round((inNow.length / due.length) * 100)}%</em>}</b><span>In today</span></div>}
+          {d.can.att && <div><b>{late}</b><span>Late today</span></div>}
           {d.can.att && <div><b>{onLeave}</b><span>On leave</span></div>}
         </div>
       </section>
@@ -187,6 +189,26 @@ export default async function HrHome() {
                   </div>
                 </>
               ) : <span className="hrx-sub">No payroll run yet. <Link href="/hr/payroll">Start one</Link>.</span>}
+            </article>
+          )}
+
+          {d.can.people && (
+            <article className="hrx-card">
+              <div className="hrx-cardhead"><span><Cake size={15} aria-hidden="true" /> Birthdays in {monthName(d.monthFrom).split(" ")[0]}</span>{d.birthdays.length > 0 && <span className="hrx-chip lime">{d.birthdays.length}</span>}</div>
+              <div className="hrx-list">
+                {d.birthdays.length === 0 && <span className="hrx-sub">None this month. Add birthdays on each employee&apos;s page.</span>}
+                {d.birthdays.slice(0, 5).map((b, i) => {
+                  const day = `${d.today.slice(0, 5)}${b.md}`;
+                  return (
+                    <Link key={b.id} href={`/hr/employees/${b.id}`} className="hrx-person plain">
+                      <span className={`hrx-av ${TINT[i % TINT.length]}`}>{initials(b.name)}</span>
+                      <span><b>{b.name}</b><small>{b.position ?? "—"}</small></span>
+                      <span className={`hrx-chip ${day === d.today ? "lime" : day < d.today ? "past" : "ok"}`}>{day === d.today ? "Today" : `${Number(b.md.slice(3))} ${monthName(d.monthFrom).slice(0, 3)}`}</span>
+                    </Link>
+                  );
+                })}
+                {d.birthdays.length > 5 && <span className="hrx-sub">and {d.birthdays.length - 5} more</span>}
+              </div>
             </article>
           )}
 

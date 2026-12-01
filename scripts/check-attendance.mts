@@ -1,7 +1,7 @@
 // The day logic of lib/attendance-calc.ts, checked without a database.
 //   node node_modules/tsx/dist/cli.mjs scripts/check-attendance.mts
 import assert from "node:assert/strict";
-import { attendancePay, ssbShares, runJournal, planSlip } from "../lib/hr-calc";
+import { attendancePay, ssbShares, runJournal, planSlip, latePay, slipTotals, type PaySetup } from "../lib/hr-calc";
 import { readDate, readSheet, reviewEmployees } from "../lib/employee-import";
 import { computeDays, summarise, distanceM, leaveDays, type Punch, type Shift } from "../lib/attendance-calc";
 
@@ -91,9 +91,39 @@ assert.deepEqual(Object.fromEntries(j.lines.map((l) => [l.accountId, l.amount]))
 // The payslip plan: Su Su's November (1 absent, 1h 20m overtime, SSB on with a cap).
 const plan = planSlip({ basic: 300000, allowances: [], ssbEnrolled: true,
   att: { workDays: 25, hoursPerDay: 8, absent: 1, unpaidLeave: 0, overtimeMinutes: 80 },
-  set: { basis: "MONTH_30", multiplier: 2, deductAbsence: true, deductUnpaid: true, ssb: { employeePct: 2, employerPct: 3, cap: 300000 } } });
+  set: { basis: "MONTH_30", multiplier: 2, deductAbsence: true, deductUnpaid: true, ssb: { employeePct: 2, employerPct: 3, cap: 300000 },
+         late: { mode: "OFF", amount: 0, free: 0, every: 3, days: 0.5 }, perfect: null } });
 assert.deepEqual(plan.lines.map((l) => [l.kind, l.amount]), [["BASIC", "290000"], ["OVERTIME", "3333"], ["STATUTORY", "5867"], ["EMPLOYER_SSB", "8800"]]);
 assert.ok(plan.steps.some(([l, v]) => l === "Overtime" && v === "1h 20m × 1,250 × 2 = 3,333"));
+
+// Late arrivals (2026-12-01): first lates free, then per time, per minute, or every N lates part of a day.
+const R = (mode: "PER_TIME" | "PER_MINUTE" | "PER_LATES", amount: number, free = 0, every = 3, days = 0.5) => ({ mode, amount, free, every, days });
+assert.equal(latePay([5, 20, 12], R("PER_TIME", 2000, 1), 10000).amount, 4000);
+assert.equal(latePay([5, 20, 12], R("PER_MINUTE", 100, 1), 10000).amount, 3200); // 20 + 12 minutes, the first late free
+assert.equal(latePay([5, 5, 5, 5, 5, 5, 5], R("PER_LATES", 0, 0, 3, 0.5), 10000).amount, 10000); // 7 lates = 2 × half a day
+assert.equal(latePay([5, 5], R("PER_TIME", 2000, 2), 10000).amount, 0);
+// Perfect attendance, a bonus and a fine given that month, and a late rule, on one payslip.
+const set3: PaySetup = { basis: "MONTH_30", multiplier: 2, deductAbsence: true, deductUnpaid: true, ssb: null,
+  late: R("PER_TIME", 1000, 1), perfect: { amount: 30000, maxLate: 2, leaveOk: true } };
+const p3 = planSlip({ basic: 300000, allowances: [], ssbEnrolled: false, set: set3,
+  att: { workDays: 26, hoursPerDay: 8, absent: 0, unpaidLeave: 0, overtimeMinutes: 0, lates: [10, 15], leaveDays: 1 },
+  extras: [{ kind: "BONUS", reason: "Top seller", amount: 50000 }, { kind: "FINE", reason: "Broken screen", amount: 20000 }] });
+assert.deepEqual(p3.lines.map((l) => [l.kind, l.label, l.amount]), [
+  ["BASIC", "Basic salary", "300000"], ["BONUS", "Perfect attendance", "30000"], ["BONUS", "Top seller", "50000"],
+  ["LATE", "Late 1 time", "1000"], ["FINE", "Fine · Broken screen", "20000"]]);
+// Too many lates, or a day absent: no perfect attendance bonus, and the step says why.
+const p4 = planSlip({ basic: 300000, allowances: [], ssbEnrolled: false, set: set3,
+  att: { workDays: 26, hoursPerDay: 8, absent: 1, unpaidLeave: 0, overtimeMinutes: 0, lates: [5, 5, 5], leaveDays: 0 } });
+assert.ok(!p4.lines.some((l) => l.label === "Perfect attendance"));
+assert.ok(p4.steps.some(([l, v]) => l === "Perfect attendance" && v === "Not this time: 1 absent, late 3×"));
+// A fine bigger than the pay never takes net pay below zero.
+const p5 = planSlip({ basic: 30000, allowances: [], ssbEnrolled: false, set: set3, extras: [{ kind: "FINE", reason: "Lost phone", amount: 900000 }] });
+const t5 = slipTotals(p5.lines.map((l) => ({ kind: l.kind, amount: BigInt(l.amount) })));
+assert.equal(t5.net, 0n); assert.ok(p5.steps.some(([l, v]) => l === "Fines" && v.includes("only 30,000 taken")));
+// Late deductions and fines post with other deductions.
+const j3 = runJournal([{ kind: "BASIC", amount: 100n }, { kind: "LATE", amount: 3n }, { kind: "FINE", amount: 7n }],
+  { basic_account_id: "B", other_deduction_account_id: "D" }, "P");
+assert.deepEqual(Object.fromEntries(j3.lines.map((l) => [l.accountId, l.amount])), { B: 100n, D: -10n, P: -90n });
 
 // Employee import: dates day first, headings in any order, problems named per row.
 assert.equal(readDate("05/03/2024"), "2024-03-05"); assert.equal(readDate("2024-03-05"), "2024-03-05");

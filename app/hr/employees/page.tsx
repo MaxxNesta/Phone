@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Plus, Users, UserCheck, Building2, Banknote, Smartphone } from "lucide-react";
+import { Plus, Users, UserCheck, Building2, Banknote, Smartphone, LayoutGrid } from "lucide-react";
 import { HelpHint } from "@/components/help-hint";
 import { requirePermission, can } from "@/lib/auth";
 import { seenLocations, seenBranches } from "@/lib/branch-scope";
@@ -11,7 +11,8 @@ import { KpiCard } from "@/components/kpi-card";
 
 export const metadata = { title: "Employees" };
 
-export default async function Employees() {
+export default async function Employees({ searchParams }: { searchParams: Promise<{ department?: string; q?: string }> }) {
+  const sp = await searchParams;
   const user = await requirePermission("hr.employees.view");
   const co = user.companyId;
   const [rows, branches] = await Promise.all([employeeList(co, await seenLocations()), faBranches(co).then(seenBranches)]);
@@ -51,7 +52,10 @@ export default async function Employees() {
       <Breadcrumbs trail={[{ label: "HR & Payroll", href: "/hr" }, { label: "Employees" }]} />
       <div className="fa-head">
         <div><h1>Employees <HelpHint label="About Employees">People on the payroll. An employee is not a login and takes no seat; a login can be linked.</HelpHint></h1></div>
-        {canEdit && <div className="fa-head-actions"><Link className="ie-btn" href="/hr/employees/import">Import from Excel</Link><Link className="ie-btn primary" href="/hr/employees/new"><Plus size={15} aria-hidden="true" /> Add employee</Link></div>}
+        <div className="fa-head-actions">
+          <Link className="ie-btn" href="/hr/employees/departments"><LayoutGrid size={15} aria-hidden="true" /> Departments</Link>
+          {canEdit && <><Link className="ie-btn" href="/hr/employees/import">Import from Excel</Link><Link className="ie-btn primary" href="/hr/employees/new"><Plus size={15} aria-hidden="true" /> Add employee</Link></>}
+        </div>
       </div>
 
       <div className="kpis kpis-tiled kpis-compact fa-kpis">
@@ -77,6 +81,8 @@ export default async function Employees() {
             searchPlaceholder="Search ID, name, phone, position…"
             defaultSort={{ key: "code", dir: "asc" }}
             defaultHidden={["pay", "login"]}
+            initialFilters={sp.department && departments.includes(sp.department) ? { department: sp.department } : undefined}
+            initialQuery={sp.q?.slice(0, 80)}
             filters={[
               { key: "status", allLabel: "All statuses", label: "Status", options: [{ value: "ACTIVE", label: "Active" }, { value: "INACTIVE", label: "Inactive" }] },
               ...(multiBranch ? [{ key: "branch", allLabel: "All branches", label: "Branch", options: branches.map((b) => ({ value: b.id, label: b.name })) }] : []),

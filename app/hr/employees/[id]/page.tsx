@@ -137,6 +137,7 @@ export default async function EmployeePage({ params }: { params: Promise<{ id: s
               <div><dt>Department</dt><dd>{e.department ?? "—"}</dd></div>
               <div><dt>Position</dt><dd>{e.position ?? "—"}</dd></div>
               <div><dt>Joined</dt><dd>{e.joined_on ?? "—"}</dd></div>
+              {e.birth_date && <div><dt>Birthday</dt><dd>{e.birth_date}</dd></div>}
               <div><dt>Paid by</dt><dd>{e.pay_method === "BANK" ? "Bank transfer" : "Cash"}</dd></div>
               {pay && e.pay_method === "BANK" && <div><dt>Bank</dt><dd>{[e.bank_name, e.bank_account_name, e.bank_account_no].filter(Boolean).join(" · ") || "—"}</dd></div>}
               <div><dt>Linked login</dt><dd>{e.login ?? "None"}</dd></div>

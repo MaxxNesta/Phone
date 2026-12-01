@@ -54,6 +54,8 @@ export async function saveEmployee(_prev: unknown, fd: FormData): Promise<Action
     if (!["ACTIVE", "INACTIVE"].includes(status) || !["CASH", "BANK"].includes(pay)) return { error: "Choose a status and a payment method." };
     const joined = opt(fd, "joined_on");
     if (joined && !DATE.test(joined)) return { error: "Enter the joining date as a date." };
+    const born = opt(fd, "birth_date");
+    if (born && (!DATE.test(born) || born > todayLocal())) return { error: "Enter the birthday as a past date." };
     await assertMyBranch(branch);
     if (id) await employeeBranch(co, id);
     const login = opt(fd, "user_id");
@@ -75,7 +77,7 @@ export async function saveEmployee(_prev: unknown, fd: FormData): Promise<Action
     }
     const v = {
       full_name: name, phone: opt(fd, "phone"), branch_id: branch, department: opt(fd, "department"), position: opt(fd, "position"),
-      joined_on: joined, status, pay_method: pay, notes: opt(fd, "notes"), user_id: login, ...att,
+      joined_on: joined, birth_date: born, status, pay_method: pay, notes: opt(fd, "notes"), user_id: login, ...att,
       ...(bank ? { bank_name: opt(fd, "bank_name"), bank_account_name: opt(fd, "bank_account_name"), bank_account_no: opt(fd, "bank_account_no") } : {}),
     };
     if (id) {
@@ -373,9 +375,20 @@ export async function savePaySettings(_prev: unknown, fd: FormData): Promise<Act
   if (!Number.isFinite(mult) || mult < 0 || mult > 10) return { error: "Overtime pays 0 to 10 times the hour rate." };
   if (![emp, er].every((x) => Number.isFinite(x) && x >= 0 && x <= 100)) return { error: "SSB shares are percentages, 0 to 100." };
   if (cap != null && (!Number.isFinite(cap) || cap <= 0)) return { error: "The SSB wage cap is an amount above zero, or blank for none." };
+  // Late arrivals and perfect attendance (2026-12-01).
+  const lateMode = ["PER_TIME", "PER_MINUTE", "PER_LATES"].includes(str(fd, "late_mode")) ? str(fd, "late_mode") : "OFF";
+  const whole = (k: string, dflt: number) => { const t = str(fd, k).trim(); return t === "" ? dflt : Number(t); };
+  const lateAmt = amount(str(fd, "late_amount")).trim(), lateFree = whole("late_free", 0), every = whole("late_every", 3);
+  const bonusText = amount(str(fd, "perfect_bonus")).trim(), maxLate = whole("perfect_max_late", 0);
+  if ((lateMode === "PER_TIME" || lateMode === "PER_MINUTE") && !(Number(lateAmt) > 0)) return { error: "Enter what a late costs." };
+  if (![lateFree, every, maxLate].every((x) => Number.isInteger(x) && x >= 0 && x <= 31) || every < 1) return { error: "Counts of lates are whole numbers, 0 to 31." };
+  if (bonusText !== "" && !(Number(bonusText) >= 0)) return { error: "The perfect attendance bonus is an amount, or blank for none." };
   const v = { day_rate_basis: basis, overtime_multiplier: mult, deduct_absence: str(fd, "deduct_absence") === "on",
     deduct_unpaid_leave: str(fd, "deduct_unpaid_leave") === "on", ssb_enabled: str(fd, "ssb_enabled") === "on",
-    ssb_employee_pct: emp, ssb_employer_pct: er, ssb_wage_cap: cap };
+    ssb_employee_pct: emp, ssb_employer_pct: er, ssb_wage_cap: cap,
+    late_mode: lateMode, late_amount: lateAmt === "" ? null : Number(lateAmt), late_free: lateFree, late_every: every,
+    late_days: str(fd, "late_days") === "1" ? 1 : 0.5,
+    perfect_bonus: bonusText === "" ? null : Number(bonusText), perfect_max_late: maxLate, perfect_leave_ok: str(fd, "perfect_leave_ok") === "on" };
   await sql`insert into hr_setting ${sql({ company_id: user.companyId, ...v })}
             on conflict (company_id) do update set ${sql(v)}, updated_at = now()`;
   revalidatePath("/hr", "layout");
@@ -416,7 +429,7 @@ export async function importEmployees(drafts: EmployeeDraft[], defaultBranchId: 
         while (!code || (code !== r.code && taken.has(code))) code = `EMP-${String(++next).padStart(4, "0")}`;
         const [e] = await tx`insert into employee ${tx({
           company_id: co, code, full_name: r.full_name, phone: r.phone || null, branch_id: r.branch_id!,
-          department: r.department || null, position: r.position || null, joined_on: r.joined_on, status: "ACTIVE",
+          department: r.department || null, position: r.position || null, joined_on: r.joined_on, birth_date: r.birth_date, status: "ACTIVE",
           pay_method: r.pay_method, clock_in: r.clock, shift_id: r.shift_id, ssb_enrolled: r.ssb_enrolled, ssb_no: r.ssb_no || null,
           ...(bank ? { bank_name: r.bank_name || null, bank_account_name: r.bank_account_name || null, bank_account_no: r.bank_account_no || null } : {}),
         })} returning id`;

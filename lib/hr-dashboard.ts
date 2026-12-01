@@ -29,7 +29,7 @@ export async function hrDashboard(user: SessionUser) {
   const att = can(user, "hr.attendance.view"), people = can(user, "hr.employees.view");
   const pay = can(user, "hr.salary.view") || can(user, "hr.payroll.accounting");
 
-  const [onAttendance, [heads], approvals, leave, hols, [payroll]] = await Promise.all([
+  const [onAttendance, [heads], approvals, leave, hols, [payroll], birthdays] = await Promise.all([
     att ? staff(co, seen) : Promise.resolve([]),
     people ? sql`
       select count(*) filter (where status = 'ACTIVE')::int as active,
@@ -47,6 +47,12 @@ export async function hrDashboard(user: SessionUser) {
        where r.company_id = ${co} ${branchWhere(seen, "r.branch_id")}
          and r.period_start = (select max(period_start) from hr_payroll_run where company_id = ${co} ${branchWhere(seen, "branch_id")})
        group by r.period_start` : Promise.resolve([null]),
+    // Birthdays this month (2026-12-01), by day.
+    people ? sql`
+      select id, full_name as name, position, to_char(birth_date, 'MM-DD') as md
+        from employee where company_id = ${co} and status = 'ACTIVE' and birth_date is not null
+         and extract(month from birth_date) = ${Number(today.slice(5, 7))} ${branchWhere(seen, "branch_id")}
+       order by extract(day from birth_date), full_name` : Promise.resolve([]),
   ]);
 
   const day = att && onAttendance.length ? await attendanceDays(co, onAttendance, today, today) : null;
@@ -64,6 +70,7 @@ export async function hrDashboard(user: SessionUser) {
     approvals,
     leave: live,
     holidays: new Map(hols.map((h) => [h.day as string, h.name as string])),
+    birthdays: birthdays as unknown as { id: string; name: string; position: string | null; md: string }[],
     payroll: payroll as { period_start: string; draft: boolean; staff: number; gross: string; deductions: string; net: string; paid: string } | null,
   };
 }

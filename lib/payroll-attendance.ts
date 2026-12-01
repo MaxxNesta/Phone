@@ -3,6 +3,9 @@ import { todayLocal } from "./format";
 import { staff, attendanceDays } from "./attendance";
 import { leaveDays, daysBetween } from "./attendance-calc";
 import { holidaySet } from "./leave";
+import type { PayExtra } from "./hr-calc";
+type Db = typeof sql | TransactionSql;
+import type { TransactionSql } from "postgres";
 
 /**
  * What attendance says about a pay period, per employee (2026-11-30): the
@@ -10,7 +13,7 @@ import { holidaySet } from "./leave";
  * clock-in, not on leave, up to today), unpaid leave days, and approved
  * overtime. Staff not on attendance are left out, so their pay is untouched.
  */
-export type PayAttendance = { workDays: number; hoursPerDay: number; absent: number; unpaidLeave: number; overtimeMinutes: number };
+export type PayAttendance = { workDays: number; hoursPerDay: number; absent: number; unpaidLeave: number; overtimeMinutes: number; lates: number[]; leaveDays: number };
 
 export async function attendanceForPay(co: string, employeeIds: string[], from: string, to: string) {
   const out = new Map<string, PayAttendance>();
@@ -44,7 +47,24 @@ export async function attendanceForPay(co: string, employeeIds: string[], from: 
       absent: r.days.filter((d) => d.status === "ABSENT" && d.day <= today).length,
       unpaidLeave,
       overtimeMinutes: Number(ot.find((o) => o.employee_id === r.person.id)?.m ?? 0),
+      // Minutes late on each late day so far, in date order (the late rule frees the first few).
+      lates: r.days.filter((d) => d.late > 0 && d.day <= today).map((d) => d.late),
+      leaveDays: r.days.filter((d) => d.status === "LEAVE" && d.day <= today).length,
     });
   }
+  return out;
+}
+
+/**
+ * Bonuses and fines dated in a pay period, per employee (2026-12-01), as
+ * planSlip takes them. One query for everyone.
+ */
+export async function extrasForPay(co: string, employeeIds: string[], from: string, to: string, db: Db = sql) {
+  const out = new Map<string, PayExtra[]>();
+  if (!employeeIds.length) return out;
+  const rows = await db`select employee_id, kind, reason, amount::float8 as amount from hr_bonus_fine
+                         where company_id = ${co} and employee_id = any(${employeeIds}::uuid[])
+                           and day between ${from}::text::date and ${to}::text::date order by day, created_at`;
+  for (const r of rows) out.set(r.employee_id, [...(out.get(r.employee_id) ?? []), { kind: r.kind, reason: r.reason, amount: Number(r.amount) }]);
   return out;
 }

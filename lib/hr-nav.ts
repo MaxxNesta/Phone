@@ -24,6 +24,8 @@ export function hrNavItems(user: Pick<SessionUser, "role"> | null, linked: Linke
     may("hr.advances") && { href: "/hr/advances", label: n("salaryAdvances") },
     (may("hr.salary.view") || may("hr.payroll.accounting") || may("hr.payroll.prepare")) && { href: "/hr/payroll", label: n("payroll") },
     may("hr.salary.view") && { href: "/hr/payslips", label: n("payslips") },
+    may("hr.salary.view") && { href: "/hr/bonuses", label: n("bonusesFines") },
+    (may("hr.attendance.view") || may("hr.salary.view")) && { href: "/hr/reports", label: n("hrReports") },
     may("settings.manage") && { href: "/hr/settings", label: n("hrSettings") },
   ];
   return items.filter((i): i is HrNavItem => Boolean(i));

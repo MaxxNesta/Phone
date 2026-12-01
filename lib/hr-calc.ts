@@ -5,7 +5,7 @@
  */
 
 export const EARNINGS = ["BASIC", "ALLOWANCE", "OVERTIME", "COMMISSION", "BONUS", "OTHER_EARNING"] as const;
-export const DEDUCTIONS = ["ADVANCE", "TAX", "STATUTORY", "OTHER_DEDUCTION"] as const;
+export const DEDUCTIONS = ["ADVANCE", "TAX", "STATUTORY", "OTHER_DEDUCTION", "LATE", "FINE"] as const;
 /** The employer's own cost, carried on the payslip for the record: neither earned nor deducted. */
 export const EMPLOYER = ["EMPLOYER_SSB"] as const;
 export type Kind = (typeof EARNINGS)[number] | (typeof DEDUCTIONS)[number] | (typeof EMPLOYER)[number];
@@ -14,7 +14,7 @@ export const KINDS: Kind[] = [...EARNINGS, ...DEDUCTIONS, ...EMPLOYER];
 export const KIND_LABEL: Record<Kind, string> = {
   BASIC: "Basic salary", ALLOWANCE: "Allowance", OVERTIME: "Overtime", COMMISSION: "Commission", BONUS: "Bonus",
   OTHER_EARNING: "Other earning", ADVANCE: "Advance recovery", TAX: "Income tax", STATUTORY: "Employee contribution",
-  OTHER_DEDUCTION: "Other deduction", EMPLOYER_SSB: "Employer SSB",
+  OTHER_DEDUCTION: "Other deduction", LATE: "Late arrivals", FINE: "Fine", EMPLOYER_SSB: "Employer SSB",
 };
 
 /** The settings column holding each kind's account. */
@@ -22,7 +22,8 @@ export const KIND_ACCOUNT: Record<Kind, string> = {
   BASIC: "basic_account_id", ALLOWANCE: "allowance_account_id", OVERTIME: "overtime_account_id",
   COMMISSION: "commission_account_id", BONUS: "bonus_account_id", OTHER_EARNING: "other_earning_account_id",
   ADVANCE: "advance_account_id", TAX: "tax_account_id", STATUTORY: "statutory_account_id",
-  OTHER_DEDUCTION: "other_deduction_account_id", EMPLOYER_SSB: "employer_ssb_account_id",
+  OTHER_DEDUCTION: "other_deduction_account_id", LATE: "other_deduction_account_id", FINE: "other_deduction_account_id",
+  EMPLOYER_SSB: "employer_ssb_account_id",
 };
 
 export const isEarning = (k: string) => (EARNINGS as readonly string[]).includes(k);
@@ -81,7 +82,8 @@ export function runJournal(lines: Line[], accounts: Record<string, string | null
       continue;
     }
     const acct = accounts[KIND_ACCOUNT[l.kind]];
-    if (!acct) { missing.add(KIND_LABEL[l.kind]); continue; }
+    // Lates and fines share the other-deductions account: name the account to set, not the line.
+    if (!acct) { missing.add(KIND_ACCOUNT[l.kind] === "other_deduction_account_id" ? "Other deductions, lates & fines" : KIND_LABEL[l.kind]); continue; }
     const signed = isEarning(l.kind) ? l.amount : -l.amount;
     by.set(acct, (by.get(acct) ?? 0n) + signed);
     net += signed;
@@ -118,11 +120,33 @@ export function ssbShares(wage: number, employeePct: number, employerPct: number
 /** Kyat as the pages show them. */
 export const kyat = (v: string | number | null | undefined) => Number(v ?? 0).toLocaleString("en-US", { maximumFractionDigits: 2 });
 
+export type LateRule = { mode: "OFF" | "PER_TIME" | "PER_MINUTE" | "PER_LATES"; amount: number; free: number; every: number; days: number };
+export type PerfectRule = { amount: number; maxLate: number; leaveOk: boolean };
 export type PaySetup = {
   basis: "MONTH_30" | "WORKING_DAYS"; multiplier: number; deductAbsence: boolean; deductUnpaid: boolean;
   ssb: { employeePct: number; employerPct: number; cap: number | null } | null;
+  late: LateRule; perfect: PerfectRule | null;
 };
-export type PayAttendanceIn = { workDays: number; hoursPerDay: number; absent: number; unpaidLeave: number; overtimeMinutes: number };
+/** lates: minutes late on each late day, in date order; leaveDays: days on any leave. */
+export type PayAttendanceIn = { workDays: number; hoursPerDay: number; absent: number; unpaidLeave: number; overtimeMinutes: number; lates?: number[]; leaveDays?: number };
+/** A bonus or fine given to one person on a day (hr_bonus_fine). */
+export type PayExtra = { kind: "BONUS" | "FINE"; reason: string; amount: number };
+
+/**
+ * What a month's lates cost under the company's rule (2026-12-01): the first
+ * `free` lates, in date order, cost nothing; then a fixed amount each time, an
+ * amount per minute late, or every `every` lates `days` of a day's pay.
+ */
+export function latePay(lates: number[], rule: LateRule, dayRate: number) {
+  const counted = lates.slice(rule.free), minutes = counted.reduce((t, m) => t + m, 0);
+  if (rule.mode === "PER_TIME") return { counted: counted.length, minutes, amount: Math.round(counted.length * rule.amount), how: `${counted.length} × ${k(rule.amount)}` };
+  if (rule.mode === "PER_MINUTE") return { counted: counted.length, minutes, amount: Math.round(minutes * rule.amount), how: `${minutes} min × ${k(rule.amount)}` };
+  if (rule.mode === "PER_LATES") {
+    const units = Math.floor(counted.length / Math.max(1, rule.every));
+    return { counted: counted.length, minutes, amount: Math.round(units * rule.days * dayRate), how: `${units} × ${rule.days === 1 ? "1 day" : "½ day"} × ${k(dayRate)}` };
+  }
+  return { counted: 0, minutes, amount: 0, how: "" };
+}
 const k = (n: number) => Math.round(n).toLocaleString("en-US");
 const hm = (m: number) => (m < 60 ? `${m}m` : `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ""}`);
 
@@ -132,7 +156,7 @@ const hm = (m: number) => (m < 60 ? `${m}m` : `${Math.floor(m / 60)}h${m % 60 ? 
  * writes the lines; the payslip page shows the steps beside them, so the two
  * cannot disagree. att is undefined for staff not on attendance.
  */
-export function planSlip(o: { basic: number; allowances: { name: string; amount: number }[]; att?: PayAttendanceIn; set: PaySetup; ssbEnrolled: boolean }) {
+export function planSlip(o: { basic: number; allowances: { name: string; amount: number }[]; att?: PayAttendanceIn; set: PaySetup; ssbEnrolled: boolean; extras?: PayExtra[] }) {
   const lines: { kind: Kind; label: string; amount: string }[] = [];
   const steps: [string, string][] = [["Basic salary", k(o.basic)]];
   const a = o.att;
@@ -162,6 +186,43 @@ export function planSlip(o: { basic: number; allowances: { name: string; amount:
     if (s.employee > 0) lines.push({ kind: "STATUTORY", label: `SSB ${o.set.ssb.employeePct}%`, amount: String(s.employee) });
     if (s.employer > 0) lines.push({ kind: "EMPLOYER_SSB", label: `Employer SSB ${o.set.ssb.employerPct}%`, amount: String(s.employer) });
   } else if (o.set.ssb) steps.push(["SSB", "Not enrolled"]);
+
+  // Perfect attendance (2026-12-01): staff on attendance with nothing against them this period.
+  const pf = o.set.perfect;
+  if (a && pf && pf.amount > 0) {
+    const lateN = a.lates?.length ?? 0;
+    const why = [a.absent ? `${a.absent} absent` : "", a.unpaidLeave ? `${a.unpaidLeave} unpaid leave` : "",
+      !pf.leaveOk && a.leaveDays ? `${a.leaveDays} on leave` : "", lateN > pf.maxLate ? `late ${lateN}×` : ""].filter(Boolean);
+    if (why.length) steps.push(["Perfect attendance", `Not this time: ${why.join(", ")}`]);
+    else { lines.push({ kind: "BONUS", label: "Perfect attendance", amount: String(Math.round(pf.amount)) }); steps.push(["Perfect attendance", k(pf.amount)]); }
+  }
+  const extras = o.extras ?? [];
+  for (const x of extras.filter((x) => x.kind === "BONUS")) lines.push({ kind: "BONUS", label: x.reason, amount: String(Math.round(x.amount)) });
+  const bonusSum = extras.filter((x) => x.kind === "BONUS").reduce((t, x) => t + Math.round(x.amount), 0);
+  if (bonusSum) steps.push(["Bonuses", k(bonusSum)]);
+
+  // Late arrivals and fines come off what is left, never past zero net pay.
+  let room = lines.reduce((t, l) => t + (isEarning(l.kind) ? Number(l.amount) : l.kind === "STATUTORY" ? -Number(l.amount) : 0), 0);
+  const take = (kind: Kind, label: string, want: number) => {
+    const got = Math.min(Math.max(room, 0), want);
+    if (got > 0) { lines.push({ kind, label, amount: String(got) }); room -= got; }
+    return got;
+  };
+  const capped = (want: number, got: number) => (got < want ? ` (only ${k(got)} taken: net pay cannot go below zero)` : "");
+  if (a && o.set.late.mode !== "OFF" && a.lates?.length) {
+    const lp = latePay(a.lates, o.set.late, pay.dayRate);
+    steps.push(["Late arrivals", `${a.lates.length} time${a.lates.length === 1 ? "" : "s"}, ${a.lates.reduce((t, m) => t + m, 0)} min${o.set.late.free ? ` · first ${o.set.late.free} free` : ""}`]);
+    if (lp.amount > 0) {
+      const got = take("LATE", `Late ${lp.counted} time${lp.counted === 1 ? "" : "s"}${o.set.late.mode === "PER_MINUTE" ? ` (${lp.minutes} min)` : ""}`, lp.amount);
+      steps.push(["Late deduction", `${lp.how} = ${k(lp.amount)}${capped(lp.amount, got)}`]);
+    }
+  }
+  const fines = extras.filter((x) => x.kind === "FINE");
+  if (fines.length) {
+    const want = fines.reduce((t, x) => t + Math.round(x.amount), 0);
+    const got = fines.reduce((t, x) => t + take("FINE", `Fine · ${x.reason}`, Math.round(x.amount)), 0);
+    steps.push(["Fines", `${k(want)}${capped(want, got)}`]);
+  }
   return { lines, steps };
 }
 
@@ -172,5 +233,10 @@ export function paySetup(s: Record<string, unknown>): PaySetup {
     multiplier: Number(s.overtime_multiplier ?? 2),
     deductAbsence: s.deduct_absence !== false, deductUnpaid: s.deduct_unpaid_leave !== false,
     ssb: s.ssb_enabled ? { employeePct: Number(s.ssb_employee_pct ?? 2), employerPct: Number(s.ssb_employer_pct ?? 3), cap: s.ssb_wage_cap == null ? null : Number(s.ssb_wage_cap) } : null,
+    late: {
+      mode: (["PER_TIME", "PER_MINUTE", "PER_LATES"].includes(String(s.late_mode)) ? s.late_mode : "OFF") as LateRule["mode"],
+      amount: Number(s.late_amount ?? 0), free: Number(s.late_free ?? 0), every: Number(s.late_every ?? 3), days: Number(s.late_days ?? 0.5),
+    },
+    perfect: Number(s.perfect_bonus ?? 0) > 0 ? { amount: Number(s.perfect_bonus), maxLate: Number(s.perfect_max_late ?? 0), leaveOk: s.perfect_leave_ok !== false } : null,
   };
 }

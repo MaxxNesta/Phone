@@ -75,13 +75,15 @@ try {
              values (${co.id}, ${advA}, ${payA}, ${salA}, ${salA}, ${salA}, ${salA}, ${salA}, ${salA}, ${taxA}, ${taxA}, ${taxA})
              on conflict (company_id) do update set advance_account_id = excluded.advance_account_id, payable_account_id = excluded.payable_account_id,
                basic_account_id = excluded.basic_account_id, allowance_account_id = excluded.allowance_account_id, overtime_account_id = excluded.overtime_account_id,
-               tax_account_id = excluded.tax_account_id`;
+               tax_account_id = excluded.tax_account_id, other_deduction_account_id = excluded.other_deduction_account_id`;
     const emp = async (code, basic, allowance) => {
       const [e] = await tx`insert into employee (company_id, code, full_name, branch_id) values (${co.id}, ${code}, ${"Test " + code}, ${branch.id}) returning id`;
       const [s] = await tx`insert into hr_salary (company_id, employee_id, effective_from, basic) values (${co.id}, ${e.id}, ${ps}, ${basic}) returning id`;
       if (allowance) await tx`insert into hr_salary_allowance (salary_id, name, amount) values (${s.id}, 'Transport', ${allowance})`;
       return e.id;
     };
+    // Only the test's own staff in the run: anyone else is set aside (rolled back with the rest).
+    await tx`update employee set status = 'INACTIVE' where company_id = ${co.id} and status = 'ACTIVE'`;
     const A = await emp("ZZT-A", "500000", "50000"), B = await emp("ZZT-B", "300000", null);
 
     // Advance: Dr advance, Cr cash.
@@ -90,6 +92,9 @@ try {
     const advLines = await tx`select jl.account_id, jl.base_amount::float as a from document d join journal_line jl on jl.journal_entry_id = d.journal_entry_id where d.id = ${adv.documentId}`;
     ok(advLines.find((l) => l.account_id === advA).a === 300000 && advLines.find((l) => l.account_id === cash.id).a === -300000, "advance: Dr advance, Cr cash");
 
+    // A fine given in the period (2026-12-01) reaches B's draft payslip as its own line.
+    await tx`insert into hr_bonus_fine (company_id, employee_id, kind, day, amount, reason) values (${co.id}, ${B}, 'FINE', ${today}, 5000, 'Test fine')`;
+
     // Draft run fills basic, allowance and the suggested recovery.
     const [made] = await hr.createRuns(tx, { co: co.id, userId: null, kind: "REGULAR", periodStart: ps, periodEnd: pe, postingDate: today, branchIds: [branch.id], notes: null });
     const slips = await tx`select id, employee_id from hr_payslip where run_id = ${made.id}`;
@@ -97,6 +102,8 @@ try {
     const linesA = await tx`select kind, amount::float as a from hr_payslip_line where payslip_id = ${slipA} order by seq`;
     ok(linesA.some((l) => l.kind === "BASIC" && l.a === 500000) && linesA.some((l) => l.kind === "ALLOWANCE" && l.a === 50000)
       && linesA.some((l) => l.kind === "ADVANCE" && l.a === 300000), "draft: basic, allowance, suggested recovery");
+    const linesB = await tx`select kind, label, amount::float as a from hr_payslip_line where payslip_id = ${slipB}`;
+    ok(linesB.some((l) => l.kind === "FINE" && l.a === 5000 && l.label === "Fine · Test fine"), "draft: the fine given that month");
 
     const line = (kind, amount, advanceId = null, label = "") => ({ kind, label, amount, advanceId });
     await tx.savepoint((sp) => hr.saveSlip(sp, co.id, slipA, [line("BASIC", "500000"), line("ADVANCE", "300001", adv.id)]))
@@ -111,7 +118,7 @@ try {
     const jl = await tx`select jl.account_id, sum(jl.base_amount)::float as a, count(*)::int as c from document d join journal_line jl on jl.journal_entry_id = d.journal_entry_id
                          where d.id = ${posted.documentId} group by jl.account_id`;
     const j = Object.fromEntries(jl.map((l) => [l.account_id, l.a]));
-    ok(j[salA] === 870000 && j[advA] === -300000 && j[taxA] === -10000 && j[payA] === -560000, "payroll journal: expense, advance, tax, payable");
+    ok(j[salA] === 870000 && j[advA] === -300000 && j[taxA] === -15000 && j[payA] === -555000, "payroll journal: expense, advance, tax and fine, payable");
     ok(jl.every((l) => l.c === 1), "one journal line per account, never per person");
     await tx.savepoint((sp) => hr.postRun(sp, co.id, made.id, null)).then(() => assert.fail("posted twice"), () => ok(true, "posting twice refused"));
     const [after] = await tx`select outstanding::float as o from v_hr_advance where id = ${adv.id}`;
@@ -147,7 +154,7 @@ try {
     ok((await state()) === "PARTIAL", "partially paid");
     ok((await planVoidIn(tx, posted.documentId)).blockers.some((b) => /paid/.test(b.reason)), "a paid payroll cannot be voided");
     const rest = await hr.payRun(tx, { co: co.id, runId: made.id, slipIds: null, date: today, moneyAccountId: cash.id });
-    ok(toUnits(rest.total) === toUnits("300000") && (await state()) === "PAID", "paid in full; batch paid only what was left");
+    ok(toUnits(rest.total) === toUnits("295000") && (await state()) === "PAID", "paid in full; batch paid only what was left (B less the fine)");
     await tx.savepoint((sp) => hr.payRun(sp, { co: co.id, runId: made.id, slipIds: null, date: today, moneyAccountId: cash.id }))
       .then(() => assert.fail("paid twice"), (e) => ok(/Nothing is left/.test(e.message), "no double payment"));
     const [pay] = await tx`select sum(jl.base_amount)::float as a from hr_salary_payment x join document d on d.id = x.document_id

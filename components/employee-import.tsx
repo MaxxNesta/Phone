@@ -5,7 +5,7 @@ import { useMemo, useState, useTransition } from "react";
 import { readSheet, reviewEmployees, type EmployeeDraft, type ImportRefs } from "@/lib/employee-import";
 import { importEmployees, type EmployeeImportResult } from "@/lib/hr-actions";
 
-const HEADINGS = ["Name", "ID", "Phone", "Branch", "Department", "Position", "Joined", "Basic salary", "Paid by", "Bank", "Account no", "Manager", "Shift", "SSB"];
+const HEADINGS = ["Name", "ID", "Phone", "Branch", "Department", "Position", "Joined", "Birthday", "Basic salary", "Paid by", "Bank", "Account no", "Manager", "Shift", "SSB"];
 
 /** Paste the staff list from Excel, see each row checked, then add them all. */
 export function EmployeeImport({ refs, mayPay }: { refs: ImportRefs; mayPay: boolean }) {

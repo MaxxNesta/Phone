@@ -3,8 +3,8 @@ import { sql } from "./db";
 import { postJournalVoucher, postCashVoucher, postBankVoucher } from "./posting";
 import { toUnits, fromUnits } from "./fa-engine";
 import { can, type SessionUser } from "./auth-core";
-import { slipTotals, suggestRecovery, runJournal, planSlip, paySetup, isEarning, KIND_LABEL, KINDS, type Kind, type Line } from "./hr-calc";
-import { attendanceForPay } from "./payroll-attendance";
+import { slipTotals, suggestRecovery, runJournal, planSlip, paySetup, isEarning, isEmployerCost, KIND_LABEL, KINDS, type Kind, type Line } from "./hr-calc";
+import { attendanceForPay, extrasForPay } from "./payroll-attendance";
 import type { ImportRefs } from "./employee-import";
 
 /**
@@ -75,7 +75,7 @@ export async function moneyAccounts(co: string) {
 
 export type EmployeeRow = {
   id: string; code: string; full_name: string; phone: string | null; branch_id: string; branch: string;
-  department: string | null; position: string | null; joined_on: string | null; status: "ACTIVE" | "INACTIVE";
+  department: string | null; position: string | null; joined_on: string | null; birth_date?: string | null; status: "ACTIVE" | "INACTIVE";
   pay_method: "CASH" | "BANK"; bank_name: string | null; bank_account_name: string | null; bank_account_no: string | null;
   notes: string | null; user_id: string | null; login: string | null;
   shift_id: string | null; clock_in: string; manager_id: string | null; ssb_enrolled: boolean; ssb_no: string | null;
@@ -101,7 +101,7 @@ export async function employeeList(co: string, seen: string[] | null) {
 export async function employee(co: string, id: string) {
   const [e] = await sql`
     select e.id, e.code, e.full_name, e.phone, e.branch_id, l.name as branch, e.department, e.position,
-           to_char(e.joined_on, 'YYYY-MM-DD') as joined_on, e.status, e.pay_method, e.bank_name, e.bank_account_name,
+           to_char(e.joined_on, 'YYYY-MM-DD') as joined_on, to_char(e.birth_date, 'YYYY-MM-DD') as birth_date, e.status, e.pay_method, e.bank_name, e.bank_account_name,
            e.bank_account_no, e.notes, e.user_id, u.name as login, e.shift_id, e.clock_in, e.manager_id, e.ssb_enrolled, e.ssb_no
       from employee e join location l on l.id = e.branch_id left join app_user u on u.id = e.user_id
      where e.company_id = ${co} and e.id = ${id}`;
@@ -333,6 +333,7 @@ export async function createRuns(tx: TransactionSql, n: NewRun) {
       // overtime paid, SSB worked out. Only suggestions: the draft payslip can change them.
       const set = await hrSettings(n.co, tx);
       const att = n.kind === "REGULAR" ? await attendanceForPay(n.co, take.map((e) => e.id), n.periodStart, n.periodEnd) : new Map();
+      const extras = n.kind === "REGULAR" ? await extrasForPay(n.co, take.map((e) => e.id), n.periodStart, n.periodEnd, tx) : new Map();
       const slips = await tx`insert into hr_payslip ${tx(take.map((e) => ({
         company_id: n.co, run_id: r.id, employee_id: e.id, employee_code: e.code, employee_name: e.full_name,
         department: e.department, position: e.position, salary_id: e.salary_id })))} returning id, employee_id`;
@@ -343,12 +344,13 @@ export async function createRuns(tx: TransactionSql, n: NewRun) {
         // A supplementary run starts empty: its bonus or correction is typed in. A regular one
         // follows planSlip (hr-calc): attendance, overtime and SSB, explained on the payslip page.
         const plan = n.kind === "REGULAR" ? planSlip({
-          basic: Number(e.basic), att: att.get(e.id), set: paySetup(set), ssbEnrolled: e.ssb_enrolled,
+          basic: Number(e.basic), att: att.get(e.id), set: paySetup(set), ssbEnrolled: e.ssb_enrolled, extras: extras.get(e.id),
           allowances: allowances.filter((al) => al.salary_id === e.salary_id).map((al) => ({ name: al.name, amount: Number(al.amount) })),
         }).lines : [];
         plan.forEach((l, i) => lines.push({ payslip_id, seq: i, ...l, advance_id: null }));
+        // What advances may take: earnings less every deduction already on the slip.
         const gross = plan.filter((l) => isEarning(l.kind)).reduce((t, l) => t + toUnits(l.amount), 0n)
-          - plan.filter((l) => l.kind === "STATUTORY").reduce((t, l) => t + toUnits(l.amount), 0n);
+          - plan.filter((l) => !isEarning(l.kind) && !isEmployerCost(l.kind)).reduce((t, l) => t + toUnits(l.amount), 0n);
         const mine = advances.filter((a) => a.employee_id === e.id);
         for (const s of suggestRecovery(mine.map((a) => ({ id: a.id, outstanding: toUnits(a.outstanding), method: a.recovery_method,
           fixed: a.recovery_amount ? toUnits(a.recovery_amount) : null, firstPeriod: a.first_period })), n.periodStart, gross)) {
@@ -544,16 +546,17 @@ export async function employeeImportRefs(co: string) {
  */
 export async function slipWorking(co: string, s: { employee_id: string; salary_id: string | null; run_kind: string; period_start: string; period_end: string; lines: { kind: Kind; amount: string }[] }) {
   if (s.run_kind !== "REGULAR" || !s.salary_id) return null;
-  const [[sal], allowances, set, att, [emp]] = await Promise.all([
+  const [[sal], allowances, set, att, [emp], extras] = await Promise.all([
     sql`select basic::float8 as basic from hr_salary where id = ${s.salary_id}`,
     sql`select name, amount::float8 as amount from hr_salary_allowance where salary_id = ${s.salary_id} order by name`,
     hrSettings(co),
     attendanceForPay(co, [s.employee_id], s.period_start, s.period_end),
     sql`select ssb_enrolled from employee where id = ${s.employee_id}`,
+    extrasForPay(co, [s.employee_id], s.period_start, s.period_end),
   ]);
   if (!sal) return null;
   const plan = planSlip({ basic: Number(sal.basic), allowances: allowances.map((a) => ({ name: a.name, amount: Number(a.amount) })),
-    att: att.get(s.employee_id), set: paySetup(set), ssbEnrolled: emp?.ssb_enrolled !== false });
+    att: att.get(s.employee_id), set: paySetup(set), ssbEnrolled: emp?.ssb_enrolled !== false, extras: extras.get(s.employee_id) });
   const key = (ls: { kind: string; amount: string }[]) => ls.filter((l) => l.kind !== "ADVANCE").map((l) => `${l.kind}:${Math.round(Number(l.amount))}`).sort().join("|");
   return { steps: plan.steps, matches: key(plan.lines) === key(s.lines) };
 }
