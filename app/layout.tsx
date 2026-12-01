@@ -18,6 +18,9 @@ import Link from "next/link";
 import { getCompany } from "@/lib/queries";
 import { planIncludes, hasModule } from "@/lib/plans";
 import { NavLink, NavGroup, NavSubGroup } from "./nav";
+import { HrTopNav } from "@/components/hr-topnav";
+import { hrNavItems, backToErp } from "@/lib/hr-nav";
+import { jakarta } from "@/components/me3-view";
 import { MobileNav } from "@/components/mobile-nav";
 import { SidebarCollapse } from "@/components/sidebar-collapse";
 import { Toast } from "@/components/toast";
@@ -132,6 +135,68 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     return (
       <html lang={locale} className={`${geist.variable} ${notoMyanmar.variable}`}>
         <body><NextIntlClientProvider locale={locale} messages={messages}><main className="bare">{children}</main><Toast /></NextIntlClientProvider><Analytics /></body>
+      </html>
+    );
+  }
+
+  const userMenu = user && (
+    <details className="usermenu">
+      <summary aria-label={`${user.name}, ${roleT(user.role)}`}>{user.initials}</summary>
+      <div className="usermenu-pop">
+        <strong>{user.name}</strong>
+        <span>{roleT(user.role)}</span>
+        {authRequired()
+          ? <form action={signOut}><button className="linkish">{sh("signOut")}</button></form>
+          : <span>{sh("signInOff")}</span>}
+      </div>
+    </details>
+  );
+  const previewBar = previewing && user && (
+    <form action={previewRole} className="preview-bar">
+      <span>Viewing as <strong>{roleT(user.role)}</strong>{" · "}{user.branchId ? (previewBranchName ?? "one branch") : "all branches"}</span>
+      <button type="submit" className="btn tiny">Stop</button>
+    </form>
+  );
+
+  // HR is its own space (2026-12-01): a top menu instead of the sidebar, the
+  // same whether HR is sold alone or inside the ERP; "Back to ERP" only for
+  // someone with work outside HR (lib/hr-nav.ts). No extra queries: the menu
+  // reads the role and the linked employee looked up above.
+  if (user && company && hasModule(company, "hr") && (path === "/hr" || path.startsWith("/hr/"))) {
+    const back = backToErp(user, company);
+    return (
+      <html lang={locale} className={`${geist.variable} ${notoMyanmar.variable} ${jakarta.variable}`}>
+        <body className="hrx-body">
+          <NextIntlClientProvider locale={locale} messages={messages}>
+          <DatePickerFix />
+          <NavTracker />
+          <div className="hrx-shell">
+            <header className="hrx-top noprint">
+              <Link href="/hr" className="hrx-brand">
+                <span className="hrx-mark" aria-hidden="true">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M12 3v18M5 8c3 0 7 1 7 5M19 8c-3 0-7 1-7 5" /></svg>
+                </span>
+                <span className="hrx-brand-name">{company.name}</span>
+                <span className="hrx-brand-hr">{n("hrShort")}</span>
+              </Link>
+              <HrTopNav items={hrNavItems(user, linked as { clock_in: string; manages: boolean } | undefined, (k) => n(k as never))} label={n("hrPayroll")} />
+              <div className="hrx-right">
+                {back && <Link href={back} className="hrx-back">{n("backToErp")}</Link>}
+                {previewBar}
+                <LanguageSwitcher />
+                {userMenu}
+              </div>
+            </header>
+            <DeniedDialog />
+            <main className="hrx-main">
+              <AccessBanner until={company.access_until} status={company.access_status} />
+              {children}
+            </main>
+          </div>
+          <Toast />
+          </NextIntlClientProvider>
+          <Analytics />
+        </body>
       </html>
     );
   }
@@ -306,18 +371,10 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             )}
 
             {(linked || may("hr.employees.view") || may("hr.advances") || may("hr.salary.view") || may("hr.payroll.accounting") || may("hr.attendance.view")) && hasModule(company, "hr") && (
-              <NavGroup label={n("hrPayroll")} icon={<Briefcase size={15} />} match={["/hr"]}>
-                {clocksIn && <NavLink href="/hr/me" exact>{n("myAttendance")}</NavLink>}
-                {linked && <NavLink href="/hr/me/leave">{n("myLeave")}</NavLink>}
-                {(linked?.manages || may("hr.attendance.manage") || may("hr.leave.manage")) && <NavLink href="/hr/approvals">{n("approvals")}</NavLink>}
-                {may("hr.attendance.view") && <NavLink href="/hr/attendance">{n("attendance")}</NavLink>}
-                {may("hr.attendance.view") && <NavLink href="/hr/leave">{n("leave")}</NavLink>}
-                {may("hr.employees.view") && <NavLink href="/hr/employees">{n("employees")}</NavLink>}
-                {may("hr.advances") && <NavLink href="/hr/advances">{n("salaryAdvances")}</NavLink>}
-                {(may("hr.salary.view") || may("hr.payroll.accounting") || may("hr.payroll.prepare")) && <NavLink href="/hr/payroll">{n("payroll")}</NavLink>}
-                {may("hr.salary.view") && <NavLink href="/hr/payslips">{n("payslips")}</NavLink>}
-                {may("settings.manage") && <NavLink href="/hr/settings">{n("hrSettings")}</NavLink>}
-              </NavGroup>
+              // HR opens as its own space with its own menu (lib/hr-nav.ts).
+              <NavLink href="/hr" match="/hr">
+                <Briefcase size={15} /> <span className="navlink-text">{n("hrPayroll")}</span>
+              </NavLink>
             )}
 
             {/* Reports are views: everything read rather than done, grouped by area.
@@ -442,23 +499,9 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             {user && (
               <header className="topbar noprint">
                 <TopSearch placeholder={sh(serials ? "searchPlaceholder" : "searchPlaceholderNoSerial")} label={sh("searchLabel")} />
-                {previewing && (
-                  <form action={previewRole} className="preview-bar">
-                    <span>Viewing as <strong>{roleT(user.role)}</strong>{" · "}{user.branchId ? (previewBranchName ?? "one branch") : "all branches"}</span>
-                    <button type="submit" className="btn tiny">Stop</button>
-                  </form>
-                )}
+                {previewBar}
                 <LanguageSwitcher />
-                <details className="usermenu">
-                  <summary aria-label={`${user.name}, ${roleT(user.role)}`}>{user.initials}</summary>
-                  <div className="usermenu-pop">
-                    <strong>{user.name}</strong>
-                    <span>{roleT(user.role)}</span>
-                    {authRequired()
-                      ? <form action={signOut}><button className="linkish">{sh("signOut")}</button></form>
-                      : <span>{sh("signInOff")}</span>}
-                  </div>
-                </details>
+                {userMenu}
               </header>
             )}
             {user && <DeniedDialog />}

@@ -44,86 +44,142 @@ export type EmployeeValue = {
   shift_id?: string | null; clock_in?: string; manager_id?: string | null; ssb_enrolled?: boolean; ssb_no?: string | null;
 };
 
+/**
+ * Add or edit an employee (2026-12-01, the HR area's look): one sheet in
+ * sections, no boxes. The fields, their names and what the server receives
+ * are as before: the choices are radio pills carrying the same values the
+ * selects did, and bank details still show only to someone who may see pay.
+ */
 export function EmployeeForm({ action, value, branches, logins, showBank, shifts = [], managers = [] }: {
   action: Action; value: EmployeeValue; branches: Opt[]; logins: Opt[]; showBank: boolean;
   shifts?: Opt[]; managers?: Opt[];
 }) {
   const { onSubmit, pending, alert } = useForm(action);
   const [pay, setPay] = useState(value.pay_method);
+  const [clock, setClock] = useState(value.clock_in ?? "SITE");
+  const [name, setName] = useState(value.full_name);
   const v = value;
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  const ini = words.length ? words.slice(0, 2).map((w) => w[0]).join("").toUpperCase() : "+";
+  const CLOCK: Record<string, string> = {
+    SITE: "Clocks in at the branch by GPS. Far from the branch is allowed but flagged for the manager.",
+    ANYWHERE: "Drivers and reps: the location is saved, never flagged.",
+    NONE: "Not on attendance: no clock-in, and payroll pays the full month.",
+  };
   return (
-    <form onSubmit={onSubmit} className="ie-form">
+    <form onSubmit={onSubmit} className="hrf">
       {v.id && <input type="hidden" name="id" value={v.id} />}
-      <header className="ie-title">
+      <input type="hidden" name="attendance_fields" value="1" />
+      <header className="hrf-head">
         <h1>{v.id ? "Edit employee" : "Add employee"}</h1>
-        <p>{v.id ? `${v.code} · ${v.full_name}` : "A person on the payroll. This does not create a login."}</p>
+        <p>{v.id ? `${v.code} · changes are saved with your name and the time.` : "Only the name and the branch are needed now. This does not create a login."}</p>
       </header>
       {alert}
-      <div className="ie-main">
-        <section className="ie-card">
-          <h3>Employee</h3>
-          <div className="ie-grid3">
-            <label className="ie-field"><span>Full name</span><input name="full_name" defaultValue={v.full_name} required maxLength={200} autoFocus={!v.id} /></label>
-            <label className="ie-field"><span>Employee ID</span>
-              <input name="code" defaultValue={v.code} className="mono" style={{ textTransform: "uppercase" }} disabled={Boolean(v.id)} /></label>
-            <label className="ie-field"><span>Phone</span><input name="phone" defaultValue={v.phone ?? ""} inputMode="tel" /></label>
+      <div className="hrf-body">
+        <aside className="hrf-aside">
+          <div className="hrf-id">
+            <span className="hrf-av" aria-hidden="true">{ini}</span>
+            <b>{name.trim() || "New employee"}</b>
+            <span>{v.id ? v.code : "Employee ID given automatically"}</span>
           </div>
-          <div className="ie-grid3" style={{ marginTop: "var(--s2)" }}>
-            <label className="ie-field"><span>Branch</span><Pick name="branch_id" list={branches} value={v.branch_id} required /></label>
-            <label className="ie-field"><span>Department</span><input name="department" defaultValue={v.department ?? ""} /></label>
-            <label className="ie-field"><span>Position</span><input name="position" defaultValue={v.position ?? ""} /></label>
-          </div>
-          <div className="ie-grid3" style={{ marginTop: "var(--s2)" }}>
-            <label className="ie-field"><span>Joining date</span><input type="date" name="joined_on" defaultValue={v.joined_on ?? ""} /></label>
-            <label className="ie-field"><span>Status</span>
-              <select name="status" defaultValue={v.status}><option value="ACTIVE">Active</option><option value="INACTIVE">Inactive</option></select></label>
-            <label className="ie-field"><span>Linked login <small className="fa-muted">(optional)</small></span>
-              <Pick name="user_id" list={logins} value={v.user_id} empty="None" /></label>
-          </div>
-        </section>
-        <section className="ie-card">
-          <h3>Attendance &amp; SSB</h3>
-          <input type="hidden" name="attendance_fields" value="1" />
-          <div className="ie-grid3">
-            <label className="ie-field"><span>Clock-in</span>
-              <select name="clock_in" defaultValue={v.clock_in ?? "SITE"}>
-                <option value="SITE">At the branch (GPS checked)</option>
-                <option value="ANYWHERE">Anywhere (drivers, reps)</option>
-                <option value="NONE">Not on attendance</option>
-              </select></label>
-            <label className="ie-field"><span>Shift</span><Pick name="shift_id" list={shifts} value={v.shift_id} empty="The default shift" /></label>
-            <label className="ie-field"><span>Line manager <small className="fa-muted">(approves first)</small></span>
-              <Pick name="manager_id" list={managers.filter((m) => m.id !== v.id)} value={v.manager_id} empty="None" /></label>
-          </div>
-          <div className="ie-grid3" style={{ marginTop: "var(--s2)" }}>
-            <label className="ie-field" style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-              <input type="checkbox" name="ssb_enrolled" defaultChecked={v.ssb_enrolled !== false} /><span>In Social Security (SSB)</span></label>
-            <label className="ie-field"><span>SSB card number <small className="fa-muted">(optional)</small></span><input name="ssb_no" defaultValue={v.ssb_no ?? ""} /></label>
-          </div>
-        </section>
-        <section className="ie-card">
-          <h3>Payment</h3>
-          <div className="ie-grid4">
-            <label className="ie-field"><span>Paid by</span>
-              <select name="pay_method" value={pay} onChange={(e) => setPay(e.target.value)}><option value="CASH">Cash</option><option value="BANK">Bank transfer</option></select></label>
-            {showBank && pay === "BANK" && <>
-              <label className="ie-field"><span>Bank</span><input name="bank_name" defaultValue={v.bank_name ?? ""} /></label>
-              <label className="ie-field"><span>Account name</span><input name="bank_account_name" defaultValue={v.bank_account_name ?? ""} /></label>
-              <label className="ie-field"><span>Account number</span><input name="bank_account_no" defaultValue={v.bank_account_no ?? ""} className="mono" /></label>
-            </>}
-          </div>
-          {!showBank && <p className="ie-note">Bank details are kept with salaries; only someone who may see salaries can view or change them.</p>}
-        </section>
-        <section className="ie-card">
-          <h3>Notes</h3>
-          <label className="ie-field"><span>Anything worth keeping with the record</span><textarea name="notes" rows={3} defaultValue={v.notes ?? ""} /></label>
-        </section>
+          {!v.id && (
+            <div className="hrf-next">
+              <b>After saving</b>
+              <span>Set the salary</span>
+              <span>Check leave days (company defaults apply)</span>
+              <span>Connect their phone for clock-in</span>
+              <span>A website login, only for office staff</span>
+            </div>
+          )}
+        </aside>
+
+        <div className="hrf-sheet">
+          <section className="hrf-sec">
+            <div className="hrf-intro"><h2>Profile</h2><p>Who they are.</p></div>
+            <div className="hrf-fields">
+              <label className="hrf-f"><span>Full name <em>required</em></span><input name="full_name" defaultValue={v.full_name} required maxLength={200} autoFocus={!v.id} onInput={(e) => setName(e.currentTarget.value)} /></label>
+              <label className="hrf-f"><span>Phone</span><input name="phone" defaultValue={v.phone ?? ""} inputMode="tel" /></label>
+              <label className="hrf-f"><span>Employee ID</span>
+                <input name="code" defaultValue={v.code} className="mono" style={{ textTransform: "uppercase" }} disabled={Boolean(v.id)} placeholder={v.id ? undefined : "Blank for the next number"} /></label>
+              <label className="hrf-f"><span>Joining date</span><input type="date" name="joined_on" defaultValue={v.joined_on ?? ""} /></label>
+            </div>
+          </section>
+
+          <section className="hrf-sec">
+            <div className="hrf-intro"><h2>Work</h2><p>Where they work, and who approves their requests first.</p></div>
+            <div className="hrf-fields">
+              <label className="hrf-f"><span>Branch <em>required</em></span><Pick name="branch_id" list={branches} value={v.branch_id} required /></label>
+              <label className="hrf-f"><span>Line manager <small>approves first</small></span><Pick name="manager_id" list={managers.filter((m) => m.id !== v.id)} value={v.manager_id} empty="None" /></label>
+              <label className="hrf-f"><span>Department</span><input name="department" defaultValue={v.department ?? ""} /></label>
+              <label className="hrf-f"><span>Position</span><input name="position" defaultValue={v.position ?? ""} /></label>
+              <fieldset className="hrf-f">
+                <legend>Status</legend>
+                <div className="hrf-pills">
+                  {[["ACTIVE", "Active"], ["INACTIVE", "Inactive"]].map(([val, l]) => (
+                    <label key={val}><input type="radio" name="status" value={val} defaultChecked={v.status === val} /><span>{l}</span></label>
+                  ))}
+                </div>
+              </fieldset>
+            </div>
+          </section>
+
+          <section className="hrf-sec">
+            <div className="hrf-intro"><h2>Attendance &amp; SSB</h2><p>How they clock in, and Social Security.</p></div>
+            <div className="hrf-fields">
+              <fieldset className="hrf-f wide">
+                <legend>Clock-in</legend>
+                <div className="hrf-pills">
+                  {[["SITE", "At the branch"], ["ANYWHERE", "Anywhere"], ["NONE", "Not on attendance"]].map(([val, l]) => (
+                    <label key={val}><input type="radio" name="clock_in" value={val} checked={clock === val} onChange={() => setClock(val)} /><span>{l}</span></label>
+                  ))}
+                </div>
+                <small className="hrf-hint">{CLOCK[clock]}</small>
+              </fieldset>
+              <label className="hrf-f"><span>Shift</span><Pick name="shift_id" list={shifts} value={v.shift_id} empty="The default shift" /></label>
+              <label className="hrf-f"><span>SSB card number <small>optional</small></span><input name="ssb_no" defaultValue={v.ssb_no ?? ""} /></label>
+              <label className="hrf-switch wide">
+                <input type="checkbox" role="switch" name="ssb_enrolled" defaultChecked={v.ssb_enrolled !== false} />
+                <span className="hrf-track" aria-hidden="true"><i /></span>
+                <span><b>In Social Security (SSB)</b><small>Contributions follow the rates in pay settings.</small></span>
+              </label>
+            </div>
+          </section>
+
+          <section className="hrf-sec">
+            <div className="hrf-intro"><h2>Payment</h2><p>How their salary is paid. The amount is set on their page.</p></div>
+            <div className="hrf-fields">
+              <fieldset className="hrf-f wide">
+                <legend>Paid by</legend>
+                <div className="hrf-pills">
+                  {[["CASH", "Cash"], ["BANK", "Bank transfer"]].map(([val, l]) => (
+                    <label key={val}><input type="radio" name="pay_method" value={val} checked={pay === val} onChange={() => setPay(val)} /><span>{l}</span></label>
+                  ))}
+                </div>
+              </fieldset>
+              {showBank && pay === "BANK" && <>
+                <label className="hrf-f"><span>Bank</span><input name="bank_name" defaultValue={v.bank_name ?? ""} /></label>
+                <label className="hrf-f"><span>Account name</span><input name="bank_account_name" defaultValue={v.bank_account_name ?? ""} /></label>
+                <label className="hrf-f"><span>Account number</span><input name="bank_account_no" defaultValue={v.bank_account_no ?? ""} className="mono" /></label>
+              </>}
+              {!showBank && <p className="hrf-hint wide">Bank details are kept with salaries; only someone who may see salaries can view or change them.</p>}
+            </div>
+          </section>
+
+          <section className="hrf-sec">
+            <div className="hrf-intro"><h2>Login &amp; notes</h2><p>Most staff only need the phone app, not a login.</p></div>
+            <div className="hrf-fields">
+              <label className="hrf-f"><span>Linked login <small>optional</small></span><Pick name="user_id" list={logins} value={v.user_id} empty="None" /></label>
+              <label className="hrf-f wide"><span>Notes</span><textarea name="notes" rows={3} defaultValue={v.notes ?? ""} placeholder="Anything worth keeping with the record" /></label>
+            </div>
+          </section>
+
+          <footer className="hrf-foot">
+            <span>Saved with your name and the time.</span>
+            <Link className="hrf-btn" href={v.id ? `/hr/employees/${v.id}` : "/hr/employees"}>Cancel</Link>
+            <button type="submit" className="hrf-btn ink" disabled={pending}>{pending ? "Saving…" : "Save employee"}</button>
+          </footer>
+        </div>
       </div>
-      <footer className="ie-bar">
-        <Link className="ie-btn" href={v.id ? `/hr/employees/${v.id}` : "/hr/employees"}><ArrowLeft size={15} aria-hidden="true" /> Back</Link>
-        <span className="ie-bar-note" />
-        <button type="submit" className="ie-btn primary" disabled={pending}>{pending ? "Saving…" : "Save employee"}</button>
-      </footer>
     </form>
   );
 }

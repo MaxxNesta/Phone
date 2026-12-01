@@ -13,7 +13,7 @@
  *                     Off: every invoice hands the goods over itself. Both post
  *                     correctly (0178; scripts/check-delivery-entries.mjs).
  */
-export type CompanyFeatures = { serial_tracking?: boolean; orders_deliveries?: boolean; unit_packs?: boolean };
+export type CompanyFeatures = { serial_tracking?: boolean; orders_deliveries?: boolean; unit_packs?: boolean; hr_only?: boolean };
 type HasFeatures = { retail_mode?: boolean | null; features?: CompanyFeatures | null } | null | undefined;
 
 export function serialTrackingOn(company: HasFeatures) {
@@ -30,6 +30,14 @@ export function serialTrackingOn(company: HasFeatures) {
  */
 export function unitPacksOn(company: HasFeatures) {
   return company?.features?.unit_packs ?? !company?.retail_mode;
+}
+
+/**
+ * HR sold on its own (2026-12-01): the company has the HR area only, so there
+ * is no ERP to go back to. Set per company like the other switches.
+ */
+export function hrOnly(company: HasFeatures) {
+  return company?.features?.hr_only === true;
 }
 
 export function ordersAndDeliveriesOn(company: HasFeatures) {

@@ -78,8 +78,16 @@ export function LeaveForm({ action, types, workDays, holidays, today, employees,
   );
 }
 
-export function DecideLeave({ action, id, label }: { action: Action; id: string; label: string }) {
+export function DecideLeave({ action, id, label, compact }: { action: Action; id: string; label: string; compact?: boolean }) {
   const { submit, pending, alert } = useAct(action, "Saved");
+  if (compact) return (
+    <form className="att-decide hrx-decide" onSubmit={submit}>
+      <input type="hidden" name="id" value={id} />
+      <button type="submit" name="decision" value="REJECT" className="hrx-round" aria-label="Reject" disabled={pending}><X size={14} aria-hidden="true" /></button>
+      <button type="submit" name="decision" value="APPROVE" className="hrx-round ink" aria-label={label} title={label} disabled={pending}><Check size={14} aria-hidden="true" /></button>
+      {alert}
+    </form>
+  );
   return (
     <form className="att-decide" onSubmit={submit}>
       <input type="hidden" name="id" value={id} />

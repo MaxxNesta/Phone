@@ -123,8 +123,16 @@ export function CorrectionForm({ action, employeeId, today, day, applies }: {
   );
 }
 
-export function DecideButtons({ action, id }: { action: Action; id: string }) {
+export function DecideButtons({ action, id, compact }: { action: Action; id: string; compact?: boolean }) {
   const { submit, pending, alert } = useAct(action, "Saved");
+  if (compact) return (
+    <form className="att-decide hrx-decide" onSubmit={(e) => submit(e)}>
+      <input type="hidden" name="id" value={id} />
+      <button type="submit" name="decision" value="REJECTED" className="hrx-round" aria-label="Reject" disabled={pending}><X size={14} aria-hidden="true" /></button>
+      <button type="submit" name="decision" value="APPROVED" className="hrx-round ink" aria-label="Approve" disabled={pending}><Check size={14} aria-hidden="true" /></button>
+      {alert}
+    </form>
+  );
   return (
     <form className="att-decide" onSubmit={(e) => submit(e)}>
       <input type="hidden" name="id" value={id} />
