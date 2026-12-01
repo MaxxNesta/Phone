@@ -58,6 +58,13 @@ export async function getPartnerLedger(companyId: string, side: Side, f: {
   partnerIds?: string[] | null; township?: string | null; from?: string | null; to?: string | null;
   /** One branch and its warehouses; null is every branch. Callers pass scopedBranch's answer. */
   branchId?: string | null;
+  /**
+   * Show a voided document and its void (2026-12-01). Off, the pair is left out
+   * as the old reports did: together they net to nothing, so every balance stays
+   * the same and only Inc/Dec lose the double count. A void dated after `to` is
+   * not in the window, so its original stays.
+   */
+  showVoided?: boolean;
 }): Promise<PartnerLedger> {
   const r0 = ROLE[side];
   // Every partner line on its control account or the advances account, summed per entry.
@@ -76,6 +83,12 @@ export async function getPartnerLedger(companyId: string, side: Side, f: {
          ${f.township ? (f.township === "-" ? sql`and coalesce(p.city, p.township) is null` : sql`and coalesce(p.city, p.township) = ${f.township}`) : sql``}
          ${f.to ? sql`and je.entry_date <= ${f.to}::date` : sql``}
          ${branchFilterOn(sql`jl`, f.branchId)}
+         ${f.showVoided ? sql`` : sql`and not exists (
+           select 1 from document vd where vd.id = je.source_id and (
+             vd.reverses_document_id is not null
+             or exists (select 1 from document v join journal_entry ve on ve.id = v.journal_entry_id
+                         where v.id = vd.reversed_by_document_id and v.reverses_document_id = vd.id
+                           ${f.to ? sql`and ve.entry_date <= ${f.to}::date` : sql``})))`}
          and (jl.account_id = (select id from adv)
               or jl.account_id = fn_resolve_control_account(${companyId}, ${r0.control}, jl.partner_id))
     ),
@@ -162,6 +175,7 @@ export type SummaryRow = {
  */
 export async function getOutstandingSummary(companyId: string, side: Side, f: {
   partnerIds?: string[] | null; township?: string | null; from?: string | null; to?: string | null; branchId?: string | null;
+  showVoided?: boolean;
 }): Promise<SummaryRow[]> {
   const [ledger, prepaid] = await Promise.all([
     getPartnerLedger(companyId, side, f),

@@ -9,7 +9,7 @@ import { HelpHint } from "@/components/help-hint";
 export const metadata = { title: "Customer outstanding summary" };
 
 /** The old Customer Outstanding Summary (2026-11-25): a line a customer, by township, from the customer ledger. */
-export default async function CustomerSummaryPage({ searchParams }: { searchParams: Promise<{ branch?: string; township?: string; partner?: string; from?: string; to?: string }> }) {
+export default async function CustomerSummaryPage({ searchParams }: { searchParams: Promise<{ branch?: string; township?: string; partner?: string; from?: string; to?: string; voided?: string }> }) {
   const sp = await searchParams;
   const company = await getCompany();
   if (!company) return <div className="empty">No company found.</div>;
@@ -20,7 +20,7 @@ export default async function CustomerSummaryPage({ searchParams }: { searchPara
           ${sp.township ? (sp.township === "-" ? sql`and coalesce(city, township) is null` : sql`and coalesce(city, township) = ${sp.township}`) : sql``}
         order by code`,
     sql`select distinct coalesce(city, township) as township from business_partner where company_id = ${company.id} and is_customer and coalesce(city, township) is not null order by 1`,
-    getOutstandingSummary(company.id, "CUSTOMER", { branchId: branch, partnerIds: partnerIdsOf(sp.partner), township: sp.township || null, from: sp.from || null, to: sp.to || null }),
+    getOutstandingSummary(company.id, "CUSTOMER", { branchId: branch, partnerIds: partnerIdsOf(sp.partner), township: sp.township || null, from: sp.from || null, to: sp.to || null, showVoided: sp.voided === "1" }),
   ]);
   return (
     <>

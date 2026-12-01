@@ -14,7 +14,7 @@ export const metadata = { title: "Customer ledger" };
  * invoice is a customer advance (Sale Advance): it shows on the day it was
  * received, and applying it to the invoice moves nothing here.
  */
-export default async function CustomerLedgerPage({ searchParams }: { searchParams: Promise<{ branch?: string; partner?: string; township?: string; from?: string; to?: string }> }) {
+export default async function CustomerLedgerPage({ searchParams }: { searchParams: Promise<{ branch?: string; partner?: string; township?: string; from?: string; to?: string; voided?: string }> }) {
   const sp = await searchParams;
   const company = await getCompany();
   if (!company) return <div className="empty">No company found.</div>;
@@ -26,7 +26,7 @@ export default async function CustomerLedgerPage({ searchParams }: { searchParam
           ${sp.township ? (sp.township === "-" ? sql`and coalesce(city, township) is null` : sql`and coalesce(city, township) = ${sp.township}`) : sql``}
         order by code`,
     sql`select distinct coalesce(city, township) as township from business_partner where company_id = ${company.id} and is_customer and coalesce(city, township) is not null order by 1`,
-    getPartnerLedger(company.id, "CUSTOMER", { branchId: branch, partnerIds: partnerIdsOf(sp.partner), township: sp.township || null, from: sp.from || null, to: sp.to || null }),
+    getPartnerLedger(company.id, "CUSTOMER", { branchId: branch, partnerIds: partnerIdsOf(sp.partner), township: sp.township || null, from: sp.from || null, to: sp.to || null, showVoided: sp.voided === "1" }),
   ]);
   return (
     <>

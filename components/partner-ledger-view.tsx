@@ -23,7 +23,7 @@ export function PartnerLedgerView({ side, ledger, partners, townships, branches 
   townships?: string[];
   /** The branches this person may pick from; one or none hides the choice. */
   branches?: { id: string; code: string; name: string }[];
-  sp: { partner?: string; township?: string; from?: string; to?: string; branch?: string };
+  sp: { partner?: string; township?: string; from?: string; to?: string; branch?: string; voided?: string };
   base: string;
 }) {
   const cust = side === "CUSTOMER";
@@ -75,6 +75,10 @@ export function PartnerLedgerView({ side, ledger, partners, townships, branches 
         </div>
         <div className="field"><label htmlFor="from">From</label><input id="from" name="from" type="date" defaultValue={sp.from ?? ""} /></div>
         <div className="field"><label htmlFor="to">To</label><input id="to" name="to" type="date" defaultValue={sp.to ?? ""} /></div>
+        <label className="stmt-switch" title="A voided document and its void cancel out; off, both are left out (balances do not change)">
+          <input type="checkbox" name="voided" value="1" defaultChecked={sp.voided === "1"} />
+          <span className="stmt-track" aria-hidden="true" />Show voided
+        </label>
         <div className="actions">
           <button type="button" className="dt-tool" disabled={busy || ledger.length === 0}
             onClick={async () => { setBusy(true); try { await exportLedger(side, ledger, periodText(sp.from, sp.to)); } finally { setBusy(false); } }}>

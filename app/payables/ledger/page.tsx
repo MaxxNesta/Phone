@@ -14,7 +14,7 @@ export const metadata = { title: "Supplier ledger" };
  * it shows on the day it was paid and the balance goes below zero until the
  * bill arrives; applying it moves nothing here.
  */
-export default async function SupplierLedgerPage({ searchParams }: { searchParams: Promise<{ branch?: string; partner?: string; supplier?: string; from?: string; to?: string }> }) {
+export default async function SupplierLedgerPage({ searchParams }: { searchParams: Promise<{ branch?: string; partner?: string; supplier?: string; from?: string; to?: string; voided?: string }> }) {
   const sp = await searchParams;
   const company = await getCompany();
   if (!company) return <div className="empty">No company found.</div>;
@@ -24,7 +24,7 @@ export default async function SupplierLedgerPage({ searchParams }: { searchParam
   const partner = sp.partner || sp.supplier || "";
   const [suppliers, ledger] = await Promise.all([
     sql`select id, code, name from business_partner where company_id = ${company.id} and is_supplier order by code`,
-    getPartnerLedger(company.id, "SUPPLIER", { branchId: branch, partnerIds: partnerIdsOf(partner), from: sp.from || null, to: sp.to || null }),
+    getPartnerLedger(company.id, "SUPPLIER", { branchId: branch, partnerIds: partnerIdsOf(partner), from: sp.from || null, to: sp.to || null, showVoided: sp.voided === "1" }),
   ]);
   return (
     <>

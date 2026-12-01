@@ -23,7 +23,7 @@ export function OutstandingSummaryView({ side, rows, townships, branches = [], p
   townships?: string[];
   branches?: { id: string; code: string; name: string }[];
   partners?: { id: string; code: string; name: string }[];
-  sp: { township?: string; partner?: string; from?: string; to?: string; branch?: string };
+  sp: { township?: string; partner?: string; from?: string; to?: string; branch?: string; voided?: string };
   base: string;
 }) {
   const cust = side === "CUSTOMER";
@@ -82,6 +82,10 @@ export function OutstandingSummaryView({ side, rows, townships, branches = [], p
         </div>
         <div className="field"><label htmlFor="from">From</label><input id="from" name="from" type="date" defaultValue={sp.from ?? ""} /></div>
         <div className="field"><label htmlFor="to">To</label><input id="to" name="to" type="date" defaultValue={sp.to ?? ""} /></div>
+        <label className="stmt-switch" title="A voided document and its void cancel out; off, both are left out (balances do not change)">
+          <input type="checkbox" name="voided" value="1" defaultChecked={sp.voided === "1"} />
+          <span className="stmt-track" aria-hidden="true" />Show voided
+        </label>
         <div className="actions">
           <button type="button" className="dt-tool" disabled={busy || rows.length === 0}
             onClick={async () => { setBusy(true); try { await exportSummary(side, rows, periodText(sp.from, sp.to), showOther); } finally { setBusy(false); } }}>

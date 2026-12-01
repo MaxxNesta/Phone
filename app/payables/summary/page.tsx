@@ -9,7 +9,7 @@ import { HelpHint } from "@/components/help-hint";
 export const metadata = { title: "Supplier outstanding summary" };
 
 /** The supplier side of the Outstanding Summary (2026-11-25): a line a supplier, from the supplier ledger. */
-export default async function SupplierSummaryPage({ searchParams }: { searchParams: Promise<{ branch?: string; partner?: string; from?: string; to?: string }> }) {
+export default async function SupplierSummaryPage({ searchParams }: { searchParams: Promise<{ branch?: string; partner?: string; from?: string; to?: string; voided?: string }> }) {
   const sp = await searchParams;
   const company = await getCompany();
   if (!company) return <div className="empty">No company found.</div>;
@@ -17,7 +17,7 @@ export default async function SupplierSummaryPage({ searchParams }: { searchPara
   const branches = await seenBranches((await getBranches(company.id)) as unknown as { id: string; code: string; name: string }[]);
   const [suppliers, rows] = await Promise.all([
     sql`select id, code, name from business_partner where company_id = ${company.id} and is_supplier order by code`,
-    getOutstandingSummary(company.id, "SUPPLIER", { branchId: branch, partnerIds: partnerIdsOf(sp.partner), from: sp.from || null, to: sp.to || null }),
+    getOutstandingSummary(company.id, "SUPPLIER", { branchId: branch, partnerIds: partnerIdsOf(sp.partner), from: sp.from || null, to: sp.to || null, showVoided: sp.voided === "1" }),
   ]);
   return (
     <>
