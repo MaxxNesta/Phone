@@ -227,7 +227,7 @@ export function DriverApp() {
       {ok && <div className="drv-ok" role="status">{ok}</div>}
 
       {tab === "today" && (stop && trip ? stopView(stop) : <>
-        {me.trips.length > 1 && <div className="drv-row" style={{ flexWrap: "wrap" }}>{me.trips.map((t) => <button key={t.id} type="button" className={`drv-chip${t.id === tripId ? " live" : ""}`} style={{ border: 0, height: 34 }} onClick={() => setTripId(t.id)}>{t.no} · {t.stops.length}</button>)}</div>}
+        {me.trips.length > 1 && <div className="drv-row" style={{ flexWrap: "wrap" }}>{me.trips.map((t) => <button key={t.id} type="button" aria-pressed={t.id === tripId} className={`drv-chip${t.id === tripId ? " live" : ""}`} style={{ border: 0, height: 34 }} onClick={() => setTripId(t.id)}>{t.no} · {t.stops.length}</button>)}</div>}
         {!trip ? <div className="drv-card"><h2>No trip today</h2><span className="sub">The office plans trips on the map. Pull down or come back later.</span><button type="button" className="drv-btn ghost" onClick={() => load()}>Check again</button></div> : <>
           <div className="drv-card drv-hero">
             <div className="drv-row"><b className="drv-grow">{trip.no}{trip.vehicle ? ` · ${trip.vehicle}` : ""}</b><span className="sub">{trip.status === "DISPATCHED" ? "On the road" : trip.status === "CLOSED" ? "Finished" : "Planned"}</span></div>
@@ -254,7 +254,7 @@ export function DriverApp() {
         </>}
       </>)}
 
-      {tab === "map" && <TileMap className="drv-map" pins={pins} lines={lines} follow={tracking && fix ? fix : null}
+      {tab === "map" && <TileMap className="drv-map" label="Your stops and position" pins={pins} lines={lines} follow={tracking && fix ? fix : null}
         fit={pins.map((p) => ({ lat: p.lat, lng: p.lng }))} fitKey={`${tripId}${pins.length > 0}`} onPin={(id) => { if (id !== "me" && id !== "shop") { setStopId(id); setTab("today"); } }} />}
 
       {tab === "cash" && <>
@@ -269,7 +269,7 @@ export function DriverApp() {
       </>}
 
       <nav className="drv-tabs" aria-label="Driver app">
-        {(["today", "map", "cash"] as const).map((t) => <button key={t} type="button" className={tab === t ? "on" : ""} onClick={() => { setTab(t); if (t !== "today") setStopId(null); }}>{t === "today" ? "Today" : t === "map" ? "Map" : "Cash"}</button>)}
+        {(["today", "map", "cash"] as const).map((t) => <button key={t} type="button" aria-current={tab === t ? "page" : undefined} className={tab === t ? "on" : ""} onClick={() => { setTab(t); if (t !== "today") setStopId(null); }}>{t === "today" ? "Today" : t === "map" ? "Map" : "Cash"}</button>)}
       </nav>
     </div>
   );

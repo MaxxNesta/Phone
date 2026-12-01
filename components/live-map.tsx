@@ -61,8 +61,8 @@ export function LiveMap({ initial }: { initial: Board }) {
         <div>
           <h1>Live map</h1>
           <div className="hrx-row">
-            <button type="button" className={`hrx-pill${!sel ? " ink" : ""}`} onClick={() => setSel(null)}>All trips</button>
-            {trips.map((t) => <button key={t.id} type="button" className={`hrx-pill${sel === t.id ? " ink" : ""}`} onClick={() => setSel(t.id)}>{t.no} · {t.driver ?? "—"}</button>)}
+            <button type="button" aria-pressed={!sel} className={`hrx-pill${!sel ? " ink" : ""}`} onClick={() => setSel(null)}>All trips</button>
+            {trips.map((t) => <button key={t.id} type="button" aria-pressed={sel === t.id} className={`hrx-pill${sel === t.id ? " ink" : ""}`} onClick={() => setSel(t.id)}>{t.no} · {t.driver ?? "—"}</button>)}
           </div>
         </div>
         <div className="hrx-heads">
@@ -72,7 +72,7 @@ export function LiveMap({ initial }: { initial: Board }) {
         </div>
       </section>
       <div className="lgx-map-wrap">
-        <TileMap className="lgx-map" pins={pins} lines={lines} fit={fit} fitKey={`${sel ?? "all"}`} onPin={(id) => { if (id.startsWith("d:")) { const d = b.drivers.find((x) => x.id === id.slice(2)); if (d?.tripId) setSel(d.tripId); } }} />
+        <TileMap className="lgx-map" label="Live map of drivers and stops" pins={pins} lines={lines} fit={fit} fitKey={`${sel ?? "all"}`} onPin={(id) => { if (id.startsWith("d:")) { const d = b.drivers.find((x) => x.id === id.slice(2)); if (d?.tripId) setSel(d.tripId); } }} />
         <aside className="hrx-card lgx-side">
           <div className="hrx-cardhead"><span className="hrx-h2">Drivers</span><span className="hrx-sub">updates every 5 s</span></div>
           <div className="hrx-list">

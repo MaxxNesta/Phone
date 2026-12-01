@@ -6,7 +6,7 @@
    and the driver phone page (/driver).
    ====================================================================== */
 .hrx-shell.lgx {
-  --hx-bg: #ECEEEB; --hx-card: #FBFBFA; --hx-field: #F1F2F0; --hx-line: #E1E3DF; --hx-hatch: #D6D9D4; --hx-sub: #6C706B;
+  --hx-bg: #ECEEEB; --hx-card: #FBFBFA; --hx-field: #F1F2F0; --hx-line: #E1E3DF; --hx-hatch: #D6D9D4; --hx-sub: #62665F;
   --hx-forest: #17191A; --hx-forest-ink: #F3F4F2; --hx-forest-sub: #9EA59F; --hx-lime: #86E3A1; --hx-lime-ink: #0F3D1F;
   --lg-data: #2F9D5B; --lg-water: #4FA9D8;
   background: var(--hx-bg);
@@ -40,7 +40,7 @@ body:has(.hrx-shell.lgx) { background: #ECEEEB; }
   width: 14px; height: 14px; background: #F3F4F2; cursor: pointer; font: 700 11px/1 var(--font-jakarta, system-ui), sans-serif; color: #0F3D1F; }
 .tmap-pin.stop, .tmap-pin.place { width: 26px; height: 26px; background: #86E3A1; }
 .tmap-pin.arrived { width: 26px; height: 26px; background: #86E3A1; box-shadow: 0 0 0 4px rgba(134, 227, 161, .35); }
-.tmap-pin.done { width: 26px; height: 26px; background: #2F9D5B; color: #F3F4F2; }
+.tmap-pin.done { width: 26px; height: 26px; background: #2F9D5B; color: #0B2414; }
 .tmap-pin.failed { width: 26px; height: 26px; background: #F0C77E; color: #5A3B05; }
 .tmap-pin.customer { width: 11px; height: 11px; }
 .tmap-pin.match { width: 15px; height: 15px; background: #86E3A1; }
@@ -72,7 +72,7 @@ body:has(.hrx-shell.lgx) { background: #ECEEEB; }
 .lgx-stop small { display: block; font-size: 12px; color: var(--hx-sub); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lgx-n { width: 28px; height: 28px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600; background: var(--hx-lime); color: var(--hx-lime-ink); }
 .lgx-n.home { background: var(--hx-ink); color: var(--hx-card); }
-.lgx-n.done { background: var(--lg-data); color: #fff; }
+.lgx-n.done { background: var(--lg-data); color: #0B2414; }
 .lgx-n.failed { background: var(--hx-honey-soft, #FBEFD7); color: var(--hx-honey-ink, #8A5D0E); }
 .lgx-acts { display: flex; gap: 4px; }
 .lgx-acts .hrx-round { width: 28px; height: 28px; font-size: 13px; }
@@ -92,7 +92,7 @@ body:has(.hrx-shell.lgx) { background: #ECEEEB; }
 .lgx-key { display: flex; gap: 14px; font-size: 12px; flex-wrap: wrap; color: var(--hx-forest-sub); }
 .lgx-key span { display: inline-flex; align-items: center; gap: 6px; }
 .lgx-key i { width: 10px; height: 10px; border-radius: 3px; }
-.lgx-hatch { background: repeating-linear-gradient(-45deg, color-mix(in srgb, var(--hx-forest-ink) 35%, transparent) 0 2px, transparent 2px 6px); }
+.lgx-hatch { background: repeating-linear-gradient(-45deg, color-mix(in srgb, var(--hx-forest-ink) 35%, transparent) 0 2px, transparent 2px 6px); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hx-forest-ink) 55%, transparent); }
 .lgx-trips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
 .lgx-trips a { flex: none; height: 34px; padding: 0 12px; border-radius: 999px; background: color-mix(in srgb, var(--hx-forest-ink) 10%, transparent); color: var(--hx-forest-ink); font-size: 13px; white-space: nowrap; display: inline-flex; align-items: center; text-decoration: none; }
 .lgx-trips a.on { background: var(--hx-lime); color: var(--hx-lime-ink); font-weight: 600; }
@@ -102,7 +102,7 @@ body:has(.hrx-shell.lgx) { background: #ECEEEB; }
 @media (max-width: 760px) { .lgx-grid { grid-template-columns: 1fr; } .lgx-grid .span2 { grid-column: auto; } .lgx-map { height: 480px; } .lgx-over { right: 66px; } .lgx-search { flex-basis: 100%; } }
 
 /* ------------------------------------------------ the driver phone page -- */
-.drv { --d-bg: #ECEEEB; --d-card: #FBFBFA; --d-ink: #1B1B1F; --d-sub: #6C706B; --d-line: #E1E3DF; --d-hero: #17191A; --d-hero-ink: #F3F4F2; --d-hero-sub: #9EA59F;
+.drv { --d-bg: #ECEEEB; --d-card: #FBFBFA; --d-ink: #1B1B1F; --d-sub: #62665F; --d-line: #E1E3DF; --d-hero: #17191A; --d-hero-ink: #F3F4F2; --d-hero-sub: #9EA59F;
   --d-mint: #86E3A1; --d-mint-ink: #0F3D1F; --d-honey: #FBEFD7; --d-honey-ink: #8A5D0E; --d-pink: #F5C5D1; --d-pink-ink: #8E2C4C; --d-sage: #E3F3E2; --d-sage-ink: #2F7A3A;
   min-height: 100dvh; background: var(--d-bg); color: var(--d-ink); font-family: var(--font-jakarta), var(--font-myanmar), system-ui, sans-serif;
   width: 100%; max-width: 520px; margin: 0 auto; padding: 14px 14px 96px; display: flex; flex-direction: column; gap: 12px; box-sizing: border-box; }
@@ -154,3 +154,13 @@ body:has(.drv) main.bare > div { width: 100%; }
 .drv-gps i { width: 8px; height: 8px; border-radius: 50%; background: var(--d-sub); }
 .drv-gps.on i { background: #2F9D5B; box-shadow: 0 0 0 4px rgba(47, 157, 91, .2); }
 .drv-gps.bad i { background: #E0612F; }
+
+/* Keyboard use of the map (WCAG 2.1.1, 2.4.7): a visible focus ring, and a
+   centre crosshair with a button that places a point there. */
+.tmap:focus-visible { outline: 3px solid #86E3A1; outline-offset: 3px; }
+.tmap-cross { position: absolute; left: 50%; top: 50%; width: 28px; height: 28px; transform: translate(-50%, -50%); pointer-events: none;
+  background: linear-gradient(#F3F4F2, #F3F4F2) center / 2px 100% no-repeat, linear-gradient(#F3F4F2, #F3F4F2) center / 100% 2px no-repeat;
+  filter: drop-shadow(0 0 1.5px #000); }
+.tmap-pick { position: absolute; left: 50%; bottom: 70px; transform: translateX(-50%); height: 40px; padding: 0 16px; border-radius: 999px; border: 0;
+  background: #86E3A1; color: #0F3D1F; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; min-height: 0; }
+.tmap-pick:focus-visible, .tmap-zoom button:focus-visible, .lgx-seg button:focus-visible, .drv-tabs button:focus-visible { outline: 3px solid #86E3A1; outline-offset: 2px; }

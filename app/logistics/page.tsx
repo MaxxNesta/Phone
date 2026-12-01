@@ -25,7 +25,7 @@ function Van({ trip }: { trip: Trip }) {
       <defs><pattern id="lgxh" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="7" height="7" fill={soft(6)} /><rect width="2.2" height="7" fill={soft(30)} /></pattern></defs>
       <rect x={bx} y={by} width={bw} height={bh} rx="18" fill={soft(7)} stroke={soft(28)} strokeWidth="2" />
       {trip.stops.map((s, i) => (
-        <rect key={s.id} x={bx + 12 + (i % cols) * cw + 3} y={by + 12 + Math.floor(i / cols) * ch + 3} width={cw - 6} height={ch - 6} rx="8" fill={FILL[s.status]}>
+        <rect key={s.id} x={bx + 12 + (i % cols) * cw + 3} y={by + 12 + Math.floor(i / cols) * ch + 3} width={cw - 6} height={ch - 6} rx="8" fill={FILL[s.status]} stroke={s.status === "PENDING" ? soft(55) : "none"} strokeWidth="2">
           <title>{`${s.seq}. ${s.label}`}</title>
         </rect>
       ))}
@@ -93,7 +93,7 @@ export default async function LogisticsHome({ searchParams }: { searchParams: Pr
             <Van trip={trip} />
             <div className="lgx-key"><span><i style={{ background: "var(--hx-lime)" }} />Done</span><span><i className="lgx-hatch" />To go</span><span><i style={{ background: "#F0C77E" }} />Not done</span></div>
             <nav className="lgx-trips" aria-label="Today's trips">
-              {trips.map((t) => <Link key={t.id} href={`/logistics?trip=${t.id}`} className={t.id === trip.id ? "on" : undefined}>{t.no} · {t.stops.filter((s) => s.status !== "PENDING").length}/{t.stops.length}</Link>)}
+              {trips.map((t) => <Link key={t.id} href={`/logistics?trip=${t.id}`} className={t.id === trip.id ? "on" : undefined} aria-current={t.id === trip.id ? "true" : undefined}>{t.no} · {t.stops.filter((s) => s.status !== "PENDING").length}/{t.stops.length}</Link>)}
             </nav>
           </> : <>
             <div className="hrx-cardhead"><span>No trip today</span></div>

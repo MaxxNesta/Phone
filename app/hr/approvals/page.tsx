@@ -31,7 +31,7 @@ export default async function Approvals({ searchParams }: { searchParams: Promis
         <nav className="hr3-seg" aria-label="Show">
           {SHOW.map(([k, l, kind]) => {
             const n = kind ? all.filter((a) => a.kind === kind).length : all.length;
-            return <Link key={k} href={k === "all" ? "/hr/approvals" : `/hr/approvals?show=${k}`} className={show[0] === k ? "on" : ""}>{l} <span className="num">{n}</span></Link>;
+            return <Link key={k} href={k === "all" ? "/hr/approvals" : `/hr/approvals?show=${k}`} className={show[0] === k ? "on" : ""} aria-current={show[0] === k ? "page" : undefined}>{l} <span className="num">{n}</span></Link>;
           })}
         </nav>
       </header>

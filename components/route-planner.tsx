@@ -129,9 +129,9 @@ export function RoutePlanner({ data, tripId }: { data: Data; tripId: string | nu
         <div>
           <h1>Route planner</h1>
           <div className="hrx-row">
-            <button type="button" className={`hrx-pill${!trip ? " ink" : ""}`} onClick={() => chooseTrip(null)}>+ New trip</button>
+            <button type="button" aria-pressed={!trip} className={`hrx-pill${!trip ? " ink" : ""}`} onClick={() => chooseTrip(null)}>+ New trip</button>
             {data.trips.map((t) => (
-              <button key={t.id} type="button" className={`hrx-pill${trip?.id === t.id ? " ink" : ""}`} onClick={() => chooseTrip(t)}>
+              <button key={t.id} type="button" aria-pressed={trip?.id === t.id} className={`hrx-pill${trip?.id === t.id ? " ink" : ""}`} onClick={() => chooseTrip(t)}>
                 {t.no} · {t.driver ?? "no driver"} · {t.stops.length}
               </button>
             ))}
@@ -145,20 +145,21 @@ export function RoutePlanner({ data, tripId }: { data: Data; tripId: string | nu
       </section>
 
       <div className="lgx-map-wrap">
-        <TileMap className="lgx-map" pins={pins} lines={line} fit={fit.length ? fit : home ? [home] : []} fitKey={fitKey} onPick={pick} onPin={onPin}>
+        <TileMap className="lgx-map" pins={pins} lines={line} fit={fit.length ? fit : home ? [home] : []} fitKey={fitKey} onPick={pick} onPin={onPin} label="Planning map"
+          pickLabel={pinFor ? `Pin ${pinFor.name} at the crosshair` : mode === "drop" ? "Add a stop at the crosshair" : undefined}>
           <div className="lgx-over">
             <label className="lgx-search">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
               <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Customer, township or street" aria-label="Find a customer" />
             </label>
             <div className="lgx-seg" role="group" aria-label="What a tap on the map does">
-              <button type="button" className={mode === "pick" ? "on" : ""} onClick={() => { setMode("pick"); setPinFor(null); }}>Pick customers</button>
-              <button type="button" className={mode === "drop" ? "on" : ""} onClick={() => { setMode("drop"); setPinFor(null); }}>Drop a pin</button>
+              <button type="button" aria-pressed={mode === "pick"} className={mode === "pick" ? "on" : ""} onClick={() => { setMode("pick"); setPinFor(null); }}>Pick customers</button>
+              <button type="button" aria-pressed={mode === "drop"} className={mode === "drop" ? "on" : ""} onClick={() => { setMode("drop"); setPinFor(null); }}>Drop a pin</button>
             </div>
           </div>
           {(pinFor || mode === "drop") && (
             <div className="lgx-banner" role="status">
-              {pinFor ? `Tap the map where ${pinFor.name} is` : "Tap the map to add a stop"}
+              {pinFor ? `Tap the map where ${pinFor.name} is` : "Tap the map to add a stop"} (or arrow keys, then the button)
               <button type="button" onClick={() => { setPinFor(null); setMode("pick"); }}>Done</button>
             </div>
           )}
@@ -215,7 +216,7 @@ export function RoutePlanner({ data, tripId }: { data: Data; tripId: string | nu
                   <td>{c.lat != null ? <span className="hrx-chip ok">On the map</span> : <span className="hrx-chip wait">No pin yet</span>}</td>
                   <td className="r">
                     <span style={{ display: "inline-flex", gap: 6 }}>
-                      <button type="button" className="hrx-pill sm" onClick={() => { setPinFor(c); setMode("pick"); window.scrollTo({ top: 0, behavior: "smooth" }); }}>{c.lat != null ? "Move pin" : "Set pin"}</button>
+                      <button type="button" className="hrx-pill sm" onClick={() => { setPinFor(c); setMode("pick"); window.scrollTo({ top: 0, behavior: "smooth" }); document.querySelector<HTMLElement>(".lgx-map")?.focus({ preventScroll: true }); }}>{c.lat != null ? "Move pin" : "Set pin"}</button>
                       {inPlan.has(c.id)
                         ? <button type="button" className="hrx-pill sm" onClick={() => change(items.filter((i) => !("partnerId" in i.plan && i.plan.partnerId === c.id)))}>Added ✓</button>
                         : <button type="button" className="hrx-pill sm ink" onClick={() => add(c)}>+ Add</button>}

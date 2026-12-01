@@ -47,7 +47,7 @@ export function fitView(pts: LatLng[], w: number, h: number, pad = 60): { z: num
   return { z: MIN_Z, c };
 }
 
-export function TileMap({ pins, lines = [], fit, fitKey, onPick, onPin, follow, className, children }: {
+export function TileMap({ pins, lines = [], fit, fitKey, onPick, onPin, follow, className, children, label = "Map", pickLabel }: {
   pins: MapPin[]; lines?: MapLine[];
   /** Points to fit the view to, whenever fitKey changes. */
   fit: LatLng[]; fitKey: string;
@@ -55,6 +55,14 @@ export function TileMap({ pins, lines = [], fit, fitKey, onPick, onPin, follow, 
   /** Keep this pin in view as it moves (the driver's own dot). */
   follow?: LatLng | null;
   className?: string; children?: React.ReactNode;
+  /** What the map shows, for screen readers. */
+  label?: string;
+  /**
+   * When a tap on the map would place something, the same can be done
+   * without a pointer (WCAG 2.1.1): a crosshair marks the centre and this
+   * button places it there. Move the map with the arrow keys first.
+   */
+  pickLabel?: string;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
@@ -106,7 +114,19 @@ export function TileMap({ pins, lines = [], fit, fitKey, onPick, onPin, follow, 
 
   const mpp = (156543.03392 * Math.cos((v.c.lat * Math.PI) / 180)) / 2 ** v.z; // metres per pixel
   return (
-    <div ref={box} className={`tmap ${className ?? ""}`}
+    <div ref={box} className={`tmap ${className ?? ""}`} tabIndex={0} role="group" aria-roledescription="map"
+      aria-label={`${label}. Arrow keys move the map, plus and minus zoom.`}
+      onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) return;
+        const step = 120, moves: Record<string, [number, number]> = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
+        if (moves[e.key]) {
+          e.preventDefault(); const [dx, dy] = moves[e.key];
+          // From the latest view, so quick repeated presses each move the map.
+          setView((cur) => { const w = cur ?? v, c = project(w.c, w.z); return { z: w.z, c: unproject(c.x + dx, c.y + dy, w.z) }; });
+        }
+        else if (e.key === "+" || e.key === "=") { e.preventDefault(); zoomAt(1); }
+        else if (e.key === "-" || e.key === "_") { e.preventDefault(); zoomAt(-1); }
+      }}
       onPointerDown={(e) => { if ((e.target as Element).closest("button, a, .tmap-pin")) return; (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); drag.current = { x: e.clientX, y: e.clientY, c: centre, moved: false }; }}
       onPointerMove={(e) => {
         const d = drag.current; if (!d) return;
@@ -142,6 +162,10 @@ export function TileMap({ pins, lines = [], fit, fitKey, onPick, onPin, follow, 
         <button type="button" onClick={() => zoomAt(-1)} aria-label="Zoom out">−</button>
         <button type="button" onClick={() => size.w && setView(fitView(fit, size.w, size.h))} aria-label="Fit everything" title="Fit everything">⤢</button>
       </div>
+      {pickLabel && onPick && <>
+        <span className="tmap-cross" aria-hidden="true" />
+        <button type="button" className="tmap-pick" onClick={() => onPick(v.c)}>{pickLabel}</button>
+      </>}
       {children}
       <div className="tmap-credit">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors</div>
     </div>

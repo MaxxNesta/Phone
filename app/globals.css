@@ -13093,12 +13093,12 @@ table.lv-cal tbody tr td.lv-half.lv-on { background: linear-gradient(135deg, var
    for what is chosen. Sits on top of .hr3 so the shared parts still work.
    ====================================================================== */
 .me3 {
-  --m-bg: #EFF1E8; --m-card: #FAFAF6; --m-ink: #1B1B1F; --m-sub: #77776F; --m-faint: #B9BAB0; --m-line: #E4E6DC; --m-field: #FFFFFF;
+  --m-bg: #EFF1E8; --m-card: #FAFAF6; --m-ink: #1B1B1F; --m-sub: #65665E; --m-faint: #B9BAB0; --m-line: #E4E6DC; --m-field: #FFFFFF;
   --m-hatch: #D9DBD1; --m-honey: #F0C77E; --m-honey-soft: #FBEFD7; --m-honey-ink: #8A5D0E;
   --m-salmon: #E8987A; --m-salmon-soft: #FBE6DD; --m-salmon-ink: #B4532F;
   --m-peri: #7E9BEF; --m-peri-soft: #E4EAFC; --m-peri-ink: #3D5FC0;
   --m-sage: #A9DCA8; --m-sage-soft: #E3F3E2; --m-sage-ink: #2F7A3A;
-  --m-purple: #B98AF0; --m-pink: #F5C5D1; --m-pink-ink: #B33A60; --m-orange: #E0612F;
+  --m-purple: #B98AF0; --m-pink: #F5C5D1; --m-pink-ink: #8E2C4C; --m-orange: #E0612F;
   --m-blue: #1F5FBF; --m-blue-soft: #E3ECFA;
   background: var(--m-bg); color: var(--m-ink); border-radius: 28px; padding: 28px; gap: 18px;
   font-family: var(--font-jakarta), var(--font-myanmar), system-ui, sans-serif;
@@ -13155,11 +13155,11 @@ table.lv-cal tbody tr td.lv-half.lv-on { background: linear-gradient(135deg, var
 .me3 .me3-axis { height: var(--h); display: flex; flex-direction: column; justify-content: space-between; font-size: 11px; color: var(--m-sub); }
 .me3 .me3-col { display: flex; flex-direction: column; gap: 8px; align-items: stretch; }
 .me3 .me3-col > span { text-align: center; font-size: 12px; font-weight: 500; }
-.me3 .me3-col.future > span { color: var(--m-faint); }
+.me3 .me3-col.future > span { color: var(--m-sub); font-weight: 400; }
 .me3 .me3-col.today > span { color: var(--m-blue); }
 .me3 .me3-track { position: relative; height: var(--h); border-radius: 14px; outline: none;
   background: repeating-linear-gradient(-45deg, var(--m-hatch) 0 2px, transparent 2px 7px); }
-.me3 .me3-track .bar { position: absolute; left: 0; right: 0; bottom: 0; border-radius: 14px; background: var(--m-sage); transition: background .15s ease; }
+.me3 .me3-track .bar { position: absolute; left: 0; right: 0; bottom: 0; border-radius: 14px; background: var(--m-sage); box-shadow: inset 0 0 0 1.5px var(--m-sage-ink); transition: background .15s ease; }
 .me3 .me3-track .bar em { position: absolute; left: 50%; bottom: calc(100% + 8px); transform: translate(-50%, 4px); background: var(--m-ink); color: var(--m-card); font-size: 12px; font-weight: 600; font-style: normal;
   padding: 6px 9px; border-radius: 999px; white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity .15s ease, transform .15s ease; }
 .me3 .me3-track:hover .bar, .me3 .me3-track:focus-visible .bar { background: var(--m-orange); }
@@ -13256,9 +13256,9 @@ table.lv-cal tbody tr td.lv-half.lv-on { background: linear-gradient(135deg, var
    (hr3, fa-, ie-, card, tables) takes the look without being rewritten.
    ====================================================================== */
 .hrx-shell {
-  --hx-bg: #EFF1E8; --hx-card: #FAFAF6; --hx-ink: #1B1B1F; --hx-sub: #6F7068; --hx-line: #E2E4DA; --hx-field: #F1F2EA;
+  --hx-bg: #EFF1E8; --hx-card: #FAFAF6; --hx-ink: #1B1B1F; --hx-sub: #65665F; --hx-line: #E2E4DA; --hx-field: #F1F2EA;
   --hx-forest: #1F3B2C; --hx-forest-ink: #F3F5EC; --hx-forest-sub: #A9BBA9; --hx-lime: #D8F07E; --hx-lime-ink: #2F4508;
-  --hx-hatch: #D9DBD1; --hx-sage-soft: #E3F3E2; --hx-sage-ink: #2F7A3A; --hx-salmon: #E8987A; --hx-salmon-soft: #FBE6DD; --hx-salmon-ink: #B4532F;
+  --hx-hatch: #D9DBD1; --hx-sage-soft: #E3F3E2; --hx-sage-ink: #2F7A3A; --hx-salmon: #E8987A; --hx-salmon-soft: #FBE6DD; --hx-salmon-ink: #A3471F;
   --hx-peri: #7E9BEF; --hx-peri-soft: #E4EAFC; --hx-peri-ink: #3D5FC0; --hx-honey-soft: #FBEFD7; --hx-honey-ink: #8A5D0E;
   --hx-pink: #F5C5D1; --hx-pink-ink: #8E2C4C;
   /* The ERP's own tokens, as HR wears them */
@@ -13273,7 +13273,7 @@ table.lv-cal tbody tr td.lv-half.lv-on { background: linear-gradient(135deg, var
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .hrx-shell {
     --hx-bg: #121412; --hx-card: #1C1F1C; --hx-ink: #F1F2EC; --hx-sub: #A9AAA1; --hx-line: #2C302C; --hx-field: #171A17;
-    --hx-forest: #2E5A41; --hx-forest-ink: #F1F2EC; --hx-forest-sub: #B7C8B5; --hx-hatch: #343834;
+    --hx-forest: #2E5A41; --hx-forest-ink: #F1F2EC; --hx-forest-sub: #BFD0BD; --hx-hatch: #343834;
     --hx-sage-soft: #223024; --hx-sage-ink: #9FD69E; --hx-salmon-soft: #3B2A24; --hx-salmon-ink: #F0A98E;
     --hx-peri-soft: #252C40; --hx-peri-ink: #A9BDF5; --hx-honey-soft: #3A3122; --hx-honey-ink: #F0C77E; --hx-pink: #4A2A33; --hx-pink-ink: #F5A3B8;
     --link: var(--hx-lime); --focus: var(--hx-lime); --blue: #8FCB8E; --blue-ink: #8FCB8E;
@@ -13499,9 +13499,9 @@ body:has(.hrx-shell) .shell, body:has(.hrx-shell) .main, body:has(.hrx-shell) .i
 .hrf-hint { font-size: 13px; color: var(--hx-sub, var(--ink-soft)); margin: 0; }
 .hrf-switch { display: flex; align-items: center; gap: 14px; position: relative; cursor: pointer; }
 .hrf .hrf-switch input[type=checkbox] { position: absolute; left: 0; top: 50%; margin: -15px 0 0; opacity: 0; width: 52px; height: 30px; cursor: pointer; }
-.hrf-track { flex: none; width: 52px; height: 30px; border-radius: 999px; background: var(--hx-hatch, #D3D6C9); padding: 3px; display: flex; transition: background .15s ease; box-sizing: border-box; }
+.hrf-track { flex: none; width: 52px; height: 30px; border-radius: 999px; background: var(--hx-hatch, #D3D6C9); box-shadow: inset 0 0 0 1.5px #8B8E86; padding: 3px; display: flex; transition: background .15s ease; box-sizing: border-box; }
 .hrf-track i { width: 24px; height: 24px; border-radius: 50%; background: var(--hx-card, #fff); transition: transform .15s ease; }
-.hrf-switch input:checked + .hrf-track { background: var(--hx-forest, #1F3B2C); }
+.hrf-switch input:checked + .hrf-track { background: var(--hx-forest, #1F3B2C); box-shadow: none; }
 .hrf-switch input:checked + .hrf-track i { transform: translateX(22px); background: var(--hx-lime, #D8F07E); }
 .hrf-switch input:focus-visible + .hrf-track { outline: 2px solid var(--hx-forest, #1F3B2C); outline-offset: 2px; }
 .hrf-switch > span:last-child { display: flex; flex-direction: column; }
