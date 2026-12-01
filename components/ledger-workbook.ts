@@ -78,8 +78,8 @@ export async function exportLedger(side: Side, ledger: PartnerLedger, period: st
     for (const g of gs) {
       const h = ws.addRow([g.code, g.name]) as unknown as Row;
       paint(h, COLS, INDIGO_SOFT, { bold: true, color: { argb: INDIGO } });
-      const o = ws.addRow(["", "Opening", "", "", "", "", "", g.opening]) as unknown as Row;
-      o.getCell(2).font = { color: { argb: MUTED } }; nums(o, 8, 8);
+      const o = ws.addRow(["", "Opening", "", "", "", g.opening || null, null, g.opening]) as unknown as Row;
+      o.getCell(2).font = { color: { argb: MUTED } }; nums(o, 6, 8);
       for (const r of g.rows) {
         const x = ws.addRow([nice(r.date), r.kind, r.docNo ?? r.entryNo, r.oldRef ?? "", r.description, r.charge || null, r.settle || null, r.balance]) as unknown as Row;
         nums(x, 6, 8);

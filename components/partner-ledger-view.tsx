@@ -138,9 +138,9 @@ export function PartnerLedgerView({ side, ledger, partners, townships, branches 
                           </tr>
                           {!closed && (
                             <>
-                              <tr className="os-open"><td /><td>Opening</td><td colSpan={5} /><td className={`r ${neg(g.opening)}`}>{money(g.opening)}</td></tr>
+                              <tr className="os-open"><td /><td>Opening</td><td colSpan={3} /><td className={`r ${neg(g.opening)}`}>{g.opening ? money(g.opening) : ""}</td><td /><td className={`r ${neg(g.opening)}`}>{money(g.opening)}</td></tr>
                               {g.rows.map((r) => (
-                                <tr key={`${r.entryNo}-${r.partnerId}`}>
+                                <tr key={`${r.entryNo}-${r.partnerId}-${r.kind}`}>
                                   <td className="code">{shortDate(r.date)}</td>
                                   <td>{r.kind}</td>
                                   <td className="code">{r.docId ? <Link href={`/documents/${r.docId}`}>{r.docNo}</Link> : r.entryNo}</td>

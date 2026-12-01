@@ -130,10 +130,25 @@ export async function getPartnerLedger(companyId: string, side: Side, f: {
       kind, oldRef, description, charge: owed > 0 ? owed : 0, settle: owed < 0 ? -owed : 0, balance: 0,
     });
   }
+  // A discounted bill shows at its full amount with the discount on a line of its
+  // own, as the old report printed them (2026-12-01): same balance, explicit Inc/Dec.
+  const billKind = side === "CUSTOMER" ? "Sales" : "Purchase";
+  const billIds = [...out.values()].flatMap((g) => g.rows.filter((r) => r.kind === billKind && r.docId && r.charge > 0).map((r) => r.docId as string));
+  const disc = billIds.length ? new Map((await sql`
+    select document_id, sum(coalesce(discount_amount, 0) + coalesce(volume_discount_amount, 0) + coalesce(invoice_discount_amount, 0))::float as d
+      from document_line where document_id = any(${billIds}) group by document_id
+    having sum(coalesce(discount_amount, 0) + coalesce(volume_discount_amount, 0) + coalesce(invoice_discount_amount, 0)) > 0`)
+    .map((r) => [r.document_id as string, Number(r.d)])) : new Map<string, number>();
   for (const g of out.values()) {
+    if (disc.size) g.rows = g.rows.flatMap((r) => {
+      const d = r.kind === billKind && r.charge > 0 && r.docId ? disc.get(r.docId) ?? 0 : 0;
+      return d ? [{ ...r, charge: r.charge + d }, { ...r, kind: "Discount", description: "", charge: 0, settle: d }] : [r];
+    });
     let bal = g.opening;
     for (const r of g.rows) { bal += r.charge - r.settle; r.balance = Math.round(bal * 100) / 100; }
-    g.charges = g.rows.reduce((s, r) => s + r.charge, 0);
+    // The opening counts in Increase, plus or minus, as the old report totalled
+    // it: Increase (opening included) − Decrease = balance.
+    g.charges = g.opening + g.rows.reduce((s, r) => s + r.charge, 0);
     g.settles = g.rows.reduce((s, r) => s + r.settle, 0);
     g.closing = Math.round(bal * 100) / 100;
   }
@@ -170,8 +185,8 @@ export type SummaryRow = {
  * ledger as the detail report, so its closing figures are the ledger's.
  * Sale is before discount and the discount has its own column, as the old
  * report had them; an advance not yet used is Prepaid, apart from what bills
- * still owe. Three reads however many partners: the ledger, the advances,
- * the invoices' discounts.
+ * still owe. Two reads however many partners: the ledger (which carries the
+ * discounts as their own lines) and the advances.
  */
 export async function getOutstandingSummary(companyId: string, side: Side, f: {
   partnerIds?: string[] | null; township?: string | null; from?: string | null; to?: string | null; branchId?: string | null;
@@ -182,10 +197,6 @@ export async function getOutstandingSummary(companyId: string, side: Side, f: {
     getAdvanceBalances(companyId, side, f.branchId ?? null, f.to ?? null),
   ]);
   const billKind = side === "CUSTOMER" ? "Sales" : "Purchase";
-  const billIds = ledger.flatMap((g) => g.rows.filter((r) => r.kind === billKind && r.docId).map((r) => r.docId as string));
-  const disc = billIds.length ? new Map((await sql`
-    select document_id, sum(coalesce(discount_amount, 0) + coalesce(volume_discount_amount, 0) + coalesce(invoice_discount_amount, 0))::float as d
-      from document_line where document_id = any(${billIds}) group by document_id`).map((r) => [r.document_id as string, Number(r.d)])) : new Map<string, number>();
   const returns = new Set(["Return", "Credit note", "Debit note"]);
   const paid = new Set(["Payment", "Customer advance", "Supplier advance", "Advance applied"]);
   const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -193,10 +204,10 @@ export async function getOutstandingSummary(companyId: string, side: Side, f: {
     const row: SummaryRow = { partnerId: g.partnerId, code: g.code, name: g.name, township: g.township,
       opening: r2(g.opening), sale: 0, returned: 0, discount: 0, payment: 0, other: 0, prepaid: 0, balance: 0 };
     for (const r of g.rows) {
-      if (r.kind === billKind) {
-        const d = r.docId ? disc.get(r.docId) ?? 0 : 0;
-        row.sale += r.charge - r.settle + d; row.discount += d;
-      } else if (returns.has(r.kind)) row.returned += r.settle - r.charge;
+      // The ledger already shows a bill at its full amount and its discount apart.
+      if (r.kind === billKind) row.sale += r.charge - r.settle;
+      else if (r.kind === "Discount") row.discount += r.settle - r.charge;
+      else if (returns.has(r.kind)) row.returned += r.settle - r.charge;
       else if (paid.has(r.kind)) row.payment += r.settle - r.charge;
       // Journals, opening balances brought in, refunds: kept apart so the line still adds up.
       else row.other += r.charge - r.settle;
