@@ -159,9 +159,9 @@ export async function getAdvanceBalances(companyId: string, side: Side, branchId
 export type SummaryRow = {
   partnerId: string; code: string; name: string; township: string | null;
   opening: number; sale: number; returned: number; discount: number; payment: number; other: number;
-  /** Paid ahead and not yet set against a bill, at the period's end. */
+  /** Paid ahead and not yet set against a bill, at the period's end: part of the balance, shown apart. */
   prepaid: number;
-  /** Bills still owed at the period's end. Balance less prepaid is the ledger's closing. */
+  /** The net balance at the period's end, the ledger's closing (2026-12-01: was bills owed, i.e. closing + prepaid). */
   balance: number;
 };
 
@@ -202,7 +202,7 @@ export async function getOutstandingSummary(companyId: string, side: Side, f: {
       else row.other += r.charge - r.settle;
     }
     row.prepaid = r2(Math.max(0, prepaid.get(g.partnerId) ?? 0));
-    row.balance = r2(g.closing + row.prepaid);
+    row.balance = r2(g.closing);
     for (const k of ["sale", "returned", "discount", "payment", "other"] as const) row[k] = r2(row[k]);
     return row;
   });

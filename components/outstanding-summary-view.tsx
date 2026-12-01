@@ -147,8 +147,8 @@ export function OutstandingSummaryView({ side, rows, townships, branches = [], p
             </table>
           </div>
           <p className="hint os-note">
-            Opening + {cust ? "sale" : "purchase"} − return − discount − payment{showOther ? " + other" : ""} = balance − prepaid.
-            Prepaid is money {cust ? "received" : "paid"} ahead and not yet set against {cust ? "an invoice" : "a bill"}; balance is what {cust ? "invoices" : "bills"} still owe.
+            Opening + {cust ? "sale" : "purchase"} − return − discount − payment{showOther ? " + other" : ""} = balance, the same as the ledger.
+            Prepaid is the part {cust ? "received" : "paid"} ahead and not yet set against {cust ? "an invoice" : "a bill"}; it is already in the balance.
           </p>
         </div>
       )}

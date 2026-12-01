@@ -29,7 +29,7 @@ export default async function CustomerSummaryPage({ searchParams }: { searchPara
         <h1>Customer outstanding summary</h1>
         <HelpHint>
           One line a customer, grouped by township: opening, sales, returns, discounts and payments in the period, then
-          what is paid ahead (prepaid) and what invoices still owe (balance). The same figures as the customer ledger.
+          what is paid ahead (prepaid, part of the balance) and the balance. The same figures as the customer ledger.
         </HelpHint>
       </div>
       <PartnerTabs side="CUSTOMER" active="summary" />

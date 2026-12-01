@@ -26,7 +26,7 @@ export default async function SupplierSummaryPage({ searchParams }: { searchPara
         <h1>Supplier outstanding summary</h1>
         <HelpHint>
           One line a supplier: opening, purchases, returns, discounts and payments in the period, then what is paid
-          ahead (prepaid) and what bills still owe (balance). The same figures as the supplier ledger.
+          ahead (prepaid, part of the balance) and the balance. The same figures as the supplier ledger.
         </HelpHint>
       </div>
       <PartnerTabs side="SUPPLIER" active="summary" />
