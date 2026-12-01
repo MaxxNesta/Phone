@@ -2,7 +2,7 @@ import { can } from "@/lib/auth-core";
 import { asUser } from "@/lib/auth";
 import { seenLocations } from "@/lib/branch-scope";
 import { sql } from "@/lib/db";
-import { reply, refuse, CORS, pair, phoneFrom, type Phone } from "@/lib/staff-api";
+import { reply, refuse, CORS, pair, peek, phoneFrom, type Phone } from "@/lib/staff-api";
 import { recordPunch, askCorrection, askOvertime, askLeave, cancelOwn } from "@/lib/staff-core";
 import { staff, attendanceDays, shopNow, lastPunch, corrections, overtime } from "@/lib/attendance";
 import { balances, leaveRequests, leaveStatus, leaveSpan, workDaysOf, holidaySet } from "@/lib/leave";
@@ -18,6 +18,7 @@ import { monthRange } from "@/components/attendance-view";
  * run as the employee's login through the website's own actions, so the
  * same permission, branch and not-your-own rules apply.
  *
+ *   POST peek      { code }                       → { company, name }  (checks a code, does not use it)
  *   POST pair      { code, name, platform }       → { key, company, employee }
  *   GET  me                                       → today, this month, leave left, counts
  *   POST punch     { kind, lat, lng, accuracy, mocked, at? }
@@ -109,6 +110,11 @@ export async function POST(req: Request, ctx: Ctx) {
   const route = (await ctx.params).path.join("/");
   const b = await body(req);
   try {
+    if (route === "peek") {
+      const code = s(b.code);
+      if (!code) return refuse("Enter or scan the code from HR.");
+      return reply(await peek(code, ip(req)));
+    }
     if (route === "pair") {
       const code = s(b.code);
       if (!code) return refuse("Enter or scan the code from HR.");

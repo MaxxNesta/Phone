@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Plus, Users, UserCheck, Building2, Banknote } from "lucide-react";
+import { Plus, Users, UserCheck, Building2, Banknote, Smartphone } from "lucide-react";
 import { HelpHint } from "@/components/help-hint";
 import { requirePermission, can } from "@/lib/auth";
 import { seenLocations, seenBranches } from "@/lib/branch-scope";
@@ -23,12 +23,12 @@ export default async function Employees() {
   const data: DataRow[] = rows.map((r) => ({
     key: r.id,
     searchText: [r.code, r.full_name, r.phone, r.department, r.position, r.branch].filter(Boolean).join(" ").toLowerCase(),
-    facet: { status: r.status, branch: r.branch_id, department: r.department ?? "" },
+    facet: { status: r.status, branch: r.branch_id, department: r.department ?? "", app: r.phones ? "ON" : "OFF" },
     sort: { code: r.code, name: r.full_name, branch: r.branch, department: r.department ?? "", position: r.position ?? "",
-            joined: r.joined_on ?? "", status: r.status },
+            joined: r.joined_on ?? "", status: r.status, app: r.phones ?? 0 },
     csv: { code: r.code, name: r.full_name, phone: r.phone ?? "", branch: r.branch, department: r.department ?? "",
            position: r.position ?? "", joined: r.joined_on ?? "", pay: r.pay_method === "BANK" ? "Bank" : "Cash",
-           login: r.login ?? "", status: EMPLOYEE_STATUS[r.status] },
+           login: r.login ?? "", app: r.phones ? "Connected" : "Not connected", status: EMPLOYEE_STATUS[r.status] },
     node: (
       <tr key={r.id}>
         <td className="code"><Link href={`/hr/employees/${r.id}`}>{r.code}</Link></td>
@@ -40,6 +40,7 @@ export default async function Employees() {
         <td className="nowrap">{r.joined_on ?? "—"}</td>
         <td>{r.pay_method === "BANK" ? "Bank" : "Cash"}</td>
         <td>{r.login ?? "—"}</td>
+        <td>{r.phones ? <span className="staffapp-chip on">{r.phones > 1 ? `${r.phones} phones` : "Connected"}</span> : <span className="staffapp-chip off">Not connected</span>}</td>
         <td><span className={`fa-status ${r.status.toLowerCase()}`}>{EMPLOYEE_STATUS[r.status]}</span></td>
       </tr>
     ),
@@ -56,7 +57,8 @@ export default async function Employees() {
       <div className="kpis kpis-tiled kpis-compact fa-kpis">
         <KpiCard icon={<Users size={16} aria-hidden="true" />} label="Employees" value={rows.length} hint="Everyone on the list, active or not." />
         <KpiCard icon={<UserCheck size={16} aria-hidden="true" />} label="Active" value={active.length} hint="Included when a payroll is prepared." />
-        <KpiCard icon={<Building2 size={16} aria-hidden="true" />} label="Branches" value={new Set(active.map((r) => r.branch_id)).size} hint="Branches with active employees." />
+        {multiBranch && <KpiCard icon={<Building2 size={16} aria-hidden="true" />} label="Branches" value={new Set(active.map((r) => r.branch_id)).size} hint="Branches with active employees." />}
+        <KpiCard icon={<Smartphone size={16} aria-hidden="true" />} label="Staff app" value={`${active.filter((r) => r.phones).length} / ${active.length}`} hint="Active employees with a phone connected to the staff app." />
         <KpiCard icon={<Banknote size={16} aria-hidden="true" />} label="Paid by bank" value={active.filter((r) => r.pay_method === "BANK").length} hint="Active employees paid by bank transfer; the rest in cash." />
       </div>
 
@@ -79,6 +81,7 @@ export default async function Employees() {
               { key: "status", allLabel: "All statuses", label: "Status", options: [{ value: "ACTIVE", label: "Active" }, { value: "INACTIVE", label: "Inactive" }] },
               ...(multiBranch ? [{ key: "branch", allLabel: "All branches", label: "Branch", options: branches.map((b) => ({ value: b.id, label: b.name })) }] : []),
               { key: "department", allLabel: "All departments", label: "Department", options: departments.map((d) => ({ value: d, label: d })) },
+              { key: "app", allLabel: "Staff app: all", label: "Staff app", options: [{ value: "ON", label: "Connected" }, { value: "OFF", label: "Not connected" }] },
             ]}
             columns={[
               { key: "code", label: "ID", sortable: true },
@@ -90,6 +93,7 @@ export default async function Employees() {
               { key: "joined", label: "Joined", sortable: true },
               { key: "pay", label: "Paid by" },
               { key: "login", label: "Login" },
+              { key: "app", label: "Staff app", sortable: true },
               { key: "status", label: "Status", sortable: true },
             ]}
           />

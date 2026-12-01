@@ -79,6 +79,8 @@ export type EmployeeRow = {
   pay_method: "CASH" | "BANK"; bank_name: string | null; bank_account_name: string | null; bank_account_no: string | null;
   notes: string | null; user_id: string | null; login: string | null;
   shift_id: string | null; clock_in: string; manager_id: string | null; ssb_enrolled: boolean; ssb_no: string | null;
+  /** Staff-app phones connected now (employeeList only). */
+  phones?: number;
 };
 
 export async function employeeList(co: string, seen: string[] | null) {
@@ -87,8 +89,11 @@ export async function employeeList(co: string, seen: string[] | null) {
            to_char(e.joined_on, 'YYYY-MM-DD') as joined_on, e.status, e.pay_method,
            -- Bank details only on the employee's own page, for those who may see pay.
            null as bank_name, null as bank_account_name, null as bank_account_no, e.notes, e.user_id, u.name as login,
-           e.shift_id, e.clock_in, e.manager_id, e.ssb_enrolled, e.ssb_no
+           e.shift_id, e.clock_in, e.manager_id, e.ssb_enrolled, e.ssb_no, coalesce(ph.n, 0)::int as phones
       from employee e join location l on l.id = e.branch_id left join app_user u on u.id = e.user_id
+      -- Connected staff-app phones, counted once for the whole list (index hr_device_employee).
+      left join (select employee_id, count(*) as n from hr_device where company_id = ${co} and revoked_at is null group by employee_id) ph
+        on ph.employee_id = e.id
      where e.company_id = ${co} ${where(seen, "e.branch_id")}
      order by e.code`) as unknown as EmployeeRow[];
 }

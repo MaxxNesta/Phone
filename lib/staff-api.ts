@@ -56,6 +56,24 @@ export async function issueCode(co: string, employeeId: string, by: string | nul
 }
 
 /**
+ * Who a code is for, without using it: the shop and the employee, so the
+ * phone can ask "Connect to MTK as Kyaw Zin?" before it connects. A wrong code
+ * counts like a wrong pairing, so this cannot be used to guess codes either.
+ */
+export async function peek(code: string, ip: string | null) {
+  if (await tooManyFailures(sql, "phone-pairing", ip)) throw new Error("Too many wrong codes. Wait a few minutes and scan a new one.");
+  const [c] = await sql`
+    select co.name as company, e.full_name as name from hr_pair_code p
+      join employee e on e.id = p.employee_id join company co on co.id = p.company_id
+     where p.code_hash = ${tokenHash(normCode(code))} and p.used_at is null and p.expires_at > now() and e.status = 'ACTIVE'`;
+  if (!c) {
+    await recordFailure(sql, "phone-pairing", ip);
+    throw new Error("That code is wrong or has expired. Ask HR for a new one.");
+  }
+  return { company: c.company as string, name: c.name as string };
+}
+
+/**
  * Trades a code for a device key. Wrong codes count like failed sign-ins,
  * per address, so a code cannot be guessed in its ten minutes.
  */

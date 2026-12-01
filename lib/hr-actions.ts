@@ -462,7 +462,10 @@ export async function issuePhoneCode(employeeId: string): Promise<PhoneCode> {
     const h = await headers();
     const host = h.get("x-forwarded-host") ?? h.get("host") ?? "";
     const proto = h.get("x-forwarded-proto") ?? (host.startsWith("127.0.0.1") || host.startsWith("localhost") ? "http" : "https");
-    const payload = JSON.stringify({ erp: `${proto}://${host}`, code });
+    // A link, so the phone's own camera opens the staff app with the code
+    // filled in; the code rides after "#", which browsers never send to the
+    // server (no logs, no analytics), and the app still asks before connecting.
+    const payload = `${proto}://${host}/staff#code=${code}`;
     const qr = await QRCode.toString(payload, { type: "svg", margin: 1, errorCorrectionLevel: "M" });
     return { ok: true, code, qr, payload };
   } catch (e) { return { error: e instanceof Error ? e.message : String(e) }; }
