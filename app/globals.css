@@ -13282,10 +13282,15 @@ table.lv-cal tbody tr td.lv-half.lv-on { background: linear-gradient(135deg, var
 .hrx-shell .hr3 .hr3-head h1, .hrx-shell .fa-head h1, .hrx-shell .ie-title h1 { font-size: 32px; }
 .hrx-shell .hr3-btn, .hrx-shell .ie-btn, .hrx-shell .btn { border-radius: 999px; }
 .hrx-shell .hr3-btn.primary, .hrx-shell .ie-btn.primary, .hrx-shell .btn.primary { background: var(--hx-ink); border-color: var(--hx-ink); color: var(--hx-card); }
-.hrx-shell input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not([type=range]), .hrx-shell select, .hrx-shell textarea {
+/* :where keeps this light, so a control's own styling (a table's search box) still wins */
+.hrx-shell input:where(:not([type=checkbox], [type=radio], [type=hidden], [type=range])), .hrx-shell select, .hrx-shell textarea {
   background: var(--hx-field); border: 1px solid transparent; border-radius: 14px; min-height: 44px; font-family: inherit; color: var(--hx-ink); }
 .hrx-shell input:focus, .hrx-shell select:focus, .hrx-shell textarea:focus { border-color: var(--hx-forest); box-shadow: 0 0 0 3px color-mix(in srgb, var(--hx-forest) 16%, transparent); outline: none; }
 .hrx-shell input[type=checkbox], .hrx-shell input[type=radio] { accent-color: var(--hx-forest); }
+/* The data table's own controls, in the HR shapes */
+.hrx-shell .dt-search { height: 40px; border-radius: 999px; background: var(--hx-field); padding: 0 14px; }
+.hrx-shell .dt-search input, .hrx-shell .dt-search input:focus { height: auto; min-height: 0; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.hrx-shell select.dt-filter, .hrx-shell .dt-pager-size select, .hrx-shell input.dt-date { min-height: 36px; height: 36px; border: 0; border-radius: 999px; background-color: var(--hx-field); }
 .hrx-shell table th { color: var(--hx-sub); font-weight: 400; background: transparent; }
 .hrx-shell table td, .hrx-shell table th { border-color: var(--hx-line); }
 .hrx-shell .hrx-table tbody tr:nth-child(even) > td { background: transparent !important; }
