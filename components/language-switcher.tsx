@@ -17,7 +17,7 @@ const Flag = ({ code }: { code: Locale }) => <span className={`fi fi-${LANGUAGES
  * Choosing saves the preference and refreshes the page in place — not a
  * reload — so what is typed into a form, and a sale on the till, survive.
  */
-export function LanguageSwitcher() {
+export function LanguageSwitcher({ compact }: { compact?: boolean } = {}) {
   const locale = useLocale() as Locale;
   const t = useTranslations("language");
   const router = useRouter();
@@ -48,14 +48,14 @@ export function LanguageSwitcher() {
   const openList = () => { setHi(Math.max(0, LOCALES.indexOf(shown))); setOpen(true); };
 
   return (
-    <div className="langpick" ref={wrap} aria-busy={pending}>
+    <div className={`langpick${compact ? " compact" : ""}`} ref={wrap} aria-busy={pending}>
       <button ref={button} type="button" className="langpick-btn" aria-haspopup="listbox" aria-expanded={open}
         aria-label={`${t("label")}: ${LANGUAGES[shown].name}`}
         onClick={() => (open ? setOpen(false) : openList())}
         onKeyDown={(e) => { if (e.key === "ArrowDown" && !open) { e.preventDefault(); openList(); } }}>
         <Flag code={shown} />
-        <span lang={shown}>{LANGUAGES[shown].name}</span>
-        <ChevronDown size={16} aria-hidden="true" className="langpick-chev" />
+        {!compact && <span lang={shown}>{LANGUAGES[shown].name}</span>}
+        {!compact && <ChevronDown size={16} aria-hidden="true" className="langpick-chev" />}
       </button>
       {open && (
         <ul className="langpick-list" role="listbox" aria-label={t("label")} tabIndex={-1}

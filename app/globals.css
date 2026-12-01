@@ -13257,9 +13257,9 @@ table.lv-cal tbody tr td.lv-half.lv-on { background: linear-gradient(135deg, var
 /* Top bar: brand, pill menu, back link, language, you */
 .hrx-top { display: flex; align-items: center; gap: 14px; padding: 18px 28px 6px; flex-wrap: nowrap; }
 .hrx-brand, .hrx-right { flex: none; }
-.hrx-brand { display: inline-flex; align-items: center; gap: 10px; height: 46px; padding: 0 16px 0 7px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--hx-ink) 14%, transparent); color: var(--hx-ink); text-decoration: none; }
-.hrx-mark { width: 32px; height: 32px; border-radius: 50%; background: var(--hx-forest); color: var(--hx-lime); display: inline-flex; align-items: center; justify-content: center; }
-.hrx-brand-name { font-weight: 600; font-size: 15px; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hrx-brand { display: inline-flex; align-items: center; gap: 8px; color: var(--hx-ink); text-decoration: none; }
+/* The ERP's own mark (.sidebar .brand::before): the same M, so HR reads as part of it */
+.hrx-mark { width: 38px; height: 38px; border-radius: 10px; background: var(--hx-ink); color: var(--hx-card); display: inline-flex; align-items: center; justify-content: center; font-weight: 700; font-size: 1.05rem; }
 .hrx-brand-hr { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--hx-lime); color: var(--hx-lime-ink); }
 .hrx-nav { flex: 0 1 auto; display: flex; gap: 4px; padding: 5px; background: var(--hx-card); border-radius: 999px; overflow-x: auto; scrollbar-width: none; min-width: 0; }
 .hrx-nav::-webkit-scrollbar { display: none; }
@@ -13271,6 +13271,8 @@ table.lv-cal tbody tr td.lv-half.lv-on { background: linear-gradient(135deg, var
 .hrx-back::before { content: "←"; }
 .hrx-back:hover { background: var(--hx-card); }
 .hrx-shell .usermenu summary { background: var(--hx-honey-soft); color: var(--hx-honey-ink); }
+.hrx-shell .langpick.compact .langpick-btn { width: 40px; height: 40px; padding: 0; justify-content: center; border-radius: 50%; }
+.hrx-shell .langpick.compact .langpick-btn > .langpick-flag { display: inline-block; }
 .hrx-main { flex: 1; width: 100%; max-width: 1680px; margin: 0 auto; padding: 18px 28px 48px; box-sizing: border-box; }
 
 /* Every HR page inside the shell */
@@ -13409,7 +13411,6 @@ table.lv-cal tbody tr td.lv-half.lv-on { background: linear-gradient(135deg, var
 @media (max-width: 760px) {
   .hrx-top { padding: 12px 14px 4px; gap: 10px; flex-wrap: wrap; }
   .hrx-nav { order: 3; flex-basis: 100%; }
-  .hrx-brand-name { max-width: 120px; }
   .hrx-main { padding: 12px 14px 40px; }
   .hrx-hello h1 { font-size: 32px; }
   .hrx-heads { gap: 24px; }

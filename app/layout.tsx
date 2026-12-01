@@ -172,18 +172,15 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           <NavTracker />
           <div className="hrx-shell">
             <header className="hrx-top noprint">
-              <Link href="/hr" className="hrx-brand">
-                <span className="hrx-mark" aria-hidden="true">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M12 3v18M5 8c3 0 7 1 7 5M19 8c-3 0-7 1-7 5" /></svg>
-                </span>
-                <span className="hrx-brand-name">{company.name}</span>
-                <span className="hrx-brand-hr">{n("hrShort")}</span>
+              <Link href="/hr" className="hrx-brand" aria-label={`${company.name} ${n("hrShort")}`} title={company.name}>
+                <span className="hrx-mark" aria-hidden="true">M</span>
+                <span className="hrx-brand-hr" aria-hidden="true">{n("hrShort")}</span>
               </Link>
               <HrTopNav items={hrNavItems(user, linked as { clock_in: string; manages: boolean } | undefined, (k) => n(k as never))} label={n("hrPayroll")} />
               <div className="hrx-right">
-                {back && <Link href={back} className="hrx-back">{n("backToErp")}</Link>}
+                {back && <Link href={back} className="hrx-back" aria-label={n("backToErp")} title={n("backToErp")}>{n("back")}</Link>}
                 {previewBar}
-                <LanguageSwitcher />
+                <LanguageSwitcher compact />
                 {userMenu}
               </div>
             </header>
