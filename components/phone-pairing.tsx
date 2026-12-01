@@ -20,10 +20,12 @@ const ago = (iso: string | null) => {
  * the QR shows, the page refreshes every few seconds so a phone that connects
  * turns up at once and the QR closes.
  */
-export function PhonePairing({ issue, revoke, employeeId, devices, active }: {
+export function PhonePairing({ issue, revoke, employeeId, devices, active, title = "Staff app", blurb = "No phone yet. Connect one so they can clock in with GPS and ask for leave from their phone.", app = "the staff app" }: {
   issue: (employeeId: string) => Promise<PhoneCode>;
   revoke: (deviceId: string) => Promise<ActionResult>;
   employeeId: string; active: boolean;
+  /** The driver app reuses this panel (2026-12-01): its own heading and words. */
+  title?: string; blurb?: string; app?: string;
   devices: { id: string; name: string; platform: string | null; created_at: string; last_seen_at: string | null }[];
 }) {
   const router = useRouter();
@@ -57,11 +59,11 @@ export function PhonePairing({ issue, revoke, employeeId, devices, active }: {
   return (
     <section className="card fa-panel phone-pair">
       <div className="fa-panel-head">
-        <h2><Smartphone size={15} aria-hidden="true" /> Staff app</h2>
+        <h2><Smartphone size={15} aria-hidden="true" /> {title}</h2>
         <span className={`phone-state${connected ? " on" : ""}`}>{connected ? (devices.length > 1 ? `${devices.length} phones connected` : "Connected") : "Not connected"}</span>
       </div>
       {joined && <div className="phone-joined" role="status"><Check size={15} aria-hidden="true" /> {joined} is connected.</div>}
-      {!connected && !showing && <p className="fa-muted">No phone yet. Connect one so they can clock in with GPS and ask for leave from their phone.</p>}
+      {!connected && !showing && <p className="fa-muted">{blurb}</p>}
       {devices.map((d) => (
         <div key={d.id} className="phone-row">
           <span className="phone-dot" aria-hidden="true" />
@@ -75,7 +77,7 @@ export function PhonePairing({ issue, revoke, employeeId, devices, active }: {
         <div className="phone-qr">
           <div className="phone-qr-img" dangerouslySetInnerHTML={{ __html: code.qr }} />
           <div>
-            <span className="fa-muted">Scan with the phone&apos;s camera or the staff app, or type</span>
+            <span className="fa-muted">Scan with the phone&apos;s camera or {app}, or type</span>
             <b className="phone-code">{code.code}</b>
             <span className="phone-timer">Works once · {Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")} left</span>
             <span className="fa-muted">Waiting for the phone…</span>

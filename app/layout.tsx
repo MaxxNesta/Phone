@@ -9,6 +9,7 @@ import { getLocale, getMessages, getTranslations } from "next-intl/server";
 import { ordersAndDeliveriesOn, serialTrackingOn } from "@/lib/features";
 import "flag-icons/css/flag-icons.min.css";
 import "./globals.css";
+import "./logistics.css";
 import Link from "next/link";
 import { getCompany } from "@/lib/queries";
 import { planIncludes, hasModule } from "@/lib/plans";
@@ -90,7 +91,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const path = h.get("x-pathname") ?? "";
   // The middleware's Content-Security-Policy runs only scripts carrying this.
   const nonce = h.get("x-nonce") ?? undefined;
-  const bare = path === "/login" || path.startsWith("/setup");
+  // /driver is the driver phone's page: no ERP frame and no session (it signs with the phone's key).
+  const bare = path === "/login" || path.startsWith("/setup") || path === "/driver";
 
   // Asked together: the user lookup shares the request's cached company, so
   // neither waits on the other beyond that one query.
@@ -354,18 +356,21 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                 routes and vehicles come with the Logistics add-on. */}
             {deliveries && may("sales.view") && hasModule(company, "sales") && (
               <NavGroup label={n("delivery")} icon={<Truck size={15} />}
-                match={["/sales/deliver", "/logistics", "/receivables/drivers", "/receivables/couriers"]}>
+                match={["/sales/deliver", "/receivables/drivers", "/receivables/couriers"]}>
                 <NavLink href="/sales/deliver/parcels">{n("parcelsOut")}</NavLink>
                 <NavLink href="/sales/deliver" exact>{n("deliveries")}</NavLink>
                 <NavLink href="/receivables/drivers">{n("driverCash")}</NavLink>
                 <NavLink href="/receivables/couriers">{n("codCouriers")}</NavLink>
-                {may("settings.manage") && hasModule(company, "logistics") && <>
-                  <NavLink href="/logistics/trips" exact>{n("deliveryTrips")}</NavLink>
-                  <NavLink href="/logistics/routes" exact>{n("routes")}</NavLink>
-                  <NavLink href="/logistics/vehicles" exact>{n("vehicles")}</NavLink>
-                </>}
-                {may("settings.manage") && <NavLink href="/logistics/drivers" exact>{n("drivers")}</NavLink>}
               </NavGroup>
+            )}
+
+            {/* Logistics opens as its own space with its own menu (2026-12-01,
+                lib/logistics-nav.ts): trips, the route planner, the live map and
+                drivers. With the Logistics module, or wherever the shop delivers. */}
+            {may("settings.manage") && (hasModule(company, "logistics") || deliveries) && (
+              <NavLink href="/logistics" match="/logistics">
+                <Truck size={15} /> <span className="navlink-text">{n("logistics")}</span>
+              </NavLink>
             )}
 
             {(may("settings.manage") || may("receipts.manage")) && (

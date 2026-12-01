@@ -33,7 +33,7 @@ export default async function Drivers() {
       is_active: d.is_active ? 1 : 0,
     },
     node: (
-      <FleetRow record={d} fields={FIELDS}
+      <FleetRow record={d} fields={FIELDS} href={`/logistics/drivers/${d.id}`}
                 updateAction={updateDriver} setActiveAction={setDriverActive} />
     ),
   }));
@@ -41,7 +41,7 @@ export default async function Drivers() {
   return (
     <div className="erp-page">
       <ErpPageHead eyebrow="Delivery" title="Drivers"
-        lead="Who carries deliveries and collects cash on delivery. A driver who leaves is retired, never deleted."
+        lead="Who carries deliveries and collects cash on delivery. Open a driver (their code) to connect a phone to the driver app. A driver who leaves is retired, never deleted."
         action={<a href="#add" className="erp-hbtn">Add driver</a>} />
 
       <div id="add" className="erp-addform">

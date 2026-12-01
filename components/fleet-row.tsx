@@ -30,12 +30,14 @@ type Record_ = { id: string; code: string; is_active: boolean; trips: string | n
  * the pickers and leaves the history readable.
  */
 export function FleetRow({
-  record, fields, updateAction, setActiveAction,
+  record, fields, updateAction, setActiveAction, href,
 }: {
   record: Record_;
   fields: FleetField[];
   updateAction: (prev: unknown, fd: FormData) => Promise<ActionResult>;
   setActiveAction: (prev: unknown, fd: FormData) => Promise<ActionResult>;
+  /** The record's own page, linked from its code (a driver: phone and trips). */
+  href?: string;
 }) {
   const [editing, setEditing] = useState(false);
   const [state, formAction, pending] = useActionState<ActionResult | null, FormData>(
@@ -97,7 +99,7 @@ export function FleetRow({
 
   return (
     <tr>
-      <td className="code">{record.code}</td>
+      <td className="code">{href ? <a href={href}>{record.code}</a> : record.code}</td>
       {fields.map((f) => (
         <td key={f.name} className="wrap">{String(record[f.name] ?? "—")}</td>
       ))}

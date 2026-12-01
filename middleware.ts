@@ -9,7 +9,8 @@ import { begin, heavyKindFor, TooBusy } from "@/lib/heavy";
 
 // /api/staff is the staff phone app's: it signs each request with the phone's
 // own key (lib/staff-api.ts) and carries no session cookie.
-const PUBLIC = ["/login", "/setup", "/api/staff"];
+// /driver and /api/driver are the driver phone's, signed the same way (lib/driver-api.ts).
+const PUBLIC = ["/login", "/setup", "/api/staff", "/driver", "/api/driver"];
 
 /**
  * The page may run only the scripts this response vouches for: Next's own,
@@ -28,7 +29,8 @@ function contentSecurityPolicy(nonce: string) {
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${dev ? " 'unsafe-eval'" : ""}`,
     "style-src 'self' 'unsafe-inline'",
-    `img-src 'self' data: blob:${photos ? " " + photos : ""}`,
+    // Street map tiles for Logistics (components/tile-map.tsx): OpenStreetMap's tile server.
+    `img-src 'self' data: blob: https://tile.openstreetmap.org${photos ? " " + photos : ""}`,
     "font-src 'self'",
     `connect-src 'self'${dev ? " ws:" : ""}`,
     "object-src 'none'",

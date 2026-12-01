@@ -42,7 +42,7 @@ export function newCode() {
   const s = Array.from(b, (x) => ALPHABET[x % ALPHABET.length]).join("");
   return `${s.slice(0, 4)}-${s.slice(4)}`;
 }
-const normCode = (c: string) => c.toUpperCase().replace(/[^A-Z0-9]/g, "");
+export const normCode = (c: string) => c.toUpperCase().replace(/[^A-Z0-9]/g, "");
 
 /** A one-time pairing code for an employee, ten minutes long. Earlier unused codes for them stop working. */
 export async function issueCode(co: string, employeeId: string, by: string | null) {
