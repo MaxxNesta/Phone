@@ -4,7 +4,7 @@ import { sql } from "./db";
 import { postOnce } from "./idempotency";
 import { postSaleWithDelivery } from "./posting";
 import { netOf, resolved, type Mapping, type PlannedInvoice } from "./import-purchase-invoices";
-import { lineDiscounts, type SalesImportMaster } from "./import-sales-invoices";
+import { itemDiscounts, type SalesImportMaster } from "./import-sales-invoices";
 import type { PostedResult, PostingPreview } from "./purchase-import";
 
 /**
@@ -45,7 +45,8 @@ export async function getSalesImportMaster(companyId: string, file: { refs: stri
 /** The sale as the engine takes it — the same input the counter builds. */
 function toInput(companyId: string, p: PlannedInvoice, mapping: Mapping, focId: string | null) {
   const t = p.totals;
-  const off = lineDiscounts(p.lines.map((l) => (l.free ? 0 : l.amount)), t.itemDiscount + t.voucherDiscount);
+  // Item discount on the lines as the old invoice had it; the voucher discount stays whole.
+  const off = itemDiscounts(p.lines, t.itemDiscount);
   const early = p.postDate !== p.date ? `Dated ${p.date} in the old system; posted on the company start` : null;
   const loose = p.lines.filter((l) => l.identity === "NONE" && l.serials.length).map((l) => `${l.code}: ${l.serials.join(", ")}`);
   return {
@@ -57,6 +58,7 @@ function toInput(companyId: string, p: PlannedInvoice, mapping: Mapping, focId: 
     paymentType: (t.paidAmount >= netOf(p) - 0.5 ? "CASH" : "CREDIT") as "CASH" | "CREDIT",
     memo: [early, p.remark, ...loose].filter(Boolean).join(" · ") || null,
     reference: p.supplierInvoiceNo,
+    voucherDiscountAmount: t.voucherDiscount > 0 ? t.voucherDiscount : null,
     cashIn: t.paidAmount,
     cashAccountId: t.paidAmount > 0 ? mapping.payAccount ?? null : null,
     lines: p.lines.map((l, i) => ({

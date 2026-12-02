@@ -40,10 +40,10 @@ export function planSalesImport(source: SourceInvoice[], master: SalesImportMast
     focId: master.focId,
     noFoc: "A line at nothing is a giveaway, but no giveaway reason is set up to post it under.",
     foreign: (c) => ({ level: "error", field: "Currency", message: `In ${c}: imported sales post in kyat only.` }),
-    discount: (t) => {
-      const d = t.itemDiscount + t.voucherDiscount;
-      return d > 0 ? `${fmt(d)} discount: spread over the lines in proportion to their amounts, so the invoice nets to the same figure.` : null;
-    },
+    discount: (t) => [
+      t.itemDiscount > 0 ? `Item discount ${fmt(t.itemDiscount)}: on each line from its Type column (discount per unit); spread by amount only if those do not add up.` : null,
+      t.voucherDiscount > 0 ? `Voucher discount ${fmt(t.voucherDiscount)}: posts as the invoice's voucher discount.` : null,
+    ].filter(Boolean).join(" ") || null,
     // A phone is sold from stock: received, here, before this day, and not already gone.
     serial: (x, it, at, err) => {
       const u = units.get(x);
@@ -70,6 +70,20 @@ export function lineDiscounts(amounts: number[], discount: number): number[] {
   for (let i = 1; i < amounts.length; i++) if (amounts[i] > amounts[big]) big = i;
   parts[big] += Math.round(discount - parts.reduce((a, b) => a + b, 0));
   return parts;
+}
+
+/**
+ * Each line's item discount (2026-12-02): qty × the report's Type column (the
+ * discount per unit) when those add up to the invoice's Item Discount, as the
+ * old invoice had it; otherwise the total spread by amount. Free lines take none.
+ */
+export function itemDiscounts(
+  lines: { qty: number; amount: number; free?: boolean; discountEach?: number | null }[], itemDiscount: number,
+): number[] {
+  if (!(itemDiscount > 0)) return lines.map(() => 0);
+  const each = lines.map((l) => (l.free ? 0 : l.qty * (l.discountEach ?? 0)));
+  if (Math.abs(each.reduce((a, b) => a + b, 0) - itemDiscount) < 1) return each;
+  return lineDiscounts(lines.map((l) => (l.free ? 0 : l.amount)), itemDiscount);
 }
 
 export { netOf };

@@ -23,6 +23,12 @@
 export type SourceLine = {
   code: string; description: string; qty: number; unitPrice: number; amount: number;
   remark: string | null; count: number | null; serials: string[];
+  /**
+   * The "Type" column of the old sales report, when it holds a number: the
+   * discount per unit typed with the pencil (2026-12-02). Used only when the
+   * lines' qty × it adds up to the invoice's Item Discount.
+   */
+  discountEach?: number | null;
 };
 
 export type SourceInvoice = {
@@ -247,6 +253,7 @@ export function parsePurchaseReport(rows: string[][]): SourceInvoice[] {
     inv.lines.push({
       code, description, qty: nums[0] ?? 0, unitPrice: nums[1] ?? 0, amount: nums[2] ?? 0,
       remark: extra.join(" ") || null, count, serials: [],
+      discountEach: extra.length && isNum(extra[0]) ? num(extra[0]) : null,
     });
   });
   return out;
