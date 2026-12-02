@@ -168,6 +168,11 @@ export const CHART = [
   // them against capital would overstate it.
   ["33",   "Opening Balance",                          "EQUITY",    false, { under: "3", from: ["33", "331"] }],
   ["3310", "Opening Balance Equity",                   "EQUITY",    true,  { from: "33101", added: true }],
+  // Migration 0229 adds these to companies that already existed; on a fresh
+  // database it runs before any company does, so a new company gets them here.
+  // The reports read the name: an equity account named "drawing" is drawings.
+  ["34",   "Drawings",                                 "EQUITY",    false, { under: "3" }],
+  ["3410", "Owner Drawings",                           "EQUITY",    true],
 
   ["4",    "Revenue",                                  "REVENUE",   false],
   // Sales and everything that reduces them: returns and discounts are revenue
