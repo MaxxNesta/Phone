@@ -29,10 +29,9 @@ if (!name || !code) {
   process.exit(1);
 }
 
-// Default to the April start Myanmar currently uses, for the year we are in.
-const now = new Date();
-const year = now.getMonth() + 1 >= 4 ? now.getFullYear() : now.getFullYear() - 1;
-const start = fyStart ?? `${year}-04-01`;
+// The fiscal year is the calendar year (owner's decision, 2026-11-22; migration
+// 0226): 1 January of this year unless another start date is given.
+const start = fyStart ?? `${new Date().getFullYear()}-01-01`;
 
 const { scaffoldCompany } = await import("../lib/setup.ts");
 

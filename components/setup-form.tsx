@@ -23,8 +23,8 @@ export function SetupForm({
   useNotice(state);
 
   // Myanmar's financial year has moved more than once, so this is asked
-  // rather than assumed. April is the current convention.
-  // The calendar year by default (2026-11-22); another start month can still be chosen.
+  // rather than assumed. The calendar year by default (owner's decision,
+  // 2026-11-22); another start month can still be chosen.
   const [month, setMonth] = useState(1);
   const [year, setYear] = useState(defaultYear);
 
