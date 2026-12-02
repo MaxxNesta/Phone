@@ -10,6 +10,7 @@ import { ordersAndDeliveriesOn, serialTrackingOn } from "@/lib/features";
 import "flag-icons/css/flag-icons.min.css";
 import "./globals.css";
 import "./logistics.css";
+import "./executive.css";
 import Link from "next/link";
 import { getCompany } from "@/lib/queries";
 import { planIncludes, hasModule } from "@/lib/plans";

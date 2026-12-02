@@ -1,8 +1,10 @@
 import { ExecMarkets } from "@/components/exec-markets";
 import { getMarkets } from "@/lib/markets";
 import Link from "next/link";
-import { IBM_Plex_Sans } from "next/font/google";
+import { getTranslations } from "next-intl/server";
 import { getCompany, getHealth } from "@/lib/queries";
+import { currentUser } from "@/lib/auth";
+import { homeFor } from "@/lib/auth-core";
 import { seenLocations } from "@/lib/branch-scope";
 import { hasModule, planIncludes } from "@/lib/plans";
 import { money } from "@/lib/format";
@@ -12,56 +14,74 @@ import { getRatioOverview } from "@/lib/financial-ratios";
 import { ExecRatios } from "@/components/exec-ratios";
 import { Suspense } from "react";
 import { staleClearing, CLEARING_STALE_DAYS } from "@/lib/landed-cost-queries";
-import { compact } from "@/components/stat";
-import { RankedBarChart } from "@/components/charts";
 import { ExecTabs } from "@/components/exec-tabs";
-import { ProfitColumns, Gauge, HealthRadar, BusyHours, IncomeFlow, type RadarAxis, type FlowNode, type FlowLink } from "@/components/exec-charts";
+import { ExecSankey } from "@/components/exec-sankey";
+import { ShellUser } from "@/components/shell-user";
+import { jakarta } from "@/components/me3-view";
+import { ExecPaneSkeleton } from "@/components/exec-skeleton";
+import { TickRing, DotGrid, MonthColumns, MonthStrip, BusyDots, TrackBar, CashCycle, dayScale } from "@/components/exec-space";
 
-/* The Executive page has a face of its own: IBM Plex Sans, true black on
-   white, ruled sections instead of cards. Nothing else in the app uses it. */
-const plex = IBM_Plex_Sans({ subsets: ["latin"], weight: ["400", "500", "600", "700"], variable: "--font-exec", display: "swap" });
+/** Three significant figures, as the big numbers read: 3.21B, 56.6M, 368M. */
+const short = (n: number) => { const a = Math.abs(n), u = a >= 1e9 ? [1e9, "B"] as const : a >= 1e6 ? [1e6, "M"] as const : a >= 1e4 ? [1e3, "K"] as const : null;
+  const v = u ? n / u[0] : 0; return u ? `${Math.abs(v) >= 999.5 ? v.toFixed(0) : v.toPrecision(3)}${u[1]}` : Math.round(n).toLocaleString("en-US"); };
 
 const gp = (p: Pl) => p.rev - p.cogs;
 const net = (p: Pl) => p.rev - p.cogs - p.exp;
 const pctOf = (part: number, whole: number) => (whole ? (part / whole) * 100 : null);
 const pct = (part: number, whole: number) => { const v = pctOf(part, whole); return v == null ? "—" : `${v.toFixed(1)}%`; };
-const d0 = (n: number | null) => (n == null ? "—" : `${Math.round(n)}`);
 const clamp = (v: number) => Math.max(0, Math.min(100, v));
+/** The change on the period before, as a chip: "+27%", "−21%". */
 function change(now: number, before: number) {
   if (!before) return null;
   const c = ((now - before) / Math.abs(before)) * 100;
-  return { c, text: `${c >= 0 ? "▲" : "▼"} ${Math.abs(c).toFixed(1)}%` };
+  return { up: c >= 0, text: `${c >= 0 ? "+" : "−"}${Math.abs(c).toFixed(0)}%` };
 }
+const monthShort = (m: string) => new Date(`${m}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "short", timeZone: "UTC" });
+const monthLong = (m: string) => new Date(`${m}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "short", year: "numeric", timeZone: "UTC" });
 
-const TABS = [["overview", "Overview"], ["profit", "Profit"], ["cash", "Working capital"], ["branches", "Branches"], ["ratios", "Ratios"], ["markets", "Markets"]] as const;
+const TABS = [["overview", "Overview"], ["profit", "Profit"], ["cash", "Working capital"], ["branches", "Branches"], ["markets", "Markets"], ["ratios", "Ratios"]] as const;
 type Tab = (typeof TABS)[number][0];
 const SPANS = [["1m", "1M"], ["3m", "3M"], ["6m", "6M"], ["12m", "12M"]] as const;
-const DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+const DAY_SHORT = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const hourName = (h: number) => `${h % 12 === 0 ? 12 : h % 12} ${h < 12 ? "am" : "pm"}`;
 
 /**
- * The owner's page (Management Reports add-on): is the business making money,
- * where is the cash, what is owed both ways, which branch carries it, and
- * when the shop is busy. Profit is the general ledger's, so it agrees with
- * the income statement. One loader, its queries in parallel, none per row;
- * the Ratios tab is one more pass over the ledger (lib/financial-ratios.ts),
- * streamed in behind the rest.
+ * The owner's page (Management Reports add-on), as a space of its own like HR
+ * and Logistics (2026-12-02): the space shell in cobalt (app/executive.css),
+ * the ERP chrome hidden while it shows. Is the business making money, where
+ * is the cash, what is owed both ways, which branch carries it, where it sold,
+ * how the ratios read. Profit is the general ledger's, so it agrees with the
+ * income statement. One loader, its queries in parallel, none per row; the
+ * markets map and the ratios stream in behind the rest.
  */
 export default async function Executive({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const sp = await searchParams;
-  const company = await getCompany();
+  const [company, user] = await Promise.all([getCompany(), currentUser()]);
   if (!company) return <div className="empty">No company found.</div>;
+  const n = await getTranslations("nav");
 
-  const shell = (body: React.ReactNode) => <div className={`xd ${plex.variable}`}>{body}</div>;
+  const brand = (
+    <Link href="/reports/executive" className="hrx-brand" aria-label={`${company.name} Executive`} title={company.name}>
+      <span className="hrx-mark" aria-hidden="true">M</span>
+      <span className="hrx-brand-hr" aria-hidden="true">Executive</span>
+    </Link>
+  );
+  const right = (
+    <>
+      <Link href={user ? homeFor(user) : "/"} className="hrx-back" aria-label={n("backToErp")} title={n("backToErp")}>{n("back")}</Link>
+      <ShellUser compact />
+    </>
+  );
+  const shell = (body: React.ReactNode) => <div className={`hrx-shell exc ${jakarta.variable}`}>{body}</div>;
+  const notice = (text: string) => shell(<>
+    <header className="hrx-top noprint">{brand}<div className="hrx-right">{right}</div></header>
+    <main className="hrx-main"><section className="hrx-hello"><div><h1>Executive</h1><p className="ex-sub">{text}</p></div></section></main>
+  </>);
   if (!hasModule(company, "management")) {
-    return shell(<><h1 className="xd-title">Executive</h1>
-      <p className="xd-lede">Management Reports is an add-on for the Standard and Advanced packages. Turn it on under Settings, Package and modules.</p></>);
+    return notice("Management Reports is an add-on for the Standard and Advanced packages. Turn it on under Settings, Package and modules.");
   }
   // Company totals are everyone's figures: shown only to someone who sees every branch.
-  if (await seenLocations()) {
-    return shell(<><h1 className="xd-title">Executive</h1>
-      <p className="xd-lede">This page covers the whole company, so it needs access to every branch.</p></>);
-  }
+  if (await seenLocations()) return notice("This page covers the whole company, so it needs access to every branch.");
 
   const tab: Tab = TABS.find(([k]) => k === sp.tab)?.[0] ?? "overview";
   const period = resolvePeriod(sp.p ?? "1m");
@@ -69,280 +89,274 @@ export default async function Executive({ searchParams }: { searchParams: Promis
   const [d, health, clearing] = await Promise.all([executiveData(company.id, period.from, period.to), getHealth(company.id),
     landed ? staleClearing(company.id) : Promise.resolve({ n: 0, total: 0 })]);
 
-  const gm = pctOf(gp(d.now), d.now.rev), nm = pctOf(net(d.now), d.now.rev);
+  const P = d.now, rev = P.rev, g = gp(P), nt = net(P);
+  const gm = pctOf(g, rev), nm = pctOf(nt, rev);
   const onTime = d.ar > 0 ? 100 * (1 - d.arOverdue / d.ar) : 100;
   const cover = d.ap > 0 ? d.cash / d.ap : null;
-  const growth = d.before.rev ? ((d.now.rev - d.before.rev) / d.before.rev) * 100 : null;
-  const radar: RadarAxis[] = [
-    { label: "Gross margin", score: clamp(((gm ?? 0) / 40) * 100), reading: gm == null ? "No sales" : `${gm.toFixed(1)}% of revenue`, how: "40% or more scores 100." },
-    { label: "Net margin", score: clamp(((nm ?? 0) / 20) * 100), reading: nm == null ? "No sales" : `${nm.toFixed(1)}% of revenue`, how: "20% or more scores 100; a loss scores 0." },
-    { label: "Growth", score: growth == null ? 50 : clamp(50 + growth), reading: growth == null ? "No earlier sales to compare" : `${growth >= 0 ? "+" : ""}${growth.toFixed(1)}% revenue on the period before`, how: "Flat scores 50; +50% scores 100, −50% scores 0." },
-    { label: "Cash cover", score: cover == null ? (d.cash > 0 ? 100 : 50) : clamp((cover / 1.5) * 100), reading: cover == null ? "Nothing owed to suppliers" : `Cash is ${cover.toFixed(2)} times what suppliers are owed`, how: "Cash at 1.5 times payables or more scores 100." },
-    { label: "Collections", score: clamp(onTime), reading: `${onTime.toFixed(0)}% of receivables not overdue`, how: "The share of what customers owe that is not yet past due." },
-    { label: "Stock turn", score: d.days.dio == null ? 50 : clamp(((180 - d.days.dio) / 150) * 100), reading: d.days.dio == null ? "No cost of sales yet" : `${Math.round(d.days.dio)} days of stock`, how: "30 days or less scores 100; 180 days or more scores 0." },
+  const growth = d.before.rev ? ((rev - d.before.rev) / d.before.rev) * 100 : null;
+  const scores = [
+    { label: "Gross margin", score: clamp(((gm ?? 0) / 40) * 100) },
+    { label: "Net margin", score: clamp(((nm ?? 0) / 20) * 100) },
+    { label: "Growth", score: growth == null ? 50 : clamp(50 + growth) },
+    { label: "Cash cover", score: cover == null ? (d.cash > 0 ? 100 : 50) : clamp((cover / 1.5) * 100) },
+    { label: "Collections", score: clamp(onTime) },
+    { label: "Stock turn", score: d.days.dio == null ? 50 : clamp(((180 - d.days.dio) / 150) * 100) },
   ];
+  const health100 = Math.round(scores.reduce((t, s) => t + s.score, 0) / scores.length);
+  const healthWord = health100 >= 70 ? "healthy" : health100 >= 40 ? "fair" : "weak";
 
+  type Issue = { href: string; chip: string; tone: "bad" | "wait"; label: string; value?: string };
   const issues = [
-    d.arOverdueN > 0 && { href: "/finance/aging", text: `${d.arOverdueN} customer invoice${d.arOverdueN === 1 ? " is" : "s are"} overdue, ${compact(d.arOverdue)} MMK in all.` },
-    d.apDue7 > 0 && { href: "/payables", text: `${compact(d.apDue7)} MMK is due to suppliers within 7 days.` },
-    d.negativeLines > 0 && { href: "/inventory/negative-stock", text: `${d.negativeLines} stock line${d.negativeLines === 1 ? " is" : "s are"} below zero.` },
-    health.trialBalance !== 0 && { href: "/ledger", text: `The trial balance is off by ${money(health.trialBalance)}.` },
-    health.unbalanced > 0 && { href: "/finance/journal", text: `${health.unbalanced} journal entr${health.unbalanced === 1 ? "y does" : "ies do"} not balance.` },
-    clearing.n > 0 && { href: "/purchases/landed-cost-clearing", text: `${compact(clearing.total)} MMK of import bills has sat in landed cost clearing over ${CLEARING_STALE_DAYS} days.` },
-    health.inventoryBreaks > 0 && { href: "/finance/inventory-cogs", text: `Stock and the ledger differ in ${health.inventoryBreaks} place${health.inventoryBreaks === 1 ? "" : "s"}.` },
-  ].filter(Boolean) as { href: string; text: string }[];
-
-  const top = Math.max(0, ...d.hours.map((h) => h.sales));
-  const peaks = d.hours.filter((h) => h.sales === top);
-  const byDay = Array.from({ length: 7 }, (_, i) => d.hours.filter((h) => h.dow === i + 1).reduce((t, h) => t + h.sales, 0));
-  const busiestDay = byDay.some((n) => n > 0) ? byDay.indexOf(Math.max(...byDay)) : -1;
-  const totalSales = byDay.reduce((t, n) => t + n, 0);
-
-  const kpi = (label: string, value: string, sub?: React.ReactNode, tone?: "up" | "down") => (
-    <div className="xd-kpi">
-      <span className="xd-kpi-label">{label}</span>
-      <span className="xd-kpi-value">{value}</span>
-      {sub && <span className={`xd-kpi-sub${tone ? ` ${tone}` : ""}`}>{sub}</span>}
+    d.arOverdueN > 0 && { href: "/finance/aging", chip: "Overdue", tone: "bad", label: `${d.arOverdueN} invoice${d.arOverdueN === 1 ? "" : "s"} overdue`, value: short(d.arOverdue) },
+    d.apDue7 > 0 && { href: "/payables", chip: "7 days", tone: "wait", label: "Due to suppliers", value: short(d.apDue7) },
+    d.negativeLines > 0 && { href: "/inventory/negative-stock", chip: "Stock", tone: "bad", label: `${d.negativeLines} line${d.negativeLines === 1 ? "" : "s"} below zero` },
+    health.trialBalance !== 0 && { href: "/ledger", chip: "Books", tone: "bad", label: "Trial balance off", value: money(health.trialBalance) },
+    health.unbalanced > 0 && { href: "/finance/journal", chip: "Books", tone: "bad", label: `${health.unbalanced} entr${health.unbalanced === 1 ? "y" : "ies"} unbalanced` },
+    clearing.n > 0 && { href: "/purchases/landed-cost-clearing", chip: `${CLEARING_STALE_DAYS}+ days`, tone: "wait", label: "Import bills in clearing", value: short(clearing.total) },
+    health.inventoryBreaks > 0 && { href: "/finance/inventory-cogs", chip: "Stock", tone: "bad", label: `Stock and ledger differ in ${health.inventoryBreaks} place${health.inventoryBreaks === 1 ? "" : "s"}` },
+  ].filter(Boolean) as Issue[];
+  const attention = (
+    <div className="ex-issues">
+      {issues.length === 0
+        ? <div className="ex-issue"><span className="hrx-chip ok">OK</span><span>Books balance, nothing overdue</span></div>
+        : issues.map((i) => (
+          <Link key={i.label} href={i.href} className="ex-issue"><span className={`hrx-chip ${i.tone}`}>{i.chip}</span><span>{i.label}</span>{i.value && <b>{i.value}</b>}</Link>
+        ))}
     </div>
   );
-  const rc = change(d.now.rev, d.before.rev), gc = change(gp(d.now), gp(d.before));
 
-  const hero = (
-    <section className="xd-hero">
-      <p className="xd-headline">
-        {d.now.rev === 0 ? <>No sales were posted in {period.phrase}.</>
-          : net(d.now) >= 0
-            ? <>The business kept <strong>{compact(net(d.now))} MMK</strong> of profit in {period.phrase}, {nm!.toFixed(1)} kyat in every 100 sold.</>
-            : <>The business lost <strong className="neg">{compact(-net(d.now))} MMK</strong> in {period.phrase}, after {compact(d.now.exp)} MMK of expenses.</>}
-      </p>
-      <div className="xd-kpis">
-        {kpi("Revenue", `${compact(d.now.rev)}`, rc ? `${rc.text} on the period before` : "No earlier period", rc ? (rc.c >= 0 ? "up" : "down") : undefined)}
-        {kpi("Gross profit", `${compact(gp(d.now))}`, gc ? `${gc.text}, margin ${pct(gp(d.now), d.now.rev)}` : `Margin ${pct(gp(d.now), d.now.rev)}`, gc ? (gc.c >= 0 ? "up" : "down") : undefined)}
-        {kpi("Cash and bank", `${compact(d.cash)}`, "As it stands today")}
-        {kpi("Customers owe", `${compact(d.ar)}`, d.arOverdue ? <span className="neg">{compact(d.arOverdue)} overdue</span> : "None overdue")}
-      </div>
+  const rc = change(rev, d.before.rev), gc = change(g, gp(d.before));
+  const chip = (c: { up: boolean; text: string } | null) => c ? <em className={c.up ? undefined : "down"}>{c.text}</em> : null;
+  const head = (value: React.ReactNode, label: string, extra?: React.ReactNode) => <div><b>{value}{extra}</b><span>{label}</span></div>;
+  const hello = (title: React.ReactNode, sub: React.ReactNode, heads: React.ReactNode) => (
+    <section className="hrx-hello ex-hello">
+      <div><h1>{title}</h1><p className="ex-sub">{sub}</p></div>
+      <div className="hrx-heads">{heads}</div>
     </section>
   );
-
-  const section = (title: string, aside: string | null, body: React.ReactNode, cls = "") => (
-    <section className={`xd-sec ${cls}`}>
-      <header><h2>{title}</h2>{aside && <span>{aside}</span>}</header>
+  const card = (title: React.ReactNode, aside: React.ReactNode, body: React.ReactNode, cls = "") => (
+    <article className={`hrx-card ${cls}`}>
+      <div className="hrx-cardhead"><span className="hrx-h2">{title}</span>{aside != null && <span className="hrx-sub">{aside}</span>}</div>
       {body}
-    </section>
+    </article>
   );
 
-  const gaugesRow = (
-    <div className="xd-gauges">
-      <Gauge label="Gross margin" value={gm} max={40} note="of revenue" />
-      <Gauge label="Net margin" value={nm} max={20} note="after expenses" />
-      <Gauge label="Paid on time" value={d.ar > 0 ? onTime : null} max={100} display={d.ar > 0 ? undefined : "—"} note="receivables not overdue" />
-      <Gauge label="Cash cover" value={cover} max={2} suffix="×" display={cover == null ? "—" : `${cover.toFixed(2)}×`} note="cash over payables" />
-    </div>
+  const trend = d.trend;
+  const inPeriod = (m: string) => m >= period.from.slice(0, 7) && m < period.to.slice(0, 7);
+  const traded = [...trend].reverse().filter((m) => m.rev || m.cogs || m.exp);
+  const profitTable = traded.length === 0 ? <p className="hrx-sub">No trade in the last 12 months.</p> : (
+    <div className="ex-tablewrap"><table className="ex-table">
+      <thead><tr><th>Month</th><th className="r">Revenue</th><th className="r">Gross profit</th><th className="r">Margin</th><th className="r">Net profit</th></tr></thead>
+      <tbody>{traded.slice(0, 12).map((m) => (
+        <tr key={m.month}><td>{monthLong(m.month)}</td><td className="r">{short(m.rev)}</td><td className="r">{short(gp(m))}</td>
+          <td className="r">{pct(gp(m), m.rev)}</td><td className={`r${net(m) < 0 ? " neg" : ""}`}>{short(net(m))}</td></tr>
+      ))}</tbody>
+    </table></div>
   );
-  const attention = issues.length === 0
-    ? <p className="xd-quiet">Nothing is overdue, nothing is below zero, and the books balance.</p>
-    : <ol className="xd-issues">{issues.map((i) => <li key={i.text}><Link href={i.href}>{i.text}</Link></li>)}</ol>;
-  const busy = (
+
+  // ---------------------------------------------------------------- Overview
+  const top = Math.max(0, ...d.hours.map((h) => h.sales));
+  const peaks = d.hours.filter((h) => h.sales === top && top > 0);
+  const totalSales = d.hours.reduce((t, h) => t + h.sales, 0);
+  const overview = (
     <>
-      <BusyHours cells={d.hours} />
-      {totalSales > 0 && (
-        <p className="xd-note">
-          {totalSales} sales in {period.phrase}.{" "}
-          {peaks.length === 1
-            ? <>The busiest hour was {DAY_NAMES[peaks[0].dow - 1]} at {hourName(peaks[0].hour)}, with {top} sales. </>
-            : <>No single hour stands out yet; the busiest hours had {top} sale{top === 1 ? "" : "s"} each. </>}
-          {byDay.filter((n) => n === byDay[busiestDay]).length === 1 && <>{DAY_NAMES[busiestDay]} was the busiest day.</>}
-        </p>
+      {hello(
+        rev === 0 ? <>No sales in {period.phrase}</>
+          : nt >= 0 ? <><strong>{short(nt)}</strong> profit {period.sentence}</>
+          : <><strong className="neg">{short(-nt)}</strong> lost {period.sentence}</>,
+        rev === 0 ? "Nothing was posted in this period" : nt >= 0 ? `${nm!.toFixed(1)} kyat kept from every 100 sold` : `After ${short(P.exp)} of expenses`,
+        <>{head(short(rev), "Revenue", chip(rc))}{head(short(g), "Gross profit", chip(gc))}{head(short(d.cash), "Cash and bank")}{head(short(d.ar), "Customers owe")}</>,
       )}
+      <div className="ex-grid4">
+        <article className="hrx-card ex-hero">
+          <div className="hrx-cardhead"><span className="hrx-h2">{nt >= 0 ? "Net profit" : "Net loss"}</span>
+            <Link href="/finance/income-statement" className="hrx-go" aria-label="Open the income statement">↗</Link></div>
+          <div className="ex-big">{short(Math.abs(nt)).replace(/[A-Z]$/, "")}<span>{short(Math.abs(nt)).match(/[A-Z]$/)?.[0] ?? ""} MMK</span></div>
+          <div className="ex-chips"><span>Margin {nm == null ? "—" : `${nm.toFixed(1)}%`}</span><span>Expenses {short(P.exp)}</span></div>
+          <MonthStrip months={trend.map((m) => ({ label: monthShort(m.month), v: net(m), now: inPeriod(m.month), title: `${monthLong(m.month)}: ${short(net(m))}` }))} />
+        </article>
+        {card("Business health", "out of 100", <>
+          <TickRing value={health100} max={100}><b>{health100}</b><span>{healthWord}</span></TickRing>
+          <div className="ex-scores">{scores.map((s) => <div key={s.label}>{s.label} <b>{Math.round(s.score)}</b></div>)}</div>
+        </>)}
+        {card("Revenue and gross profit", "12 months", <>
+          <div className="ex-legend"><span><i />Revenue <b>{short(rev)}</b></span><span><i className="b" />Gross profit <b>{short(g)}</b></span></div>
+          <MonthColumns months={trend.map((m) => ({ label: monthShort(m.month).slice(0, 1), a: m.rev, b: gp(m), title: `${monthLong(m.month)}: ${short(m.rev)} / ${short(gp(m))}` }))} />
+        </>)}
+        {card("Needs attention", issues.length || null, attention)}
+      </div>
+      <div className="ex-split">
+        {card("When the shop is busy", "Weekday × hour", <>
+          <BusyDots cells={d.hours} />
+          {totalSales > 0 && <div className="ex-chips light"><span>{totalSales} sales</span>
+            {peaks.length === 1 && <><span>Peak {DAY_SHORT[peaks[0].dow - 1]} {hourName(peaks[0].hour)}</span><span>{top} in that hour</span></>}</div>}
+        </>)}
+        <div className="ex-side">
+          {card("Margins and cover", null, <div className="ex-bars">
+            <TrackBar label="Gross margin" value={gm == null ? "—" : `${gm.toFixed(1)}%`} share={(gm ?? 0) / 40} />
+            <TrackBar label="Net margin" value={nm == null ? "—" : `${nm.toFixed(1)}%`} share={(nm ?? 0) / 20} />
+            <TrackBar label="Paid on time" value={d.ar > 0 ? `${onTime.toFixed(0)}%` : "—"} share={onTime / 100} />
+            <TrackBar label="Cash cover" value={cover == null ? "—" : `${cover.toFixed(2)}×`} share={(cover ?? 0) / Math.max(2, Math.ceil((cover ?? 0) * 1.25 * 2) / 2)} />
+          </div>)}
+          {card("Profit by month", "MMK", profitTable)}
+        </div>
+      </div>
     </>
   );
-  const branchTable = (
-    <table className="xd-table">
-      <thead><tr><th>Branch</th><th className="r">Revenue</th><th className="r">Gross profit</th><th className="r">Margin</th><th className="r">Net profit</th><th className="r">Stock</th></tr></thead>
-      <tbody>
-        {d.branches.map((b) => (
-          <tr key={b.id}><td>{b.name} <span className="xd-code">{b.code}</span></td><td className="r">{money(b.pl.rev)}</td><td className="r">{money(gp(b.pl))}</td>
-            <td className="r">{pct(gp(b.pl), b.pl.rev)}</td><td className={`r${net(b.pl) < 0 ? " neg" : ""}`}>{money(net(b.pl))}</td><td className="r">{money(b.stock)}</td></tr>
-        ))}
-        {d.unassigned && (d.unassigned.rev || d.unassigned.exp) ? (
-          <tr className="xd-muted"><td>Company-wide, no branch</td><td className="r">{money(d.unassigned.rev)}</td><td className="r">{money(gp(d.unassigned))}</td>
-            <td className="r" /><td className="r">{money(net(d.unassigned))}</td><td className="r" /></tr>
-        ) : null}
-      </tbody>
-      <tfoot><tr><td>Company</td><td className="r">{money(d.now.rev)}</td><td className="r">{money(gp(d.now))}</td><td className="r">{pct(gp(d.now), d.now.rev)}</td>
-        <td className={`r${net(d.now) < 0 ? " neg" : ""}`}>{money(net(d.now))}</td><td className="r">{money(d.stock)}</td></tr></tfoot>
-    </table>
+
+  // ------------------------------------------------------------------ Profit
+  const keptDots = rev > 0 ? Math.max(0, Math.round(((nm ?? 0) / 100) * 200)) : 0;
+  const expDots = rev > 0 ? Math.min(200 - keptDots, Math.round((P.exp / rev) * 200)) : 0;
+  const costDots = 200 - keptDots - expDots;
+  const shown = d.expenses.slice(0, 4), otherExp = P.exp - shown.reduce((t, e) => t + e.amount, 0);
+  const expRows = [...shown.map((e) => ({ name: e.name, v: e.amount })), ...(otherExp > 0.5 ? [{ name: "Other expenses", v: otherExp }] : [])];
+  const expMax = Math.max(0, ...expRows.map((e) => e.v));
+  const profit = (
+    <>
+      {hello(
+        rev === 0 ? <>No sales in {period.phrase}</> : nt >= 0 ? <><strong>{short(nt)}</strong> kept from {short(rev)} sold</> : <><strong className="neg">{short(-nt)}</strong> lost on {short(rev)} sold</>,
+        rev === 0 ? "Nothing was posted in this period" : `${Math.round((P.cogs / rev) * 100)} of every 100 kyat pays for the goods`,
+        <>{head(short(rev), "Revenue")}{head(short(g), "Gross profit", gm == null ? null : <em>{gm.toFixed(1)}%</em>)}{head(short(P.exp), "Expenses")}
+          {head(short(nt), nt >= 0 ? "Net profit" : "Net loss", nm == null ? null : <em className={nt < 0 ? "down" : undefined}>{nm.toFixed(1)}%</em>)}</>,
+      )}
+      <div className="ex-grid3">
+        <article className="hrx-card ex-hero">
+          <div className="hrx-cardhead"><span className="hrx-h2">Every 100 kyat sold</span><span className="hrx-sub">one dot = 0.5 kyat</span></div>
+          {rev > 0 ? <DotGrid cost={costDots} exp={expDots} kept={keptDots} /> : <p className="hrx-sub">No sales yet.</p>}
+          <div className="ex-key"><span><i className="cost" />Cost {rev ? ((P.cogs / rev) * 100).toFixed(1) : "—"}</span>
+            <span><i className="exp" />Expenses {rev ? ((P.exp / rev) * 100).toFixed(1) : "—"}</span>
+            <span><i className="keep" />{nt >= 0 ? "Kept" : "Lost"} {nm == null ? "—" : Math.abs(nm).toFixed(1)}</span></div>
+        </article>
+        {card("Where the money went", period.label, <>
+          <ExecSankey rev={rev} cogs={P.cogs} exp={P.exp} />
+          <div className="ex-key light"><span><i className="keep" />Kept</span><span><i className="out" />Paid out</span></div>
+        </>, "span2")}
+      </div>
+      <div className="ex-grid2p">
+        {card("Largest expenses", short(P.exp), expRows.length === 0 ? <p className="hrx-sub">No expenses were posted in this period.</p>
+          : <div className="ex-bars">{expRows.map((e) => <TrackBar key={e.name} label={e.name} value={short(e.v)} share={expMax ? e.v / expMax : 0} />)}</div>)}
+        {card("Profit by month", "MMK", <>
+          {profitTable}
+          <p className="ex-links"><Link href="/finance/income-statement">Income statement</Link>{planIncludes(company.plan, "financial_ratios") && <Link href="/reports/financial-ratios">Financial ratios</Link>}</p>
+        </>)}
+      </div>
+    </>
   );
-  /* The income flow: sources, (returns and discounts,) revenue, cost of sales
-     and gross profit, expenses and net profit (or the loss that fed them),
-     expenses by account. Built from the same ledger figures as the tiles. */
-  const flow = (() => {
-    const nodes: FlowNode[] = [], links: FlowLink[] = [];
-    const sources = d.revenueBy.filter((r) => r.amount > 0);
-    const deductions = -d.revenueBy.filter((r) => r.amount < 0).reduce((t, r) => t + r.amount, 0);
-    const top4 = sources.slice(0, 4), restSrc = sources.slice(4).reduce((t, r) => t + r.amount, 0);
-    const srcs = [...top4.map((r) => ({ id: `src-${r.code}`, label: r.name, value: r.amount })),
-                  ...(restSrc > 0 ? [{ id: "src-other", label: "Other income", value: restSrc }] : [])];
-    const gross = srcs.reduce((t, r) => t + r.value, 0);
-    const rev = d.now.rev, cogs = d.now.cogs, g = gp(d.now), exp = d.now.exp, n = net(d.now);
-    if (rev <= 0) return null;
-    let c = 0;
-    const showSources = srcs.length > 1 || deductions > 0;
-    if (showSources) { srcs.forEach((x) => nodes.push({ ...x, col: c, tone: "neutral" })); c++; }
-    if (deductions > 0) {
-      nodes.push({ id: "gross", label: "Gross sales", value: gross, col: c, tone: "neutral" });
-      srcs.forEach((x) => links.push({ from: x.id, to: "gross", value: x.value, tone: "neutral" }));
-      c++;
-      nodes.push({ id: "ded", label: "Returns and discounts", value: deductions, col: c, tone: "cost" });
-      links.push({ from: "gross", to: "ded", value: deductions, tone: "cost" });
-      nodes.push({ id: "rev", label: "Revenue", value: rev, col: c, tone: "keep", note: "" });
-      links.push({ from: "gross", to: "rev", value: rev, tone: "keep" });
-    } else {
-      nodes.push({ id: "rev", label: "Revenue", value: rev, col: c, tone: "keep", note: "" });
-      if (showSources) srcs.forEach((x) => links.push({ from: x.id, to: "rev", value: x.value, tone: "neutral" }));
-    }
-    c++;
-    if (g <= 0) {
-      nodes.push({ id: "cogs", label: "Cost of sales", value: cogs, col: c, tone: "cost" });
-      links.push({ from: "rev", to: "cogs", value: rev, tone: "cost" });
-      return { nodes, links };
-    }
-    nodes.push({ id: "gp", label: "Gross profit", value: g, col: c, tone: "keep" });
-    nodes.push({ id: "cogs", label: "Cost of sales", value: cogs, col: c, tone: "cost" });
-    links.push({ from: "rev", to: "gp", value: g, tone: "keep" }, { from: "rev", to: "cogs", value: cogs, tone: "cost" });
-    if (exp <= 0) {
-      c++;
-      nodes.push({ id: "net", label: "Net profit", value: g, col: c, tone: "keep" });
-      links.push({ from: "gp", to: "net", value: g, tone: "keep" });
-      return { nodes, links };
-    }
-    c++;
-    if (n >= 0) {
-      nodes.push({ id: "net", label: "Net profit", value: n, col: c, tone: "keep" });
-      links.push({ from: "gp", to: "net", value: n, tone: "keep" });
-    } else {
-      nodes.push({ id: "loss", label: "Net loss", value: -n, col: c - 1, tone: "cost" });
-      links.push({ from: "loss", to: "exp", value: -n, tone: "cost" });
-    }
-    nodes.push({ id: "exp", label: "Expenses", value: exp, col: c, tone: "cost" });
-    links.push({ from: "gp", to: "exp", value: Math.min(g, exp), tone: "cost" });
-    c++;
-    const topExp = d.expenses.slice(0, 4), restExp = exp - topExp.reduce((t, e) => t + e.amount, 0);
-    for (const e of topExp) {
-      nodes.push({ id: `exp-${e.code}`, label: e.name, value: e.amount, col: c, tone: "cost" });
-      links.push({ from: "exp", to: `exp-${e.code}`, value: e.amount, tone: "cost" });
-    }
-    if (restExp > 0.5) {
-      nodes.push({ id: "exp-other", label: "Other expenses", value: restExp, col: c, tone: "cost" });
-      links.push({ from: "exp", to: "exp-other", value: restExp, tone: "cost" });
-    }
-    return { nodes, links };
-  })();
-  const flowChart = flow
-    ? <IncomeFlow nodes={flow.nodes} links={flow.links} base={d.now.rev} />
-    : <p className="xd-quiet">No revenue was posted in this period, so there is nothing to follow yet.</p>;
-  const profitChart = <ProfitColumns months={d.trend.map((m) => ({ month: m.month, rev: m.rev, gp: gp(m) }))} />;
+
+  // --------------------------------------------------------- Working capital
+  const { dso, dio, dpo, ccc } = d.days;
+  const scale = dayScale(dso, dio, dpo);
+  const coverMax = Math.max(2, Math.ceil((cover ?? 0) * 1.25 * 2) / 2);
+  const owedMax = Math.max(d.ar, d.ap);
+  const cash = (
+    <>
+      {hello(
+        ccc == null ? <>Not enough trading yet</> : Math.round(ccc) === 0 ? <>Cash comes back <strong>as it goes out</strong></>
+          : ccc > 0 ? <>Cash is tied up for <strong>{Math.round(ccc)} days</strong></> : <>Suppliers carry the stock <strong>{Math.round(-ccc)} days</strong></>,
+        ccc == null ? "The cash cycle needs three months of sales and purchases" : ccc >= 0 ? "From paying for stock to being paid for it" : "Customers pay before the suppliers are paid",
+        <>{head(short(d.ar), "Customers owe")}{head(short(d.ap), "We owe suppliers")}{head(short(d.stock), "Stock")}{head(short(d.cash), "Cash and bank")}</>,
+      )}
+      <div className="ex-grid3">
+        <article className="hrx-card ex-hero span2">
+          <div className="hrx-cardhead"><span className="hrx-h2">The cash cycle</span><span className="hrx-sub">last 3 months&apos; pace</span></div>
+          {dso != null && dio != null && dpo != null ? <>
+            <CashCycle dio={dio} dso={dso} dpo={dpo} />
+            <div className="ex-chips"><span>{Math.round(dio)} + {Math.round(dso)} − {Math.round(dpo)} = {Math.round(ccc ?? 0)} days</span></div>
+          </> : <p className="ex-hero-sub">There is not enough trading yet to measure how long cash is tied up.</p>}
+        </article>
+        {card("Owed both ways", null, <>
+          <div className="ex-bars">
+            <TrackBar label="Customers owe us" value={short(d.ar)} share={owedMax ? d.ar / owedMax : 0} />
+            <TrackBar label="We owe suppliers" value={short(d.ap)} share={owedMax ? d.ap / owedMax : 0} tone="bad" />
+          </div>
+          {attention}
+        </>)}
+      </div>
+      <div className="ex-grid4">
+        {card("Customers pay in", `of ${scale} days`, <TickRing small ticks={48} value={dso ?? 0} max={scale}><b>{dso == null ? "—" : Math.round(dso)}</b><span>days</span></TickRing>)}
+        {card("Stock sits for", `of ${scale} days`, <TickRing small ticks={48} value={dio ?? 0} max={scale}><b>{dio == null ? "—" : Math.round(dio)}</b><span>days</span></TickRing>)}
+        {card("We pay in", `of ${scale} days`, <TickRing small ticks={48} value={dpo ?? 0} max={scale}><b>{dpo == null ? "—" : Math.round(dpo)}</b><span>days</span></TickRing>)}
+        {card("Cash cover", `of ${coverMax}×`, <TickRing small ticks={48} value={cover ?? 0} max={coverMax}><b className="long">{cover == null ? "—" : `${cover.toFixed(2)}×`}</b><span>of payables</span></TickRing>)}
+      </div>
+    </>
+  );
+
+  // ---------------------------------------------------------------- Branches
+  const brs = [...d.branches].sort((a, b) => b.pl.rev - a.pl.rev);
+  const lead = brs[0];
+  const unassigned = d.unassigned && (d.unassigned.rev || d.unassigned.exp) ? d.unassigned : null;
+  const branchFacts = (b: { pl: Pl; stock: number }) => (
+    <div className="ex-tablewrap"><table className="ex-table"><tbody>
+      <tr><td>Revenue</td><td className="r">{money(b.pl.rev)}</td></tr>
+      <tr><td>Gross profit</td><td className="r">{money(gp(b.pl))}</td></tr>
+      <tr><td>Margin</td><td className="r">{pct(gp(b.pl), b.pl.rev)}</td></tr>
+      <tr><td>Net profit</td><td className={`r${net(b.pl) < 0 ? " neg" : ""}`}>{money(net(b.pl))}</td></tr>
+      <tr><td>Stock</td><td className="r">{money(b.stock)}</td></tr>
+    </tbody></table></div>
+  );
+  const branchHero = (b: (typeof brs)[number]) => (
+    <article className="hrx-card ex-hero">
+      <div className="hrx-cardhead"><span className="hrx-h2">{b.name}</span><span className="hrx-sub">{b.code}</span></div>
+      <div className="ex-big">{short(b.pl.rev).replace(/[A-Z]$/, "")}<span>{short(b.pl.rev).match(/[A-Z]$/)?.[0] ?? ""} revenue</span></div>
+      <div className="ex-htrack"><i style={{ width: `${rev ? Math.min(100, (b.pl.rev / rev) * 100) : 0}%` }} /></div>
+      <p className="ex-hero-sub">{rev ? `${Math.round((b.pl.rev / rev) * 100)}% of company sales` : "No sales in this period"}</p>
+    </article>
+  );
+  const branches = brs.length <= 1 ? (
+    <>
+      {hello(<>One branch carries <strong>all sales</strong></>, `${lead?.name ?? "No branch"}, ${period.label}`,
+        <>{head(brs.length, "Branches")}{head(short(rev), "Revenue")}{head(short(nt), "Net profit")}{head(short(d.stock), "Stock")}</>)}
+      {lead && <div className="ex-grid2b">{branchHero(lead)}{card(lead.name, "MMK", branchFacts(lead))}</div>}
+    </>
+  ) : (
+    <>
+      {hello(<><strong>{lead.name}</strong> brings in {rev ? Math.round((lead.pl.rev / rev) * 100) : 0}% of sales</>, `${brs.length} branches, ${period.label}`,
+        <>{head(brs.length, "Branches")}{head(short(rev), "Revenue")}{head(short(nt), "Net profit")}{head(short(d.stock), "Stock")}</>)}
+      <div className="ex-grid2b">
+        {branchHero(lead)}
+        {card("Side by side", "MMK", (
+          <div className="ex-tablewrap"><table className="ex-table">
+            <thead><tr><th>Branch</th><th className="r">Revenue</th><th className="r">Margin</th><th className="r">Net</th><th className="r">Stock</th></tr></thead>
+            <tbody>
+              {brs.map((b) => <tr key={b.id}><td>{b.name}</td><td className="r">{short(b.pl.rev)}</td><td className="r">{pct(gp(b.pl), b.pl.rev)}</td>
+                <td className={`r${net(b.pl) < 0 ? " neg" : ""}`}>{short(net(b.pl))}</td><td className="r">{short(b.stock)}</td></tr>)}
+              {unassigned && <tr className="quiet"><td>Company-wide</td><td className="r">{short(unassigned.rev)}</td><td className="r" /><td className="r">{short(net(unassigned))}</td><td className="r" /></tr>}
+            </tbody>
+            <tfoot><tr><td>Company</td><td className="r">{short(rev)}</td><td className="r">{pct(g, rev)}</td><td className={`r${nt < 0 ? " neg" : ""}`}>{short(nt)}</td><td className="r">{short(d.stock)}</td></tr></tfoot>
+          </table></div>
+        ))}
+      </div>
+      <div className="ex-grid2p even">
+        {card("Revenue by branch", period.label, <div className="ex-bars">{brs.map((b) => <TrackBar key={b.id} label={b.name} value={short(b.pl.rev)} share={lead.pl.rev ? b.pl.rev / lead.pl.rev : 0} />)}</div>)}
+        {card("Net profit by branch", period.label, (() => {
+          const m = Math.max(0, ...brs.map((b) => Math.abs(net(b.pl))));
+          return <div className="ex-bars">{[...brs].sort((a, b) => net(b.pl) - net(a.pl)).map((b) => <TrackBar key={b.id} label={b.name} value={short(net(b.pl))} share={m ? Math.abs(net(b.pl)) / m : 0} tone={net(b.pl) < 0 ? "bad" : undefined} />)}</div>;
+        })())}
+      </div>
+    </>
+  );
 
   return shell(
-    <ExecTabs
-      title={<h1 className="xd-title">Executive</h1>}
-      dateline={<p className="xd-dateline">{company.name}, {period.label.toLowerCase()}, figures in MMK. Profit is read from the general ledger.</p>}
-      initial={tab} period={period.key}
+    <ExecTabs brand={brand} right={right} initial={tab} period={period.key}
       spans={SPANS.map(([key, label]) => ({ key, label }))}
       tabs={[
-        { id: "overview", label: "Overview", content: (
-        <>
-          {hero}
-          <div className="xd-split">
-            {section("Revenue and gross profit", "Last 12 months", profitChart)}
-            {section("Business health", "Six scores out of 100", <>
-              <HealthRadar axes={radar} />
-              <details className="xd-how"><summary>How each score is worked out</summary>
-                <table className="xd-table"><tbody>{radar.map((a) => <tr key={a.label}><td>{a.label}</td><td className="r">{Math.round(a.score)}</td><td>{a.reading}. {a.how}</td></tr>)}</tbody></table>
-              </details></>)}
-          </div>
-          {section("When the shop is busy", "Sales by weekday and hour, shop time", busy, "xd-signature")}
-          <div className="xd-split">
-            {section("Margins and cover", null, gaugesRow)}
-            {section("Needs attention", null, attention)}
-          </div>
-        </>
-        ) },
-        { id: "profit", label: "Profit", content: (
-        <>
-          {hero}
-          {section("Where the money went", `${period.label}, from revenue to net profit`, flowChart)}
-          {section("Revenue and gross profit", "Last 12 months", <ProfitColumns wide months={d.trend.map((m) => ({ month: m.month, rev: m.rev, gp: gp(m) }))} />)}
-          <div className="xd-split">
-            {section("Profit by month", "Last 12 months", (
-              <table className="xd-table">
-                <thead><tr><th>Month</th><th className="r">Revenue</th><th className="r">Gross profit</th><th className="r">Margin</th><th className="r">Expenses</th><th className="r">Net profit</th></tr></thead>
-                <tbody>
-                  {[...d.trend].reverse().map((m) => (
-                    <tr key={m.month}><td>{new Date(`${m.month}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "short", year: "numeric", timeZone: "UTC" })}</td>
-                      <td className="r">{money(m.rev)}</td><td className="r">{money(gp(m))}</td><td className="r">{pct(gp(m), m.rev)}</td>
-                      <td className="r">{money(m.exp)}</td><td className={`r${net(m) < 0 ? " neg" : ""}`}>{money(net(m))}</td></tr>
-                  ))}
-                </tbody>
-              </table>
-            ))}
-            {section("Largest expenses", period.label, <>
-              {d.expenses.length === 0 ? <p className="xd-quiet">No expenses were posted in this period.</p>
-                : <RankedBarChart data={d.expenses.map((e) => ({ label: `${e.code} ${e.name}`, value: e.amount }))} />}
-              <p className="xd-links"><Link href="/finance/income-statement">Open the income statement</Link>{planIncludes(company.plan, "financial_ratios") && <Link href="/reports/financial-ratios">Open financial ratios</Link>}</p>
-            </>)}
-          </div>
-        </>
-        ) },
-        { id: "cash", label: "Working capital", content: (
-        <>
-          <section className="xd-hero">
-            <p className="xd-headline">
-              {d.days.ccc == null ? <>There is not enough trading yet to measure how long cash is tied up.</>
-                : Math.round(d.days.ccc) === 0 ? <>Cash comes back about as fast as it goes out: customers pay as suppliers fall due.</>
-                : d.days.ccc > 0 ? <>Cash is tied up for <strong>{d0(d.days.ccc)} days</strong> between paying for stock and being paid for it.</>
-                : <>Suppliers are carrying the stock: customers pay <strong>{d0(-d.days.ccc)} days</strong> before the suppliers are paid.</>}
-            </p>
-            <div className="xd-kpis">
-              {kpi("Customers owe", compact(d.ar), d.arOverdue ? <span className="neg">{compact(d.arOverdue)} overdue</span> : "None overdue")}
-              {kpi("We owe suppliers", compact(d.ap), d.apDue7 ? `${compact(d.apDue7)} due within 7 days` : "Nothing due this week")}
-              {kpi("Stock", compact(d.stock), d.days.dio != null ? `${d0(d.days.dio)} days of stock` : undefined)}
-              {kpi("Cash and bank", compact(d.cash), "As it stands today")}
-            </div>
-          </section>
-          <div className="xd-split">
-            {section("The cash cycle", "On the last 3 months' pace", <>
-              <div className="xd-gauges three">
-                <Gauge label="Customers pay in" value={d.days.dso} max={90} suffix=" d" display={d.days.dso == null ? "—" : `${d0(d.days.dso)} d`} note="receivables over daily sales" />
-                <Gauge label="Stock sits for" value={d.days.dio} max={180} suffix=" d" display={d.days.dio == null ? "—" : `${d0(d.days.dio)} d`} note="stock over daily cost of sales" />
-                <Gauge label="We pay in" value={d.days.dpo} max={90} suffix=" d" display={d.days.dpo == null ? "—" : `${d0(d.days.dpo)} d`} note="payables over daily cost of sales" />
-              </div>
-              <p className="xd-note">Days customers take to pay, plus days stock sits, less days we take to pay suppliers.</p>
-            </>)}
-            {section("Needs attention", null, attention)}
-          </div>
-        </>
-        ) },
-        { id: "branches", label: "Branches", content: (
-        <>
-          {section("Branches side by side", period.label, branchTable)}
-          <div className="xd-split even">
-            {section("Revenue by branch", period.label, <RankedBarChart data={[...d.branches].sort((a, b) => b.pl.rev - a.pl.rev).map((b) => ({ label: b.name, value: b.pl.rev }))} />)}
-            {section("Net profit by branch", period.label, <RankedBarChart data={[...d.branches].sort((a, b) => net(b.pl) - net(a.pl)).map((b) => ({ label: b.name, value: net(b.pl) }))} />)}
-          </div>
-        </>
-        ) },
+        { id: "overview", label: "Overview", content: overview },
+        { id: "profit", label: "Profit", content: profit },
+        { id: "cash", label: "Working capital", content: cash },
+        { id: "branches", label: "Branches", content: branches },
         { id: "markets", label: "Markets", content: (
-          /* Where the money came from, on a map: streamed in like the ratios. */
-          <Suspense fallback={<p className="xd-quiet rx-wait">Drawing the map…</p>}>
-            <MarketsPane co={company.id} from={period.from} to={period.to} label={period.label} />
-          </Suspense>
+          /* Where the money came from, on a map: streamed in like the ratios. Its own
+             component (the township fly-in) inside .xd for its tokens, re-skinned in CSS. */
+          <div className="xd ex-mk">
+            <Suspense fallback={<ExecPaneSkeleton kind="map" label="Drawing the map" />}>
+              <MarketsPane co={company.id} from={period.from} to={period.to} label={period.label} />
+            </Suspense>
+          </div>
         ) },
         { id: "ratios", label: "Ratios", content: (
           /* The ratios read the whole ledger once (balances need every line
-             since the start), so they stream in after the rest of the page
-             rather than hold it up. */
-          <Suspense fallback={<p className="xd-quiet rx-wait">Reading the ledger for the ratios…</p>}>
+             since the start), so they stream in after the rest of the page. */
+          <Suspense fallback={<ExecPaneSkeleton kind="ratios" label="Reading the ledger for the ratios" />}>
             <RatiosPane co={company.id} from={period.from} to={period.to} phrase={period.phrase} fullReport={planIncludes(company.plan, "financial_ratios")} />
           </Suspense>
         ) },

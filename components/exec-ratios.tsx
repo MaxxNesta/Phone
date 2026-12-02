@@ -75,49 +75,8 @@ const show = (kind: Kind, v: number | null) => {
 };
 const exact = (kind: Kind, v: number | null) => (v != null && Math.abs(v) > 999 ? `${v.toLocaleString("en-US", { maximumFractionDigits: 2 })}${kind === "pct" ? "%" : "×"}` : undefined);
 
-function change(kind: Kind, now: Read, before: Read, lowerIsBetter = false) {
-  if (now.v == null || before.v == null) return null;
-  const d = now.v - before.v;
-  if (Math.abs(d) < (kind === "pct" ? 0.05 : 0.005)) return { text: "no change", tone: "" };
-  const good = lowerIsBetter ? d < 0 : d > 0;
-  return { text: `${d > 0 ? "▲ +" : "▼ "}${Math.abs(d) > 999 ? (d > 0 ? "999+" : "−999+") : num(d, kind)}${kind === "pct" ? " pts" : ""}`, tone: good ? "good" : "bad" };
-}
-
 /** Outside the usual range, and on the side that hurts. */
 const worse = (r: Row, v: number, lower?: boolean) => (lower ? v > r.band[1] : v < r.band[0]);
-const outside = (r: Row, v: number) => v < r.band[0] || v > r.band[1];
-
-/** Twelve months as one quiet line; a month with no reading is a gap. Far-out months sit at the edge. */
-function Spark({ points, row }: { points: (number | null)[]; row: Row }) {
-  const w = 96, h = 30, have = points.filter((p): p is number => p != null);
-  if (have.length < 2) return <span className="rx-spark-none">—</span>;
-  const width = row.scale[1] - row.scale[0];
-  const lo = Math.max(Math.min(...have), row.scale[0] - width), hi = Math.min(Math.max(...have), row.scale[1] + width);
-  const y = (v: number) => { const c = Math.max(lo, Math.min(hi, v)); return h - 4 - (hi > lo ? (c - lo) / (hi - lo) : 0.5) * (h - 8); };
-  const x = (i: number) => (i / (points.length - 1)) * (w - 6) + 3;
-  const runs: string[] = [];
-  let run: string[] = [];
-  points.forEach((p, i) => { if (p == null) { if (run.length) runs.push(run.join(" ")); run = []; } else run.push(`${x(i).toFixed(1)},${y(p).toFixed(1)}`); });
-  if (run.length) runs.push(run.join(" "));
-  const last = points.length - 1 - [...points].reverse().findIndex((p) => p != null);
-  return (
-    <svg className="rx-spark" viewBox={`0 0 ${w} ${h}`} width={w} height={h} aria-hidden>
-      {runs.map((r) => <polyline key={r} points={r} />)}
-      <circle cx={x(last)} cy={y(points[last]!)} r={3} />
-    </svg>
-  );
-}
-
-function Range({ row, v, kind }: { row: Row; v: number | null; kind: Kind }) {
-  const [a, b] = row.scale, at = (n: number) => Math.max(0, Math.min(100, ((n - a) / (b - a)) * 100));
-  const off = v == null ? "" : v < a ? " lo" : v > b ? " hi" : "";
-  return (
-    <span className="rx-range" title={`Usual range ${show(kind, row.band[0])} to ${show(kind, row.band[1])}`}>
-      <span className="rx-band" style={{ left: `${at(row.band[0])}%`, width: `${at(row.band[1]) - at(row.band[0])}%` }} />
-      {v != null && <span className={`rx-mark${outside(row, v) ? " out" : ""}${off}`} style={{ left: `${at(v)}%` }} />}
-    </span>
-  );
-}
 
 export function ExecRatios({ now, before, months, from, to, phrase, spanMonths, fullReport }: {
   now: RatioWindow; before: RatioWindow; months: (RatioWindow & { month: string })[];
@@ -130,35 +89,15 @@ export function ExecRatios({ now, before, months, from, to, phrase, spanMonths, 
   const R = (k: RatioKey) => read(now, k), B = (k: RatioKey) => read(before, k);
   const yearly = spanMonths < 12 ? " a year" : "";
 
-  /* The sentence: what the owners earned, and how the bills are covered —
-     each half only when its figure can be read. */
+  /* The headline: what the owners earn; the line under it: how the bills are covered. */
   const roe = R("roe"), cur = R("current");
-  const halves = [
-    roe.bad ? <>the owners&apos; equity is below zero, so the return on it cannot be read</>
-      : roe.v == null ? null
-      : roe.v >= 0 ? <>the owners earned <strong>{show("pct", roe.v)}</strong>{yearly} on their money</>
-      : <>the owners lost <strong className="neg">{show("pct", -roe.v)}</strong>{yearly} of their money</>,
-    cur.bad ? <>{now.currentAssets < 0 ? "current assets" : "current liabilities"} read <strong className="neg">below zero</strong>, which needs a look</>
-      : cur.v == null ? null
-      : <>every 100 kyat due within a year is covered by <strong className={cur.v < 1 ? "neg" : undefined}>{num(cur.v * 100, "plain")} kyat</strong> of current assets</>,
-  ].filter(Boolean);
-  const lead = phrase === "this month" ? "This month" : `In ${phrase}`;
-  const headline = halves.length === 0 ? <>There is not enough in the ledger yet to read the ratios for {phrase}.</>
-    : halves.length === 1 ? <>{lead}, {halves[0]}.</>
-    : <>{lead}, {halves[0]}, and {halves[1]}.</>;
-
-  const kpi = (k: RatioKey) => {
-    const r = R(k), c = change(RATIO[k].kind, r, B(k), RATIO[k].lowerIsBetter);
-    return (
-      <div className="xd-kpi" key={k}>
-        <span className="xd-kpi-label">{RATIO[k].label.replace(/ \(.*\)$/, "")}</span>
-        <span className={`xd-kpi-value${r.bad ? " rx-nm" : r.v != null && r.v < 0 ? " neg" : ""}`} title={exact(RATIO[k].kind, r.v)}>{r.bad ? "Not meaningful" : show(RATIO[k].kind, r.v)}</span>
-        <span className={`xd-kpi-sub ${c?.tone === "good" ? "up" : c?.tone === "bad" ? "down" : ""}`}>
-          {r.bad ?? r.nil ?? (c ? `${c.text} on the period before` : "No earlier period")}
-        </span>
-      </div>
-    );
-  };
+  const title = roe.bad ? <>Return on equity <strong className="neg">cannot be read</strong></>
+    : roe.v == null ? <>Not enough in the ledger yet</>
+    : roe.v >= 0 ? <>Owners earn <strong>{show("pct", roe.v)}</strong>{yearly}</>
+    : <>Owners lose <strong className="neg">{show("pct", -roe.v)}</strong>{yearly}</>;
+  const sub = cur.bad ? `${now.currentAssets < 0 ? "Current assets" : "Current liabilities"} read below zero, which needs a look`
+    : cur.v == null ? `Ratios for ${phrase}`
+    : `${num(cur.v * 100, "plain")} kyat of current assets for every 100 due within a year`;
 
   /* Return on equity = net margin × asset turnover × leverage, on a year's pace. */
   const pace = 365 / now.days;
@@ -167,91 +106,54 @@ export function ExecRatios({ now, before, months, from, to, phrase, spanMonths, 
   } : null;
   const missing = now.netSales <= 0 ? "there were no sales" : now.avgAssets <= 0 ? "the assets read nil or below zero" : "the owners' equity is nil or below zero";
 
-  const issues: { href: string | null; text: string }[] = [];
-  for (const g of GROUPS) for (const row of g.rows) {
-    const r = R(row.k), label = RATIO[row.k].label.replace(/ \(.*\)$/, "");
-    if (r.bad) {
-      const where = g.id === "liq" && row.k !== "cash" && now.inventory < 0 ? { href: "/inventory/negative-stock", also: " Stock is below zero: see Negative stock." }
-        : g.id === "liq" || g.id === "risk" ? { href: "/finance/balance-sheet", also: " See the balance sheet." } : { href: report(g.tab), also: "" };
-      issues.push({ href: where.href, text: `${label} cannot be read: ${r.bad[0].toLowerCase()}${r.bad.slice(1)}.${where.also}` });
-    }
-    else if (r.v != null && worse(row, r.v, RATIO[row.k].lowerIsBetter)) {
-      const kind = RATIO[row.k].kind;
-      issues.push({ href: report(g.tab), text: `${label} is ${show(kind, r.v)}, ${RATIO[row.k].lowerIsBetter ? "above" : "below"} the usual ${show(kind, row.band[0])} to ${show(kind, row.band[1])}.` });
-    }
-  }
-
-  const daysNote = (row: Row, v: number | null) =>
-    v != null && v > 0 && row.annual && RATIO[row.k].kind === "times" ? ` About ${Math.round(365 / v)} days.` : "";
+  const label = (k: RatioKey) => RATIO[k].label.replace(/ \(.*\)$/, "");
+  const head = (k: RatioKey) => {
+    const r = R(k);
+    return <div key={k}><b className={r.bad ? "ex-nm" : r.v != null && r.v < 0 ? "neg" : undefined} title={exact(RATIO[k].kind, r.v)}>{r.bad ? "n/m" : show(RATIO[k].kind, r.v)}</b><span>{label(k)}</span></div>;
+  };
 
   return (
     <>
-      <section className="xd-hero">
-        <p className="xd-headline">{headline}</p>
-        <div className="xd-kpis">{(["current", "roe", "netMargin", "debtToEquity"] as RatioKey[]).map(kpi)}</div>
+      <section className="hrx-hello ex-hello">
+        <div><h1>{title}</h1><p className="ex-sub">{sub}</p></div>
+        <div className="hrx-heads">{(["current", "roe", "netMargin", "debtToEquity"] as RatioKey[]).map(head)}</div>
       </section>
 
-      <section className="xd-sec">
-        <header><h2>Return on equity, taken apart</h2><span>Why the owners earn what they earn, on a year&apos;s pace</span></header>
+      <article className="hrx-card ex-hero ex-wide">
+        <div className="hrx-cardhead"><span className="hrx-h2">Return on equity, taken apart</span><span className="hrx-sub">a year&apos;s pace</span></div>
         {dupont ? (
-          <>
-            <div className="rx-dupont">
-              <div><span className="rx-dp-label">Net margin</span><span className="rx-dp-value">{show("pct", dupont.nm)}</span><small>kept of every sale</small></div>
-              <span className="rx-op" aria-hidden>×</span>
-              <div><span className="rx-dp-label">Asset turnover</span><span className="rx-dp-value">{show("x", dupont.at)}</span><small>sales a year per kyat of assets</small></div>
-              <span className="rx-op" aria-hidden>×</span>
-              <div><span className="rx-dp-label">Leverage</span><span className="rx-dp-value">{show("x", dupont.lev)}</span><small>assets per kyat of equity</small></div>
-              <span className="rx-op" aria-hidden>=</span>
-              <div className="rx-dp-total"><span className="rx-dp-label">Return on equity</span>
-                <span className={`rx-dp-value${dupont.nm < 0 ? " neg" : ""}`}>{show("pct", dupont.nm * dupont.at * dupont.lev)}</span>
-                <small>{(() => { const c = change("pct", roe, B("roe")); return c ? `${c.text} on the period before` : "a year's pace"; })()}</small></div>
-            </div>
-            <p className="xd-note">
-              {num(Math.abs(dupont.nm), "pct")} kyat {dupont.nm >= 0 ? "kept" : "lost"} in every 100 sold, the assets sold through {num(dupont.at, "x")} times a year,
-              and every kyat of the owners&apos; money carries {num(dupont.lev, "x")} kyat of assets.
-            </p>
-          </>
-        ) : <p className="xd-quiet">Return on equity cannot be taken apart for {phrase}: {missing}.</p>}
-      </section>
+          <div className="ex-eq">
+            <div><b>{show("pct", dupont.nm)}</b><span>Net margin</span></div><i aria-hidden>×</i>
+            <div><b>{show("x", dupont.at)}</b><span>Asset turnover</span></div><i aria-hidden>×</i>
+            <div><b>{show("x", dupont.lev)}</b><span>Leverage</span></div><i aria-hidden>=</i>
+            <div className="res"><b className={dupont.nm < 0 ? "neg" : undefined}>{show("pct", dupont.nm * dupont.at * dupont.lev)}</b><span>Return on equity</span></div>
+          </div>
+        ) : <p className="ex-hero-sub">Return on equity cannot be taken apart for {phrase}: {missing}.</p>}
+      </article>
 
-      <div className="rx-groups">
+      <div className="ex-grid2r">
         {GROUPS.map((g) => (
-          <section key={g.id} className="xd-sec rx-group">
-            <header><h2>{g.title}</h2><span>{g.question}</span></header>
-            <div className="rx-head" aria-hidden><span>Ratio</span><span>Now</span><span>Change</span><span>12 months</span><span>Usual range</span></div>
+          <article key={g.id} className="hrx-card">
+            <div className="hrx-cardhead"><span className="hrx-h2">{g.title}</span>{report(g.tab) && <Link className="hrx-sub" href={report(g.tab)!}>Details</Link>}</div>
             {g.rows.map((row) => {
-              const info = RATIO[row.k], r = R(row.k), c = change(info.kind, r, B(row.k), info.lowerIsBetter);
+              const info = RATIO[row.k], r = R(row.k), [a, b] = row.scale;
+              const at = (n: number) => Math.max(0, Math.min(100, ((n - a) / (b - a)) * 100));
+              const hurts = r.v != null && worse(row, r.v, info.lowerIsBetter);
               return (
-                <div key={row.k} className="rx-row">
-                  <div className="rx-name"><span>{info.label.replace(/ \(.*\)$/, "")}</span>
-                    <small>{r.bad ? <span className="neg">{r.bad}, so this cannot be read.</span> : <>{r.nil ? `${r.nil}.` : row.says}{daysNote(row, r.v)}</>}</small></div>
-                  <span className={`rx-value${r.bad ? " rx-nm" : r.v != null && r.v < 0 ? " neg" : ""}`} title={exact(info.kind, r.v)}>{r.bad ? "n/m" : show(info.kind, r.v)}</span>
-                  <span className={`rx-delta ${c?.tone ?? ""}`}>{c?.text ?? "—"}</span>
-                  <Spark row={row} points={months.map((m) => read(m, row.k).v)} />
-                  <Range row={row} v={r.v} kind={info.kind} />
+                <div key={row.k} className="ex-rr" title={`${row.says} Usual range ${show(info.kind, row.band[0])} to ${show(info.kind, row.band[1])}.`}>
+                  <span>{label(row.k)}{(r.bad || r.nil) && <small className={r.bad ? "neg" : undefined}>{r.bad ?? r.nil}</small>}</span>
+                  <b className={r.bad ? "ex-nm" : r.v != null && r.v < 0 ? "neg" : undefined} title={exact(info.kind, r.v)}>{r.bad ? "n/m" : show(info.kind, r.v)}</b>
+                  <span className="ex-band" aria-hidden="true">
+                    <s style={{ left: `${at(row.band[0])}%`, right: `${100 - at(row.band[1])}%` }} />
+                    {r.v != null && <u className={hurts ? "off" : undefined} style={{ left: `${at(r.v)}%` }} />}
+                  </span>
                 </div>
               );
             })}
-          </section>
+          </article>
         ))}
       </div>
-
-      <section className="xd-sec">
-        <header><h2>Needs a look</h2><span>Ratios that cannot be read, or sit on the wrong side of their usual range</span></header>
-        {issues.length === 0 ? <p className="xd-quiet">Every ratio can be read and none is on the wrong side of its usual range.</p>
-          : <ol className="xd-issues">{issues.map((i) => <li key={i.text}>{i.href ? <Link href={i.href}>{i.text}</Link> : i.text}</li>)}</ol>}
-        <details className="xd-how"><summary>How each ratio is worked out</summary>
-          <table className="xd-table"><tbody>
-            {GROUPS.flatMap((g) => g.rows).map((row) => (
-              <tr key={row.k}><td>{RATIO[row.k].label}</td><td>{RATIO[row.k].formula}{row.annual ? ", on a year's pace" : ""}</td>
-                <td className="r">{show(RATIO[row.k].kind, row.band[0])} to {show(RATIO[row.k].kind, row.band[1])}</td></tr>
-            ))}
-            <tr className="xd-muted"><td colSpan={3}>The usual range is a common guide for a retail shop, not a rule: the dot is blue inside it and amber outside, with an arrow when it is off the bar.
-              A ratio is not meaningful when what it divides by is below zero, or when cash, stock, sales, debt or what is owed reads below zero: no real business holds less than none, so that is the books, not the business. Turnovers and returns are put on a year&apos;s pace so a month and a year read alike.</td></tr>
-          </tbody></table>
-        </details>
-        {fullReport && <p className="xd-links"><Link href={report("overview")!}>Open the full financial ratios report</Link></p>}
-      </section>
+      <p className="ex-note">Shaded: usual range. Red dot: on the side that hurts.{fullReport && <> <Link href={report("overview")!}>Full ratios report</Link></>}</p>
     </>
   );
 }
