@@ -769,6 +769,11 @@ export default async function DocumentPage({
   const advances = isInvoice && outstanding > 0
     ? ((await getAdvancesFor(doc.company_id, doc.id)) as Record<string, unknown>[])
     : [];
+  // What advances already paid of this bill: the invoice's Advance Pay line.
+  const advanceApplied = isInvoice && doc.doc_type === "SALES_INVOICE" ? Number((await sql`
+    select coalesce(sum(pa.amount), 0) as a
+      from payment_allocation pa join document x on x.id = pa.applied_by_document_id
+     where pa.invoice_id = ${doc.id} and x.doc_type = 'ADVANCE_APPLICATION' and x.status = 'POSTED'`)[0].a) : 0;
 
   // Who raised it, who posted it, what is still owed on it, and what has
   // happened since. Every document has this; only the figures beside it
@@ -1937,6 +1942,28 @@ export default async function DocumentPage({
         leftoverSerials = placed.leftover;
         const linesNet = (lines as any[]).reduce((t, l) => t + Number(l.net_amount ?? 0), 0);
         const lineDiscount = Math.max(0, linesNet - Number(doc.net_total));
+        /* A sales invoice reads like the old system's (2026-12-02): every line
+           at full price, its discount beside it, and the bill from Invoice
+           Total down to Net Amount. Discounts live on the lines (the pencil's
+           item discount, and an invoice-wide one spread across them), so
+           net_amount is already after them and the bill must be rebuilt
+           from the parts or the discount never shows. */
+        const asBill = isSalesInvoice && isInvoice;
+        const fullOf = (l: any) => Number(l.entered_qty ?? 0) * Number(l.unit_price ?? 0);
+        const itemDiscOf = (l: any) => Number(l.discount_amount ?? 0) + Number(l.volume_discount_amount ?? 0);
+        const anyDisc = asBill && (lines as any[]).some((l) => itemDiscOf(l) + Number(l.invoice_discount_amount ?? 0) > 0.005);
+        const bill = asBill ? (() => {
+          const total = (lines as any[]).reduce((t, l) => t + fullOf(l), 0);
+          const item = (lines as any[]).reduce((t, l) => t + itemDiscOf(l), 0);
+          const voucher = (lines as any[]).reduce((t, l) => t + Number(l.invoice_discount_amount ?? 0), 0);
+          const delivery = Number(doc.delivery_fee ?? 0);
+          const tax = Number(doc.tax_total ?? 0);
+          // Prices that already include tax: the tax is inside the total, not added to it.
+          const taxIncluded = tax !== 0 && Math.abs(total - item - voucher + delivery - docTotal) < 1;
+          const advance = advanceApplied;
+          return { total, item, voucher, delivery, tax, taxIncluded, advance, paid: Math.max(0, paidAll - advance) };
+        })() : null;
+        const cols = anyDisc ? 6 : 5;
         return (
           <>
             <DocSection title="Items" count={`${lines.length} line${lines.length === 1 ? "" : "s"}`} caption={hideValue ? null : `Figures in ${doc.currency ?? "MMK"}`}
@@ -1944,7 +1971,8 @@ export default async function DocumentPage({
               <div className="dl-tablewrap">
                 <table className="dl-table">
                   <thead><tr><th>Item</th><th className="r" style={{ width: 70 }}>Qty</th><th style={{ width: 70 }}>Unit</th>
-                    <th className="r" style={{ width: 130 }}>{valueLabel}</th><th className="r" style={{ width: 140 }}>Amount</th></tr></thead>
+                    <th className="r" style={{ width: 130 }}>{valueLabel}</th><th className="r" style={{ width: 140 }}>Amount</th>
+                    {anyDisc && <th className="r" style={{ width: 130 }}>Discount</th>}</tr></thead>
                   <tbody>
                     {lines.map((l: any) => {
                       const batches = (docBatches as any[]).filter((b) => b.item_id === l.item_id);
@@ -2012,12 +2040,19 @@ export default async function DocumentPage({
                             <td className="r">{qty(l.entered_qty)}</td>
                             <td>{l.uom_code ?? "—"}</td>
                             <td className="r">{hideValue ? "—" : money(unitValue(l))}</td>
-                            <td className="r dl-strong">{hideValue ? "—" : money(l.net_amount)}</td>
+                            <td className="r dl-strong">{hideValue ? "—" : money(asBill ? fullOf(l) : l.net_amount)}</td>
+                            {anyDisc && (() => {
+                              const d = itemDiscOf(l) + Number(l.invoice_discount_amount ?? 0);
+                              const q = Number(l.entered_qty ?? 0);
+                              return (
+                                <td className="r">{d > 0.005 ? <>– {money(d)}{q > 1 && <small style={{ display: "block" }}>{money(d / q)} each</small>}</> : "—"}</td>
+                              );
+                            })()}
                           </tr>
                         {batches.length > 0 && (
                           <tr className="batchtrail">
                             <td />
-                            <td colSpan={4}>
+                            <td colSpan={cols - 1}>
                               {batches.map((b, i) => (
                                 <span key={`${b.batch_no}-${i}`} className="batchtrail-item">
                                   <span className="code">{b.batch_no}</span>
@@ -2034,11 +2069,33 @@ export default async function DocumentPage({
                       );
                     })}
                   </tbody>
-                  {!hideValue && <tfoot><tr><td colSpan={4}>Subtotal</td><td className="r">{money(linesNet)}</td></tr></tfoot>}
+                  {!hideValue && <tfoot><tr><td colSpan={4}>{bill ? "Invoice total" : "Subtotal"}</td><td className="r">{money(bill ? bill.total : linesNet)}</td>
+                    {anyDisc && <td className="r">– {money(bill!.item + bill!.voucher)}</td>}</tr></tfoot>}
                 </table>
               </div>
             </DocSection>
-            {!hideValue && docTotal > 0 && (
+            {bill && docTotal > 0 && (() => {
+              const row = (label: string, v: number, sign = "", note: React.ReactNode = null) => (
+                <div><dt>{label}</dt><dd>{note}</dd><dd>{v > 0.005 ? `${sign}${money(v)}` : "0"} {doc.currency}</dd></div>
+              );
+              return (
+                <DocSection title="Invoice">
+                  <dl className="dl-sum">
+                    {row("Invoice Total", bill.total, "", `${lines.length} item${lines.length === 1 ? "" : "s"}`)}
+                    {row("Item Discount", bill.item, "– ")}
+                    {row("Voucher Discount", bill.voucher, "– ")}
+                    {row("Member Discount", 0)}
+                    {row("Commercial tax", bill.tax, bill.taxIncluded ? "" : "+ ", bill.tax ? (bill.taxIncluded ? "included in the prices" : "") : "No tax on this sale")}
+                    {row("Advance Pay", bill.advance, "", bill.advance > 0.005 ? "from the customer's advance" : null)}
+                    {row("Paid Amount", bill.paid)}
+                    {row("Delivery Amount", bill.delivery, "+ ")}
+                    <div className="dl-sum-total"><dt>Net Amount</dt><dd /><dd>{money(docTotal)} {doc.currency}</dd></div>
+                    <div className="dl-sum-due"><dt>Balance due</dt><dd>{money(outstanding)} {doc.currency}</dd><dd><a href="#payments">See payments</a></dd></div>
+                  </dl>
+                </DocSection>
+              );
+            })()}
+            {!bill && !hideValue && docTotal > 0 && (
               <DocSection title={isInvoice ? "Invoice" : "Totals"}>
                 <dl className="dl-sum">
                   <div><dt>Subtotal</dt><dd>{lines.length} item{lines.length === 1 ? "" : "s"}</dd><dd>{money(linesNet)} {doc.currency}</dd></div>
