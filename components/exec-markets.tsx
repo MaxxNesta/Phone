@@ -87,6 +87,23 @@ export function ExecMarkets({ data, period }: { data: Markets; period: string })
     return () => window.removeEventListener("keydown", esc);
   });
 
+  /* Township labels never sit on one another (2026-12-02): neighbours such as
+     Nyaung-U and Kyaukpadaung put their names in one place. After they draw,
+     each label's real box is measured, biggest township first, and one that
+     overlaps a label already shown is hidden (still shaded and listed beside
+     the map). Measured again on zoom and on a new measure. */
+  const townSvg = useRef<SVGSVGElement>(null);
+  useEffect(() => {
+    const svg = townSvg.current; if (!svg) return;
+    const shown: DOMRect[] = [];
+    for (const el of Array.from(svg.querySelectorAll<SVGTextElement>("text.mk-label"))) {
+      el.style.visibility = "";
+      const b = el.getBBox(), pad = b.height * 0.08;
+      const hit = shown.some((s) => b.x < s.x + s.width + pad && s.x < b.x + b.width + pad && b.y < s.y + s.height + pad && s.y < b.y + b.height + pad);
+      if (hit) el.style.visibility = "hidden"; else shown.push(b);
+    }
+  });
+
   const tv = zoom ? data.towns[zoom] ?? {} : {};
   const tm = (k: string) => tv[k]?.[measure] ?? 0;
   const townMax = Math.max(0, ...Object.keys(tv).map(tm));
@@ -153,7 +170,7 @@ export function ExecMarkets({ data, period }: { data: Markets; period: string })
             </svg>
 
             {phase === "towns" && file && (
-              <svg className={`mk-svg mk-towns${z.panning ? " pan" : ""}`} viewBox={z.viewBox} role="img" aria-label={`${zoom} by township`} style={z.style} {...z.handlers}>
+              <svg ref={townSvg} className={`mk-svg mk-towns${z.panning ? " pan" : ""}`} viewBox={z.viewBox} role="img" aria-label={`${zoom} by township`} style={z.style} {...z.handlers}>
                 {file.townships.map((t) => (
                   <path key={t.name} d={t.d} fill={shade(tm(t.name), townMax)} className={hover === t.name ? "on" : undefined} onMouseEnter={() => setHover(t.name)} />
                 ))}
