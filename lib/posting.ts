@@ -11877,6 +11877,20 @@ export async function amendInvoice(input: {
     cashAccountId?: string | null;
   };
 }, tx?: TransactionSql) {
+  /* A sale posted with its own delivery (postSaleWithDelivery) takes that
+     delivery with it when voided, so the replacement posts both again — the
+     same units, read here before the void (2026-12-02). Without this the
+     correction re-billed a delivery that was no longer standing and failed. */
+  const db = tx ?? sql;
+  const [owned] = await db`
+    select id from document
+     where lifecycle_owner_id = ${input.documentId} and doc_type = 'DELIVERY' and status = 'POSTED'`;
+  const ownedSerials = owned ? (await db`
+    select sm.item_id, s.serial_no from stock_serial_issue si
+      join stock_serial s on s.id = si.serial_id
+      join stock_movement sm on sm.id = si.stock_movement_id
+     where sm.document_id = ${owned.id} order by s.serial_no`) as unknown as { item_id: string; serial_no: string }[] : [];
+
   return amendDocument({
     companyId: input.companyId,
     documentId: input.documentId,
@@ -11885,6 +11899,27 @@ export async function amendInvoice(input: {
     repost: async (tx, identity) => {
       const [orig] = await tx`
         select doc_type, source_document_id from document where id = ${input.documentId}`;
+
+      if (owned && orig.doc_type === "SALES_INVOICE") {
+        if (await orderBehindInvoice(tx, input.documentId)) {
+          throw new Error("This invoice was raised through an order, so it is corrected there.");
+        }
+        await assertQuantitiesUnchanged(tx, input.documentId, input.invoice.lines ?? []);
+        const given = (input.invoice.lines ?? []).flatMap((l) => (l.serials ?? []).map((s) => s.trim())).sort();
+        if (given.length && given.join(",") !== ownedSerials.map((r) => r.serial_no).sort().join(",")) {
+          throw new Error(
+            "A correction cannot change which handsets were sold. Return the unit and sell the other one.");
+        }
+        const left = new Map<string, string[]>();
+        for (const r of ownedSerials) left.set(r.item_id, [...(left.get(r.item_id) ?? []), r.serial_no]);
+        const lines = (input.invoice.lines ?? []).map((l) => {
+          const take = (left.get(l.itemId) ?? []).splice(0, Math.round(Number(l.qty)));
+          // The old delivery's lines are gone; the new delivery is billed whole.
+          return { ...l, sourceLineId: undefined, ...(take.length ? { serials: take } : {}) };
+        });
+        return postSaleWithDelivery(
+          { ...input.invoice, lines, deliveryId: undefined, amendOf: identity } as never, tx);
+      }
 
       // Where an order is behind this invoice, the order is where the price
       // was agreed and the only place it may be changed. Enforced here rather
