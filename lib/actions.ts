@@ -2460,6 +2460,9 @@ export async function createSalesInvoice(_prev: unknown, fd: FormData): Promise<
       cashIn,
       cashAccountId: str(fd, "cash_account_id") || null,
       deliveryFee,
+      // The voucher discount on the whole bill, typed as an amount or a rate.
+      voucherDiscountAmount: str(fd, "voucher_discount_kind") === "pct" ? null : (num(fd, "voucher_discount") || null),
+      voucherDiscountPct: str(fd, "voucher_discount_kind") === "pct" ? (num(fd, "voucher_discount") || null) : null,
       // Present only when the confirmation dialog was answered. The engine
       // refuses to issue stock it has no record of without it, so a form
       // that never asked cannot post negative stock by omission.
@@ -3822,7 +3825,7 @@ async function invoiceCorrection(co: string, fd: FormData) {
   const documentId = str(fd, "document_id");
   const [inv] = await sql`
     select doc_type, partner_id, location_id, source_document_id, to_deliver,
-           salesman_id, payment_type, delivery_fee,
+           salesman_id, payment_type, delivery_fee, voucher_discount_amount,
            to_char(doc_date, 'YYYY-MM-DD') as doc_date,
            to_char(due_date, 'YYYY-MM-DD') as due_date,
            memo, reference
@@ -3861,6 +3864,9 @@ async function invoiceCorrection(co: string, fd: FormData) {
       deliveryFee: inv.delivery_fee === null || inv.delivery_fee === undefined
         ? undefined
         : Number(inv.delivery_fee),
+      // The voucher as typed, carried like the delivery charge; the form may change it.
+      voucherDiscountAmount: fd.has("voucher_discount") ? (num(fd, "voucher_discount") || null)
+        : Number(inv.voucher_discount_amount) || null,
       lines: await correctedLines(documentId, edits),
     },
   };

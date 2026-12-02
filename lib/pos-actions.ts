@@ -53,6 +53,8 @@ export type PosSale = {
     /** Given free: not charged, still leaves stock; the reason names the expense. */
     focReasonId?: string | null;
   }>;
+  /** The voucher discount on the whole sale: a rate or an amount, never both. */
+  voucher?: { pct?: number | null; amount?: number | null } | null;
   /** One per payment: how it was paid, how much, and the wallet's transaction id. */
   payments: Array<{ channelId: string; amount: number; reference?: string | null; accountId?: string | null }>;
   /** A key the till generated for this attempt, so a double click posts once. */
@@ -102,11 +104,25 @@ export async function posPostSale(sale: PosSale): Promise<PosResult> {
     const problem = await priceProblem(user, co, lines, sale.partnerId);
     if (problem) return { ok: false, error: tr(problem.key, problem.values) };
 
+    // The voucher: a rate up to 100 or an amount up to the goods, and for a
+    // seller without discount.unlimited no more than a line may take (as a
+    // share of what the lines charge after their own discounts).
+    const vPct = Number(sale.voucher?.pct ?? 0), vAmt = Number(sale.voucher?.amount ?? 0);
+    if (!Number.isFinite(vPct) || !Number.isFinite(vAmt) || vPct < 0 || vPct > 100 || vAmt < 0) {
+      return { ok: false, error: "The voucher discount is not valid." };
+    }
+    const charged = lines.reduce((t, l) => t + (l.focReasonId ? 0 : l.qty * l.unitPrice * (1 - (l.discountPct ?? 0) / 100)), 0);
+    const vShare = vAmt > 0 ? (charged > 0 ? (vAmt / charged) * 100 : 100) : vPct;
+    if (vShare > DISCOUNT_CEILING_PCT + 1e-9 && !can(user, "discount.unlimited")) {
+      return { ok: false, error: tr("discountNeedsManager", { pct: DISCOUNT_CEILING_PCT }) };
+    }
+
     const result = await postTillSale({
       companyId: co, userId: user.id, locationId: sale.locationId,
       partnerId: sale.partnerId, salesmanId: sale.salesmanId,
       priceIncludesTax: sale.priceIncludesTax, memo: sale.memo,
       lines, payments: sale.payments, attempt: sale.attempt,
+      voucherDiscountAmount: vAmt > 0 ? vAmt : null, voucherDiscountPct: vAmt > 0 ? null : (vPct || null),
     }, tr);
 
     revalidatePath("/pos");

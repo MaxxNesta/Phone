@@ -16,6 +16,9 @@ export type TillSale = {
   locationId: string; partnerId: string | null; salesmanId: string | null;
   priceIncludesTax: boolean; memo: string | null;
   lines: InvoiceLine[];
+  /** The voucher discount on the whole sale, as a rate or an amount. */
+  voucherDiscountPct?: number | null;
+  voucherDiscountAmount?: number | null;
   payments: TenderIn[];
   attempt: string;
 };
@@ -61,6 +64,8 @@ export async function postTillSale(sale: TillSale, tr: Tr): Promise<{ id: string
       priceIncludesTax: sale.priceIncludesTax,
       memo: sale.memo, reference: "POS:" + sale.attempt,
       lines: sale.lines,
+      voucherDiscountPct: sale.voucherDiscountPct ?? null,
+      voucherDiscountAmount: sale.voucherDiscountAmount ?? null,
       cashIn: first ? first.amount : 0,
       cashAccountId: first?.channel.accountId ?? null,
     }, tx as never);

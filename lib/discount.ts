@@ -155,11 +155,21 @@ export function priceLines(
    * money; every posting passes the real one.
    */
   scale = 4,
+  /**
+   * The voucher discount (2026-12-02): typed on the whole sales invoice or at
+   * the till, as a rate or an amount. Taken after every other discount, from
+   * what the lines still charge, and spread over them in proportion (the
+   * remainder on the largest) into invoiceDiscountAmount beside any band.
+   * Capped at the goods.
+   */
+  voucher: { pct?: number | null; amount?: number | null } | null = null,
 ): {
   lines: LineDiscounts[];
   subtotal: number;
   total: number;
   invoiceBand: VolumeBand | null;
+  /** The voucher actually taken off, after the cap. */
+  voucher: number;
 } {
   const r = (n: number) => roundMoney(n, scale);
 
@@ -193,12 +203,20 @@ export function priceLines(
   const invoiceBand = bandFor(bands, "INVOICE_TOTAL", subtotal);
   const invPct = invoiceBand ? num(invoiceBand.discount_pct) : 0;
 
-  const priced: LineDiscounts[] = stage1.map((row) => {
+  const bandOf = stage1.map((row) => r(row.afterVolume * (invPct / 100)));
+  const left = stage1.map((row, i) => r(row.afterVolume - bandOf[i]));
+  const leftTotal = r(left.reduce((s, v) => s + v, 0));
+  const vAmount = voucher?.amount != null && Number(voucher.amount) > 0
+    ? Math.min(r(Number(voucher.amount)), leftTotal)
+    : voucher?.pct != null && Number(voucher.pct) > 0 ? r(leftTotal * (Math.min(100, Number(voucher.pct)) / 100)) : 0;
+  const vOf = vAmount > 0 ? spreadByWeight(vAmount, left, scale) : left.map(() => 0);
+
+  const priced: LineDiscounts[] = stage1.map((row, i) => {
     // Spread across the lines rather than held as one figure on the invoice,
     // so revenue per item stays right — an invoice-wide discount that only
     // existed on the header would leave every line overstating what it
     // actually earned.
-    const invAmount = r(row.afterVolume * (invPct / 100));
+    const invAmount = r(bandOf[i] + vOf[i]);
     return {
       gross: row.gross,
       itemDiscountPct: row.itemPct,
@@ -207,7 +225,7 @@ export function priceLines(
       volumeDiscountAmount: row.volAmount,
       volumeDiscountId: row.band?.id ?? null,
       volumeDiscountName: row.band?.name ?? null,
-      invoiceDiscountPct: invPct,
+      invoiceDiscountPct: vOf[i] === 0 || row.afterVolume === 0 ? invPct : roundMoney((invAmount / row.afterVolume) * 100, 6),
       invoiceDiscountAmount: invAmount,
       invoiceDiscountId: invoiceBand?.id ?? null,
       invoiceDiscountName: invoiceBand?.name ?? null,
@@ -223,6 +241,7 @@ export function priceLines(
     // two disagreeing by a fraction.
     total: r(priced.reduce((s, l) => s + l.net, 0)),
     invoiceBand,
+    voucher: vAmount,
   };
 }
 

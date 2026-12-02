@@ -49,7 +49,9 @@ export async function getReceipt(companyId: string, id: string, locs: string[] |
                 join variant_attribute a on a.id = o.attribute_id
                where iv.item_id = i.id) as variant,
              dl.entered_qty::float as qty, dl.unit_price::float as price,
-             dl.net_amount::float + dl.tax_amount::float as amount, dl.warranty_months,
+             -- Before the voucher: that is shown once, under the lines.
+             dl.net_amount::float + dl.tax_amount::float + coalesce(dl.invoice_discount_amount, 0)::float as amount,
+             coalesce(dl.invoice_discount_amount, 0)::float as voucher, dl.warranty_months,
              coalesce(dl.discount_pct, 0)::float as discount_pct, fr.name as free_reason,
              -- What a free line would have cost the customer, from the price list,
              -- so the slip can say what was given.
@@ -95,6 +97,7 @@ export async function getReceipt(companyId: string, id: string, locs: string[] |
     net: doc.net_total, tax: doc.tax_total, total: doc.gross_total,
     subtotal: charged.reduce((s, l) => s + Number(l.qty) * Number(l.price), 0),
     discount: charged.reduce((s, l) => s + Number(l.qty) * Number(l.price) * Number(l.discount_pct) / 100, 0),
+    voucher: charged.reduce((s, l) => s + Number(l.voucher), 0),
     freeCount: free.reduce((s, l) => s + Number(l.qty), 0),
     freeValue: free.reduce((s, l) => s + Number(l.qty) * Number(l.list_price ?? 0), 0),
     lines: lines.map((l) => ({

@@ -86,6 +86,8 @@ export function PosTill(props: {
   // Units just put on the sale from the picker: the confirmation shows them.
   const [added, setAdded] = useState<{ item: SellableItem; imeis: string[] } | null>(null);
   const [lines, setLines] = useState<Line[]>([]);
+  /** The voucher discount on the whole sale, opened from the slip. */
+  const [voucher, setVoucher] = useState<{ open: boolean; kind: "pct" | "amt"; value: string }>({ open: false, kind: "pct", value: "" });
   const [editing, setEditing] = useState<string | null>(null);
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [partnerId, setPartnerId] = useState("");
@@ -172,10 +174,11 @@ export function PosTill(props: {
   const totals = useMemo(() => {
     let sub = 0, disc = 0, net = 0, tax = 0, cost = 0, freeValue = 0, freeQty = 0, units = 0;
     const charged = lines.filter((l) => !l.focReasonId);
+    const v = voucher.open ? Math.max(0, Number(voucher.value) || 0) : 0;
     const priced = priceLines(charged.map((l) => ({
       itemId: l.itemId, itemGroupId: l.itemGroupId, qty: l.qty, baseQty: l.qty,
       unitPrice: l.unitPrice, discountPct: l.discountPct, discountAmount: null,
-    })), props.volumeDiscounts, 0);
+    })), props.volumeDiscounts, 0, voucher.kind === "pct" ? { pct: v } : { amount: v });
     let volume = 0;
     const earned = new Set<string>();
     for (const l of lines) {
@@ -193,9 +196,13 @@ export function PosTill(props: {
       net += lineNet; tax += inclusive ? p.net - lineNet : p.net * r;
     });
     if (priced.invoiceBand) earned.add(`${priced.invoiceBand.name} ${Number(priced.invoiceBand.discount_pct)}%`);
-    return { sub, disc, volume, earned: [...earned].join(", "), net, tax, total: net + tax,
+    // The voucher sits in the lines' invoice-wide share with any band; shown on its own row.
+    volume -= priced.voucher;
+    const afterLines = sub - disc - volume;
+    return { sub, disc, volume, voucher: priced.voucher, voucherPct: afterLines > 0 ? (priced.voucher / afterLines) * 100 : 0,
+             earned: [...earned].join(", "), net, tax, total: net + tax,
              cost, freeValue, freeQty, units };
-  }, [lines, inclusive, props.taxCodes, props.volumeDiscounts]);
+  }, [lines, inclusive, props.taxCodes, props.volumeDiscounts, voucher]);
 
   const flash = (kind: "error" | "ok", text: string, id?: string) => setMessage({ kind, text, id });
 
@@ -315,7 +322,7 @@ export function PosTill(props: {
   };
   const clearCart = () => {
     if (!confirmClear) { setConfirmClear(true); window.setTimeout(() => setConfirmClear(false), 3500); return; }
-    setLines([]); setEditing(null); setOpen(new Set()); setConfirmClear(false); setMessage(null);
+    setLines([]); setVoucher({ open: false, kind: "pct", value: "" }); setEditing(null); setOpen(new Set()); setConfirmClear(false); setMessage(null);
     scan.current?.focus();
   };
 
@@ -362,6 +369,9 @@ export function PosTill(props: {
     if (unpriced.length > 0) {
       out.push(tr("needPrice", { names: [...new Set(unpriced.map((l) => l.name))].join(", ") }));
     }
+    if (props.discountCeiling != null && totals.voucherPct > props.discountCeiling + 1e-9) {
+      out.push(tr("voucherCeiling", { pct: props.discountCeiling }));
+    }
     if (mode === "CREDIT" && !partnerId) out.push(tr("creditNeedsCustomer"));
     if (mode === "PAY") {
       if (!channel) out.push(tr("tender.noChannels"));
@@ -381,7 +391,7 @@ export function PosTill(props: {
     else if (payingCash && tend.shortCents > 0) out.push(tr("cashShort", { amount: fmtCents(tend.shortCents) }));
     return [...new Set(out)];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lines, mode, partnerId, splitCalc, tend, totals.total, tr, channel, reference, split, payingCash]);
+  }, [lines, mode, partnerId, splitCalc, tend, totals.total, totals.voucherPct, props.discountCeiling, tr, channel, reference, split, payingCash]);
 
   const post = () => {
     if (posting.current || issues.length > 0 || lines.length === 0) return;
@@ -399,6 +409,7 @@ export function PosTill(props: {
             taxCodeId: l.taxCodeId || null, serials: l.serial ? [l.serial] : [], warrantyMonths: l.warrantyMonths,
             focReasonId: l.focReasonId,
           })),
+          voucher: totals.voucher > 0 ? (voucher.kind === "pct" ? { pct: Number(voucher.value) } : { amount: Number(voucher.value) }) : null,
           payments: payments(),
         });
         if (!r.ok) return flash("error", r.error);
@@ -410,6 +421,7 @@ export function PosTill(props: {
         if (receipt && receipt.view.config.general.showAfterSale) setDone(receipt);
         else flash("ok", tr("salePosted", { no: r.docNo }), r.id);
         setLines([]);
+        setVoucher({ open: false, kind: "pct", value: "" });
         setEditing(null);
         setOpen(new Set());
         setPartnerId("");
@@ -804,6 +816,29 @@ export function PosTill(props: {
               <><dt title={totals.earned}>{tr("volumeDiscount")} <small>{totals.earned}</small></dt>
                 <dd className="neg">−{money(totals.volume)}</dd></>
             )}
+            {lines.length > 0 && (voucher.open ? (
+              <>
+                <dt className="pos3-voucher">
+                  <label htmlFor="pos-voucher">{tr("voucherDiscount")}</label>
+                  <span className="pos3-voucher-entry">
+                    <input id="pos-voucher" type="number" inputMode="decimal" min={0} max={voucher.kind === "pct" ? 100 : undefined}
+                      value={voucher.value} placeholder="0" autoFocus
+                      onChange={(e) => setVoucher((v) => ({ ...v, value: e.target.value }))} />
+                    <span className="pos3-voucher-kind" role="group" aria-label={tr("voucherAs")}>
+                      {(["pct", "amt"] as const).map((k) => (
+                        <button key={k} type="button" aria-pressed={voucher.kind === k}
+                          onClick={() => setVoucher((v) => ({ ...v, kind: k }))}>{k === "pct" ? "%" : "MMK"}</button>
+                      ))}
+                    </span>
+                    <button type="button" className="pos3-voucher-x" aria-label={tr("voucherRemove")}
+                      onClick={() => setVoucher({ open: false, kind: "pct", value: "" })}>×</button>
+                  </span>
+                </dt>
+                <dd className="neg">{totals.voucher > 0 ? `−${money(totals.voucher)}` : "0"}</dd>
+              </>
+            ) : (
+              <><dt><button type="button" className="pos3-voucher-add" onClick={() => setVoucher((v) => ({ ...v, open: true }))}>+ {tr("voucherDiscount")}</button></dt><dd /></>
+            ))}
             {totals.freeQty > 0 && (
               <><dt>{tr("freeItems", { n: totals.freeQty })}</dt><dd className="subline">{tr("notCharged", { amount: money(totals.freeValue) })}</dd></>
             )}

@@ -128,6 +128,14 @@ export type InvoiceInput = {
 
 export type SalesInvoiceInput = InvoiceInput & {
   salesmanId?: string | null;
+  /**
+   * The voucher discount on the whole sale (2026-12-02), as a rate or an
+   * amount; the amount wins when both are given. Spread over the lines after
+   * their own discounts (lib/discount.ts › priceLines) and kept on the
+   * document as typed (voucher_discount_amount).
+   */
+  voucherDiscountPct?: number | null;
+  voucherDiscountAmount?: number | null;
   /** COD: credit in the books, collected at the door by the shop's driver (0230). */
   paymentType?: "CASH" | "CREDIT" | "COD";
   /** COD carried by a courier company rather than the shop's driver (0232). */
@@ -4264,7 +4272,8 @@ async function _postSalesInvoice(
       discountAmount: l.discountAmount ?? null,
     })),
     bands as unknown as VolumeBand[],
-    scale
+    scale,
+    { pct: input.voucherDiscountPct ?? null, amount: input.voucherDiscountAmount ?? null },
   );
 
   const pricedFor = new Map<InvoiceLine, LineDiscounts>();
@@ -4394,7 +4403,8 @@ async function _postSalesInvoice(
        partner_id, location_id, currency, exchange_rate, status, price_includes_tax,
        net_total, tax_total, gross_total, memo, posted_at,
        payment_type, salesman_id, reference, to_deliver, source_document_id, delivery_fee,
-       credit_override_reason, credit_override_at, price_level_id, courier_id, driver_id, ar_on_handover)
+       credit_override_reason, credit_override_at, price_level_id, courier_id, driver_id, ar_on_handover,
+       voucher_discount_amount)
     values
       (${companyId}, 'SALES_INVOICE', ${docNo}, ${version}, ${fiscalYear}, ${docDate}::date,
        ${docDate}::date, ${dueDate}, ${partnerId}, ${locationId}, 'MMK', 1, 'POSTED',
@@ -4406,7 +4416,8 @@ async function _postSalesInvoice(
        ${credit.over ? (input.creditOverrideReason?.trim() ?? null) : null},
        ${credit.over ? new Date() : null},
        ${input.priceLevelId ?? null},
-       ${input.courierId ?? null}, ${input.driverId ?? null}, ${cod})
+       ${input.courierId ?? null}, ${input.driverId ?? null}, ${cod},
+       ${priced.voucher})
     returning id`;
 
   // A counter sale that went short says so on itself, the way a delivery does.

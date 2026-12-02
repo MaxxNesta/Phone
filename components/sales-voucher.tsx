@@ -314,6 +314,9 @@ export function SalesVoucher({
       ? restored.fulfilMode : restored?.toDeliver ? "later" : "counter");
   const [sourceFor, setSourceFor] = useState<number | null>(null);
   const [fee, setFee] = useState(restored?.fee ?? "");
+  /** The voucher discount on the whole invoice (2026-12-02), typed in the summary. */
+  const [voucherValue, setVoucherValue] = useState<string>(typeof restored?.voucherValue === "string" ? restored.voucherValue : "");
+  const [voucherKind, setVoucherKind] = useState<"amt" | "pct">(restored?.voucherKind === "pct" ? "pct" : "amt");
   const [tab, setTab] = useState<"invoices" | "promotions">("invoices");
 
   const byId = (id: string) => items.find((i) => i.id === id);
@@ -737,7 +740,11 @@ export function SalesVoucher({
     // decimal places and posting at whole kyat is how a voucher comes to show
     // one total and post another by half a unit.
     currencyScale,
+    voucherKind === "pct" ? { pct: Number(voucherValue) || 0 } : { amount: Number(voucherValue) || 0 },
   );
+  // As the posted invoice shows them: line and volume discounts, then the invoice-wide share.
+  const itemDiscountTotal = pricing.lines.reduce((s, p) => s + p.itemDiscountAmount + p.volumeDiscountAmount, 0);
+  const voucherTotal = pricing.lines.reduce((s, p) => s + p.invoiceDiscountAmount, 0);
   const pricedFor = new Map(chargedLines.map((l, i) => [l.key, pricing.lines[i]]));
 
   const goodsTotal = pricing.total;
@@ -984,6 +991,7 @@ export function SalesVoucher({
   const draftState = JSON.stringify({
     lines, customerId, locationId, reference, docDate, dueDate,
     paymentType, cashIn, toDeliver, fee, fulfilMode: fulfilMode === "match" ? "counter" : fulfilMode, collector,
+    voucherValue, voucherKind,
   });
 
   return (
@@ -1884,23 +1892,40 @@ export function SalesVoucher({
             <span className="page-sub">{currency}</span>
           </div>
           <div className="card-body">
-            <dl className="summary">
-              <dt>Subtotal ({chargedLines.length} item{chargedLines.length === 1 ? "" : "s"})</dt>
+            {/* The posted invoice's rows, in its order (2026-12-02), so the
+                bill reads the same before and after posting. */}
+            <dl className="summary vsum">
+              <dt>Invoice Total <span className="vsum-note">{chargedLines.length} item{chargedLines.length === 1 ? "" : "s"}</span></dt>
               <dd>{fmt(totalBeforeDiscount)}</dd>
 
-              {totalDiscount > 0 && (
-                <>
-                  <dt>Item discounts</dt>
-                  <dd className="less">&minus;{fmt(totalDiscount)}</dd>
-                  <dt className="rule">Net items</dt>
-                  <dd className="rule">{fmt(r(totalBeforeDiscount - totalDiscount))}</dd>
-                </>
-              )}
+              <dt>Item Discount</dt>
+              <dd className={itemDiscountTotal > 0 ? "less" : undefined}>{itemDiscountTotal > 0 ? <>&minus;{fmt(r(itemDiscountTotal))}</> : "0"}</dd>
+
+              <dt className="vsum-entry">
+                <label htmlFor="voucher_discount">Voucher Discount</label>
+                <span className="disc-entry">
+                  <input id="voucher_discount" type="number" min="0" step="any" inputMode="decimal" placeholder="0"
+                    value={voucherValue} onChange={(e) => setVoucherValue(e.target.value)} />
+                  <select value={voucherKind} aria-label="Voucher discount as" onChange={(e) => setVoucherKind(e.target.value as "amt" | "pct")}>
+                    <option value="amt">{currency}</option>
+                    <option value="pct">%</option>
+                  </select>
+                </span>
+                <input type="hidden" name="voucher_discount" value={voucherValue} />
+                <input type="hidden" name="voucher_discount_kind" value={voucherKind} />
+              </dt>
+              <dd className={voucherTotal > 0 ? "less" : undefined}>{voucherTotal > 0 ? <>&minus;{fmt(r(voucherTotal))}</> : "0"}</dd>
+
+              <dt>Member Discount</dt>
+              <dd>0</dd>
+
+              <dt>Delivery Amount</dt>
+              <dd>{fmt(deliveryFee)}</dd>
 
               {taxable.length > 0 && (
                 <>
                   <dt>
-                    <label htmlFor="ct">Commercial tax</label>
+                    <label htmlFor="ct">Commercial tax <span className="vsum-note">on goods</span></label>
                     <select id="ct" value={taxCodeId} aria-label="Commercial tax"
                             onChange={(e) => setTaxCodeId(e.target.value)}>
                       {zeroRated && <option value={zeroRated.id}>None</option>}
@@ -1926,11 +1951,20 @@ export function SalesVoucher({
                 </>
               )}
 
-              <dt>Transport charge</dt>
-              <dd>{fmt(deliveryFee)}</dd>
+              {taxable.length === 0 && <><dt>Commercial tax <span className="vsum-note">No tax on this sale</span></dt><dd>0</dd></>}
 
-              <dt className="grand">Invoice total</dt>
+              <dt className="grand">Net Amount</dt>
               <dd className="grand">{fmt(total)}</dd>
+
+              {/* What has been paid, under what is owed. */}
+              <dt>Advance Pay {advAvail > 0 && <span className="vsum-note">{fmt(advAvail)} available, asked on posting</span>}</dt>
+              <dd>{advAnswer === "1" ? fmt(advUse) : "0"}</dd>
+
+              <dt>Paid Amount <span className="vsum-note">from Payment</span></dt>
+              <dd>{fmt(cashAmount)}</dd>
+
+              <dt>Balance due</dt>
+              <dd>{fmt(Math.max(0, r(total - cashAmount - (advAnswer === "1" ? advUse : 0))))}</dd>
             </dl>
           </div>
         </div>

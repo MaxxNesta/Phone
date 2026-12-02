@@ -69,6 +69,7 @@ export function ReceiptSlip({ data: r, config: c, identity: id, paper, logoUrl, 
     <dl className="rc-totals">
       {t.showSubtotal && <><dt>Subtotal</dt><dd>{money(r.subtotal)}</dd></>}
       {t.showDiscounts && r.discount > 0.005 && <><dt>Discount</dt><dd>-{money(r.discount)}</dd></>}
+      {t.showDiscounts && (r.voucher ?? 0) > 0.005 && <><dt>Voucher discount</dt><dd>-{money(r.voucher ?? 0)}</dd></>}
       {r.freeCount > 0 && (
         <><dt>Free items ({r.freeCount})</dt><dd>{r.freeValue > 0 ? `${money(r.freeValue)} not charged` : "not charged"}</dd></>
       )}

@@ -5437,6 +5437,17 @@ span.dt-step[aria-disabled="true"] { opacity: 0.35; }
 .pos3-slip dd small { font-size: 0.6875rem; color: var(--muted); font-weight: 600; }
 .pos3-slip dd.neg { color: var(--ok); }
 .pos3-slip .grand { font-size: 1.125rem; font-weight: 600; color: var(--ink); padding-top: 4px; }
+/* Voucher discount on the slip (2026-12-02): a link until opened, then amount, % / MMK and remove. */
+.pos3-voucher-add { background: none; border: 0; padding: 4px 0; font: inherit; font-weight: 600; color: var(--blue); cursor: pointer; }
+.pos3-voucher { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pos3-voucher-entry { display: inline-flex; align-items: center; gap: 4px; }
+.pos3-voucher-entry input { width: 92px; height: 32px; border: 1px solid var(--line); border-radius: 8px; padding: 0 8px; font: inherit; font-size: 16px; text-align: right; background: var(--surface, #fff); color: var(--ink); }
+.pos3-voucher-kind { display: inline-flex; background: var(--fill, #f2f2f4); border-radius: 8px; padding: 2px; }
+.pos3-voucher-kind button { border: 0; background: none; font: inherit; font-size: 0.8125rem; padding: 4px 8px; border-radius: 6px; cursor: pointer; color: var(--ink-soft); }
+.pos3-voucher-kind button[aria-pressed="true"] { background: var(--surface, #fff); color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+.pos3-voucher-x { border: 0; background: none; font-size: 18px; line-height: 1; color: var(--muted); cursor: pointer; min-width: 32px; min-height: 32px; }
+.pos3-voucher-entry input { -moz-appearance: textfield; appearance: textfield; }
+.pos3-voucher-entry input::-webkit-inner-spin-button, .pos3-voucher-entry input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 
 .pos3-cart .paymodes { display: grid; grid-template-columns: repeat(4, 1fr); }
 .pos3-cart .paymode { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; padding: 0 4px; font-size: 0.875rem; }
@@ -9089,6 +9100,29 @@ td.line-empty { padding: 18px 12px; text-align: center; }
 .disc-entry > select { flex: 0 0 auto; width: auto; min-width: 0; padding-left: 8px; padding-right: 22px; border-top-left-radius: 0; border-bottom-left-radius: 0; border-left: 0; }
 td.disccell { width: 9.5rem; }
 .summary dt .disc-entry { width: 11rem; margin-left: 10px; vertical-align: middle; }
+/* The sales invoice summary (2026-12-02): the posted invoice's rows, smaller, each on a hairline. */
+.summary.vsum { gap: 0; font-size: 0.8125rem; }
+.summary.vsum dt, .summary.vsum dd { padding: 7px 0; border-bottom: 1px solid var(--line-soft); min-height: 34px; }
+.summary.vsum dt { color: var(--fg); }
+.summary.vsum dd { font-family: inherit; display: flex; align-items: center; justify-content: flex-end; }
+.summary.vsum .vsum-note { color: var(--muted); font-size: 0.75rem; }
+.summary.vsum dt.vsum-entry { padding: 4px 0; }
+.summary.vsum dt.vsum-entry .disc-entry { width: 10rem; margin-left: auto; }
+.summary.vsum dt.vsum-entry .disc-entry > input, .summary.vsum dt.vsum-entry .disc-entry > select { height: 30px; font-size: 0.8125rem; }
+.summary.vsum dt.grand, .summary.vsum dd.grand { font-size: 1rem; font-weight: 700; border-top: 1px solid var(--fg); border-bottom: 1px solid var(--line-soft); padding-top: 9px; }
+@media (max-width: 600px) { .summary.vsum dt.vsum-entry .disc-entry > input { font-size: 16px; } }
+.summary.vsum select { height: 30px; min-height: 30px; padding-top: 0; padding-bottom: 0; font-size: 0.8125rem; max-width: 9rem; margin-left: auto; }
+.summary.vsum input[type=number] { -moz-appearance: textfield; appearance: textfield; }
+/* Fields in the summary sit on a hairline, no box (owner, 2026-12-02). */
+.summary.vsum input, .summary.vsum select { border: 0 !important; border-bottom: 1px solid var(--line) !important; border-radius: 0 !important; background: transparent !important; box-shadow: none !important; padding-left: 4px; padding-right: 4px; }
+.summary.vsum select { padding-right: 18px; }
+.summary.vsum input:focus, .summary.vsum select:focus { outline: none; border-bottom-color: var(--blue, var(--link)) !important; }
+.summary.vsum input:focus-visible, .summary.vsum select:focus-visible { box-shadow: 0 1px 0 0 var(--blue, var(--link)) !important; }
+.summary.vsum dt.vsum-entry .disc-entry { gap: 6px; }
+.summary.vsum dt.vsum-entry .disc-entry { align-items: center; }
+.summary.vsum dt.vsum-entry .disc-entry > input, .summary.vsum dt.vsum-entry .disc-entry > select { line-height: 28px; }
+.summary.vsum label.check { font-size: 0.8125rem; color: var(--muted); }
+.summary.vsum input[type=number]::-webkit-inner-spin-button, .summary.vsum input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 /* A company policy, one option per row; the chosen one is outlined in the accent. */
 .policy-opt { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; margin-bottom: 8px; }
 .policy-opt[data-on] { border-color: var(--link); background: color-mix(in srgb, var(--link) 5%, transparent); }

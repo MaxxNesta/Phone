@@ -218,6 +218,8 @@ export type ReceiptData = {
   paymentMethod: string;
   net: number; tax: number; total: number;
   subtotal: number; discount: number; freeCount: number; freeValue: number;
+  /** The voucher discount on the whole sale (2026-12-02), spread over the lines. */
+  voucher?: number;
   lines: Array<{
     lineNo: number; productName: string; itemName: string; variant: string | null;
     qty: number; unitPrice: number; discountPct: number; amount: number;

@@ -2085,11 +2085,12 @@ export default async function DocumentPage({
                     {row("Item Discount", bill.item, "– ")}
                     {row("Voucher Discount", bill.voucher, "– ")}
                     {row("Member Discount", 0)}
-                    {row("Commercial tax", bill.tax, bill.taxIncluded ? "" : "+ ", bill.tax ? (bill.taxIncluded ? "included in the prices" : "") : "No tax on this sale")}
+                    {row("Delivery Amount", bill.delivery, "+ ")}
+                    {row("Commercial tax", bill.tax, bill.taxIncluded ? "" : "+ ", bill.tax ? (bill.taxIncluded ? "on goods, included in the prices" : "on goods") : "No tax on this sale")}
+                    <div className="dl-sum-total"><dt>Net Amount</dt><dd /><dd>{money(docTotal)} {doc.currency}</dd></div>
+                    {/* What has been paid, under what is owed. */}
                     {row("Advance Pay", bill.advance, "", bill.advance > 0.005 ? "from the customer's advance" : null)}
                     {row("Paid Amount", bill.paid)}
-                    {row("Delivery Amount", bill.delivery, "+ ")}
-                    <div className="dl-sum-total"><dt>Net Amount</dt><dd /><dd>{money(docTotal)} {doc.currency}</dd></div>
                     <div className="dl-sum-due"><dt>Balance due</dt><dd>{money(outstanding)} {doc.currency}</dd><dd><a href="#payments">See payments</a></dd></div>
                   </dl>
                 </DocSection>
