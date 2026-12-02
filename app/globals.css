@@ -4583,6 +4583,29 @@ tbody tr.row-selected > td:first-child { box-shadow: inset 2px 0 0 var(--brand);
 /* ---------------------------------------------------------- sign-in -- */
 
 main.bare { min-height: var(--full-h); display: grid; place-items: center; padding: var(--s3); }
+/* Sign-in (2026-12-02): the Mandalay moat on the left, the form on the right;
+   on a phone the picture is a band above the form. The panel's own colour
+   shows while the drawing loads. */
+main.bare:has(> .login-split) { padding: 0; display: block; place-items: normal; }
+.login-split { min-height: var(--full-h); display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); }
+.login-art { position: sticky; top: 0; height: var(--full-h); overflow: hidden; background: #0A1712; }
+.login-art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.login-art::after {
+  content: ""; position: absolute; inset: auto 0 0; height: 42%; pointer-events: none;
+  background: linear-gradient(to top, rgb(5 11 8 / 0.88), transparent);
+}
+.login-art-cap { position: absolute; left: 36px; right: 36px; bottom: 30px; margin: 0; z-index: 1; display: flex; flex-direction: column; gap: 2px; }
+.login-art-cap .mm { font-family: var(--font-myanmar), sans-serif; font-size: 26px; line-height: 1.6; color: #fff; }
+.login-art-cap span:last-child { font-size: 13px; color: #E2D3AA; }
+.login-side { display: flex; align-items: center; justify-content: center; padding: var(--s4) var(--s3); }
+@media (max-width: 760px) {
+  .login-split { grid-template-columns: minmax(0, 1fr); grid-template-rows: 200px auto; }
+  .login-art { position: relative; height: 200px; }
+  .login-art-cap { left: 20px; bottom: 14px; }
+  .login-art-cap .mm { font-size: 20px; }
+  .login-art-cap span:last-child { display: none; }
+  .login-side { align-items: flex-start; padding: var(--s3) 20px var(--s4); }
+}
 .login-wrap { width: 100%; max-width: 400px; display: flex; flex-direction: column; align-items: center; }
 /* The company's initial in the sidebar's own tile, so this is plainly the same app. */
 .login-mark {

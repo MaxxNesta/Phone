@@ -140,5 +140,7 @@ export const config = {
   // deception relies on (/account/check.css), and it skipped the sign-in check.
   // /staff is the staff web app: public static files with their own policy
   // (next.config.ts); it signs in to /api/staff with the phone's key, as the app does.
-  matcher: ["/((?!_next/static/|_next/image|favicon.ico|staff$|staff/).*)"],
+  // /login-moat.svg is the sign-in page's picture: one exact public file, so
+  // it is shown before sign-in and cached rather than marked no-store.
+  matcher: ["/((?!_next/static/|_next/image|favicon.ico|staff$|staff/|login-moat\\.svg$).*)"],
 };

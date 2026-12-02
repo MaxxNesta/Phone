@@ -13,21 +13,32 @@ export default async function Login({ searchParams }: { searchParams: Promise<{ 
 
   // The screen says what it is for, and where: a title, the company it opens,
   // and — the one question a locked-out person has — how to get back in.
+  // Beside it (above it on a phone), the Mandalay palace moat at night: one
+  // static drawing, public/login-moat.svg, cached after the first visit.
   return (
-    <div className="login-wrap">
-      <div className="login-mark" aria-hidden="true">{String(co.name).trim().charAt(0).toUpperCase()}</div>
-      <h1 className="login-title">{firstRun ? "Create the administrator" : "Sign in"}</h1>
-      <p className="login-sub">{firstRun ? `The first account for ${co.name}` : `to ${co.name}`}</p>
-      <div className="card login-card">
-        <div className="card-body">
-          <LoginForm firstRun={firstRun} next={next ?? "/"} />
+    <div className="login-split">
+      <div className="login-art">
+        <img src="/login-moat.svg" alt="" />
+        <p className="login-art-cap">
+          <span lang="my" className="mm">မင်္ဂလာပါ</span>
+          <span>The palace moat, Mandalay Hill behind</span>
+        </p>
+      </div>
+      <div className="login-side">
+        <div className="login-wrap">
+          <div className="login-mark" aria-hidden="true">{String(co.name).trim().charAt(0).toUpperCase()}</div>
+          <h1 className="login-title">{firstRun ? "Create the administrator" : "Sign in"}</h1>
+          <p className="login-sub">{firstRun ? `The first account for ${co.name}` : `to ${co.name}`}</p>
+          <div className="login-card">
+            <LoginForm firstRun={firstRun} next={next ?? "/"} />
+          </div>
+          {!firstRun && (
+            <p className="login-help">
+              Forgot your password? An administrator can reset it in Settings&nbsp;→&nbsp;Users.
+            </p>
+          )}
         </div>
       </div>
-      {!firstRun && (
-        <p className="login-help">
-          Forgot your password? An administrator can reset it in Settings&nbsp;→&nbsp;Users.
-        </p>
-      )}
     </div>
   );
 }
