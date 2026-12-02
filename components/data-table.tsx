@@ -191,6 +191,9 @@ export function DataTable({
   };
   const [moreOpen, setMoreOpen] = useState(false);
   const [dates, setDates] = useState<DateRange>(server?.dates ?? ANY_DATE);
+  // A link elsewhere on the page can set the window (the month chips, 2026-12-02): follow the address.
+  const serverDates = server ? `${server.dates?.preset ?? ""}|${server.dates?.from ?? ""}|${server.dates?.to ?? ""}` : null;
+  useEffect(() => { if (server) setDates(server.dates ?? ANY_DATE); }, [serverDates]); // eslint-disable-line react-hooks/exhaustive-deps
   // A server list keeps its date filter while a window is set, even one that
   // left nothing on the page: the control must stay to be widened again.
   const hasDates = useMemo(

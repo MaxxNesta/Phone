@@ -13630,3 +13630,13 @@ a.hrd-chip:hover { background: color-mix(in srgb, var(--hx-ink) 7%, var(--hx-bg)
 .hrr-branches small { font-size: 12px; color: var(--hx-sub, var(--ink-soft)); }
 .hrr-up { color: var(--hx-sage-ink, var(--good)); font-weight: 500; }
 .hrr-down { color: var(--hx-salmon-ink, var(--bad)); font-weight: 500; }
+
+/* Invoices and bills by month (components/month-totals.tsx, 2026-12-02): one chip per month sets the list's date range. */
+.month-totals { display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 10px; margin: 4px 0 6px; scrollbar-width: thin; }
+.month-chip { flex: 0 0 auto; display: grid; grid-template-columns: auto auto; column-gap: 10px; align-items: baseline; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface, var(--bg)); color: var(--fg); text-decoration: none; min-width: 9.5rem; }
+.month-chip span { font-size: 0.75rem; color: var(--muted); }
+.month-chip b { font-size: 0.8125rem; font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+.month-chip small { grid-column: 1 / -1; font-size: 0.9375rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.month-chip:hover { border-color: var(--muted); }
+.month-chip.on { border-color: var(--blue, var(--link)); box-shadow: inset 0 0 0 1px var(--blue, var(--link)); }
+.month-chip:focus-visible { outline: 2px solid var(--blue, var(--link)); outline-offset: 2px; }

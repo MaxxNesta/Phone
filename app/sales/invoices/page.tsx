@@ -10,6 +10,7 @@ import { DataTable, type DataRow } from "@/components/data-table";
 import { serverPage } from "@/lib/server-page";
 import { SalesInvoiceExport } from "@/components/sales-invoice-export";
 import { HelpHint } from "@/components/help-hint";
+import { MonthTotals, monthTotals } from "@/components/month-totals";
 
 const toTime = (v: unknown) => (v ? new Date(v as string).getTime() : 0);
 
@@ -75,18 +76,8 @@ export default async function SalesInvoices({
   const forCustomer = customer ? withStatus.filter((r) => r.partner_id === customer) : withStatus;
   const invoices = status ? forCustomer.filter((r) => r.display === status) : forCustomer;
 
-  // Only what actually posted counts toward the KPIs — a draft or a
-  // cancelled invoice was never a real receivable.
-  const posted = forCustomer.filter((r) => r.doc_status === "POSTED");
-  const totalInvoiced = posted.reduce((s, r) => s + Number(r.gross_total), 0);
-  const totalOutstanding = posted.reduce((s, r) => s + Number(r.outstanding), 0);
-  const totalOverdue = posted
-    .filter((r) => r.display === "OVERDUE")
-    .reduce((s, r) => s + Number(r.outstanding), 0);
   // Paid is new money; an advance put against a bill is shown on its own.
   const advOf = (r: any) => Number(r.adv_applied ?? 0);
-  const totalAdv = posted.reduce((s, r) => s + advOf(r), 0);
-  const totalPaid = posted.reduce((s, r) => s + Number(r.paid), 0) - totalAdv;
 
   const customerName = customer ? forCustomer[0]?.partner_name : null;
 
@@ -169,6 +160,22 @@ export default async function SalesInvoices({
   // Cut to the page on screen here, so only its rows are rendered and sent.
   const page = serverPage(rows, sp, { key: "posting_date", dir: "desc" });
 
+  /* The KPIs add up what the table shows (2026-12-02): the tab, the search,
+     the filters and the date range, on every page of it, not just the one on
+     screen. Only what posted counts: a draft was never a receivable. One pass
+     over rows already loaded; no query of its own. */
+  const inView = new Set(page.matched.map((r) => r.key));
+  const posted = invoices.filter((r) => r.doc_status === "POSTED" && inView.has(r.document_id));
+  const totalInvoiced = posted.reduce((s, r) => s + Number(r.gross_total), 0);
+  const totalOutstanding = posted.reduce((s, r) => s + Number(r.outstanding), 0);
+  const totalOverdue = posted
+    .filter((r) => r.display === "OVERDUE")
+    .reduce((s, r) => s + Number(r.outstanding), 0);
+  const totalAdv = posted.reduce((s, r) => s + advOf(r), 0);
+  const totalPaid = posted.reduce((s, r) => s + Number(r.paid), 0) - totalAdv;
+  const filtered = page.matched.length !== rows.length;
+  const months = monthTotals(invoices.filter((r) => r.doc_status === "POSTED"));
+
   return (
     <>
       <div className="page-head">
@@ -193,6 +200,11 @@ export default async function SalesInvoices({
       </div>
 
       <div className="kpis">
+        <div className="kpi">
+          <span className="kpi-label">Invoices</span>
+          <span className="kpi-value">{posted.length.toLocaleString("en-US")}</span>
+          <span className="kpi-note">{filtered ? "in the list below" : "all posted"}</span>
+        </div>
         <div className="kpi">
           <span className="kpi-label">Total Invoiced</span>
           <span className="kpi-value">{money(totalInvoiced)}</span>
@@ -229,11 +241,13 @@ export default async function SalesInvoices({
         ))}
       </div>
 
+      <MonthTotals months={months} sp={sp} noun="invoices" />
+
       <section>
         <div className="card">
           <div className="card-head">
             <h2>{TABS.find(([v]) => v === (status ?? ""))?.[1] ?? "All"}</h2>
-            <span className="page-sub">{invoices.length} invoice{invoices.length === 1 ? "" : "s"}</span>
+            <span className="page-sub">{page.matched.length} invoice{page.matched.length === 1 ? "" : "s"}</span>
           </div>
           <DataTable
             rows={page.rows}

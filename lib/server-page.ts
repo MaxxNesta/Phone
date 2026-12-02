@@ -51,6 +51,8 @@ export function serverPage(
   const page = Math.min(pageCount, Math.max(1, Math.floor(Number(sp.page)) || 1));
   return {
     rows: matched.slice((page - 1) * pageSize, page * pageSize),
+    /** Every row the search, filters and date range let through, on all pages: what the page's totals should add up. */
+    matched,
     server: { total: matched.length, page, pageSize, q: sp.q ?? "", sort: known ? { key, dir } : null, filters, dates },
   };
 }
