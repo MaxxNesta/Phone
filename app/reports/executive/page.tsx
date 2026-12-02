@@ -272,7 +272,7 @@ export default async function Executive({ searchParams }: { searchParams: Promis
           {attention}
         </>)}
       </div>
-      <div className="ex-grid4">
+      <div className="ex-grid4 ex-rings">
         {card("Customers pay in", `of ${scale} days`, <TickRing small ticks={48} value={dso ?? 0} max={scale}><b>{dso == null ? "—" : Math.round(dso)}</b><span>days</span></TickRing>)}
         {card("Stock sits for", `of ${scale} days`, <TickRing small ticks={48} value={dio ?? 0} max={scale}><b>{dio == null ? "—" : Math.round(dio)}</b><span>days</span></TickRing>)}
         {card("We pay in", `of ${scale} days`, <TickRing small ticks={48} value={dpo ?? 0} max={scale}><b>{dpo == null ? "—" : Math.round(dpo)}</b><span>days</span></TickRing>)}

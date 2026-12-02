@@ -265,3 +265,82 @@ a.ex-issue:hover > span:not(.hrx-chip) { text-decoration: underline; }
 .ex-skel.card.dark { background: linear-gradient(90deg, var(--hx-forest) 0%, color-mix(in srgb, var(--hx-forest) 80%, #fff) 45%, var(--hx-forest) 90%); background-size: 220% 100%; }
 @keyframes ex-shimmer { from { background-position: 100% 0; } to { background-position: -120% 0; } }
 @media (prefers-reduced-motion: reduce) { .ex-skel { animation: none; } }
+
+/* ======================================================================
+   Phone (2026-12-02): laid out as an app, not a squeezed desktop. Tabs move
+   to a bar along the bottom; headline figures sit two by two; every chart
+   fits the width (no sideways scrolling, no label on another).
+   ====================================================================== */
+.ex-tabbar { display: none; }
+@media (max-width: 760px) {
+  .exc .hrx-nav { display: none; }
+  .ex-tabbar {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 40;
+    display: grid; grid-template-columns: repeat(6, minmax(0, 1fr));
+    padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
+    background: color-mix(in srgb, var(--hx-card) 94%, transparent); border-top: 1px solid var(--hx-line);
+    -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+  }
+  .ex-tabbar a { min-height: 50px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+    color: var(--hx-sub); font-size: 11px; line-height: 1.1; text-decoration: none; -webkit-tap-highlight-color: transparent; }
+  .ex-tabbar a svg { box-sizing: content-box; padding: 3px 12px; border-radius: 999px; transition: background .15s ease; }
+  .ex-tabbar a.on { color: var(--hx-ink); font-weight: 600; }
+  .ex-tabbar a.on svg { background: var(--hx-lime); color: var(--hx-lime-ink); }
+  .ex-tabbar a:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; border-radius: 12px; }
+  .exc .hrx-main { padding-bottom: calc(92px + env(safe-area-inset-bottom)); }
+
+  /* headline: the sentence, then four figures two by two */
+  .ex-hello { margin: 4px 0 16px; gap: 18px; }
+  .ex-hello h1 { font-size: 30px; }
+  .ex-hello .hrx-heads { width: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 14px; }
+  .ex-hello .hrx-heads b { font-size: 38px; }
+  .ex-hello .hrx-heads b.ex-nm { font-size: 24px; }
+
+  .exc .hrx-card { padding: 18px; border-radius: 22px; }
+  .ex-grid4, .ex-grid3, .ex-split, .ex-grid2p, .ex-grid2b, .ex-grid2r, .ex-side { gap: 12px; }
+  .ex-grid4, .ex-grid3, .ex-wide { margin-bottom: 12px; }
+
+  /* busy hours: 24 small dots across instead of a strip to scroll */
+  .ex-heat-wrap { overflow: visible; }
+  .ex-heat { min-width: 0; grid-template-columns: 30px repeat(24, minmax(0, 1fr)); gap: 2px; font-size: 10px; }
+
+  /* tables fit: tighter cells, headings may take two lines */
+  .ex-table { font-size: 12.5px; }
+  .ex-table th, .ex-table td { padding: 9px 4px; }
+  .ex-table th { vertical-align: bottom; line-height: 1.25; }
+  .ex-table td:first-child { white-space: nowrap; }
+
+  /* working capital: the four rings two by two */
+  .ex-grid4.ex-rings { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .ex-rings .hrx-card { padding: 14px; gap: 6px; }
+  .ex-rings .hrx-cardhead { flex-direction: column; align-items: flex-start; gap: 0; }
+  .ex-rings .ex-ring.sm { width: 112px; height: 112px; }
+  .ex-rings .ex-ring.sm .ex-ring-c b { font-size: 26px; }
+  .ex-rings .ex-ring.sm .ex-ring-c b.long { font-size: 18px; }
+  .ex-lane, .ex-days { grid-template-columns: 92px minmax(0, 1fr); }
+
+  /* return on equity: one factor per line, the operator in front */
+  .ex-eq { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 8px; align-items: center; }
+  .ex-eq > div:first-child { grid-column: 2; }
+  .ex-eq div { min-width: 0; flex-direction: row; align-items: baseline; justify-content: space-between; gap: 10px; padding: 12px 16px; border-radius: 14px; }
+  .ex-eq b { font-size: 28px; }
+  .ex-eq i { font-size: 18px; text-align: center; }
+
+  /* markets: the map full width, the legend under it, then the spotlight and the list */
+  .exc .xd.ex-mk .xd-hero { gap: 18px; margin: 4px 0 16px; }
+  .exc .xd.ex-mk .xd-headline { font-size: 28px; }
+  .exc .xd.ex-mk .xd-kpis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 14px; }
+  .exc .xd.ex-mk .xd-kpi-value { font-size: 30px; overflow-wrap: anywhere; }
+  .exc .xd.ex-mk .xd-sec.mk { padding: 18px 16px; border-radius: 22px; }
+  .exc .xd.ex-mk .xd-sec.mk > header { flex-wrap: wrap; row-gap: 4px; }
+  /* equal columns, so the sliding thumb lands under each name */
+  .exc .xd.ex-mk .mk-seg { width: 100%; margin: 10px 0 0; grid-auto-columns: minmax(0, 1fr); }
+  .exc .xd.ex-mk .mk-seg button { display: block; padding: 8px 0; font-size: 12px; letter-spacing: -0.01em; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .exc .xd.ex-mk .mk-stage { height: min(62vh, 520px); }
+  .exc .xd.ex-mk .mk-svg { height: calc(100% - 30px); }
+  .exc .xd.ex-mk .mk-spot { min-height: 0; padding: 20px 18px 18px; }
+  .exc .xd.ex-mk .mk-spot-name { font-size: 1.6rem; }
+  .exc .xd.ex-mk .mk-spot-big { font-size: clamp(1.6rem, 8.4vw, 2.2rem); overflow-wrap: anywhere; }
+  .exc .xd.ex-mk .mk-spot-big small { display: block; margin-top: 6px; }
+}
+@media (prefers-reduced-motion: reduce) { .ex-tabbar a svg { transition: none; } }

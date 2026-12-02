@@ -3,7 +3,12 @@
 import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { LayoutGrid, TrendingUp, Wallet, Store, Map as MapIcon, Gauge, type LucideIcon } from "lucide-react";
 import { ExecMainSkeleton } from "@/components/exec-skeleton";
+
+/** The phone's tab bar: an icon and a one-word name for each tab. */
+const ICON: Record<string, LucideIcon> = { overview: LayoutGrid, profit: TrendingUp, cash: Wallet, branches: Store, markets: MapIcon, ratios: Gauge };
+const SHORT: Record<string, string> = { cash: "Cash" };
 
 /**
  * The Executive space's header and tabs (2026-12-02), drawn like HR and
@@ -56,6 +61,14 @@ export function ExecTabs({ brand, right, tabs, spans, period, initial }: {
       ))}
     </nav>
   );
+  const pick = (e: React.MouseEvent, id: string, top: boolean) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+    e.preventDefault();
+    setTab(id);
+    window.history.replaceState(window.history.state, "", href(id, period));
+    // From the phone's bar a new tab opens at its top, as an app's does.
+    if (top) window.scrollTo({ top: 0 });
+  };
   return (
     <>
       <header className="hrx-top noprint">
@@ -63,12 +76,7 @@ export function ExecTabs({ brand, right, tabs, spans, period, initial }: {
         <nav className="hrx-nav" aria-label="Executive">
           {tabs.map((t) => (
             <a key={t.id} href={href(t.id, period)} className={t.id === tab ? "on" : undefined} aria-current={t.id === tab ? "page" : undefined}
-              onClick={(e) => {
-                if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
-                e.preventDefault();
-                setTab(t.id);
-                window.history.replaceState(window.history.state, "", href(t.id, period));
-              }}>{t.label}</a>
+              onClick={(e) => pick(e, t.id, false)}>{t.label}</a>
           ))}
         </nav>
         <div className="hrx-right">
@@ -86,6 +94,18 @@ export function ExecTabs({ brand, right, tabs, spans, period, initial }: {
             ? <div key={t.id} className="ex-pane-off" inert aria-hidden="true">{t.content}</div>
             : <div key={t.id} hidden>{t.content}</div>)}
       </main>
+      {/* On a phone the tabs leave the header for a bar along the bottom, all six in reach of a thumb. */}
+      <nav className="ex-tabbar noprint" aria-label="Executive">
+        {tabs.map((t) => {
+          const Icon = ICON[t.id] ?? LayoutGrid;
+          return (
+            <a key={t.id} href={href(t.id, period)} className={t.id === tab ? "on" : undefined} aria-current={t.id === tab ? "page" : undefined}
+              onClick={(e) => pick(e, t.id, true)}>
+              <Icon size={20} strokeWidth={t.id === tab ? 2.2 : 1.7} aria-hidden="true" /><span>{SHORT[t.id] ?? t.label}</span>
+            </a>
+          );
+        })}
+      </nav>
     </>
   );
 }

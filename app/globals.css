@@ -12630,7 +12630,9 @@ a.icmp-cell:hover { color: var(--link); border-bottom-color: var(--link); }
 .xd .mk-rank-bar { grid-column: 2 / -1; height: 6px; background: var(--xh-0); }
 .xd .mk-rank-bar i { display: block; height: 100%; background: var(--xh-4); transition: width 0.4s ease; }
 .xd .mk-rank-none { cursor: default !important; color: var(--xd-mute); }
-@media (max-width: 900px) { .mk-body { grid-template-columns: 1fr; } .mk-stage { height: 70vh; } }
+/* As specific as the rules they undo: bare .mk-body lost to .xd .mk-body, so a
+   phone kept two columns and squeezed the map to a sliver (2026-12-02). */
+@media (max-width: 900px) { .xd .mk-body { grid-template-columns: minmax(0, 1fr); gap: 24px; } .xd .mk-stage { height: min(70vh, 640px); } }
 
 /* Change prices (2026-11-28, after the Astryx preview): a wide dialog, the
    form on the left and every price it will change on the right. Scoped .cp-. */

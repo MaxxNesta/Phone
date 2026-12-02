@@ -76,7 +76,7 @@ export function ExecSankey({ rev, cogs, exp }: { rev: number; cogs: number; exp:
             {hExp > 0 && <path d={band(x2 + nw, yZ[0] + hNet, yZ[1], x3, yExp[0], yExp[1])} className="out" />}
             {node(x2, yZ, "n-keep")}{node(x3, yNet, "n-keep")}{hExp > 0 && node(x3, yExp, "n-out")}
             <text x={x2} y={yZ[0] - 24}>Gross profit</text><text className="v" x={x2} y={yZ[0] - 7}>{short(gp)}</text>
-            <text className="s" x={x2 + (narrow ? 70 : 92)} y={yZ[0] - 7}>shown ×{zoom}</text>
+            <text className="s" x={narrow ? x2 : x2 + 92} y={narrow ? yZ[0] - 42 : yZ[0] - 7}>shown ×{zoom}</text>
             <text x={x3 + nw + 10} y={mid(yNet) - 6}>Net profit</text><text className="v" x={x3 + nw + 10} y={mid(yNet) + 12}>{short(net)}</text>
             <text className="s" x={x3 + nw + 10} y={mid(yNet) + 28}>{pct(net)}</text>
             {hExp > 0 && <><text x={x3 + nw + 10} y={mid(yExp) - 2}>Expenses</text><text className="v" x={x3 + nw + 10} y={mid(yExp) + 15}>{short(exp)}</text></>}
@@ -95,7 +95,7 @@ export function ExecSankey({ rev, cogs, exp }: { rev: number; cogs: number; exp:
             <path d={band(x2 + nw, yLoss[0], yLoss[1], x3, yExp[0] + hGp, yExp[1])} className="out" />
             {node(x2, yZt, "n-keep")}{node(x2, yLoss, "n-out")}{node(x3, yExp, "n-out")}
             <text x={x2} y={yZt[0] - 24}>Gross profit</text><text className="v" x={x2} y={yZt[0] - 7}>{short(gp)}</text>
-            <text className="s" x={x2 + (narrow ? 70 : 92)} y={yZt[0] - 7}>shown ×{zoom}</text>
+            <text className="s" x={narrow ? x2 : x2 + 92} y={narrow ? yZt[0] - 42 : yZt[0] - 7}>shown ×{zoom}</text>
             <text className="s" x={x2 - 6} y={yLoss[1] + 18} textAnchor="end">Net loss {short(-net)}</text>
             <text x={x3 + nw + 10} y={(yExp[0] + yExp[1]) / 2 - 2}>Expenses</text>
             <text className="v" x={x3 + nw + 10} y={(yExp[0] + yExp[1]) / 2 + 15}>{short(exp)}</text>
