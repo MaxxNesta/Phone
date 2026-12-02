@@ -14,7 +14,11 @@ export default async function DiscountsGiven({ searchParams }: { searchParams: P
   if (!company) return <div className="empty">No company found.</div>;
   // A discount policy is judged over a year, not a month.
   const period = resolvePeriod((await searchParams).p ?? "12m");
-  const r = await discountReport(company.id, "sales", period.from, period.to, await seenLocations());
+  const locs = await seenLocations();
+  const r = await discountReport(company.id, "sales", period.from, period.to, locs);
+  // One month picked: the month table still lists the year around it.
+  const year = period.month ? resolvePeriod("12m") : null;
+  const months = year ? (await discountReport(company.id, "sales", year.from, year.to, locs)).byMonth : r.byMonth;
 
   return (
     <>
@@ -32,7 +36,7 @@ export default async function DiscountsGiven({ searchParams }: { searchParams: P
           giveaway</strong> (cost to the reason&rsquo;s own account, posted by a manager).
         </HelpHint>
       </div>
-      <DiscountReportView side="sales" r={r} period={period} hrefFor={(k) => `?p=${k}`} seeCost={can(user, "cost.view")} />
+      <DiscountReportView side="sales" r={r} period={period} hrefFor={(k) => `?p=${k}`} seeCost={can(user, "cost.view")} months={months} />
     </>
   );
 }

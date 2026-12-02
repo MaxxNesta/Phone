@@ -29,7 +29,7 @@ export async function discountReport(companyId: string, side: Side, from: string
   const inScope = locs ? db`and d.location_id = any(${locs})` : db``;
   const period = db`d.posting_date >= ${from}::date and d.posting_date < ${to}::date`;
 
-  const [lines, notes, free, ledger] = await Promise.all([
+  const [lines, notes, free, ledger, ledgerByMonth] = await Promise.all([
     db`
       select dl.id, d.id as document_id, d.doc_no, to_char(d.posting_date, 'YYYY-MM-DD') as date,
              d.partner_id, coalesce(p.name, 'Walk-in') as partner, i.code as item_code, i.name as item_name,
@@ -115,6 +115,13 @@ export async function discountReport(companyId: string, side: Side, from: string
         from system_account sa join account a on a.id = sa.account_id
        where sa.company_id = ${companyId}
          and sa.role in (${sales ? "SALES_DISCOUNT_ALLOWED" : "PURCHASE_DISCOUNT_RECEIVED"})`,
+    db`
+      select to_char(je.entry_date, 'YYYY-MM') as month, sum(jl.base_amount)::float as v
+        from journal_line jl join journal_entry je on je.id = jl.journal_entry_id
+        join system_account sa on sa.account_id = jl.account_id and sa.company_id = ${companyId}
+             and sa.role = ${sales ? "SALES_DISCOUNT_ALLOWED" : "PURCHASE_DISCOUNT_RECEIVED"}
+       where je.entry_date >= ${from}::date and je.entry_date < ${to}::date
+       group by 1`,
   ]);
 
   const sum = (rows: readonly Record<string, unknown>[], k: string) => rows.reduce((t, r) => t + Number(r[k] ?? 0), 0);
@@ -136,6 +143,18 @@ export async function discountReport(companyId: string, side: Side, from: string
   }
   for (const nt of notes) at(nt.partner_id as string | null, nt.partner as string).afterwards += Number(nt.amount);
 
+  // Month by month (2026-12-02): the same rows, so each month adds up to the period's totals.
+  const months = new Map<string, { month: string; onLines: number; afterwards: number; ledger: number; freeQty: number; freeCost: number }>();
+  const mo = (date: string) => {
+    const k = date.slice(0, 7);
+    if (!months.has(k)) months.set(k, { month: k, onLines: 0, afterwards: 0, ledger: 0, freeQty: 0, freeCost: 0 });
+    return months.get(k)!;
+  };
+  for (const l of lines) mo(l.date as string).onLines += Number(l.line_d) + Number(l.volume_d) + Number(l.invoice_d);
+  for (const nt of notes) mo(nt.date as string).afterwards += Number(nt.amount);
+  for (const f of free) { const m = mo(f.date as string); m.freeQty += Number(f.qty); m.freeCost += Number(f.cost); }
+  for (const g of ledgerByMonth) mo(g.month as string).ledger = sales ? Number(g.v) : -Number(g.v);
+
   return {
     lines: lines as unknown as DiscountLine[],
     notes: notes as unknown as DiscountNote[],
@@ -152,6 +171,8 @@ export async function discountReport(companyId: string, side: Side, from: string
     byPartner: [...by.values()].map((b) => ({ partner: b.partner, docs: b.docs.size, onLines: b.onLines,
       afterwards: b.afterwards, total: b.onLines + b.afterwards, gross: b.gross }))
       .sort((a, b) => b.total - a.total),
+    byMonth: [...months.values()].map((m) => ({ ...m, total: m.onLines + m.afterwards }))
+      .sort((a, b) => (a.month < b.month ? 1 : -1)),
   };
 }
 

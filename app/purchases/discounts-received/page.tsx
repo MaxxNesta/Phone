@@ -13,7 +13,10 @@ export default async function DiscountsReceived({ searchParams }: { searchParams
   const [company, user] = await Promise.all([getCompany(), requireUser()]);
   if (!company) return <div className="empty">No company found.</div>;
   const period = resolvePeriod((await searchParams).p ?? "12m");
-  const r = await discountReport(company.id, "purchases", period.from, period.to, await seenLocations());
+  const locs = await seenLocations();
+  const r = await discountReport(company.id, "purchases", period.from, period.to, locs);
+  const year = period.month ? resolvePeriod("12m") : null;
+  const months = year ? (await discountReport(company.id, "purchases", year.from, year.to, locs)).byMonth : r.byMonth;
 
   return (
     <>
@@ -30,7 +33,7 @@ export default async function DiscountsReceived({ searchParams }: { searchParams
           Free units from a supplier share the price of the paid ones, so they carry a cost of their own.
         </HelpHint>
       </div>
-      <DiscountReportView side="purchases" r={r} period={period} hrefFor={(k) => `?p=${k}`} seeCost={can(user, "cost.view")} />
+      <DiscountReportView side="purchases" r={r} period={period} hrefFor={(k) => `?p=${k}`} seeCost={can(user, "cost.view")} months={months} />
     </>
   );
 }

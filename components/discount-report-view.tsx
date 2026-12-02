@@ -2,7 +2,7 @@ import Link from "next/link";
 import { money, shortDate } from "@/lib/format";
 import { DataTable, type DataRow } from "@/components/data-table";
 import { PeriodPicker } from "@/components/period-picker";
-import type { Period } from "@/lib/period";
+import { resolvePeriod, type Period } from "@/lib/period";
 import type { discountReport, Side } from "@/lib/discount-report";
 
 type Report = Awaited<ReturnType<typeof discountReport>>;
@@ -19,10 +19,12 @@ const CATEGORY: Record<string, { label: string; tone: string; help: string }> = 
  * from: a discount by kind and document, a free unit by why it was free and
  * where its cost went, so nothing on the page is a total without its lines.
  */
-export function DiscountReportView({ side, r, period, hrefFor, seeCost }: {
+export function DiscountReportView({ side, r, period, hrefFor, seeCost, months = r.byMonth }: {
   side: Side; r: Report; period: Period; hrefFor: (k: string) => string;
   /** Without cost.view, what goods cost is not shown (a cashier sees quantities only). */
   seeCost: boolean;
+  /** The month table: the period's own, or the last 12 months while one month is picked. */
+  months?: Report["byMonth"];
 }) {
   const cost = (v: number) => (seeCost ? money(v) : "—");
   const sales = side === "sales";
@@ -162,6 +164,47 @@ export function DiscountReportView({ side, r, period, hrefFor, seeCost }: {
           </div>
         </div>
       </section>
+
+      {months.length > 0 && (
+        <section>
+          <div className="card">
+            <div className="card-head"><h2>By month</h2>
+              <span className="page-sub">{period.month ? <Link href={hrefFor("12m")} scroll={false} style={{ color: "var(--link)" }}>Show all months</Link> : "pick a month to see only its discounts"}</span></div>
+            <div className="tablewrap">
+              <table>
+                <thead><tr><th>Month</th><th className="r">On {sales ? "invoices" : "bills"}</th><th className="r">Afterwards</th>
+                  <th className="r">Total discount</th><th className="r">In the ledger</th>
+                  <th className="r">Free units</th><th className="r">Free goods cost</th></tr></thead>
+                <tbody>
+                  {months.map((m) => {
+                    const on = period.month === m.month;
+                    return (
+                      <tr key={m.month} aria-current={on ? "true" : undefined} style={on ? { background: "var(--surface-2, rgba(0,0,0,.04))" } : undefined}>
+                        <td><Link href={hrefFor(m.month)} scroll={false} style={{ color: "var(--link)", fontWeight: on ? 600 : undefined }}>{resolvePeriod(m.month).label}</Link></td>
+                        <td className="r">{dash(m.onLines)}</td>
+                        <td className="r">{dash(m.afterwards)}</td>
+                        <td className="r"><strong>{dash(m.total)}</strong></td>
+                        <td className="r">{dash(m.ledger)}</td>
+                        <td className="r">{m.freeQty ? m.freeQty.toLocaleString("en-US") : "—"}</td>
+                        <td className="r">{m.freeCost ? cost(m.freeCost) : "—"}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+                {months.length > 1 && (
+                  <tfoot><tr><td>Total</td>
+                    <td className="r">{money(months.reduce((t, m) => t + m.onLines, 0))}</td>
+                    <td className="r">{money(months.reduce((t, m) => t + m.afterwards, 0))}</td>
+                    <td className="r"><strong>{money(months.reduce((t, m) => t + m.total, 0))}</strong></td>
+                    <td className="r">{money(months.reduce((t, m) => t + m.ledger, 0))}</td>
+                    <td className="r">{months.reduce((t, m) => t + m.freeQty, 0).toLocaleString("en-US")}</td>
+                    <td className="r">{cost(months.reduce((t, m) => t + m.freeCost, 0))}</td></tr></tfoot>
+                )}
+              </table>
+            </div>
+          </div>
+        </section>
+      )}
 
       {r.byPartner.length > 0 && (
         <section>
