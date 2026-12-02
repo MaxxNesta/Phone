@@ -236,7 +236,11 @@ export async function planVoidIn(db: Db, documentId: string, opts: { viaOwner?: 
     select d.id, d.doc_no, sum(pa.amount) as amount
       from payment_allocation pa
       join document d on d.id = pa.payment_id
+      -- An advance put against it by an application that was since voided no
+      -- longer settles it, as the open-item views already read it (0216).
+      left join document app on app.id = pa.applied_by_document_id
      where pa.invoice_id = ${documentId} and d.status = 'POSTED'
+       and (pa.applied_by_document_id is null or app.status = 'POSTED')
        and (d.lifecycle_owner_id is null or d.lifecycle_owner_id <> ${documentId})
      group by d.id, d.doc_no`;
   for (const a of allocations as unknown as { id: string; doc_no: string; amount: string }[]) {
