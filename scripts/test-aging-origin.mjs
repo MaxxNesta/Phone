@@ -73,6 +73,26 @@ try {
   check("moved twice, still from the first receipts: 6 back and 9 left, both 73 days",
     twice.length === 2 && twice[0].units === 6 && twice[0].age === 73 && twice[1].units === 9 && twice[1].age === 73,
     JSON.stringify(twice.map((l) => [l.age, l.units])));
+
+  // Landed cost a month after the goods: the value rises, the age stays (owner, 2026-12-03).
+  await resetTransactions(sql);
+  await buy(40, 5);
+  const before = (await lotsOf("GOODS_RECEIPT"))[0];
+  const L = await import("../lib/landed-cost.ts");
+  const [gr] = await sql`select id from document where company_id = ${co.id} and doc_type = 'GOODS_RECEIPT' order by created_at desc limit 1`;
+  const [type] = await sql`select id from landed_cost_type where company_id = ${co.id} and is_active order by name limit 1`;
+  if (!type) throw new Error("needs a landed cost type");
+  const actor = { companyId: co.id, userId: null };
+  const lc = await L.createLandedCost({ ...actor, docDate: await day(0), receiptIds: [gr.id] });
+  await L.saveLandedCost({ ...actor, id: lc.id, docDate: await day(0), receiptIds: [gr.id],
+    charges: [{ costTypeId: type.id, amount: 50_000, method: "EQUAL" }] });
+  await L.calculateLandedCost({ ...actor, id: lc.id });
+  await L.postLandedCost({ ...actor, id: lc.id });
+  const after = await lotsOf("GOODS_RECEIPT");
+  check("landed cost posted today: still 40 days old, still on its goods receipt",
+    before?.age === 40 && after.length === 1 && after[0].age === 40, JSON.stringify([before?.age, after.map((l) => [l.age, l.docType])]));
+  check("and the 50,000 is in its value: 5,000 + 50,000 = 55,000",
+    Math.round(after[0]?.value) === Math.round(before.value + 50_000), JSON.stringify([before?.value, after[0]?.value]));
 } catch (e) {
   failures++;
   console.log(`  error: ${e.message}`);

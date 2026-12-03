@@ -31,7 +31,10 @@ export async function agingReport(co: string, locs: string[] | null, f: { q?: st
      * that transfer drew from, weighted by what it took from each, as far as
      * the chain goes. A phone keeps the receipt it was first bought on
      * (stock_serial.stock_movement_id), the same date the IMEI page shows,
-     * so a sold-and-returned or moved phone keeps its age too. A customer
+     * so a sold-and-returned or moved phone keeps its age too. A landed
+     * cost bill that arrives later only revalues the layer (or, for a phone
+     * sharing one, gives it its own layer at the same received date), so it
+     * never resets the age either. A customer
      * return of other goods starts again: nothing records which layer it
      * left from.
      */
@@ -62,7 +65,8 @@ export async function agingReport(co: string, locs: string[] | null, f: { q?: st
          where not exists (select 1 from link k where k.lot_id = w.lot_id and k.frac is not null)
          group by w.root
       ), phone as (
-        select s.stock_lot_id as lot_id, max(fn_shop_today() - rd.posting_date) as age
+        select s.stock_lot_id as lot_id, max(fn_shop_today() - rd.posting_date) as age,
+               (array_agg(rd.id order by rd.posting_date))[1] as doc_id
           from stock_serial s join stock_movement m on m.id = s.stock_movement_id
           join document rd on rd.id = m.document_id
          where s.company_id = ${co} and s.stock_lot_id in (select lot_id from open)
@@ -70,13 +74,16 @@ export async function agingReport(co: string, locs: string[] | null, f: { q?: st
       )
       select o.item_id, coalesce(br.id, loc.id) as branch_id, coalesce(br.name, loc.name) as branch,
              round(coalesce(p.age, t.age, 0))::int as age,
-             d.doc_no, d.id as doc_id, d.doc_type,
+             coalesce(pd.doc_no, d.doc_no) as doc_no, coalesce(pd.id, d.id) as doc_id, coalesce(pd.doc_type, d.doc_type) as doc_type,
              sum(o.qty_remaining)::float as qty, sum(o.qty_remaining * o.unit_cost)::float as value
         from open o
         join stock_lot sl on sl.id = o.lot_id
         left join stock_movement m on m.id = sl.stock_movement_id
         left join document d on d.id = m.document_id
         left join phone p on p.lot_id = o.lot_id
+        -- A phone names the receipt it was bought on, not the landed cost
+        -- that later gave it a layer of its own: that only changed its value.
+        left join document pd on pd.id = p.doc_id
         left join traced t on t.root = o.lot_id
         join location loc on loc.id = o.location_id
         left join location br on br.id = loc.parent_id
