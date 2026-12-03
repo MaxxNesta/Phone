@@ -87,9 +87,7 @@ export function ArAgingBoard({ partners, owedToUs, backTo, overdue, dueWeek }: {
         <div className="ax-head">
           <div>
             <h2>{sel ? `${sel.label} · ${who}s` : `By ${who}`}</h2>
-            <span className="page-sub">{sel
-              ? `${shown.length} ${who}${shown.length === 1 ? "" : "s"} with money in this band, ${money(sel.amount)} in all`
-              : "Click a name to see its invoices, oldest first"}</span>
+            {sel && <span className="page-sub">{`${shown.length} ${who}${shown.length === 1 ? "" : "s"} with money in this band, ${money(sel.amount)} in all`}</span>}
           </div>
           <div className="ax-tools">
             {sel && <button type="button" className="btn ghost" onClick={() => setPick(null)}>Clear {sel.label}</button>}

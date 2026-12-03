@@ -1,8 +1,8 @@
 "use client";
 
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ChevronRight, Download, Search } from "lucide-react";
+import { ChevronRight, CircleHelp, Download, Search, X } from "lucide-react";
 import { money } from "@/lib/format";
 import { bucketOf, type AgingLot, type Pace } from "@/lib/aging-rules";
 import { AgingStrip, AgingMix, downloadCsv } from "@/components/aging-strip";
@@ -54,7 +54,14 @@ export function StockAgingBoard({ rows, labels, ranges, seeCost, pace, multiBran
   const [pick, setPick] = useState<number | null>(null);
   const [paceF, setPaceF] = useState<Pace | null>(null);
   const [q, setQ] = useState("");
-  const [def, setDef] = useState<"age" | "groups" | "pace">("age");
+  const [help, setHelp] = useState(false);
+  const helpRef = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const d = helpRef.current;
+    if (!d) return;
+    if (help && !d.open) d.showModal();
+    if (!help && d.open) d.close();
+  }, [help]);
   const [open, setOpen] = useState<Set<string>>(() => new Set());
   const toggle = (id: string) => setOpen((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
@@ -127,12 +134,17 @@ export function StockAgingBoard({ rows, labels, ranges, seeCost, pace, multiBran
             <span><small>Over {cut[2]} days</small><b className={totals[3] > 0 ? "bad" : undefined}>{byValue ? money(totals[3]) : `${n0(units4[3])} units`}</b> <small>{pct(totals[3])}%</small></span>
             <span><small>No sale in 90 days</small><b>{noSale} item{noSale === 1 ? "" : "s"}</b></span>
           </div>
+          <div className="ax-sum-tools">
+          <button type="button" className="ghost tiny helplink" onClick={() => setHelp(true)}>
+            <CircleHelp size={14} aria-hidden="true" /> How aging is measured
+          </button>
           {seeCost && (
             <div className="segmented" role="group" aria-label="Measure">
               <button type="button" className={`seg${byValue ? " on" : ""}`} aria-pressed={byValue} onClick={() => setByValue(true)}>By value</button>
               <button type="button" className={`seg${!byValue ? " on" : ""}`} aria-pressed={!byValue} onClick={() => setByValue(false)}>By units</button>
             </div>
           )}
+          </div>
         </div>
         <AgingStrip label="Age groups" pick={pick === null ? null : String(pick)} onPick={(k) => setPick(k === null ? null : Number(k))}
           bands={[0, 1, 2, 3].map((i) => ({ key: String(i), label: label(i), range: ranges[i], band: RAMP[i].band, ink: RAMP[i].ink,
@@ -140,59 +152,45 @@ export function StockAgingBoard({ rows, labels, ranges, seeCost, pace, multiBran
             note: `${pct(totals[i])}% · ${byValue ? `${n0(units4[i])} units` : seeCost ? `${money(value4[i])} MMK` : `${n0(totals[i])} units`}` }))} />
       </section>
 
-      {/* What the words mean, with the shop's own cut-offs in them. */}
-      <section className="card ax-def">
-        <div className="dl-tabs" role="tablist" aria-label="Definitions">
-          {([["age", "What age means"], ["groups", "Age groups"], ["pace", "Sales pace"]] as const).map(([k, l]) => (
-            <button key={k} type="button" role="tab" aria-selected={def === k} className={`dl-tab${def === k ? " on" : ""}`} onClick={() => setDef(k)}>{l}</button>
-          ))}
+      {/* What the words mean, with the shop's own cut-offs in them: the voucher pages' help dialog. */}
+      <dialog ref={helpRef} className="confirm" onCancel={(e) => { e.preventDefault(); setHelp(false); }}
+        onClick={(e) => { if (e.target === helpRef.current) setHelp(false); }}>
+        <div className="confirm-panel helppanel">
+          <div className="card-head" style={{ margin: "-1px -1px 0", borderRadius: 0 }}>
+            <h2>How aging is measured</h2>
+            <button type="button" className="ghost tiny" aria-label="Close" onClick={() => setHelp(false)}><X size={14} aria-hidden="true" /></button>
+          </div>
+          <div className="card-body" style={{ textAlign: "left" }}>
+            <p className="eyebrow" style={{ marginBottom: "0.35rem" }}>What age means</p>
+            <ul className="helplist ok">
+              <li>Days since the goods first came into the shop, counted from the receipt they were bought on</li>
+              <li>Moving them to another branch does not make them new: a transfer keeps the age of what it took</li>
+              <li>A phone keeps the receipt it was first bought on, even after a return</li>
+              <li>A row&rsquo;s age is the average over its units; oldest is its oldest receipt</li>
+            </ul>
+            <p className="eyebrow" style={{ margin: "1rem 0 0.35rem" }}>Age groups</p>
+            <ul className="helplist ax-help-groups">
+              {[0, 1, 2, 3].map((i) => <li key={i} style={{ ["--b" as string]: RAMP[i].band }}><b>{label(i)}</b> {ranges[i]}</li>)}
+            </ul>
+            <p className="eyebrow" style={{ margin: "1rem 0 0.35rem" }}>Sales pace</p>
+            <ul className="helplist ok">
+              <li>Days the stock would last at the last 90 days&rsquo; selling rate: on hand ÷ (sold in 90 days ÷ 90)</li>
+              <li><b>Fast</b> up to {pace.fastDays} days · <b>Moderate</b> {pace.fastDays + 1}–{pace.slowDays} · <b>Slow</b> over {pace.slowDays} · <b>No sales</b> nothing sold in 90 days</li>
+              <li>A separate question from age: a phone that came in last week and has not sold is fresh but slow</li>
+            </ul>
+            <p className="hint" style={{ marginTop: "1rem" }}>Example: 10 phones received 15 Aug, 6 sold: the 4 left are 110 days old, and still 110 days old if they move to another branch on 3 Nov. The group names and cut-offs are the shop&rsquo;s own, in Inventory aging settings.</p>
+          </div>
+          <div className="actions" style={{ padding: "0 1rem 1rem" }}>
+            <button type="button" onClick={() => setHelp(false)}>Got it</button>
+          </div>
         </div>
-        {def === "age" && (
-          <div className="ax-def-body" role="tabpanel">
-            <p><strong>Days since the goods first came into the shop</strong>
-              Counted from the receipt they were bought on to today. Moving them to another branch does not make them new: a
-              transfer keeps the age of what it took. A phone keeps the receipt it was first bought on, even after a return.
-              Units sell oldest first, so what is left is the newest stock.</p>
-            <p className="ax-eg"><small>Example</small>10 phones received 15 Aug, 6 sold: the 4 left are 110 days old. If they
-              moved to another branch on 3 Nov, they are still 110 days old there.</p>
-            <p className="ax-eg"><small>Averages</small>A row&rsquo;s age is the average over its units, weighted by units;
-              oldest is its oldest receipt. A transfer that drew from two receipts takes the weighted age of the two.</p>
-          </div>
-        )}
-        {def === "groups" && (
-          <div className="ax-def-body groups" role="tabpanel">
-            {[0, 1, 2, 3].map((i) => (
-              <p key={i} className="ax-grp" style={{ ["--b" as string]: RAMP[i].band }}>
-                <strong><i aria-hidden="true" />{label(i)}</strong>{ranges[i]}
-              </p>
-            ))}
-            <p className="ax-eg"><small>Your settings</small>The names and cut-offs are the shop&rsquo;s own, in Inventory aging
-              settings; a category can have its own cut-offs.</p>
-          </div>
-        )}
-        {def === "pace" && (
-          <div className="ax-def-body" role="tabpanel">
-            <p><strong>Days the stock would last at the last 90 days&rsquo; selling rate</strong>
-              Units on hand ÷ (units sold in 90 days ÷ 90). A separate question from age: a phone that came in last week and has
-              not sold is fresh but slow.</p>
-            <span className="ax-paces">
-              {PACES.map((p) => (
-                <span key={p}><span className={`ax-pace ${p.toLowerCase()}`}>{PACE_LABEL[p]}</span>
-                  {p === "FAST" ? `up to ${pace.fastDays} days` : p === "MODERATE" ? `${pace.fastDays + 1}–${pace.slowDays} days`
-                    : p === "SLOW" ? `over ${pace.slowDays} days` : "nothing sold in 90 days"}</span>
-              ))}
-            </span>
-            <p className="ax-eg"><small>Example</small>29 on hand, 11 sold in 90 days: 29 ÷ (11 ÷ 90) = 237 days, slow.</p>
-          </div>
-        )}
-      </section>
+      </dialog>
 
       <section className="card ax-card">
         <div className="ax-head">
           <div>
             <h2>{pick !== null ? `${label(pick)} · ${ranges[pick]}` : "By product"}</h2>
-            <span className="page-sub">{pick !== null ? "Items holding stock in this group, and the receipts it came in on"
-              : "Open a product for its variants, a variant for the receipts its units came in on"}</span>
+            {pick !== null && <span className="page-sub">Items holding stock in this group, and the receipts it came in on</span>}
           </div>
           <div className="ax-tools">
             <form method="get" className="ag-filters">

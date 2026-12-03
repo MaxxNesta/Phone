@@ -13881,3 +13881,20 @@ a.hrd-chip:hover { background: color-mix(in srgb, var(--hx-ink) 7%, var(--hx-bg)
 }
 @media (max-width: 760px) { .ax-sum .segmented { display: inline-flex; flex-direction: row; flex-wrap: nowrap; width: auto; } }
 .denied-actions { display: flex; gap: 8px; width: 100%; } .denied-actions > * { flex: 1; justify-content: center; }
+/* Aging (2026-12-03, owner): filters on one row; the side you are on is plain to see. */
+.ax-head { flex-wrap: nowrap; }
+.ax-tools { flex-wrap: nowrap; justify-content: flex-end; }
+.ax-tools .ag-filters { display: inline-flex; flex-wrap: nowrap; gap: 8px; }
+.ax-tools .dt-filter { width: auto; max-width: 170px; }
+.ax-search { min-width: 160px; width: 240px; flex: 0 1 240px; }
+.ax-sum-tools { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-left: auto; }
+.ax-side.segmented .seg { color: var(--ink-soft); background: transparent; }
+.ax-side.segmented .seg.on { background: var(--ink); color: var(--surface); box-shadow: none; }
+.ax-side.segmented .seg.on .ax-seg-n { color: inherit; opacity: .7; }
+.ax-help-groups { list-style: none; padding-left: 0; }
+.ax-help-groups li { display: flex; align-items: center; gap: 8px; }
+.ax-help-groups li::before { content: ""; flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--b); }
+@media (max-width: 1100px) {
+  .ax-head { flex-wrap: wrap; }
+  .ax-tools { flex-wrap: wrap; justify-content: flex-start; }
+}
