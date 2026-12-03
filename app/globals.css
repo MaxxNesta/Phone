@@ -13722,3 +13722,4 @@ a.hrd-chip:hover { background: color-mix(in srgb, var(--hx-ink) 7%, var(--hx-bg)
 .fxt .fxt-form input:focus, .fxt .fxt-form select:focus, .fxt .fxt-form textarea:focus { outline: none; border-bottom-color: var(--blue, var(--link)) !important; }
 .fxt .fxt-form input:focus-visible, .fxt .fxt-form select:focus-visible, .fxt .fxt-form textarea:focus-visible { box-shadow: 0 1px 0 0 var(--blue, var(--link)) !important; }
 .fxt .fxt-form [aria-invalid=true] { border-bottom-color: var(--bad) !important; }
+.dl-fc { display: block; font-size: 0.8em; font-weight: 400; color: var(--muted, #6b7280); }

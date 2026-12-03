@@ -243,6 +243,18 @@ export default async function DocumentPage({
   const company = await getCompany();
   const retail = Boolean(company?.retail_mode);
   const landedOn = hasModule(company, "landed_cost");
+  // A document's amounts are stored in the base currency, whatever it was
+  // priced in: a yuan bill keeps kyat in gross_total and outstanding. Those
+  // figures are labelled kyat; the yuan shows beside the total and the
+  // balance, at the document's own rate.
+  const base = String(company?.base_currency ?? "MMK");
+  // Not on a payment: it leaves foreign cash at cost, so its kyat over its rate is no yuan figure.
+  const fcRate = doc.currency && doc.currency !== base
+    && !["CUSTOMER_RECEIPT", "SUPPLIER_PAYMENT", "CUSTOMER_REFUND", "SUPPLIER_REFUND"].includes(doc.doc_type) ? Number(doc.exchange_rate) : 0;
+  const fcSym = ({ CNY: "¥", THB: "฿", USD: "$", SGD: "S$" } as Record<string, string>)[String(doc.currency)] ?? `${doc.currency} `;
+  const fcOf = (v: unknown) => fcRate > 0
+    ? <small className="dl-fc">{fcSym}{(Number(v) / fcRate).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</small>
+    : null;
   // A delivery stage only where the shop does not use deliveries: a retail
   // shop with orders and deliveries switched on delivers, and its chain
   // must show (and link) the delivery like any other.
@@ -1144,7 +1156,7 @@ export default async function DocumentPage({
   const linkedDocs = [...panelRelated.source, ...panelRelated.downstream].flatMap((g) => g.docs.map((d) => ({ g: g.label, d })))
     .filter(({ d }) => d.id !== doc.id)
     .map(({ g, d }) => ({ id: d.id, title: d.docNo, sub: `${g} · ${shortDate(d.docDate)}${d.status === "REVERSED" ? " · voided" : ""}`,
-      end: Number(d.amount) ? `${money(d.amount)} ${doc.currency ?? ""}` : d.qty ? `${qty(String(d.qty))} units` : null, href: `/documents/${d.id}` }));
+      end: Number(d.amount) ? `${money(d.amount)} ${base}` : d.qty ? `${qty(String(d.qty))} units` : null, href: `/documents/${d.id}` }));
   /** A date as YYYY-MM-DD, whatever the driver handed back. */
   const ymd = (v: unknown): string => {
     if (v instanceof Date) return `${v.getFullYear()}-${String(v.getMonth() + 1).padStart(2, "0")}-${String(v.getDate()).padStart(2, "0")}`;
@@ -1166,7 +1178,7 @@ export default async function DocumentPage({
     const icon = EV_KIND.find(([re]) => re.test(kind))?.[1] ?? "other";
     const text = e.note ? String(e.note).replace(/^\w/, (c) => c.toLowerCase())
       : icon === "created" ? `created ${label(doc.doc_type)} ${doc.doc_no ?? ""}`
-      : icon === "posted" ? `posted it${Number(doc.gross_total) > 0 ? ` for ${money(doc.gross_total)} ${doc.currency ?? ""}` : ""}`
+      : icon === "posted" ? `posted it${Number(doc.gross_total) > 0 ? ` for ${money(doc.gross_total)} ${base}` : ""}`
       : kind.toLowerCase().replace(/_/g, " ");
     return { at: String(e.happened_at ?? ""), when: stamp(e.happened_at), who: String(e.actor ?? "Owner"), icon, text: text as React.ReactNode };
   });
@@ -1178,7 +1190,7 @@ export default async function DocumentPage({
       at: ymd(d.docDate), when: shortDate(d.docDate), who: String(doc.partner_name ?? "Partner"),
       icon: (MONEY_DOCS_REL.has(d.docType) ? "paid" : "returned") as DocEventIcon,
       text: <>{MONEY_DOCS_REL.has(d.docType) ? (/REFUND/.test(d.docType) ? "was refunded" : "paid") : /NOTE/.test(d.docType) ? "was credited" : "returned goods worth"}{" "}
-        {money(d.amount)} {doc.currency} (<Link href={`/documents/${d.id}`}>{d.docNo}</Link>){d.status === "REVERSED" ? ", since voided" : ""}</> as React.ReactNode,
+        {money(d.amount)} {base} (<Link href={`/documents/${d.id}`}>{d.docNo}</Link>){d.status === "REVERSED" ? ", since voided" : ""}</> as React.ReactNode,
     }));
   const timeline = [...logged, ...settledEvents].sort((x, y) => (x.at < y.at ? 1 : x.at > y.at ? -1 : 0));
   const activityNode = <DocSection title="Activity"><DocTimeline events={timeline} /></DocSection>;
@@ -1617,7 +1629,7 @@ export default async function DocumentPage({
     <>
       {isInvoice && docTotal > 0 && !codUnbilled && (
         <DocPanelSection title="Payment">
-          <DocPaymentMeter paid={paidAll} credited={credited} total={docTotal} outstanding={outstanding} overdue={overdue} unit={doc.currency ?? "MMK"} />
+          <DocPaymentMeter paid={paidAll} credited={credited} total={docTotal} outstanding={outstanding} overdue={overdue} unit={base} />
         </DocPanelSection>
       )}
       {chainStages.length > 0 && (
@@ -1629,7 +1641,7 @@ export default async function DocumentPage({
         <DocPanelList items={(versions.length ? versions : [{ id: doc.id, version: Number(doc.version ?? 1), gross_total: doc.gross_total,
             superseded: false, reason: null, acted_at: people.doc?.posted_at ?? null, edited_by: people.doc?.posted_by ?? null } as any])
           .slice().reverse().map((v: any) => ({
-            id: String(v.id), title: `v${v.version} · ${money(v.gross_total)} ${doc.currency ?? ""}`,
+            id: String(v.id), title: `v${v.version} · ${money(v.gross_total)} ${base}`,
             sub: `${v.superseded ? "Corrected" : v.id === doc.id ? "Stands now" : "Stands now"}${v.edited_by ? ` · ${v.edited_by}` : ""}${v.acted_at ? `, ${stamp(v.acted_at)}` : ""}${v.reason ? ` · ${v.reason}` : ""}`,
             href: v.id === doc.id ? null : `/documents/${v.id}`,
           }))} />
@@ -1968,7 +1980,7 @@ export default async function DocumentPage({
         const cols = anyDisc ? 6 : 5;
         return (
           <>
-            <DocSection title="Items" count={`${lines.length} line${lines.length === 1 ? "" : "s"}`} caption={hideValue ? null : `Figures in ${doc.currency ?? "MMK"}`}
+            <DocSection title="Items" count={`${lines.length} line${lines.length === 1 ? "" : "s"}`} caption={hideValue ? null : `Figures in ${base}`}
               end={isInvoice && credited > 0.005 ? <span className="dl-pill info">{credited + 0.5 >= docTotal ? "Returned" : "Partly returned"}</span> : undefined}>
               <div className="dl-tablewrap">
                 <table className="dl-table">
@@ -2078,7 +2090,7 @@ export default async function DocumentPage({
             </DocSection>
             {bill && docTotal > 0 && (() => {
               const row = (label: string, v: number, sign = "", note: React.ReactNode = null) => (
-                <div><dt>{label}</dt><dd>{note}</dd><dd>{v > 0.005 ? `${sign}${money(v)}` : "0"} {doc.currency}</dd></div>
+                <div><dt>{label}</dt><dd>{note}</dd><dd>{v > 0.005 ? `${sign}${money(v)}` : "0"} {base}</dd></div>
               );
               return (
                 <DocSection title="Invoice">
@@ -2089,11 +2101,11 @@ export default async function DocumentPage({
                     {row("Member Discount", 0)}
                     {row("Delivery Amount", bill.delivery, "+ ")}
                     {row("Commercial tax", bill.tax, bill.taxIncluded ? "" : "+ ", bill.tax ? (bill.taxIncluded ? "on goods, included in the prices" : "on goods") : "No tax on this sale")}
-                    <div className="dl-sum-total"><dt>Net Amount</dt><dd /><dd>{money(docTotal)} {doc.currency}</dd></div>
+                    <div className="dl-sum-total"><dt>Net Amount</dt><dd /><dd>{money(docTotal)} {base}{fcOf(docTotal)}</dd></div>
                     {/* What has been paid, under what is owed. */}
                     {row("Advance Pay", bill.advance, "", bill.advance > 0.005 ? "from the customer's advance" : null)}
                     {row("Paid Amount", bill.paid)}
-                    <div className="dl-sum-due"><dt>Balance due</dt><dd>{money(outstanding)} {doc.currency}</dd><dd><a href="#payments">See payments</a></dd></div>
+                    <div className="dl-sum-due"><dt>Balance due</dt><dd>{money(outstanding)} {base}{fcOf(outstanding)}</dd><dd><a href="#payments">See payments</a></dd></div>
                   </dl>
                 </DocSection>
               );
@@ -2101,15 +2113,15 @@ export default async function DocumentPage({
             {!bill && !hideValue && docTotal > 0 && (
               <DocSection title={isInvoice ? "Invoice" : "Totals"}>
                 <dl className="dl-sum">
-                  <div><dt>Subtotal</dt><dd>{lines.length} item{lines.length === 1 ? "" : "s"}</dd><dd>{money(linesNet)} {doc.currency}</dd></div>
-                  {lineDiscount > 0.5 && <div><dt>Discount</dt><dd /><dd>– {money(lineDiscount)} {doc.currency}</dd></div>}
+                  <div><dt>Subtotal</dt><dd>{lines.length} item{lines.length === 1 ? "" : "s"}</dd><dd>{money(linesNet)} {base}</dd></div>
+                  {lineDiscount > 0.5 && <div><dt>Discount</dt><dd /><dd>– {money(lineDiscount)} {base}</dd></div>}
                   {(isInvoice || Number(doc.tax_total) !== 0) && (
-                    <div><dt>Commercial tax</dt><dd>{Number(doc.tax_total) ? "" : "No tax on this sale"}</dd><dd>{money(doc.tax_total)} {doc.currency}</dd></div>
+                    <div><dt>Commercial tax</dt><dd>{Number(doc.tax_total) ? "" : "No tax on this sale"}</dd><dd>{money(doc.tax_total)} {base}</dd></div>
                   )}
                   {/* An adjustment's total keeps its sign: a loss is negative, as its lines are. */}
-                  <div className="dl-sum-total"><dt>Total</dt><dd /><dd>{money(doc.doc_type === "STOCK_ADJUSTMENT" ? linesNet : docTotal)} {doc.currency}</dd></div>
+                  <div className="dl-sum-total"><dt>Total</dt><dd /><dd>{money(doc.doc_type === "STOCK_ADJUSTMENT" ? linesNet : docTotal)} {base}{fcOf(docTotal)}</dd></div>
                   {isInvoice && (
-                    <div className="dl-sum-due"><dt>Balance due</dt><dd>{money(outstanding)} {doc.currency}</dd><dd><a href="#payments">See payments</a></dd></div>
+                    <div className="dl-sum-due"><dt>Balance due</dt><dd>{money(outstanding)} {base}{fcOf(outstanding)}</dd><dd><a href="#payments">See payments</a></dd></div>
                   )}
                 </dl>
               </DocSection>
