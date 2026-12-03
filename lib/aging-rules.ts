@@ -23,3 +23,6 @@ export function paceOf(units: number, sold90: number, p: PaceRules): { pace: Pac
   const cover = Math.round(units / (sold90 / 90));
   return { pace: cover <= p.fastDays ? "FAST" : cover <= p.slowDays ? "MODERATE" : "SLOW", cover };
 }
+
+/** What a row's units came in on: one entry per document and age. */
+export type AgingLot = { docId: string | null; docNo: string | null; docType: string | null; age: number; units: number; value: number };

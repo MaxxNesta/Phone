@@ -1,17 +1,13 @@
 import { BranchScope } from "@/components/branch-scope";
 import { seenLocations } from "@/lib/branch-scope";
 import Link from "next/link";
-import { Users, AlertTriangle, CreditCard, CalendarClock } from "lucide-react";
 import { money } from "@/lib/db";
 import { sql } from "@/lib/db";
 import {
-  getCompany, getAging, getDueWithin, getOpenItems, type AgingSide,
+  getCompany, getAging, getOpenItems, type AgingSide,
 } from "@/lib/queries";
-import { DataTable, type DataRow } from "@/components/data-table";
 import { HelpHint } from "@/components/help-hint";
-import { KpiCard } from "@/components/kpi-card";
-import { AgingBands, BUCKETS } from "@/components/aging-bands";
-import { AgingRow, type AgingPartner } from "@/components/aging-row";
+import { ArAgingBoard, type AgingPartner } from "@/components/ar-aging-board";
 
 type Bucket = { aging_bucket: string; invoices: number; total: string };
 type OpenItem = {
@@ -64,11 +60,10 @@ export default async function AgingPage({
   const [asOfRow] = await sql`select to_char(fn_shop_today(), 'DD Mon YYYY') as d`;
   const asOf = String(asOfRow?.d ?? "");
 
-  const [ar, ap, items, dueSoon] = await Promise.all([
+  const [ar, ap, items] = await Promise.all([
     getAging(company.id, "SALES_INVOICE", locs) as unknown as Promise<Bucket[]>,
     getAging(company.id, "PURCHASE_INVOICE", locs) as unknown as Promise<Bucket[]>,
     getOpenItems(company.id, docType, locs) as unknown as Promise<OpenItem[]>,
-    getDueWithin(company.id, "PURCHASE_INVOICE", 7, locs),
   ]);
 
   const sum = (b: Bucket[]) => b.reduce((t, x) => t + n(x.total), 0);
@@ -79,15 +74,7 @@ export default async function AgingPage({
      .reduce((t, x) => t + n(x.total), 0);
 
   const arTotal = sum(ar), apTotal = sum(ap);
-  const arOverdue = overdue(ar);
-  /* The payables side had a total and a what's-coming figure but nothing for
-     what is already late — so the one number that says "we are the ones in
-     default" was the only one missing from the row. */
-  const apOverdue = overdue(ap);
-  const partnerCount = (b: Bucket[]) => b.reduce((t, x) => t + x.invoices, 0);
-
-  const pct = (part: number, whole: number) =>
-    whole > 0 ? `${Math.round((part / whole) * 100)}%` : "—";
+  const sideOverdue = overdue(showAp ? ap : ar);
 
   /**
    * One row per partner, with the invoices that make it up carried along.
@@ -127,33 +114,15 @@ export default async function AgingPage({
     p.invoices.sort((a, b) => (a.dueDate ?? "9999").localeCompare(b.dueDate ?? "9999"));
   }
 
-  // expander + partner + six bands + total + worst
-  const AGING_COLUMNS = 3 + BUCKETS.length + 1;
   const backTo = `/finance/aging${showAp ? "?side=ap" : ""}`;
-
-  const rows: DataRow[] = partners.map((p) => ({
-    key: p.partnerId,
-    searchText: [p.partnerCode, p.partnerName, ...p.invoices.map((i) => i.docNo)]
-      .filter(Boolean).join(" "),
-    sort: {
-      partner: p.partnerName ?? "",
-      ...Object.fromEntries(BUCKETS.map((b) => [b.key, p.buckets[b.bucket] ?? 0])),
-      total: p.total,
-      worst: p.worstDays ?? 0,
-    },
-    csv: {
-      partner_code: p.partnerCode, partner: p.partnerName,
-      ...Object.fromEntries(BUCKETS.map((b) => [b.key, p.buckets[b.bucket] ?? 0])),
-      total: p.total, open_invoices: p.invoices.length,
-    },
-    node: <AgingRow partner={p} columnCount={AGING_COLUMNS} backTo={backTo}
-                    owedToUs={!showAp} />,
-  }));
-
+  // Not yet due, but due inside a week: what to chase, or to pay, next.
+  const dueWeek = items.filter((i) => i.days_overdue !== null && i.days_overdue <= 0 && i.days_overdue > -8)
+    .reduce((t, i) => t + n(i.outstanding), 0);
   const tab = (isAp: boolean) => (
-    <Link className="scopetab" data-active={showAp === isAp}
+    <Link className={`seg${showAp === isAp ? " on" : ""}`} aria-current={showAp === isAp ? "page" : undefined}
           href={`/finance/aging${isAp ? "?side=ap" : ""}`}>
-      {isAp ? "Supplier aging" : "Customer aging"}
+      {isAp ? "We owe suppliers" : "Customers owe us"}
+      <small className="ax-seg-n">{money(isAp ? apTotal : arTotal)}</small>
     </Link>
   );
 
@@ -173,89 +142,16 @@ export default async function AgingPage({
           and the nine days it was given to pay are not what is being measured.
           A bill lands in a band by its own due date — nothing here is entered or stored, so an invoice moves
           between bands on its own as the date passes and leaves the moment it
-          is paid. Current means not yet due, including bills with no due date
-          agreed. The figures are the same ones Receivables and Payables show,
+          is paid. Not yet due means the due date is still ahead; No due date
+          means none was agreed. The figures are the same ones Receivables and Payables show,
           read from the same open items, so the three screens cannot disagree.
         </HelpHint>
       </div>
 
-      {/* The dashboards' low row: muted marks, the detail behind each "?". */}
-      <div className="kpis kpis-tiled kpis-compact kpis-five">
-        <KpiCard icon={<Users size={16} aria-hidden="true" />} label="Total receivables" value={money(arTotal)}
-          hint={`${partnerCount(ar)} open invoice${partnerCount(ar) === 1 ? "" : "s"} owed by customers.`} />
-        <KpiCard icon={<AlertTriangle size={16} aria-hidden="true" />} label="Overdue receivables" value={money(arOverdue)}
-          tone={arOverdue > 0 ? "bad" : undefined}
-          hint={`Past their due date: ${pct(arOverdue, arTotal)} of total receivables.`} />
-        <KpiCard icon={<CreditCard size={16} aria-hidden="true" />} label="Total payables" value={money(apTotal)}
-          hint={`${partnerCount(ap)} open bill${partnerCount(ap) === 1 ? "" : "s"} owed to suppliers.`} />
-        <KpiCard icon={<AlertTriangle size={16} aria-hidden="true" />} label="Overdue payables" value={money(apOverdue)}
-          tone={apOverdue > 0 ? "bad" : undefined}
-          hint={`Past their due date: ${pct(apOverdue, apTotal)} of total payables.`} />
-        <KpiCard icon={<CalendarClock size={16} aria-hidden="true" />} label="Due this week" value={money(dueSoon.total)}
-          hint={`${dueSoon.invoices} supplier bill${dueSoon.invoices === 1 ? "" : "s"} falling due within 7 days.`} />
-      </div>
+      <nav className="segmented ax-side" aria-label="Side">{tab(false)}{tab(true)}</nav>
 
-      <div className="grid2">
-        <AgingBands title="Accounts receivable" buckets={ar} />
-        <AgingBands title="Accounts payable" buckets={ap} />
-      </div>
-
-      <section>
-        <div className="card">
-          <div className="card-head">
-            <h2>{showAp ? "Supplier aging" : "Customer aging"}</h2>
-            <span className="page-sub">
-              {partners.length} {showAp ? "supplier" : "customer"}
-              {partners.length === 1 ? "" : "s"} with a balance
-            </span>
-          </div>
-
-          <div className="card-body" style={{ paddingBottom: 0 }}>
-            <div className="scopetabs">{tab(false)}{tab(true)}</div>
-          </div>
-
-          {partners.length === 0 ? (
-            <div className="empty">
-              Nothing outstanding on this side. An invoice appears here while it
-              is unpaid and leaves when it is settled.
-            </div>
-          ) : (
-            <DataTable
-              rows={rows}
-              emptyLabel="Nothing outstanding"
-              searchPlaceholder={showAp ? "Search suppliers…" : "Search customers…"}
-              defaultSort={{ key: "total", dir: "desc" }}
-              storageKey="aging"
-              csvFilename={showAp ? "supplier-aging.csv" : "customer-aging.csv"}
-              csvExtra={[
-                { key: "partner_code", label: "Code" },
-                { key: "open_invoices", label: "Open invoices" },
-              ]}
-              columns={[
-                { key: "expand", label: "" },
-                { key: "partner", label: showAp ? "Supplier" : "Customer", sortable: true },
-                ...BUCKETS.map((b) => ({
-                  key: b.key, label: b.label, sortable: true, align: "r" as const,
-                })),
-                { key: "total", label: "Total", sortable: true, align: "r" },
-                { key: "worst", label: "Worst", sortable: true, align: "r" },
-              ]}
-              footerCells={{
-                span: <>Total {showAp ? "payable" : "receivable"}</>,
-                cells: {
-                  ...Object.fromEntries(
-                    BUCKETS.map((b) => [
-                      b.key,
-                      money(partners.reduce((t, p) => t + (p.buckets[b.bucket] ?? 0), 0)),
-                    ])
-                  ),
-                  total: money(partners.reduce((t, p) => t + p.total, 0)),
-                },
-              }}
-            />
-          )}
-        </div>
-      </section>
+      <ArAgingBoard key={showAp ? "ap" : "ar"} partners={partners} owedToUs={!showAp} backTo={backTo}
+        overdue={sideOverdue} dueWeek={dueWeek} />
     </>
   );
 }
