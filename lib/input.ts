@@ -82,3 +82,24 @@ export function id(fd: FormData, key: string): string {
   return s;
 }
 export const isUuid = (s: unknown) => typeof s === "string" && UUID.test(s);
+
+/** Characters that take no space: a "name" made only of these looks blank on every screen. */
+const INVISIBLE = /[­͏؜ᅟᅠ឴឵᠋-᠎​-‏‪-‮⁠-⁯ㅤ︀-️﻿ﾠ]/g;
+/** What a missing value turns into when something sends it as text. */
+const PLACEHOLDER = /^(null|undefined|nil|none|nan|n\/a|na|-+|\.+|_+)$/i;
+export const PERSON_NAME_MAX = 80;
+
+/**
+ * A person's name, or the reason it is not one. Trimmed, inner spaces
+ * collapsed, invisible characters removed; refused when nothing is left,
+ * when it is a placeholder such as "null", when it holds no letter in any
+ * script (Myanmar included), or when it is longer than a name can be.
+ */
+export function personName(value: unknown): { name: string } | { error: string } {
+  const s = cleanStr(value, "name", TEXT_MAX).replace(INVISIBLE, "").replace(/\s+/g, " ").trim();
+  if (!s) return { error: "Enter a name." };
+  if (PLACEHOLDER.test(s)) return { error: `"${s}" is not a name. Enter the person's name.` };
+  if (!/\p{L}/u.test(s)) return { error: "A name needs at least one letter." };
+  if (s.length > PERSON_NAME_MAX) return { error: `A name can be at most ${PERSON_NAME_MAX} characters.` };
+  return { name: s };
+}

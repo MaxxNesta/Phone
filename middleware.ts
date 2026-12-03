@@ -10,7 +10,8 @@ import { begin, heavyKindFor, TooBusy } from "@/lib/heavy";
 // /api/staff is the staff phone app's: it signs each request with the phone's
 // own key (lib/staff-api.ts) and carries no session cookie.
 // /driver and /api/driver are the driver phone's, signed the same way (lib/driver-api.ts).
-const PUBLIC = ["/login", "/setup", "/api/staff", "/driver", "/api/driver"];
+// /api/health answers an outside uptime monitor: up or down, nothing else.
+const PUBLIC = ["/login", "/setup", "/api/staff", "/driver", "/api/driver", "/api/health"];
 
 /**
  * The page may run only the scripts this response vouches for: Next's own,

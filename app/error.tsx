@@ -20,6 +20,9 @@ export default function ErrorPage({ error, reset }: { error: Error & { digest?: 
         {!readOnly && error.digest && <p className="m" style={{ marginTop: "0.75rem" }}>Reference: {error.digest}</p>}
         <div style={{ display: "flex", gap: 8, marginTop: "1rem" }}>
           <button type="button" className="btn" onClick={() => (readOnly ? history.back() : reset())}>{readOnly ? "Go back" : "Try again"}</button>
+          {!readOnly && process.env.NEXT_PUBLIC_STATUS_URL && (
+            <a className="btn ghost" href={process.env.NEXT_PUBLIC_STATUS_URL} target="_blank" rel="noopener noreferrer">Check the status page</a>
+          )}
         </div>
       </div>
     </div>

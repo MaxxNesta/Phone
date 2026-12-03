@@ -1,7 +1,7 @@
 "use server";
 import { SEATS, seatAllows, PLAN_ORDER, PLAN_NAME, planRank, packageSeatsAt, type Seat, type Plan } from "./plans";
 
-import { str } from "./input";
+import { str, personName } from "./input";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { headers, cookies } from "next/headers";
@@ -90,9 +90,11 @@ export async function createFirstAdmin(_prev: Result, fd: FormData): Promise<Res
       ? "That setup code is not right."
       : "The first account cannot be created here on this deployment. Set your password in Settings → Users while sign-in is off." };
   }
-  const name = str(fd, "name");
+  const who = personName(fd.get("name"));
+  if ("error" in who) return { error: who.error };
+  const name = who.name;
   const email = str(fd, "email").toLowerCase();
-  if (!name || !email.includes("@")) return { error: "Enter a name and an email address." };
+  if (!email.includes("@")) return { error: "Enter an email address." };
   let hash: string;
   try { hash = hashPassword(String(fd.get("password") ?? "")); }
   catch (e) { return { error: (e as Error).message }; }
@@ -119,7 +121,7 @@ export async function createFirstAdmin(_prev: Result, fd: FormData): Promise<Res
 export async function saveUser(_prev: Result, fd: FormData): Promise<Result> {
   const admin = await requirePermission("users.manage");
   const id = str(fd, "id");
-  const name = str(fd, "name");
+  let name = str(fd, "name");
   const email = str(fd, "email").toLowerCase();
   const role = str(fd, "role") as Role;
   const password = String(fd.get("password") ?? "");
@@ -135,7 +137,10 @@ export async function saveUser(_prev: Result, fd: FormData): Promise<Result> {
     return { error: `A ${s.name.toLowerCase()} can only be ${s.roles!.map((r) => ROLE_LABEL[r as Role]).join(" or ")}. Move this person to a package seat, or buy the module for this role.` };
   }
 
-  if (!name || !email.includes("@")) return { error: "Enter a name and an email address." };
+  const who = personName(name);
+  if ("error" in who) return { error: who.error };
+  name = who.name;
+  if (!email.includes("@")) return { error: "Enter an email address." };
   if (!ROLES.includes(role)) return { error: "Choose a role." };
   if (id === admin.id && (role !== "ADMIN" || !active)) {
     return { error: "You cannot remove your own administrator access." };
