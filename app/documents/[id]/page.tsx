@@ -252,7 +252,7 @@ export default async function DocumentPage({
   const fcRate = doc.currency && doc.currency !== base
     && !["CUSTOMER_RECEIPT", "SUPPLIER_PAYMENT", "CUSTOMER_REFUND", "SUPPLIER_REFUND"].includes(doc.doc_type) ? Number(doc.exchange_rate) : 0;
   const fcSym = ({ CNY: "¥", THB: "฿", USD: "$", SGD: "S$" } as Record<string, string>)[String(doc.currency)] ?? `${doc.currency} `;
-  const fcOf = (v: unknown) => fcRate > 0
+  const fcOf = (v: unknown) => fcRate > 0 && Math.abs(Number(v)) > 0.005
     ? <small className="dl-fc">{fcSym}{(Number(v) / fcRate).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</small>
     : null;
   // A delivery stage only where the shop does not use deliveries: a retail
