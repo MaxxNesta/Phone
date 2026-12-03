@@ -1682,7 +1682,7 @@ export async function getJournalForDocument(journalEntryId: string | null) {
   if (!journalEntryId) return [];
   return sql`
     select line_no, account_code, account_name, account_type,
-           debit, credit, currency, memo
+           debit, credit, currency, memo, amount::float as fc_amount, exchange_rate::float as fc_rate
       from v_journal_line
      where journal_entry_id = ${journalEntryId}
      order by line_no`;

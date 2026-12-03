@@ -80,7 +80,7 @@ try {
 
   console.log("\n  receive and bill in yuan");
   const gr = await P.postGoodsReceipt({ companyId: co.id, partnerId: sz.id, locationId: wh.id, docDate: DAY,
-    currency: "CNY", lines: [{ itemId: phone.id, qty: 2, unitCost: 3000, serials: ["FX-1", "FX-2"] }] });
+    currency: "CNY", lines: [{ itemId: phone.id, qty: 2, unitCost: 3000, serials: ["356938035643809", "356938035643817"] }] });
   const [grDoc] = await sql`select currency, exchange_rate, gross_total from document where id = ${gr.id}`;
   check("receipt uses the rate on file", grDoc.currency === "CNY" && n(grDoc.exchange_rate) === 450);
   check("stock valued in kyat at that rate", r2(grDoc.gross_total) === 2_700_000 && (await bal("1310")) === 2_700_000);
@@ -191,12 +191,12 @@ try {
   console.log("\n  return and sale");
   const pr = await P.postPurchaseReturn({ companyId: co.id, partnerId: sz.id, locationId: wh.id,
     docDate: DAY, sourceDocumentId: pi.id,
-    lines: [{ itemId: phone.id, qty: 1, unitPrice: 3000, serials: ["FX-1"] }] });
+    lines: [{ itemId: phone.id, qty: 1, unitPrice: 3000, serials: ["356938035643809"] }] });
   check("return against a yuan bill takes ¥3,000 off it", r2((await open(pi.id)).fc_outstanding) === 1000);
   check("…at the bill's rate", r2((await sql`select gross_total from document where id = ${pr.id}`)[0].gross_total) === 1_350_000);
   const sale = await P.postRetailSale({ companyId: co.id, partnerId: cust.id, locationId: wh.id,
     docDate: DAY, dueDate: DAY, paymentType: "CREDIT",
-    lines: [{ itemId: phone.id, qty: 1, unitPrice: 1_600_000, serials: ["FX-2"] }] });
+    lines: [{ itemId: phone.id, qty: 1, unitPrice: 1_600_000, serials: ["356938035643817"] }] });
   const [cogs] = await sql`select coalesce(sum(jl.base_amount),0) v from document d
     join journal_line jl on jl.journal_entry_id = d.journal_entry_id join account a on a.id = jl.account_id
    where d.id = ${sale.id} and a.code = '5110'`;

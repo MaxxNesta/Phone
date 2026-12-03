@@ -116,10 +116,12 @@
 /* Breadcrumb and action bar are two thin rows rather than one tall header.
    Two shallow bars above a sheet is what stops a mostly-empty document from
    reading as an abandoned page. */
+/* No band of its own (owner, 2026-12-02: the white strip read as clutter):
+   the path sits on the page's own ground, in line with the title under it. */
 .erp-crumb {
   display: flex; align-items: center; gap: 0.4rem;
-  padding: 0.5rem 1rem; font-size: var(--erp-text-sm);
-  background: var(--erp-surface); border-bottom: 1px solid var(--erp-border);
+  padding: 0.25rem 0; font-size: var(--erp-text-sm);
+  background: transparent; border-bottom: 0;
 }
 .erp-crumb-link { color: var(--erp-brand); text-decoration: none; }
 .erp-crumb-sep  { color: var(--erp-fg-muted); }

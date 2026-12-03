@@ -71,6 +71,10 @@ try {
   const pi = await P.postPurchaseWithReceipt({ companyId: co.id, partnerId: sz.id, locationId: wh.id,
     docDate: DAY, dueDate: DAY, currency: "CNY", exchangeRate: 450,
     lines: [{ itemId: charger.id, qty: 60, unitPrice: 100 }] });
+  // Yuan are bought before they are paid out (0249): ¥2,000 at 450 into Yuan Cash.
+  const [kyatCash] = await sql`select id from account where company_id = ${co.id} and code = '1110'`;
+  await P.postCashTransfer({ companyId: co.id, docDate: DAY, fromAccountId: kyatCash.id, toAccountId: yuanCash.id,
+    fromLocationId: wh.id, toLocationId: wh.id, amount: 900_000, fcAmount: 2000 });
   // An advance in yuan, for goods still expected: not restated (IFRIC 22).
   await P.postSupplierPayment({ companyId: co.id, partnerId: sz.id, docDate: DAY, cashAccountId: yuanCash.id,
     currency: "CNY", exchangeRate: 450, locationId: wh.id, allocations: [], advance: 1000 });
@@ -84,8 +88,8 @@ try {
   check("the supplier owes-line is read as at the month end, before the later payment",
     ap && r2(ap.fcBalance) === -6000 && r2(ap.carried) === -2_700_000, JSON.stringify(ap));
   check("at 460 it is 2,760,000: 60,000 more owed", ap && r2(ap.revalued) === -2_760_000 && r2(ap.difference) === -60_000);
-  check("yuan cash is restated too (¥1,000 paid out at 450)", cash && r2(cash.fcBalance) === -1000
-    && r2(cash.difference) === -10_000, JSON.stringify(cash));
+  check("yuan cash is restated too (¥1,000 still held, bought at 450)", cash && r2(cash.fcBalance) === 1000
+    && r2(cash.difference) === 10_000, JSON.stringify(cash));
   check("the advance is not restated", !plan.lines.some((l) => /advance/i.test(l.accountName)));
   const planNoRate = await P.planFxRevaluation({ companyId: co.id, periodEnd: DAY });
   check("without a typed rate, the rate on file is used", planNoRate.rates.CNY === 450);
@@ -93,8 +97,8 @@ try {
   const before = { ap: await bal("2110"), u: await bal("6341") };
   const run = await P.postFxRevaluation({ companyId: co.id, periodEnd: DAY, rates: { CNY: 460 } });
   check("posted, two balances restated", run.lines === 2);
-  check("month end: unrealised loss of 70,000", r2((await bal("6341", DAY)) - before.u) === 70_000);
-  check("…beside the balances, not in them", (await bal("2160", DAY)) === -60_000 && (await bal("1150", DAY)) === -10_000
+  check("month end: unrealised loss of 50,000 (60,000 on the bill, 10,000 back on the yuan held)", r2((await bal("6341", DAY)) - before.u) === 50_000);
+  check("…beside the balances, not in them", (await bal("2160", DAY)) === -60_000 && (await bal("1150", DAY)) === 10_000
     && (await bal("2110")) === before.ap);
   check("next morning it is all taken back", (await bal("6341")) === before.u && (await bal("2160")) === 0 && (await bal("1150")) === 0);
   const [{ v: tb }] = await sql`select coalesce(sum(base_amount),0)::float v from journal_line where company_id = ${co.id}`;
@@ -121,7 +125,6 @@ try {
   failures++;
   console.error("  CRASH ", e);
 } finally {
-  await sql`update account set currency = null where code = '1112'`.catch(() => {});
   await releaseTestLock(sql);
   await sql.end();
 }

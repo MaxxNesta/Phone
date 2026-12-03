@@ -34,8 +34,12 @@ export const CHART = [
   ["11",   "Cash and Bank",                            "ASSET",     false, { under: "1-CA", from: ["131", "132", "133"] }],
   ["1110", "Cash Account",                             "ASSET",     true,  { from: "13101", cash: true }],
   ["1111", "Suspense Cash",                            "ASSET",     true,  { from: "13102", cash: true }],
-  ["1112", "Yuan Cash",                                "ASSET",     true,  { from: "13103", cash: true }],
+  // Held in its own currency (0249): the drawer's yuan, baht and dollars, each
+  // carried at what it cost in kyat and spent at that average.
+  ["1112", "Yuan Cash",                                "ASSET",     true,  { from: "13103", cash: true, currency: "CNY" }],
   ["1113", "Cash with Drivers",                        "ASSET",     true],
+  ["1114", "THB Cash",                                 "ASSET",     true,  { cash: true, currency: "THB" }],
+  ["1115", "USD Cash",                                 "ASSET",     true,  { cash: true, currency: "USD" }],
   // Both flags, deliberately. is_bank_account puts it in the bank book; the
   // payment and sales screens ask for is_cash_account, and a bank account you
   // cannot pay a supplier from is not much of a bank account. The cash book
@@ -311,6 +315,8 @@ export const SYSTEM = {
   COD_RECEIVABLE: "1230", CARRIAGE_OUTWARD: "6130",
   // COD cash a driver collected at the door and has not handed in (0233).
   CASH_WITH_DRIVERS: "1113",
+  // What a bank or money changer keeps on a currency exchange (0249).
+  BANK_CHARGES: "6309",
 
   // Money that moved before the invoice did. Deliberately not the control
   // accounts: an advance has no open item.

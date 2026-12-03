@@ -3590,8 +3590,16 @@ export async function getSettlementData(kind: "pay" | "receive") {
           where s.company_id = ${co} and s.doc_type = ${docType} and s.outstanding <> 0
             ${locs ? sql`and s.document_id in (select id from document where location_id = any(${locs}))` : sql``}
           order by s.due_date nulls last, s.posting_date`,
-    sql`select id, code, name from account
-         where company_id = ${co} and is_cash_account and is_active order by code`,
+    // Foreign cash with what it holds (0249), so a yuan bill is paid from Yuan Cash by default.
+    sql`select a.id, a.code, a.name, a.currency,
+               case when a.currency is not null then
+                 (select coalesce(sum(jl.amount), 0) from journal_line jl
+                   where jl.account_id = a.id and jl.currency = a.currency) end::float as held,
+               case when a.currency is not null then
+                 (select coalesce(sum(jl.base_amount), 0) from journal_line jl
+                   where jl.account_id = a.id) end::float as cost
+          from account a
+         where a.company_id = ${co} and a.is_cash_account and a.is_active order by a.code`,
   ]);
   // Money already paid or taken on account, oldest first: the pay screen
   // offers it against the bills before any new money moves.
@@ -4385,10 +4393,14 @@ export async function createCashTransfer(_prev: unknown, fd: FormData): Promise<
     const from = str(fd, "from_account_id");
     const to = str(fd, "to_account_id");
     const amount = num(fd, "amount");
+    // An exchange (0249): the foreign money bought, sold or moved, and any fee
+    // the bank kept. The engine checks the combination against the accounts.
+    const fcAmount = num(fd, "fc_amount");
+    const fee = num(fd, "fee");
 
     if (!from || !to) return { error: "Choose both accounts" };
     if (from === to) return { error: "Choose two different accounts" };
-    if (!(amount > 0)) return { error: "Enter an amount" };
+    if (!(amount > 0) && !(fcAmount > 0)) return { error: "Enter an amount" };
 
     // Both ends. A transfer whose far end has no branch moves money out of a
     // branch and into the company at large, which is the same hole as a
@@ -4414,6 +4426,8 @@ export async function createCashTransfer(_prev: unknown, fd: FormData): Promise<
       fromLocationId,
       toLocationId,
       amount,
+      fcAmount: fcAmount > 0 ? fcAmount : null,
+      fee: fee > 0 ? fee : null,
       memo: str(fd, "memo") || null,
       reference: str(fd, "reference") || null,
     }, tx));
@@ -4503,10 +4517,11 @@ export async function getFinanceData() {
     // account_type has six members and the chart draws eight (a tax payable
     // is a LIABILITY underneath and reads as Tax on screen).
     sql`select id, code, name, parent_id, is_postable from account where company_id = ${co}`,
-    sql`select id, code, name from account
+    // With the currency: foreign cash (0249) is listed in its books but kept out of kyat vouchers.
+    sql`select id, code, name, currency from account
          where company_id = ${co} and is_cash_account and not is_bank_account and is_active
          order by code`,
-    sql`select id, code, name from account
+    sql`select id, code, name, currency from account
          where company_id = ${co} and is_bank_account and is_active order by code`,
     // Branches only, not every location. A voucher happens at a branch — a
     // receipt is taken at an office, money is transferred between them — and

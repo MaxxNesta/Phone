@@ -13,7 +13,8 @@ import { CalendarDays, Hash, MapPin, StickyNote, User } from "lucide-react";
 import { DocHeading } from "./doc-heading";
 
 type Partner = { id: string; code: string; name: string; currency?: string | null };
-type CashAccount = { id: string; code: string; name: string };
+/** A till or bank; foreign cash carries its currency and what it holds (0249). */
+type CashAccount = { id: string; code: string; name: string; currency?: string | null; held?: number | null; cost?: number | null };
 type Branch = { id: string; code: string; name: string };
 type Invoice = {
   document_id: string; doc_no: string; partner_id: string;
@@ -40,12 +41,14 @@ const val = (v: string | undefined) => Number(v) || 0;
  * A money box wide enough for a nine-digit kyat figure, with thousands
  * separators while it is not being typed in. Stores the plain number.
  */
-function Amount({ value, onChange, label, invalid, placeholder, id }: {
+function Amount({ value, onChange, label, invalid, placeholder, id, prefix }: {
   value: string; onChange: (v: string) => void; label: string; invalid?: boolean; placeholder?: string; id?: string;
+  /** The currency sign, for an amount not in kyat: ¥10,000 (0249). Typing strips it. */
+  prefix?: string;
 }) {
   const [focus, setFocus] = useState(false);
   const shown = focus || value === "" || isNaN(Number(value)) ? value
-    : Number(value).toLocaleString("en-US", { maximumFractionDigits: 2 });
+    : `${prefix ?? ""}${Number(value).toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
   return (
     <input
       id={id} type="text" inputMode="decimal" className={`stl-amt${invalid ? " bad" : ""}`} aria-label={label}
@@ -222,7 +225,17 @@ export function SettlementForm({
 
   // Kyat leaving the till at today's rate, against kyat the bills are carried
   // at: the difference is booked as exchange gain or loss when this posts.
-  const kyatPaid = foreign ? applied * (Number(rate) || 0) : applied;
+  // Out of foreign cash (0249) the yuan leave at what they cost, as the engine posts it.
+  const defaultCash = (foreign && cashAccounts.find((a) => a.currency === currency)?.id) || cashAccounts.find((a) => !a.currency)?.id || cashAccounts[0]?.id || "";
+  const [picked, setPicked] = useState<{ cur: string; id: string } | null>(null);
+  const cashId = picked && picked.cur === currency ? picked.id : defaultCash;
+  const fromCash = cashAccounts.find((a) => a.id === cashId);
+  const atCost = foreign && fromCash?.currency === currency && Number(fromCash?.held) > 0.005 ? fromCash! : null;
+  const sign = foreign ? ({ CNY: "¥", THB: "฿", USD: "$", SGD: "S$" } as Record<string, string>)[currency] ?? `${currency} ` : "";
+  /** An amount in the payment's currency: ¥10,000 for yuan, as before for kyat. */
+  const fa = (n: number) => (foreign ? `${sign}${n.toLocaleString("en-US", { maximumFractionDigits: 2 })}` : fmt(n));
+  const kyatPaid = atCost ? (applied >= Number(atCost.held) - 0.005 ? Number(atCost.cost) : applied * Number(atCost.cost) / Number(atCost.held))
+    : foreign ? applied * (Number(rate) || 0) : applied;
   const kyatCarried = foreign
     ? open.reduce((s, i) => s + (Number(amounts[i.document_id]) || 0) * (i.exchange_rate ?? 1), 0)
     : applied;
@@ -314,12 +327,17 @@ export function SettlementForm({
             ) : (
               <div className="field">
                 <label htmlFor="cash_account_id">{isPay ? "Paid from" : "Received into"}</label>
-                <select id="cash_account_id" name="cash_account_id" required
-                  defaultValue={cashAccounts[0]?.id ?? ""}>
-                  {cashAccounts.map((a) => (
-                    <option key={a.id} value={a.id}>{a.code} · {a.name}</option>
+                {/* A bill owed in yuan is paid from the yuan cash by default: the account kept in
+                    the payment's currency comes first and is chosen, at what its yuan cost. */}
+                <select id="cash_account_id" name="cash_account_id" required key={currency}
+                  defaultValue={defaultCash} onChange={(e) => setPicked({ cur: currency, id: e.target.value })}>
+                  {cashAccounts.filter((a) => !a.currency || a.currency === currency).sort((x, y) => Number(y.currency === currency) - Number(x.currency === currency)).map((a) => (
+                    <option key={a.id} value={a.id}>{a.code} · {a.name}{a.currency ? ` · holds ${Number(a.held ?? 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${a.currency}` : ""}</option>
                   ))}
                 </select>
+                {foreign && cashAccounts.some((a) => a.currency === currency) && (
+                  <span className="hint">From {cashAccounts.find((a) => a.currency === currency)!.name}, the {currency} leave at what they cost: the gain or loss is booked today.</span>
+                )}
               </div>
             )}
 
@@ -436,7 +454,7 @@ export function SettlementForm({
 
       <section className="card stl-bills">
         <div className="card-head stl-head">
-          <h2>{pool.length > 0 && <span className="stl-step">2</span>}{isPay ? "Bills to pay" : "Invoices to settle"}{open.length > 0 && <span className="page-sub"> · {open.length} open · {fmt(owed)} {unit} owed</span>}</h2>
+          <h2>{pool.length > 0 && <span className="stl-step">2</span>}{isPay ? "Bills to pay" : "Invoices to settle"}{open.length > 0 && <span className="page-sub"> · {open.length} open · {fa(owed)} {unit} owed</span>}</h2>
           {partnerId && (
             <span className="actions stl-quick">
               <label htmlFor="stl-spread" className="page-sub">{isPay ? "Amount paid" : "Amount received"}</label>
@@ -496,7 +514,7 @@ export function SettlementForm({
                         </span></div>
                       </td>
                       <td className="r">
-                        <strong>{foreign ? out(i).toLocaleString("en-US", { maximumFractionDigits: 2 }) : fmt(out(i))}</strong>
+                        <strong>{fa(out(i))}</strong>
                         {foreign && <div className="subline">at {(i.exchange_rate ?? 1).toLocaleString("en-US")}</div>}
                       </td>
                       {pool.length > 0 && (
@@ -506,10 +524,10 @@ export function SettlementForm({
                         </td>
                       )}
                       <td className="r">
-                        <Amount value={amounts[i.document_id] ?? ""} placeholder="—" label={`${cashWord} now for ${i.doc_no}`} invalid={over}
+                        <Amount value={amounts[i.document_id] ?? ""} placeholder="—" label={`${cashWord} now for ${i.doc_no}`} invalid={over} prefix={sign}
                           onChange={(v) => setSplit({ ...split, cash: { ...split.cash, [i.document_id]: v } })} />
                       </td>
-                      <td className="r">{taken > 0 ? (out(i) - taken > 0.005 ? fmt(out(i) - taken) : <span className="stl-done">Settled</span>) : <span className="page-sub">{fmt(out(i))}</span>}</td>
+                      <td className="r">{taken > 0 ? (out(i) - taken > 0.005 ? fa(out(i) - taken) : <span className="stl-done">Settled</span>) : <span className="page-sub">{fa(out(i))}</span>}</td>
                     </tr>
                   );
                 })}
@@ -518,15 +536,15 @@ export function SettlementForm({
                 <tr>
                   <td />
                   <td colSpan={2}>Total</td>
-                  <td className="r">{fmt(owed)}</td>
-                  {pool.length > 0 && <td className="r">{fmt(advUsed)}</td>}
-                  <td className="r">{fmt(applied)}</td>
-                  <td className="r">{fmt(owed - applied - advUsed)}</td>
+                  <td className="r">{fa(owed)}</td>
+                  {pool.length > 0 && <td className="r">{fa(advUsed)}</td>}
+                  <td className="r">{fa(applied)}</td>
+                  <td className="r">{fa(owed - applied - advUsed)}</td>
                 </tr>
                 {foreign && applied > 0 && (
                   <tr>
                     <td colSpan={pool.length > 0 ? 7 : 6} className="r">
-                      {base} paid {fmt(kyatPaid)} · carried at {fmt(kyatCarried)} ·{" "}
+                      {atCost ? `${atCost.name} at its cost ${fmt(kyatPaid)}` : `${base} paid ${fmt(kyatPaid)}`} · carried at {fmt(kyatCarried)} ·{" "}
                       <strong className={kyatCarried - kyatPaid >= 0 ? "ok-qty" : "low"}>
                         exchange {kyatCarried - kyatPaid >= 0 ? "gain" : "loss"} {fmt(Math.abs(kyatCarried - kyatPaid))} {base}
                       </strong>
@@ -576,7 +594,7 @@ export function SettlementForm({
               <div><dt>{isPay ? "Bills" : "Invoices"}</dt><dd title={settling.map((i) => i.doc_no).join(", ")}>{settling.length}</dd></div>
               {advUsed > 0 && <div><dt>From advance</dt><dd>{fmt(advUsed)}</dd></div>}
               {leftover > 0 && <div><dt>Becomes advance</dt><dd>{fmt(leftover)}</dd></div>}
-              <div className="stl-sum-cash"><dt>{isPay ? "Paid now" : "Received now"}</dt><dd>{fmt(applied + leftover)} <small>{unit}</small></dd></div>
+              <div className="stl-sum-cash"><dt>{isPay ? "Paid now" : "Received now"}</dt><dd>{fa(applied + leftover)} <small>{unit}</small></dd></div>
             </>
           )}
         </dl>

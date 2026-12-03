@@ -13665,3 +13665,60 @@ a.hrd-chip:hover { background: color-mix(in srgb, var(--hx-ink) 7%, var(--hx-bg)
 .month-chip:hover { border-color: var(--muted); }
 .month-chip.on { border-color: var(--blue, var(--link)); box-shadow: inset 0 0 0 1px var(--blue, var(--link)); }
 .month-chip:focus-visible { outline: 2px solid var(--blue, var(--link)); outline-offset: 2px; }
+
+/* ---------------------------------------------- transfer and exchange -- */
+/* Finance → Transfer (2026-12-02, 0249): a lean form, and beside it (below on
+   a phone) three tabs that explain it. components/transfer-form.tsx. */
+.fxt {
+  max-width: 1180px;
+  --dl-soft: color-mix(in srgb, var(--ink) 5.5%, transparent);
+  --dl-rule: color-mix(in srgb, var(--ink) 9%, transparent);
+  --dl-muted: color-mix(in srgb, var(--ink) 60%, transparent);
+}
+.fxt-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s3); align-items: start; }
+.fxt-form { display: flex; flex-direction: column; gap: var(--s3); }
+.fxt-form > .row { margin: 0; }
+.fxt-form .hint.bad { color: var(--bad); }
+.fxt-form .opt { font-weight: 400; color: var(--muted); }
+.fxt-hint { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); flex-wrap: wrap;
+  padding: var(--s2) var(--s3); border-radius: 12px; background: var(--line-soft); font-size: var(--t-sm); color: var(--ink-soft); }
+.fxt-answer { margin: 0; display: flex; align-items: baseline; justify-content: center; gap: var(--s3); flex-wrap: wrap;
+  padding: var(--s3); border-radius: 12px; background: var(--line-soft); font-size: 1.25rem; font-variant-numeric: tabular-nums; }
+.fxt-answer span { color: var(--muted); }
+.fxt-addfee { align-self: flex-start; }
+/* Two short choices stay side by side, even where long segmented lists stack on a phone. */
+.fxt .fxt-form > .segmented { display: inline-flex; flex-direction: row; flex-wrap: nowrap; width: auto; align-self: flex-start; }
+.fxt-explain { padding: 6px 0 4px; }
+.fxt-tabs { margin: 0 var(--s3) var(--s2); }
+.fxt-je { width: 100%; border-collapse: collapse; font-size: var(--t-sm); }
+.fxt-je th { color: var(--muted); font-weight: 500; text-align: left; padding: 8px var(--s3); border-bottom: 1px solid var(--line); }
+.fxt-je td { padding: 10px var(--s3); border-bottom: 1px solid var(--line); vertical-align: top; color: var(--ink); }
+.fxt-je .r { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.fxt-je .neg, .fxt-bills .neg { color: var(--bad); }
+.fxt-je small, .fxt-bills small { display: block; color: color-mix(in srgb, var(--ink) 55%, transparent); font-size: var(--t-xs); margin-top: 2px; }
+.fxt-note { margin: var(--s2) var(--s3) var(--s3); font-size: var(--t-xs); }
+.fxt-hold { width: calc(100% - 2 * var(--s3)); margin: 0 var(--s3); border-collapse: collapse; font-size: var(--t-sm); font-variant-numeric: tabular-nums; }
+.fxt-hold th { text-align: left; font-weight: 400; color: var(--muted); padding: 8px 0; }
+.fxt-hold td { text-align: right; padding: 8px 0 8px var(--s3); white-space: nowrap; }
+.fxt-hold tr.strong th, .fxt-hold tr.strong td { font-weight: 600; color: var(--ink); border-top: 1px solid var(--line); }
+.fxt-bills { list-style: none; margin: 0; padding: 0; }
+.fxt-bills li { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s3); padding: 10px var(--s3); border-bottom: 1px solid var(--line); font-size: var(--t-sm); }
+.fxt-bills li > span { min-width: 0; overflow-wrap: anywhere; }
+.fxt-bills b { white-space: nowrap; font-variant-numeric: tabular-nums; }
+@media (max-width: 1000px) { .fxt-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 560px) {
+  .fxt-je th, .fxt-je td { padding-left: var(--s2); padding-right: var(--s2); }
+  .fxt-hold td { padding-left: var(--s2); }
+}
+/* Hairline fields, as on the invoice summary: no box, a thin underline that turns blue on focus. */
+.fxt .fxt-form input:not([type=hidden]):not([type=checkbox]), .fxt .fxt-form select, .fxt .fxt-form textarea {
+  border: 0 !important; border-bottom: 1px solid var(--line) !important; border-radius: 0 !important;
+  background-color: transparent !important; box-shadow: none !important; padding-left: 2px; padding-right: 2px;
+}
+.fxt .fxt-form select { padding-right: 22px; }
+.fxt .fxt-form textarea { resize: vertical; }
+.fxt .fxt-form input[type=number] { -moz-appearance: textfield; appearance: textfield; text-align: left; }
+.fxt .fxt-form input[type=number]::-webkit-inner-spin-button, .fxt .fxt-form input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.fxt .fxt-form input:focus, .fxt .fxt-form select:focus, .fxt .fxt-form textarea:focus { outline: none; border-bottom-color: var(--blue, var(--link)) !important; }
+.fxt .fxt-form input:focus-visible, .fxt .fxt-form select:focus-visible, .fxt .fxt-form textarea:focus-visible { box-shadow: 0 1px 0 0 var(--blue, var(--link)) !important; }
+.fxt .fxt-form [aria-invalid=true] { border-bottom-color: var(--bad) !important; }

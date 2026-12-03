@@ -38,7 +38,7 @@ type ChartRow = [
   name: string,
   type: AccountType,
   postable: boolean,
-  flags?: { control?: boolean; cash?: boolean; bank?: boolean; under?: string; added?: boolean; from?: string | string[] },
+  flags?: { control?: boolean; cash?: boolean; bank?: boolean; under?: string; added?: boolean; from?: string | string[]; currency?: string },
 ];
 
 const chart = CHART as ChartRow[];
@@ -113,9 +113,9 @@ export async function scaffoldCompany(input: SetupInput) {
       const [row] = await tx`
         insert into account
           (company_id, parent_id, code, name, account_type,
-           is_postable, is_control, is_cash_account, is_bank_account)
+           is_postable, is_control, is_cash_account, is_bank_account, currency)
         values (${co.id}, ${parent}, ${code}, ${name}, ${type},
-                ${postable}, ${!!flags.control}, ${!!flags.cash}, ${!!flags.bank})
+                ${postable}, ${!!flags.control}, ${!!flags.cash}, ${!!flags.bank}, ${flags.currency ?? null})
         returning id`;
       id.set(code, row.id as string);
       if (!postable) section = row.id as string;

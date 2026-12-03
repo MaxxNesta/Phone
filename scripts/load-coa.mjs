@@ -148,9 +148,9 @@ try {
       const parent = postable ? section : (flags.under ? id.get(flags.under) : null);
       const [row] = await tx`
         insert into account (company_id, parent_id, code, name, account_type,
-                             is_postable, is_control, is_cash_account, is_bank_account, is_active)
+                             is_postable, is_control, is_cash_account, is_bank_account, is_active, currency)
         values (${co.id}, ${parent}, ${code}, ${name}, ${type}::account_type,
-                ${postable}, ${!!flags.control}, ${!!flags.cash}, ${!!flags.bank}, true)
+                ${postable}, ${!!flags.control}, ${!!flags.cash}, ${!!flags.bank}, true, ${flags.currency ?? null})
         returning id`;
       id.set(code, row.id);
       if (!postable) section = row.id;

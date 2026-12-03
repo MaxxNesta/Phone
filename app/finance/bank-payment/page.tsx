@@ -52,7 +52,7 @@ export default async function BankPayment() {
         accounts={accounts as never}
         accountTree={accountTree as never}
         branches={branches as never}
-        moneyAccounts={bankAccounts as never}
+        moneyAccounts={(bankAccounts as unknown as { currency: string | null }[]).filter((a) => !a.currency) as never}
         today={today}
         nextNo={nextNo}
         companyName={company?.name ?? ""}

@@ -433,6 +433,27 @@ async function isFcAccount(tx: TransactionSql, accountId: string, fx: Fx) {
   return a?.currency === fx.currency;
 }
 
+/**
+ * What a foreign cash account holds (0249): the foreign money in it and the
+ * kyat it cost. Spending from it takes that average, like stock, so the
+ * account reaches nothing in both at once and the gain or loss is booked on
+ * the day the money goes. The account row is locked first, so two payments
+ * from the same drawer cannot both spend the same yuan.
+ */
+async function foreignHolding(tx: TransactionSql, accountId: string) {
+  const [a] = await tx`select currency from account where id = ${accountId} for update`;
+  const [h] = await tx`
+    select coalesce(sum(amount) filter (where currency = ${a.currency}), 0)::float as fc,
+           coalesce(sum(base_amount), 0)::float as cost
+      from journal_line where account_id = ${accountId}`;
+  return { currency: a.currency as string, fc: round4(Number(h.fc)), cost: round4(Number(h.cost)) };
+}
+
+/** Kyat for `units` of a holding at its average cost; all of it clears the cost exactly. */
+function costOfUnits(h: { fc: number; cost: number }, units: number) {
+  return units >= h.fc - 0.005 ? h.cost : round4((units * h.cost) / h.fc);
+}
+
 export function round4(n: number) {
   return Math.round(n * 10000) / 10000;
 }
@@ -8638,10 +8659,27 @@ async function postSettlement(
        today. What separates the two is exchange gain or loss, and it is
        recognised now, when the money moves. */
     const fx = await resolveFx(tx, companyId, input.currency, input.exchangeRate, docDate);
-    /** Kyat leaving the till per allocation, at today's rate. */
+    /* Paid out of foreign cash (0249): the yuan leave at what they cost, not
+       at today's rate, so the exchange line below is the gain or loss that
+       really happened and the account reaches ¥0 and 0 K together. Money
+       received into foreign cash still arrives at today's rate. */
+    const holding = fx && isPayment && await isFcAccount(tx, input.cashAccountId, fx)
+      ? await foreignHolding(tx, input.cashAccountId) : null;
+    const units = advance > 0 ? advance : round4(lines.reduce((s, a) => s + a.amount, 0));
+    if (holding && units > holding.fc + 0.005) {
+      throw new Error(`The account holds only ${holding.fc} ${holding.currency}; ${units} cannot be paid from it. Change more kyat first.`);
+    }
+    const spent = holding ? costOfUnits(holding, units) : 0;
+    /** Kyat leaving the till per allocation: at today's rate, or out of foreign cash at its cost. */
     const paid = new Map<string, number>();
-    for (const a of lines) paid.set(a.invoiceId, toBase(a.amount, fx));
-    const total = advance > 0 ? toBase(advance, fx)
+    let shared = 0;
+    for (const [i, a] of lines.entries()) {
+      const k = !holding ? toBase(a.amount, fx)
+        : i === lines.length - 1 ? round4(spent - shared) : round4((spent * a.amount) / units);
+      shared = round4(shared + k);
+      paid.set(a.invoiceId, k);
+    }
+    const total = advance > 0 ? (holding ? spent : toBase(advance, fx))
       : round4([...paid.values()].reduce((s, v) => s + v, 0));
     /** Kyat taken off each invoice, at the invoice's own rate. */
     const relieved = new Map<string, number>();
@@ -9349,6 +9387,9 @@ export type VoucherLine = {
   memo?: string | null;
   /** Whose balance the line moves: a courier paid out of Payable (Other). */
   partnerId?: string | null;
+  /** A line kept in a foreign currency: the foreign side of an exchange (0249). */
+  currency?: string | null;
+  fcAmount?: number;
 };
 
 export type VoucherInput = {
@@ -9482,6 +9523,7 @@ async function _postVoucher(
         partnerId: l.partnerId ?? null,
         locationId: l.locationId ?? input.locationId ?? null,
         memo: l.memo ?? null,
+        ...(l.currency ? { currency: l.currency, fcAmount: l.fcAmount } : {}),
       }))
     );
 
@@ -9515,6 +9557,14 @@ export async function postJournalVoucher(input: VoucherInput, outer?: Transactio
  * Money between two accounts, typically one branch's till to another's.
  * Written as its own type so branch cash movements are not mistaken for
  * income or expense.
+ *
+ * When one side is kept in a foreign currency it is an exchange (0249):
+ * - kyat into yuan: the yuan arrive at exactly the kyat that left, so there is
+ *   no gain or loss; a fee the bank kept is a bank charge, not part of their cost;
+ * - yuan back into kyat: the yuan leave at their average cost and the kyat
+ *   that came back against that cost is exchange gain or loss;
+ * - between two accounts in the same currency: the yuan move at their cost.
+ * Two different foreign currencies are changed through kyat, not directly.
  */
 export async function postCashTransfer(input: {
   companyId: string;
@@ -9523,29 +9573,80 @@ export async function postCashTransfer(input: {
   toAccountId: string;
   fromLocationId?: string | null;
   toLocationId?: string | null;
+  /** Kyat: what left, or for yuan sold back, what arrived. Unused between two foreign accounts. */
   amount: number;
+  /** The foreign money: bought, sold, or moved. */
+  fcAmount?: number | null;
+  /** Kyat the bank or money changer kept, paid from a kyat account. */
+  fee?: number | null;
   memo?: string | null;
   reference?: string | null;
 }, outer?: TransactionSql) {
   if (input.fromAccountId === input.toAccountId) {
     throw new Error("Choose two different accounts");
   }
-  if (!(input.amount > 0)) throw new Error("Enter an amount");
+  const fee = round4(input.fee ?? 0);
+  if (fee < 0) throw new Error("A fee cannot be negative");
 
-  return postVoucher(
-    {
+  return inTransaction(outer, async (tx) => {
+    const [{ base_currency: base }] = await tx`select base_currency from company where id = ${input.companyId}`;
+    const ends = await tx`select id, code, currency from account where id in ${tx([input.fromAccountId, input.toAccountId])}`;
+    const curOf = (id: string) => {
+      const c = (ends as any[]).find((a) => a.id === id)?.currency as string | null;
+      return c && c !== base ? c : null;
+    };
+    const fromCur = curOf(input.fromAccountId), toCur = curOf(input.toAccountId);
+    const to = { accountId: input.toAccountId, locationId: input.toLocationId };
+    const from = { accountId: input.fromAccountId, locationId: input.fromLocationId };
+    const fc = round4(input.fcAmount ?? 0);
+    const lines: VoucherLine[] = [];
+    const feeLines = async (): Promise<VoucherLine[]> => {
+      if (fee === 0) return [];
+      if (fromCur) throw new Error("A fee is paid in kyat: record it on the kyat side of the exchange");
+      const [b] = await tx`select fn_system_account(${input.companyId}, 'BANK_CHARGES') as a`;
+      if (!b?.a) throw new Error("No account is set for bank charges. Set it under Settings.");
+      return [{ accountId: b.a as string, amount: fee, locationId: input.fromLocationId, memo: "Exchange fee" },
+              { ...from, amount: -fee }];
+    };
+
+    if (!fromCur && !toCur) {
+      if (!(input.amount > 0)) throw new Error("Enter an amount");
+      lines.push({ ...to, amount: input.amount }, { ...from, amount: -input.amount }, ...(await feeLines()));
+    } else if (fromCur && toCur && fromCur !== toCur) {
+      throw new Error(`Change ${fromCur} into ${toCur} through kyat: sell the ${fromCur} into a kyat account first`);
+    } else if (!fromCur && toCur) {
+      if (!(input.amount > 0) || !(fc > 0)) throw new Error(`Enter the kyat sent and the ${toCur} received`);
+      lines.push({ ...to, amount: input.amount, currency: toCur, fcAmount: fc },
+                 { ...from, amount: -input.amount }, ...(await feeLines()));
+    } else {
+      // Foreign money leaving: at what it cost.
+      if (!(fc > 0)) throw new Error(`Enter how much ${fromCur} is moving`);
+      const h = await foreignHolding(tx, input.fromAccountId);
+      if (fc > h.fc + 0.005) throw new Error(`The account holds only ${h.fc} ${fromCur}; ${fc} cannot leave it`);
+      const cost = costOfUnits(h, fc);
+      lines.push({ ...from, amount: -cost, currency: fromCur!, fcAmount: -fc });
+      if (toCur) {
+        lines.push({ ...to, amount: cost, currency: toCur, fcAmount: fc }, ...(await feeLines()));
+      } else {
+        if (!(input.amount > 0)) throw new Error("Enter the kyat received");
+        lines.push({ ...to, amount: input.amount }, ...(await feeLines()));
+        const gain = round4(input.amount - cost);
+        if (gain !== 0) {
+          const [g] = await tx`select fn_system_account(${input.companyId}, ${gain > 0 ? "FX_GAIN" : "FX_LOSS"}) as a`;
+          if (!g?.a) throw new Error(`No account is set for ${gain > 0 ? "FX_GAIN" : "FX_LOSS"}. Set it under Settings.`);
+          lines.push({ accountId: g.a as string, amount: -gain, locationId: input.toLocationId });
+        }
+      }
+    }
+
+    return _postVoucher(tx, {
       companyId: input.companyId,
       docDate: input.docDate,
       memo: input.memo,
       reference: input.reference,
-      lines: [
-        { accountId: input.toAccountId, amount: input.amount, locationId: input.toLocationId },
-        { accountId: input.fromAccountId, amount: -input.amount, locationId: input.fromLocationId },
-      ],
-    },
-    "CASH_TRANSFER",
-    outer
-  );
+      lines,
+    }, "CASH_TRANSFER");
+  });
 }
 
 /**

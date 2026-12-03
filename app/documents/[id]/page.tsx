@@ -1574,7 +1574,9 @@ export default async function DocumentPage({
                 <tr className="dl-group"><td colSpan={3}>Posted {shortDate(doc.posting_date)} · v{Number(doc.version ?? 1)}{doc.entry_no ? ` · ${doc.entry_no}` : ""}</td></tr>
                 {journal.map((l: any) => (
                   <tr key={l.line_no}>
-                    <td><span className="dl-strong">{l.account_code}</span> {l.account_name}{l.memo && <small>{l.memo}</small>}</td>
+                    <td><span className="dl-strong">{l.account_code}</span> {l.account_name}{l.memo && <small>{l.memo}</small>}
+                      {/* A line kept in a foreign currency shows that money too: ¥25,500.00 at 600 (0249). */}
+                      {l.currency && String(l.currency).trim() !== "MMK" && <small>{Math.abs(Number(l.fc_amount)).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {String(l.currency).trim()} at {Number(l.fc_rate).toLocaleString("en-US", { maximumFractionDigits: 4 })}</small>}</td>
                     <td className="r">{Number(l.debit) ? money(l.debit) : ""}</td>
                     <td className="r">{Number(l.credit) ? money(l.credit) : ""}</td>
                   </tr>
