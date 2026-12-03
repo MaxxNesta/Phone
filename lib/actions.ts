@@ -16,9 +16,9 @@ import { parseCsv, planImport, type MasterData } from "./import-items";
 import { xlsxToRows, type UploadFormat } from "./read-spreadsheet";
 import { planVoucherImport, voucherColumns, type VoucherMasterData, type VoucherKind }
   from "./import-vouchers";
-import { getImportMasterData, getVoucherImportMasterData, getPendingDeliveryLines, getBrandsInUse, advAppliedByInvoice } from "./queries";
+import { getImportMasterData, getVoucherImportMasterData, getPendingDeliveryLines, getBrandsInUse, advAppliedByInvoice, getCompany } from "./queries";
 import { scaffoldCompany } from "./setup";
-import { limitFor, planSwitchable, planIncludes, type Plan, type Feature, MODULES, isCore, addonAllowed } from "./plans";
+import { limitFor, planSwitchable, planIncludes, type Plan, type Feature, MODULES, isCore, addonAllowed, hasModule } from "./plans";
 import { requirePermission, requireUser, can, permissionForDocument, assertShopWritable } from "./auth";
 import { hidesPay } from "./hr";
 import { begin as beginHeavy, end as endHeavy } from "./heavy";
@@ -158,6 +158,11 @@ type PhotoChange = { set: { key: string } } | { clear: true } | null;
 async function photoFrom(fd: FormData): Promise<PhotoChange> {
   const data = str(fd, "photo_data");
   if (data) {
+    // An add-on (owner, 2026-12-03): refused here, where every photo upload
+    // passes, not only hidden on the form. Removing one is always allowed.
+    if (!hasModule(await getCompany(), "product_photos")) {
+      throw new Error("Product photos are not in this company's package (add-on product_photos).");
+    }
     // Re-encoded first and uploaded second, so what reaches the bucket is
     // always a WebP this app produced — never the file as it arrived. The
     // upload happens before the row is written, which means a transaction

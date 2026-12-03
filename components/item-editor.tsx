@@ -81,10 +81,12 @@ function ReadOnly({ label, value, note, mono }: { label: string; value: string; 
  * the Astryx preview (2026-11-25), full width, sections as rows, fields as
  * lines; type and spacing carry the hierarchy, black for the action.
  */
-export function ItemEditor({ item, action, tracking }: {
+export function ItemEditor({ item, action, tracking, photosOn }: {
   item: EditorItem; action: (prev: unknown, fd: FormData) => Promise<ActionResult>;
   /** The product's tracking and warranty fields, saved with the rest. */
   tracking?: ReactNode;
+  /** The Product photos add-on: without it there is no picker. */
+  photosOn: boolean;
 }) {
   const router = useRouter();
   const [state, formAction, pending] = useActionState<ActionResult | null, FormData>(action as never, null);
@@ -164,7 +166,6 @@ export function ItemEditor({ item, action, tracking }: {
         </div>
       </header>
 
-      {state && "error" in state && <div className="alert" role="alert">{state.error}</div>}
 
       <Row title={isVariant ? "Variant identity" : isModel ? "Product details" : "Item identity"}
         sub={isModel ? `Brand, unit, packs and status apply to all ${variantCount} variants.` : isVariant ? "This variant's own name, code and barcode." : "What the item is called and how it is found."}>
@@ -248,11 +249,17 @@ export function ItemEditor({ item, action, tracking }: {
         </Row>
       )}
 
-      <Row key={`p${resetKey}`} title="Photo"
+{photosOn ? (
+            <Row key={`p${resetKey}`} title="Photo"
         sub={isModel ? "Every variant's default; a colour can have its own." : isVariant && item.photoInfo.scope ? `${item.photoInfo.scope.option}'s photo, or ${item.photoInfo.modelName}'s when ${item.photoInfo.scope.option} has none.` : "Shown on the till and in search."}>
         <ItemPhotoRow mode={isModel ? "model" : isVariant && item.photoInfo.scope ? "variant" : "plain"}
           shown={isModel ? item.ownPhoto : item.photo} own={item.ownPhoto} info={item.photoInfo} variants={variantCount} onChange={touch} />
       </Row>
+      ) : (
+        <Row title="Photo" sub="Product photos are an add-on.">
+          <p className="page-sub" style={{ margin: 0 }}>Add <a href="/settings/plan">Product photos</a> to the package to put pictures on products and variants.</p>
+        </Row>
+      )}
 
       {!isModel && (
         <Row title="Pricing" sub="Read only. Prices are set, dated, in Products › Price levels.">

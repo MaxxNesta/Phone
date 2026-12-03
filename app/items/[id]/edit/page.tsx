@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { sql } from "@/lib/db";
 import { getCompany, getVariantStock, getReservedQty } from "@/lib/queries";
+import { hasModule } from "@/lib/plans";
 import { requirePermission, can } from "@/lib/auth";
 import { stockCost } from "@/lib/stock-detail";
 import { variantPhotos } from "@/lib/variants";
@@ -171,7 +172,7 @@ export default async function EditItem({ params }: { params: Promise<{ id: strin
     <div className="ie">
       <Breadcrumbs trail={trail} />
       {/* Tracking and warranty belong to the product (and so to all its variants). */}
-      <ItemEditor item={data} action={saveItemEdit}
+      <ItemEditor item={data} action={saveItemEdit} photosOn={hasModule(company, "product_photos")}
         tracking={canTrack ? <PhoneSettings item={item} embedded serial={serialTrackingOn(await getCompany())} /> : null} />
     </div>
   );

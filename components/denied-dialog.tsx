@@ -2,7 +2,8 @@
 
 import { Suspense, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Lock } from "lucide-react";
+import Link from "next/link";
+import { Lock, PackagePlus } from "lucide-react";
 
 /** Raised by useNotice when an action is refused for want of a permission. */
 export const DENIED_EVENT = "erp:denied";
@@ -18,6 +19,11 @@ const WHAT: Record<string, string> = {
   "accounting.view": "accounting", "accounting.post": "posting to the books", "reports.view": "reports",
   "settings.manage": "settings", "users.manage": "users", "receipts.manage": "receipt templates",
 };
+/** The add-ons, by the key a refusal carries: "(add-on product_photos)". */
+const ADDON: Record<string, string> = {
+  product_photos: "Product photos", landed_cost: "Landed cost", fixed_assets: "Fixed Assets",
+  hr: "HR & Payroll", management: "Management Reports",
+};
 const nameOf = (perm: string | null) => (perm && WHAT[perm]) || (perm?.startsWith("hr.") ? "HR & Payroll" : "this");
 
 function Dialog() {
@@ -27,6 +33,7 @@ function Dialog() {
   const ref = useRef<HTMLDialogElement>(null);
   const [perm, setPerm] = useState<string | null>(null);
   const [detail, setDetail] = useState<string | null>(null);
+  const [addon, setAddon] = useState<string | null>(null);
 
   // A page refused at the door arrives here with ?denied=<permission>.
   useEffect(() => {
@@ -38,8 +45,10 @@ function Dialog() {
   useEffect(() => {
     const on = (e: Event) => {
       const msg = (e as CustomEvent<string>).detail;
-      setPerm(/\(([a-z.]+)\)/.exec(msg)?.[1] ?? null);
-      setDetail(msg);
+      const a = /\(add-on ([a-z_]+)\)/.exec(msg)?.[1] ?? null;
+      setAddon(a);
+      setPerm(a ? null : /\(([a-z.]+)\)/.exec(msg)?.[1] ?? null);
+      setDetail(a ? null : msg);
     };
     window.addEventListener(DENIED_EVENT, on);
     return () => window.removeEventListener(DENIED_EVENT, on);
@@ -48,12 +57,12 @@ function Dialog() {
   useEffect(() => {
     const d = ref.current;
     if (!d) return;
-    if ((perm || detail) && !d.open) d.showModal();
-  }, [perm, detail]);
+    if ((perm || detail || addon) && !d.open) d.showModal();
+  }, [perm, detail, addon]);
 
   const close = () => {
     ref.current?.close();
-    setPerm(null); setDetail(null);
+    setPerm(null); setDetail(null); setAddon(null);
     if (params.get("denied")) {
       const next = new URLSearchParams(params.toString());
       next.delete("denied");
@@ -65,13 +74,27 @@ function Dialog() {
     <dialog ref={ref} className="denied" onCancel={(e) => { e.preventDefault(); close(); }}
             onClick={(e) => { if (e.target === ref.current) close(); }} aria-labelledby="denied-title">
       <div className="denied-panel">
-        <span className="denied-icon"><Lock size={22} aria-hidden="true" /></span>
-        <h2 id="denied-title">You don’t have access</h2>
-        <p>
-          Your role doesn’t include {nameOf(perm)}. Ask an administrator if you need it.
-        </p>
-        {detail && <p className="denied-detail">{detail}</p>}
-        <button type="button" className="btn primary" onClick={close} autoFocus>OK</button>
+        {addon ? (
+          <>
+            <span className="denied-icon"><PackagePlus size={22} aria-hidden="true" /></span>
+            <h2 id="denied-title">Not in your package</h2>
+            <p>{ADDON[addon] ?? "This"} is an add-on. Add it to the package to use it; nothing was saved.</p>
+            <div className="denied-actions">
+              <button type="button" className="btn ghost" onClick={close}>Not now</button>
+              <Link className="btn primary" href="/settings/plan?tab=package" onClick={close} autoFocus>See the package</Link>
+            </div>
+          </>
+        ) : (
+          <>
+            <span className="denied-icon"><Lock size={22} aria-hidden="true" /></span>
+            <h2 id="denied-title">You don’t have access</h2>
+            <p>
+              Your role doesn’t include {nameOf(perm)}. Ask an administrator if you need it.
+            </p>
+            {detail && <p className="denied-detail">{detail}</p>}
+            <button type="button" className="btn primary" onClick={close} autoFocus>OK</button>
+          </>
+        )}
       </div>
     </dialog>
   );

@@ -82,7 +82,8 @@ export const SEATS: { key: Seat; name: string; roles: string[] | null }[] = [
 /** Module seats, in order. */
 export const MODULE_SEATS = ["sales", "purchases", "inventory", "accounting"] as const;
 /** Add-ons a module seat still sees: they live inside its module's menu. */
-const SEAT_ADDONS: Record<string, Module[]> = { purchases: ["landed_cost"], accounting: ["equity", "fixed_assets", "management"] };
+// Product photos show wherever products do, so every seat that handles products sees them.
+const SEAT_ADDONS: Record<string, Module[]> = { sales: ["product_photos"], purchases: ["landed_cost", "product_photos"], inventory: ["product_photos"], accounting: ["equity", "fixed_assets", "management"] };
 export const seatAllows = (seat: Seat, role: string) => {
   const s = SEATS.find((x) => x.key === seat);
   return !!s && (s.roles === null || s.roles.includes(role));
@@ -174,7 +175,7 @@ const FEATURES: Record<Feature, Plan[]> = {
  * package. Dashboard, products, partners, documents and settings come with
  * every purchase. Counter Sale is part of Sales.
  */
-export type Module = "sales" | "purchases" | "inventory" | "landed_cost" | "accounting" | "fixed_assets" | "hr" | "equity" | "logistics" | "management";
+export type Module = "sales" | "purchases" | "inventory" | "landed_cost" | "accounting" | "fixed_assets" | "hr" | "equity" | "logistics" | "management" | "product_photos";
 
 /**
  * Every package includes the core: selling, buying, stock and the books.
@@ -194,6 +195,7 @@ export const MODULES: { key: Module; name: string; covers: string }[] = [
   { key: "hr", name: "HR & Payroll", covers: "Employees, advances, payroll, payslips" },
   { key: "logistics", name: "Logistics", covers: "Routes, delivery trips, vehicles, drivers" },
   { key: "management", name: "Management Reports", covers: "Executive dashboard: profit, cash, working capital and branches at a glance" },
+  { key: "product_photos", name: "Product photos", covers: "Pictures on products and variants: the till, search, products and stock pages" },
 ];
 
 /**

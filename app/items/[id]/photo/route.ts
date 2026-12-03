@@ -1,5 +1,10 @@
 import { sql } from "@/lib/db";
 import { publicUrl } from "@/lib/r2";
+import { getCompany } from "@/lib/queries";
+import { hasModule } from "@/lib/plans";
+
+/** A 1×1 transparent GIF: an empty thumbnail rather than a broken-image mark. */
+const BLANK = Buffer.from("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7", "base64");
 
 /**
  * The picture itself, served as bytes rather than carried in the page.
@@ -30,6 +35,12 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params;
+
+  // Product photos are an add-on (owner, 2026-12-03). Without it every picture
+  // is blank, and not cached, so buying it again brings them straight back.
+  if (!hasModule(await getCompany(), "product_photos")) {
+    return new Response(new Uint8Array(BLANK), { headers: { "Content-Type": "image/gif", "Cache-Control": "no-store" } });
+  }
 
   const [row] = await sql<{
     photo_key: string | null; photo: Uint8Array | null; photo_mime: string | null;

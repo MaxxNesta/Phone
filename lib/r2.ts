@@ -78,9 +78,13 @@ function s3(): S3Client {
   // One client for the process. R2 has a single endpoint per account and
   // both buckets sit behind it, so the bucket is a per-call argument.
   if (!client) {
+    // R2_ENDPOINT points the same client at a stand-in S3 server for tests
+    // (scripts/test-product-photos.mjs); unset, it is Cloudflare's endpoint.
+    const endpoint = process.env.R2_ENDPOINT;
     client = new S3Client({
       region: "auto",
-      endpoint: `https://${c.accountId}.r2.cloudflarestorage.com`,
+      endpoint: endpoint || `https://${c.accountId}.r2.cloudflarestorage.com`,
+      forcePathStyle: !!endpoint,
       credentials: { accessKeyId: c.accessKeyId, secretAccessKey: c.secretAccessKey },
     });
   }

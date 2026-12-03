@@ -39,7 +39,8 @@ export function useNotice(
     const s = state as { ok?: unknown; error?: unknown };
     if (typeof s.error === "string" && s.error) {
       // A refusal for want of a permission is a dialog, not a passing toast.
-      if (/accounts cannot do this \(/.test(s.error)) {
+      // So is an add-on the package does not include (lib/actions.ts photoFrom).
+      if (/accounts cannot do this \(|\(add-on [a-z_]+\)/.test(s.error)) {
         window.dispatchEvent(new CustomEvent("erp:denied", { detail: s.error }));
         return;
       }
