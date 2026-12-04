@@ -14139,12 +14139,6 @@ table.stocktable tbody tr.stockrow[data-open] > td, table.stocktable tbody tr.st
 .stk-foot a { color: var(--link); }
 .stk-big { font-size: 28px; font-weight: 300; letter-spacing: -0.02em; line-height: 1.1; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .stk-big small { font-size: 13px; font-weight: 500; color: var(--muted); margin-left: 5px; }
-.stk-bar-units { display: flex; gap: 2px; height: 8px; border-radius: 99px; overflow: hidden; background: var(--line-soft); }
-.stk-bar-units .av, .stk-legend .av { background: var(--blue); }
-.stk-bar-units .rs, .stk-legend .rs { background: var(--warn); }
-.stk-legend { margin: 0; display: flex; gap: 14px; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); }
-.stk-legend span { display: inline-flex; align-items: center; gap: 5px; }
-.stk-legend i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
 .stockdetail-row .stk-table.wide { background: none; border: 0; border-radius: 0; }
 .stockdetail-row .stk-table th { border-bottom-color: color-mix(in srgb, var(--line) 75%, transparent); }
 .stockdetail-row .stk-table td { border-bottom-color: color-mix(in srgb, var(--line) 50%, transparent); padding-top: 7px; padding-bottom: 7px; }

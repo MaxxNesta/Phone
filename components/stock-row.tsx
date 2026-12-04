@@ -180,21 +180,13 @@ function Details({ item, parts, avg }: { item: StockRowItem; parts: VariantPart[
         <CostInfo item={item} avg={avg} />
         {item.consignors.length > 0 && <p className="hint">Consigned units are not the shop&apos;s stock and carry no value here.</p>}
       </section>}
-      <section>
-        <h3>On hand</h3>
+      {/* Units on hand, reserved and available are the row's own columns; this keeps only what they don't say. */}
+      {(item.showCost || (item.quarantineQty ?? 0) > 0 || item.incomingQty > 0) && <section>
+        <h3>{item.showCost ? "Stock value" : "On hand"}</h3>
         {item.showCost && <span className="stk-big">{money(item.valueOnHand)}<small>MMK</small></span>}
-        <div className="stk-bar-units" aria-hidden="true">
-          <span className="av" style={{ flex: Math.max(0, item.available) }} />
-          <span className="rs" style={{ flex: item.reservedQty }} />
-        </div>
-        <p className="stk-legend">
-          <span><i className="av" />{qty(item.available)} available</span>
-          <span><i className="rs" />{qty(item.reservedQty)} reserved</span>
-          <span>{qty(item.onHand)} on hand</span>
-        </p>
         {(item.quarantineQty ?? 0) > 0 && <p className="hint">{qty(item.quarantineQty ?? 0)} in quarantine, not for sale.</p>}
         {item.incomingQty > 0 && <p className="hint">{qty(item.incomingQty)} on order · {qty(item.projected)} once it arrives.</p>}
-      </section>
+      </section>}
       {item.tracksBatch && (
         <section className="wide">
           <h3>Batches on hand
