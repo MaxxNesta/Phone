@@ -87,7 +87,7 @@ export default async function Receivables({
       advance: advanceOf(c.partner_id),
     },
     node: (
-      <BalanceRow cols={9} bills={billsOf(c.partner_id)} partnerId={c.partner_id} advance={advanceOf(c.partner_id)} kind="receive">
+      <BalanceRow cols={9} advCol={5} bills={billsOf(c.partner_id)} partnerId={c.partner_id} advance={advanceOf(c.partner_id)} kind="receive">
         <td className="wrap">
           <strong>{c.partner_name}</strong>
           <div className="m" style={{ color: "var(--muted)" }}>{c.partner_code}</div>
@@ -121,40 +121,30 @@ export default async function Receivables({
       </div>
       <PartnerTabs side="CUSTOMER" active="list" />
 
-      <div className="kpis">
-        <div className="kpi">
-          <span className="kpi-label">Total Receivable</span>
-          <span className="kpi-value">{moneyOrTrace(totalReceivable)}</span>
+      {/* One card for the headline figures, as on AR/AP aging (2026-12-04). */}
+      <section className="card ax-top">
+        <div className="ax-sum">
+          <div className="ax-sum-main">
+            <span className="page-sub">Customers owe us</span>
+            <span className="ax-big">{moneyOrTrace(totalReceivable)}<small>MMK</small></span>
+          </div>
+          <div className="ax-facts">
+            <span><small>Overdue</small><b className={totalOverdue > 0 ? "bad" : undefined}>{moneyOrTrace(totalOverdue)}</b></span>
+            <span><small>Due in the next 7 days</small><b>{money(totalDueSoon)}</b></span>
+            <span><small>Advance on account</small><b>{money(totalAdvance)}</b><Link href="/receivables/advances" className="bal-factlink">Taken ahead, not yet on an invoice</Link></span>
+          </div>
         </div>
-        <div className="kpi">
-          <span className="kpi-label">Overdue</span>
-          <span className="kpi-value" style={{ color: totalOverdue > 0 ? "var(--bad)" : undefined }}>
-            {moneyOrTrace(totalOverdue)}
-          </span>
-        </div>
-        <div className="kpi">
-          <span className="kpi-label">Due Soon</span>
-          <span className="kpi-value">{money(totalDueSoon)}</span>
-          <span className="kpi-note">within 7 days</span>
-        </div>
-        <div className="kpi">
-          <span className="kpi-label">Advance on account</span>
-          <span className="kpi-value">{money(totalAdvance)}</span>
-          <span className="kpi-note"><Link href="/receivables/advances">taken ahead, not yet on an invoice</Link></span>
-        </div>
-      </div>
+      </section>
 
-      <div className="flow">
+      {/* The status as a segmented control, with how many in each (2026-12-04). */}
+      <nav className="segmented ax-side bal-tabs" aria-label="Show">
         {TABS.map(([value, label]) => (
-          <Link
-            key={value}
-            href={tabHref(value)}
-            className={`flow-node ${(status ?? "") === value ? "here" : ""}`}
-          >
-            {label}
+          <Link key={value} href={tabHref(value)} className={`seg${(status ?? "") === value ? " on" : ""}`}
+                aria-current={(status ?? "") === value ? "page" : undefined}>
+            {label}<small className="ax-seg-n">{value ? all.filter((r) => rowState(r) === value).length : all.length}</small>
           </Link>
         ))}
-      </div>
+      </nav>
 
       <section>
         <div className="card">

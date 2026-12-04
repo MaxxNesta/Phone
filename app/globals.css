@@ -13898,3 +13898,29 @@ a.hrd-chip:hover { background: color-mix(in srgb, var(--hx-ink) 7%, var(--hx-bg)
   .ax-head { flex-wrap: wrap; }
   .ax-tools { flex-wrap: wrap; justify-content: flex-start; }
 }
+
+/* Receivables / Payables (2026-12-04): a partner's bills as rows of the same table. */
+.bal-tabs { margin-bottom: var(--s3); }
+.bal-factlink { flex-basis: 100%; font-size: 0.75rem; color: var(--link); text-decoration: none; }
+.bal-factlink:hover { text-decoration: underline; }
+.ax-facts b.warn { color: var(--warn); }
+tr.bal-c > td, tr.bal-c:nth-child(2n) > td { background: color-mix(in srgb, var(--ink) 3.5%, var(--surface)) !important; border-bottom: 1px solid var(--line-soft); }
+tr.bal-c > td:nth-child(2) { box-shadow: inset 2px 0 0 var(--line); }
+tr.bal-row.open > td { border-bottom-color: transparent; }
+.bal-doc { display: flex; flex-direction: column; gap: 1px; padding-left: 4px; }
+.bal-doc a { color: var(--link); font-weight: 500; font-variant-numeric: tabular-nums; text-decoration: none; }
+.bal-doc a:hover { text-decoration: underline; }
+.bal-doc small { color: var(--muted); font-size: 0.75rem; }
+.bal-tag { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 0.75rem; font-weight: 600; white-space: nowrap; background: var(--line-soft); color: var(--ink-soft); }
+.bal-tag.late { background: color-mix(in srgb, var(--bad) 12%, var(--surface)); color: var(--bad); }
+.bal-amt { display: inline-flex; flex-direction: column; align-items: flex-end; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bal-amt small { font-size: 0.75rem; font-weight: 400; color: var(--muted); }
+.bal-late { color: var(--bad); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bal-nil { color: var(--line); }
+.bal-acts-row .bal-actions { display: flex; gap: 8px; flex-wrap: wrap; padding: 2px 0 2px 4px; }
+.bal-narrow { display: none; }
+@media (max-width: 760px) {
+  .bal-wide { display: none; }
+  .bal-narrow { display: inline-block; align-self: flex-start; margin-top: 3px; }
+}
+.bal-chev .ax-exp, .bal-chev .ax-exp:hover { background: transparent; border: 0; box-shadow: none; min-height: 0; height: 22px; padding: 0; }
