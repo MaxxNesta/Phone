@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { cache } from "react";
 import { cookies } from "next/headers";
 import { sql } from "./db";
+import { hasModule, type Module, type Plan } from "./plans";
 import {
   can, userForToken, tokenHash, SESSION_COOKIE, ROLE_LABEL, ROLES, authRequired, ownerUser, SESSION_HOURS, SESSION_IDLE_MINUTES,
   type Permission, type SessionUser,
@@ -114,11 +115,28 @@ export async function assertShopWritable(): Promise<void> {
   }
 }
 
+/**
+ * Refuses an action from an add-on the company has not bought (2026-12-04).
+ * The menu hiding it is not the check: this is. Asks of the company, not the
+ * seat: a module seat narrows the menus, not what the shop paid for. Tagged
+ * "(add-on key)" so the refusal opens the "Not in your package" popup.
+ */
+export async function requireAddon(m: Module): Promise<void> {
+  const { getCompany } = await import("./queries");
+  const c = await getCompany();
+  if (!hasModule({ modules: c?.modules, plan: (c?.company_plan ?? c?.plan) as Plan | undefined }, m)) {
+    // Equity comes with Standard and Advanced rather than being bought on its own.
+    throw new Error(`This is not in this company's package (${m === "equity" ? "package" : "add-on"} ${m}).`);
+  }
+}
+
 export async function requirePermission(p: Permission): Promise<SessionUser> {
   const u = await requireUser();
   if (!can(u, p)) {
     throw new Error(`${ROLE_LABEL[u.role]} accounts cannot do this (${p}). Ask a manager.`);
   }
+  // Every HR permission is the HR add-on's: one check here covers its actions.
+  if (p.startsWith("hr.")) await requireAddon("hr");
   // A shop the provider has set to read-only or suspended may still look
   // but not change anything (assertShopWritable).
   if (!p.endsWith(".view")) await assertShopWritable();

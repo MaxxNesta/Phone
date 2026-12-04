@@ -5,7 +5,7 @@ import { todayLocal } from "@/lib/format";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { sql } from "./db";
-import { requirePermission } from "./auth";
+import { requirePermission, requireAddon } from "./auth";
 import { can } from "./auth-core";
 import { assertMyBranch } from "./branch-scope";
 import * as L from "./landed-cost";
@@ -19,6 +19,7 @@ const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 /** Posting a landed cost changes stock costs: purchasing and cost visibility both. */
 async function poster() {
   const u = await requirePermission("purchase.post");
+  await requireAddon("landed_cost");
   if (!can(u, "cost.view")) throw new Error("Your account cannot see stock costs, so it cannot post landed costs.");
   return u;
 }
@@ -122,6 +123,7 @@ export async function reverseClearingWriteOffAction(_prev: Result, fd: FormData)
 export async function saveCostTypeAction(_prev: Result, fd: FormData): Promise<Result> {
   try {
     const u = await requirePermission("settings.manage");
+    await requireAddon("landed_cost");
     const id = str(fd, "id");
     const code = str(fd, "code").toUpperCase();
     const name = str(fd, "name");
@@ -157,6 +159,7 @@ export async function saveCostTypeAction(_prev: Result, fd: FormData): Promise<R
 export async function saveTemplateAction(_prev: Result, fd: FormData): Promise<Result> {
   try {
     const u = await requirePermission("settings.manage");
+    await requireAddon("landed_cost");
     const id = str(fd, "id");
     const name = str(fd, "name");
     if (!name) return { error: "Give the template a name." };

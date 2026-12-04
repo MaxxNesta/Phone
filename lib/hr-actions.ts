@@ -6,7 +6,7 @@ import { str } from "./input";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { sql } from "./db";
-import { requirePermission, can } from "./auth";
+import { requirePermission, requireAddon, can } from "./auth";
 import { assertMyBranch, seenLocations } from "./branch-scope";
 import { postOnce } from "./idempotency";
 import { voidDocument } from "./posting";
@@ -332,6 +332,7 @@ const TYPES: Record<string, string[]> = {
 
 export async function saveHrSettings(_prev: unknown, fd: FormData): Promise<ActionResult> {
   const user = await requirePermission("settings.manage");
+  await requireAddon("hr");
   const co = user.companyId;
   try {
     const v: Record<string, string | null> = {};
@@ -367,6 +368,7 @@ export async function reverseRunAction(...args: Parameters<typeof reverseRunActi
 /** How payroll reads attendance, and SSB (2026-11-30). */
 export async function savePaySettings(_prev: unknown, fd: FormData): Promise<ActionResult> {
   const user = await requirePermission("settings.manage");
+  await requireAddon("hr");
   const num = (k: string) => Number(amount(str(fd, k)));
   const basis = str(fd, "day_rate_basis") === "WORKING_DAYS" ? "WORKING_DAYS" : "MONTH_30";
   const mult = num("overtime_multiplier"), emp = num("ssb_employee_pct"), er = num("ssb_employer_pct");

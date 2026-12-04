@@ -269,6 +269,54 @@ export function planIncludes(plan: Plan, feature: Feature): boolean {
 }
 
 /**
+ * The addresses that belong to a package feature or an add-on (2026-12-04).
+ * The menu hides their links; the middleware refuses the addresses
+ * themselves, so a typed URL, a bookmark, an export route or an action
+ * posted to the page meets the same door. A prefix covers everything under
+ * it. Logistics is left out: its pages also serve the orders-and-deliveries
+ * switch, whatever the package (lib/features.ts).
+ */
+const PATH_GATES: Array<[string, { feature: Feature } | { module: Module }]> = [
+  ["/finance/income-statement", { feature: "financial_statements" }],
+  ["/finance/balance-sheet", { feature: "financial_statements" }],
+  ["/finance/cash-flow", { feature: "financial_statements" }],
+  ["/finance/inventory-cogs", { feature: "financial_statements" }],
+  ["/finance/aging", { feature: "ar_ap_aging" }],
+  ["/reports/phone-stock", { feature: "inventory_aging" }],
+  ["/sales/reports", { feature: "sales_report" }],
+  ["/reports/price-history", { feature: "price_history" }],
+  ["/reports/supply-chain", { feature: "supply_chain" }],
+  ["/reports/financial-ratios", { feature: "financial_ratios" }],
+  ["/purchases/supplier-performance", { feature: "supplier_performance" }],
+  ["/inventory/replenishment", { feature: "replenishment" }],
+  ["/hr", { module: "hr" }],
+  ["/fixed-assets", { module: "fixed_assets" }],
+  ["/equity", { module: "equity" }],
+  ["/reports/executive", { module: "management" }],
+  ["/purchases/landed-costs", { module: "landed_cost" }],
+  ["/purchases/landed-cost-clearing", { module: "landed_cost" }],
+  ["/settings/landed-cost-types", { module: "landed_cost" }],
+  ["/settings/landed-cost-templates", { module: "landed_cost" }],
+  ["/reports/assistant", { module: "ai_assistant" }],
+  ["/api/assistant", { module: "ai_assistant" }],
+];
+
+/**
+ * Why this address is refused for this reader, or null when it is open:
+ * "package:<feature>" or "addon:<module>". A feature follows the reader's
+ * level (a lower package seat sees less); an add-on follows what the company
+ * bought, as requireAddon does.
+ */
+export function pathRefusal(path: string, company: { plan: Plan; modules: string[] | null }, seatPlan: string | null): string | null {
+  const gate = PATH_GATES.find(([p]) => path === p || path.startsWith(p + "/"))?.[1];
+  if (!gate) return null;
+  if ("feature" in gate) return planIncludes(capPlan(seatPlan as Plan | null, company.plan), gate.feature) ? null : `package:${gate.feature}`;
+  if (hasModule({ modules: company.modules, plan: company.plan }, gate.module)) return null;
+  // Equity is not bought on its own: it comes with Standard and Advanced (hasModule).
+  return gate.module === "equity" ? "package:equity" : `addon:${gate.module}`;
+}
+
+/**
  * **Not security.** There is no authentication in this application — no
  * users, no sessions, no identity to check a permission against. Anyone who
  * can reach the server can reach any route on it, and calling this in a

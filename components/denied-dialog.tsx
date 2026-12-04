@@ -24,9 +24,23 @@ const ADDON: Record<string, string> = {
   product_photos: "Product photos", landed_cost: "Landed cost", fixed_assets: "Fixed Assets",
   hr: "HR & Payroll", management: "Management Reports", ai_assistant: "AI assistant",
 };
-/** Package features, by the key a refusal carries: "(package stock_views)". */
-const PACKAGE: Record<string, string> = {
-  stock_views: "Grouped and Matrix stock views",
+/** Package features, by the key a refusal carries: "(package stock_views)", and the lowest package with them. */
+const PACKAGE: Record<string, [string, "Standard" | "Advanced"]> = {
+  stock_views: ["Grouped and Matrix stock views", "Standard"],
+  financial_statements: ["Financial statements", "Standard"],
+  ar_ap_aging: ["AR and AP aging reports", "Standard"],
+  inventory_aging: ["Inventory aging reports", "Standard"],
+  sales_report: ["Detailed sales reports", "Standard"],
+  price_history: ["Price history reports", "Advanced"],
+  supply_chain: ["Supply chain reports", "Advanced"],
+  financial_ratios: ["Financial ratios", "Advanced"],
+  supplier_performance: ["Supplier performance scores", "Advanced"],
+  replenishment: ["Replenishment planning", "Advanced"],
+  equity: ["Equity pages", "Standard"],
+};
+const packageLine = (key: string) => {
+  const [name, from] = PACKAGE[key] ?? ["These", "Standard"];
+  return `${name} come with the ${from === "Advanced" ? "Advanced package" : "Standard and Advanced packages"}.`;
 };
 const nameOf = (perm: string | null) => (perm && WHAT[perm]) || (perm?.startsWith("hr.") ? "HR & Payroll" : "this");
 
@@ -39,10 +53,15 @@ function Dialog() {
   const [detail, setDetail] = useState<string | null>(null);
   const [addon, setAddon] = useState<string | null>(null);
 
-  // A page refused at the door arrives here with ?denied=<permission>.
+  // A page refused at the door arrives here with ?denied=<permission>, or
+  // ?denied=package:<feature> / addon:<module> when the package lacks it (middleware).
   useEffect(() => {
     const d = params.get("denied");
-    if (d) { setPerm(d); setDetail(null); }
+    if (!d) return;
+    if (d.startsWith("package:")) { setAddon(`pkg:${d.slice(8)}`); setPerm(null); }
+    else if (d.startsWith("addon:")) { setAddon(d.slice(6)); setPerm(null); }
+    else setPerm(d);
+    setDetail(null);
   }, [params]);
 
   // An action refused on the server says so in its error.
@@ -84,8 +103,8 @@ function Dialog() {
             <span className="denied-icon"><PackagePlus size={22} aria-hidden="true" /></span>
             <h2 id="denied-title">Not in your package</h2>
             <p>{addon.startsWith("pkg:")
-              ? `${PACKAGE[addon.slice(4)] ?? "This"} come with the Standard and Advanced packages.`
-              : `${ADDON[addon] ?? "This"} is an add-on. Add it to the package to use it; nothing was saved.`}</p>
+              ? packageLine(addon.slice(4))
+              : `${ADDON[addon] ?? "This"} is an add-on. Add it to the package to use it.`}</p>
             <div className="denied-actions">
               <button type="button" className="btn ghost" onClick={close}>Not now</button>
               <Link className="btn primary" href="/settings/plan?tab=package" onClick={close} autoFocus>See the package</Link>

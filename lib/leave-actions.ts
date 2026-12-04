@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { sql } from "./db";
 import { todayLocal } from "./format";
-import { requireUser, requirePermission, can } from "./auth";
+import { requireUser, requirePermission, requireAddon, can } from "./auth";
 import { assertMyBranch } from "./branch-scope";
 import { str } from "./input";
 import type { ActionResult } from "./actions";
@@ -31,6 +31,7 @@ async function isLineManager(user: User, employeeId: string) {
 
 export async function requestLeave(_prev: unknown, fd: FormData): Promise<ActionResult> {
   const user = await requireUser();
+  await requireAddon("hr");
   const co = user.companyId;
   const me = await myEmployee(co, user.id);
   const employeeId = str(fd, "employee_id") || me?.id || "";
@@ -56,6 +57,7 @@ export async function requestLeave(_prev: unknown, fd: FormData): Promise<Action
 
 export async function decideLeave(_prev: unknown, fd: FormData): Promise<ActionResult> {
   const user = await requireUser();
+  await requireAddon("hr");
   const id = str(fd, "id"), decision = str(fd, "decision"), note = str(fd, "note") || null;
   if (decision !== "APPROVE" && decision !== "REJECT") return { error: "Approve or reject." };
   try {
@@ -88,6 +90,7 @@ export async function decideLeave(_prev: unknown, fd: FormData): Promise<ActionR
 /** The employee withdraws leave not yet started; HR may cancel any approved leave. */
 export async function cancelLeave(_prev: unknown, fd: FormData): Promise<ActionResult> {
   const user = await requireUser();
+  await requireAddon("hr");
   const id = str(fd, "id");
   const me = await myEmployee(user.companyId, user.id);
   const hr = can(user, "hr.leave.manage");

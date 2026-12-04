@@ -4,7 +4,7 @@ import { todayLocal } from "@/lib/format";
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { requirePermission } from "./auth";
+import { requirePermission, requireAddon } from "./auth";
 import { createShareholder, updateShareholder, postShareTransfer, cancelShareTransfer, type ShareType, type TransferType, type ShareholderInput } from "./shares";
 
 type Result = { error?: string } | null;
@@ -12,6 +12,7 @@ const PATH = "/equity";
 
 export async function createShareholderAction(_prev: Result, fd: FormData): Promise<Result> {
   const u = await requirePermission("accounting.post");
+  await requireAddon("equity");
   let code: string;
   try {
     code = (await createShareholder(u.companyId, holderFrom(fd))).code;
@@ -31,6 +32,7 @@ const holderFrom = (fd: FormData): ShareholderInput => ({
 
 export async function updateShareholderAction(_prev: Result, fd: FormData): Promise<Result> {
   const u = await requirePermission("accounting.post");
+  await requireAddon("equity");
   let code: string;
   try {
     code = (await updateShareholder(u.companyId, str(fd, "id"), holderFrom(fd))).code;
@@ -43,6 +45,7 @@ export async function updateShareholderAction(_prev: Result, fd: FormData): Prom
 
 export async function postShareTransferAction(_prev: Result, fd: FormData): Promise<Result> {
   const u = await requirePermission("accounting.post");
+  await requireAddon("equity");
   let no: string;
   try {
     const type = str(fd, "transfer_type") as TransferType;
@@ -64,6 +67,7 @@ export async function postShareTransferAction(_prev: Result, fd: FormData): Prom
 
 export async function cancelShareTransferAction(_prev: Result, fd: FormData): Promise<Result> {
   const u = await requirePermission("accounting.post");
+  await requireAddon("equity");
   let no: string;
   try {
     no = (await cancelShareTransfer(u.companyId, str(fd, "id"), todayLocal())).no;

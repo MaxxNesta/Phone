@@ -1,4 +1,4 @@
-import { requirePermission, can, type SessionUser } from "./auth";
+import { requirePermission, requireAddon, can, type SessionUser } from "./auth";
 import { allowedLocations, seenLocations } from "./branch-scope";
 
 /**
@@ -24,6 +24,7 @@ export function canPostFa(user: Pick<SessionUser, "role" | "branchId">) {
 /** The signed-in person, refused unless they may post fixed-asset entries. */
 export async function requireFaPoster() {
   const user = await requirePermission("accounting.post");
+  await requireAddon("fixed_assets");
   if (!canPostFa(user)) throw new Error("Your role views this branch's assets; posting is for an accountant.");
   return user;
 }

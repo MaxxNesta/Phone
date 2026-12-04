@@ -1,6 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { userForToken, permissionForPath, can, SESSION_COOKIE, authRequired, ROLES } from "@/lib/auth-core";
 import { begin, heavyKindFor, TooBusy } from "@/lib/heavy";
+import { sql } from "@/lib/db";
+import { pathRefusal, type Plan } from "@/lib/plans";
 
 // Every request is signed in or sent to /login, and every page is checked
 // against the role's permissions here, on the server, before it renders.
@@ -70,6 +72,38 @@ async function overLimit(req: NextRequest, user: { id: string; companyId: string
  */
 const LOOKS_LIKE_A_FILE = /\.[A-Za-z0-9]{1,10}$/;
 
+/**
+ * The company's package and add-ons, for the package door below. One shop per
+ * database, so one row.
+ * ponytail: kept 30 s per server instance; a package change shows within that.
+ */
+let pkg: { at: number; plan: Plan; modules: string[] | null } | null = null;
+async function companyPackage() {
+  if (!pkg || Date.now() - pkg.at > 30_000) {
+    const [c] = await sql`select plan, modules from company order by created_at limit 1`;
+    pkg = { at: Date.now(), plan: (c?.plan ?? "ENTERPRISE") as Plan, modules: (c?.modules as string[] | null) ?? null };
+  }
+  return pkg;
+}
+
+/**
+ * Refuses an address outside the package (lib/plans.ts pathRefusal): a page
+ * goes home with the "Not in your package" popup; an API call or an action
+ * gets a plain 403 carrying the same tag.
+ */
+async function packageDoor(req: NextRequest, path: string, seatPlan: string | null) {
+  const why = pathRefusal(path, await companyPackage(), seatPlan);
+  if (!why) return null;
+  if (path.startsWith("/api/") || req.method !== "GET") {
+    const [kind, key] = why.split(":");
+    return NextResponse.json({ error: `This is not in this company's package (${kind === "addon" ? "add-on" : "package"} ${key}).` }, { status: 403 });
+  }
+  const to = req.nextUrl.clone();
+  to.pathname = "/";
+  to.search = `?denied=${encodeURIComponent(why)}`;
+  return NextResponse.redirect(to);
+}
+
 export async function middleware(req: NextRequest) {
   const path = req.nextUrl.pathname;
   if (LOOKS_LIKE_A_FILE.test(path)) {
@@ -105,6 +139,9 @@ export async function middleware(req: NextRequest) {
         return withCsp(NextResponse.redirect(to));
       }
     }
+    // The owner, or on a test site the role and package being previewed (as lib/auth.ts reads them).
+    const shut = await packageDoor(req, path, as && (ROLES as readonly string[]).includes(as) ? req.cookies.get("preview_plan")?.value ?? null : null);
+    if (shut) return withCsp(shut);
     const busy = await overLimit(req, null, headers);
     if (busy) return withCsp(busy);
     return withCsp(NextResponse.next({ request: { headers } }));
@@ -128,6 +165,8 @@ export async function middleware(req: NextRequest) {
     to.search = `?denied=${encodeURIComponent(need)}`;
     return withCsp(NextResponse.redirect(to));
   }
+  const shut = await packageDoor(req, path, user.seatPlan ?? null);
+  if (shut) return withCsp(shut);
 
   const busy = await overLimit(req, user, headers);
   if (busy) return withCsp(busy);

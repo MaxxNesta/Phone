@@ -5,7 +5,7 @@ import { todayLocal } from "@/lib/format";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { sql } from "./db";
-import { requirePermission } from "./auth";
+import { requirePermission, requireAddon } from "./auth";
 import { requireFaPoster, assertFaBranch, isCompanyLevel } from "./fa-access";
 import type { ActionResult } from "./actions";
 import { heavy } from "./heavy";
@@ -441,6 +441,7 @@ export async function discardDepreciation(fd: FormData) {
 /** Posting mode, start convention and the disposal gain/loss accounts. */
 export async function saveFaSettings(_prev: unknown, fd: FormData): Promise<ActionResult> {
   const user = await requirePermission("settings.manage");
+  await requireAddon("fixed_assets");
   const co = user.companyId;
   try {
     const mode = str(fd, "posting_mode"), conv = str(fd, "start_convention");
@@ -472,6 +473,7 @@ export async function saveFaSettings(_prev: unknown, fd: FormData): Promise<Acti
  */
 export async function saveFaCategory(_prev: unknown, fd: FormData): Promise<ActionResult> {
   const user = await requirePermission("settings.manage");
+  await requireAddon("fixed_assets");
   const co = user.companyId;
   const id = str(fd, "id") || null;
   try {

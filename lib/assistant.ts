@@ -5,6 +5,7 @@ import { inventorySummary, phoneSales, warrantyLookup } from "./phone";
 import { getPartnerBalances, getIncomeStatement, getAccountTree } from "./queries";
 import { shapeIncome } from "../app/finance/income-statement/data";
 import { todayLocal } from "./format";
+import { planIncludes, type Feature, type Plan } from "./plans";
 
 /**
  * The AI assistant (add-on ai_assistant, 2026-12-04): a chat model that
@@ -33,6 +34,8 @@ type Ctx = { co: string; locs: string[] | null; cost: boolean; user: SessionUser
 type Args = Record<string, unknown>;
 type Tool = {
   name: string; description: string; parameters: object; perm: Permission;
+  /** The package feature whose page this lookup reads, when the page is not in every package. */
+  feature?: Feature;
   step: (a: Args) => Step; href: (a: Args) => string;
   run: (a: Args, c: Ctx) => Promise<unknown>;
 };
@@ -75,7 +78,7 @@ const TOOLS: Tool[] = [
     parameters: { type: "object", properties: {
       min_days: { type: "number", description: "Only stock whose oldest unit is at least this many days old" },
       search: { type: "string", description: "Optional product filter, e.g. 'iPhone'" } } },
-    perm: "inventory.view",
+    perm: "inventory.view", feature: "inventory_aging",
     step: (a) => {
       const q = text(a.search), days = num(a.min_days);
       return { key: `aging${q ? "For" : ""}${days ? "Over" : ""}`, vars: { q, days } };
@@ -159,7 +162,7 @@ const TOOLS: Tool[] = [
     parameters: { type: "object", properties: {
       from: { type: "string", description: "First day, YYYY-MM-DD" },
       to: { type: "string", description: "Last day, YYYY-MM-DD" } }, required: ["from", "to"] },
-    perm: "accounting.view",
+    perm: "accounting.view", feature: "financial_statements",
     step: (a) => ({ key: "income", vars: { from: day(a.from) || `${todayLocal().slice(0, 5)}01-01`, to: day(a.to) || todayLocal() } }),
     href: (a) => `/finance/income-statement${day(a.from) && day(a.to) ? `?from=${day(a.from)}&to=${day(a.to)}` : ""}`,
     run: async (a, c) => {
@@ -191,13 +194,13 @@ async function balances(c: Ctx, doc: "SALES_INVOICE" | "PURCHASE_INVOICE", name:
   };
 }
 
-function systemPrompt(user: SessionUser, cost: boolean, company: string, barred: Tool[]) {
+function systemPrompt(user: SessionUser, cost: boolean, company: string, barred: Tool[], plan: Plan) {
   return [
     `You are the assistant inside ${company}'s ERP, a phone and electronics shop in Myanmar. Today is ${todayLocal()}. Currency MMK.`,
     `The person asking is ${user.name ?? "a user"} (role ${user.role}).${cost ? "" : " They may not see cost, margin or stock value: never estimate them."}`,
     "Answer only from the lookups' results. Never invent or estimate a figure, name or IMEI. If a lookup returns nothing, say so.",
     barred.length
-      ? `This person's role may not use these lookups: ${barred.map((t) => t.name).join(", ")}. Only when a question needs one of them, say their role cannot see that and an administrator can give access.`
+      ? `This person may not use these lookups: ${barred.map((t) => `${t.name} (${t.feature && !planIncludes(plan, t.feature) ? "not in the shop's package" : "not in their role"})`).join(", ")}. Only when a question needs one of them, say why: a role an administrator can change, or a report that comes with a higher package.`
       : "This person may use every lookup.",
     "If no lookup covers a question, say plainly you cannot answer that yet. Never name a menu, page or report: you do not know the app's menus, and each lookup step already links to its page.",
     "You can only read. If asked to create, change or delete anything, say you can only look things up.",
@@ -264,12 +267,14 @@ async function* complete(messages: object[], tools: Tool[], last: boolean, signa
  * One question: the model may call lookups up to ROUNDS times, then must
  * answer. Steps are reported as they run so the panel can show them.
  */
-export async function* runAssistant(user: SessionUser, company: string, history: ChatTurn[], signal: AbortSignal, usage: Usage):
+export async function* runAssistant(user: SessionUser, company: { name: string; plan: Plan }, history: ChatTurn[], signal: AbortSignal, usage: Usage):
   AsyncGenerator<AssistantEvent> {
   const ctx: Ctx = { co: user.companyId, locs: await seenLocations(), cost: can(user, "cost.view"), user };
-  const tools = TOOLS.filter((t) => can(user, t.perm));
-  const barred = TOOLS.filter((t) => !can(user, t.perm));
-  const messages: object[] = [{ role: "system", content: systemPrompt(user, ctx.cost, company, barred) }, ...history];
+  // What this person's role may read, within what the reader's package includes.
+  const allowed = (t: Tool) => can(user, t.perm) && (!t.feature || planIncludes(company.plan, t.feature));
+  const tools = TOOLS.filter(allowed);
+  const barred = TOOLS.filter((t) => !allowed(t));
+  const messages: object[] = [{ role: "system", content: systemPrompt(user, ctx.cost, company.name, barred, company.plan) }, ...history];
   for (let round = 0; round < ROUNDS; round++) {
     const { content, calls, input, output } = yield* complete(messages, tools, round === ROUNDS - 1, signal);
     usage.input += input; usage.output += output;

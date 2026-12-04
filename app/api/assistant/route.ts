@@ -56,7 +56,7 @@ export async function POST(req: Request) {
       const send = (e: object) => ctl.enqueue(enc.encode(JSON.stringify(e) + "\n"));
       let failed = false;
       try {
-        for await (const e of runAssistant(user, company?.name ?? "the shop", history, req.signal, usage)) send(e);
+        for await (const e of runAssistant(user, { name: company?.name ?? "the shop", plan: company?.plan ?? "ENTERPRISE" }, history, req.signal, usage)) send(e);
       } catch (e) {
         // Stopped by the person is still a question asked; the service failing is not.
         failed = !req.signal.aborted;

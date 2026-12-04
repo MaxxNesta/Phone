@@ -4,7 +4,7 @@ import type { TransactionSql } from "postgres";
 import { revalidatePath } from "next/cache";
 import { sql } from "./db";
 import { DISPLAY_TZ, todayLocal } from "./format";
-import { requireUser, requirePermission, can } from "./auth";
+import { requireUser, requirePermission, requireAddon, can } from "./auth";
 import { assertMyBranch } from "./branch-scope";
 import { str } from "./input";
 import type { ActionResult } from "./actions";
@@ -26,6 +26,7 @@ const num = (v: string) => (v.trim() === "" || !Number.isFinite(Number(v)) ? nul
 
 export async function punchNow(_prev: unknown, fd: FormData): Promise<ActionResult> {
   const user = await requireUser();
+  await requireAddon("hr");
   const co = user.companyId;
   const kind = str(fd, "kind");
   if (kind !== "IN" && kind !== "OUT") return { error: "Choose clock in or clock out." };
@@ -59,6 +60,7 @@ async function mayDecide(user: Awaited<ReturnType<typeof requireUser>>, employee
  */
 export async function requestCorrection(_prev: unknown, fd: FormData): Promise<ActionResult> {
   const user = await requireUser();
+  await requireAddon("hr");
   const co = user.companyId;
   const me = await myEmployee(co, user.id);
   const employeeId = str(fd, "employee_id") || me?.id || "";
@@ -80,6 +82,7 @@ export async function requestCorrection(_prev: unknown, fd: FormData): Promise<A
 
 export async function decideCorrection(_prev: unknown, fd: FormData): Promise<ActionResult> {
   const user = await requireUser();
+  await requireAddon("hr");
   const id = str(fd, "id"), decision = str(fd, "decision"), note = str(fd, "note") || null;
   if (decision !== "APPROVED" && decision !== "REJECTED") return { error: "Approve or reject." };
   try {
@@ -103,6 +106,7 @@ export async function decideCorrection(_prev: unknown, fd: FormData): Promise<Ac
 
 export async function cancelCorrection(_prev: unknown, fd: FormData): Promise<ActionResult> {
   const user = await requireUser();
+  await requireAddon("hr");
   const me = await myEmployee(user.companyId, user.id);
   if (!me) return { error: "Your login is not linked to an employee." };
   const [u] = await sql`update hr_attendance_correction set status = 'CANCELLED', decided_by = ${user.id}, decided_at = now()
@@ -205,6 +209,7 @@ export async function saveAttendanceFrom(_prev: unknown, fd: FormData): Promise<
  */
 export async function requestOvertime(_prev: unknown, fd: FormData): Promise<ActionResult> {
   const user = await requireUser();
+  await requireAddon("hr");
   const co = user.companyId;
   const me = await myEmployee(co, user.id);
   const employeeId = str(fd, "employee_id") || me?.id || "";
@@ -227,6 +232,7 @@ export async function requestOvertime(_prev: unknown, fd: FormData): Promise<Act
 
 export async function decideOvertime(_prev: unknown, fd: FormData): Promise<ActionResult> {
   const user = await requireUser();
+  await requireAddon("hr");
   const id = str(fd, "id"), decision = str(fd, "decision"), note = str(fd, "note") || null;
   if (decision !== "APPROVED" && decision !== "REJECTED") return { error: "Approve or reject." };
   try {
@@ -247,6 +253,7 @@ export async function decideOvertime(_prev: unknown, fd: FormData): Promise<Acti
 
 export async function cancelOvertime(_prev: unknown, fd: FormData): Promise<ActionResult> {
   const user = await requireUser();
+  await requireAddon("hr");
   const me = await myEmployee(user.companyId, user.id);
   const manage = can(user, "hr.attendance.manage");
   const [u] = await sql`update hr_overtime set status = 'CANCELLED', decided_by = ${user.id}, decided_at = now()

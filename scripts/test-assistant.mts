@@ -30,7 +30,7 @@ async function ask(user: any) {
   sent = [];
   const events: AssistantEvent[] = [];
   const usage = { lookups: [] as any[], input: 0, output: 0 };
-  await asUser(user, async () => { for await (const e of runAssistant(user, "Test shop", [{ role: "user", content: "old stock?" }], new AbortController().signal, usage)) events.push(e); });
+  await asUser(user, async () => { for await (const e of runAssistant(user, { name: "Test shop", plan: user.plan ?? "ENTERPRISE" }, [{ role: "user", content: "old stock?" }], new AbortController().signal, usage)) events.push(e); });
   const results = sent[1]?.body.messages.filter((m: any) => m.role === "tool").map((m: any) => JSON.parse(m.content)) ?? [];
   return { events, results, tools: sent[0].body.tools.map((t: any) => t.function.name) as string[] };
 }
@@ -57,6 +57,11 @@ check("a lookup the role lacks is refused, not run", b.results[1]?.error?.includ
 check("no cost for a role without cost.view", !JSON.stringify(b.results[0]).includes("value_at_cost"));
 check("the cashier is told which lookups are barred", JSON.stringify(sent[0].body.messages[0]).includes("income_statement"));
 check("no income statement for a cashier", !b.tools.includes("income_statement"));
+
+console.log("Essential package (owner):");
+const c = await ask({ ...owner, plan: "STARTER" });
+check("no income statement or aging lookup on Essential", !c.tools.includes("income_statement") && !c.tools.includes("stock_aging"), c.tools.join(","));
+check("the model is told they are package reports", JSON.stringify(sent[0].body.messages[0]).includes("not in the shop's package"));
 
 await sql.end({ timeout: 5 });
 console.log(failed ? `\n${failed} FAILED` : "\nAll passed.");
