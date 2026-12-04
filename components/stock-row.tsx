@@ -124,14 +124,18 @@ export function StockRow({ item, columnCount, showConsigned }:
       {open && (
         <tr className="stockdetail-row">
           <td colSpan={columnCount}>
-            <nav className="stk-tabs" role="tablist">
-              {([["details", "Variant details"], ["warehouses", "Warehouse breakdown"],
-                 ...(item.tracksSerial ? [["units", `${item.uomCode === "PCS" ? "IMEI" : "IMEI / serial"} list (${qty(item.onHand)})`]] : []),
-                 ["moves", "Recent transactions"]] as [typeof tab, string][]).map(([k, label]) => (
-                <button key={k} type="button" role="tab" aria-selected={tab === k}
-                  className={tab === k ? "stk-tab on" : "stk-tab"} onClick={() => setTab(k)}>{label}</button>
-              ))}
-            </nav>
+            {/* One band with a tab switch, no boxes inside it (owner, 2026-12-04). */}
+            <div className="stk-bar">
+              <div className="segmented" role="tablist" aria-label={`Details of ${item.name}`}>
+                {([["details", "Overview"],
+                   ...(item.tracksSerial ? [["units", `${item.uomCode === "PCS" ? "IMEIs" : "IMEI / serial"} · ${qty(item.onHand)}`]] : []),
+                   ["warehouses", "Where it is"], ["moves", "History"]] as [typeof tab, string][]).map(([k, label]) => (
+                  <button key={k} type="button" role="tab" aria-selected={tab === k}
+                    className={tab === k ? "seg on" : "seg"} onClick={() => setTab(k)}>{label}</button>
+                ))}
+              </div>
+              <Link href={`/items/${item.id}`} className="stk-open">Open product</Link>
+            </div>
             {tab === "details" && <Details item={item} parts={parts} avg={avg} />}
             {tab === "warehouses" && <>
               <Warehouses item={item} wide />
@@ -154,10 +158,16 @@ function Details({ item, parts, avg }: { item: StockRowItem; parts: VariantPart[
   return (
     <div className="stk-detail">
       <section>
-        <h3>{parts.length ? "Variant information" : "Item information"}</h3>
+        <h3>Product</h3>
+        <div className="stk-prodline">
+          {item.photoSrc && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img className="stk-photo" src={item.photoSrc} alt="" />
+          )}
+          <span><strong>{item.model}</strong>
+            {parts.length > 0 && <span className="stk-opts">{parts.map((p) => <span key={p.a} title={p.a}>{p.o}</span>)}</span>}</span>
+        </div>
         <dl className="stk-kv">
-          <div><dt>Product</dt><dd>{item.model}</dd></div>
-          {parts.map((p) => <div key={p.a}><dt>{p.a}</dt><dd>{p.o}</dd></div>)}
           <div><dt>SKU</dt><dd className="code">{item.code}</dd></div>
           <div><dt>Barcode</dt><dd className="code">{item.barcode ?? DASH}</dd></div>
           <div><dt>Category</dt><dd>{item.category}</dd></div>
@@ -166,10 +176,25 @@ function Details({ item, parts, avg }: { item: StockRowItem; parts: VariantPart[
         </dl>
       </section>
       {item.showCost && <section>
-        <h3>Cost information (MMK)</h3>
+        <h3>What one unit cost (MMK)</h3>
         <CostInfo item={item} avg={avg} />
         {item.consignors.length > 0 && <p className="hint">Consigned units are not the shop&apos;s stock and carry no value here.</p>}
       </section>}
+      <section>
+        <h3>On hand</h3>
+        {item.showCost && <span className="stk-big">{money(item.valueOnHand)}<small>MMK</small></span>}
+        <div className="stk-bar-units" aria-hidden="true">
+          <span className="av" style={{ flex: Math.max(0, item.available) }} />
+          <span className="rs" style={{ flex: item.reservedQty }} />
+        </div>
+        <p className="stk-legend">
+          <span><i className="av" />{qty(item.available)} available</span>
+          <span><i className="rs" />{qty(item.reservedQty)} reserved</span>
+          <span>{qty(item.onHand)} on hand</span>
+        </p>
+        {(item.quarantineQty ?? 0) > 0 && <p className="hint">{qty(item.quarantineQty ?? 0)} in quarantine, not for sale.</p>}
+        {item.incomingQty > 0 && <p className="hint">{qty(item.incomingQty)} on order · {qty(item.projected)} once it arrives.</p>}
+      </section>
       {item.tracksBatch && (
         <section className="wide">
           <h3>Batches on hand
@@ -206,28 +231,30 @@ function CostInfo({ item, avg }: { item: StockRowItem; avg: number | null }) {
   const c = s.data;
   const foreign = !!c && c.currency !== "MMK";
   return (
-    <dl className="stk-kv">
-      <div><dt>Average cost</dt><dd className="r">{avg === null ? DASH : money(avg)}</dd></div>
-      {s.error && <div className="hint" style={{ color: "var(--bad)" }}>{s.error}</div>}
-      {!s.data && !s.error && s.data !== null && <div className="hint">Loading…</div>}
+    <>
+      <dl className="stk-kv">
+        {s.error && <div className="hint" style={{ color: "var(--bad)" }}>{s.error}</div>}
+        {!s.data && !s.error && s.data !== null && <div className="hint">Loading…</div>}
+        {c && (
+          <>
+            {foreign && <div><dt>Supplier price</dt><dd className="r">{c.currency} {c.fcUnitPrice.toLocaleString("en-US", { maximumFractionDigits: 2 })}
+              <span className="subline"> × {c.rate.toLocaleString("en-US", { maximumFractionDigits: 4 })}</span></dd></div>}
+            <div><dt>Purchase price</dt><dd className="r">{money(c.unitCost)}</dd></div>
+            {c.landed.map((l) => (
+              <div key={l.type}><dt>+ {l.type}</dt><dd className="r">{money(l.perUnit)}</dd></div>
+            ))}
+            <div className="total"><dt>Unit cost</dt><dd className="r">{money(c.totalUnitCost)}</dd></div>
+          </>
+        )}
+        {s.data === null && <div className="total"><dt>Average cost</dt><dd className="r">{avg === null ? DASH : money(avg)}</dd></div>}
+      </dl>
       {c && (
-        <>
-          <div><dt>Latest receipt</dt><dd className="r">
-            <Link href={`/documents/${c.receiptId}`}>{c.receiptNo ?? DASH}</Link>
-            <span className="subline"> · {c.receiptDate}</span></dd></div>
-          {foreign && <>
-            <div><dt>Last purchase price</dt><dd className="r">{c.currency} {c.fcUnitPrice.toLocaleString("en-US", { maximumFractionDigits: 2 })}</dd></div>
-            <div><dt>Exchange rate</dt><dd className="r">{c.rate.toLocaleString("en-US", { maximumFractionDigits: 4 })}</dd></div>
-          </>}
-          <div><dt>{foreign ? "Purchase cost (MMK)" : "Last purchase price"}</dt><dd className="r">{money(c.unitCost)}</dd></div>
-          {c.landed.map((l) => (
-            <div key={l.type}><dt>{l.type}</dt><dd className="r">{money(l.perUnit)}</dd></div>
-          ))}
-          <div className="total"><dt>Total unit cost</dt><dd className="r">{money(c.totalUnitCost)}</dd></div>
-        </>
+        <p className="stk-foot">From <Link href={`/documents/${c.receiptId}`}>{c.receiptNo ?? DASH}</Link> · {c.receiptDate}
+          {avg !== null && (Math.round(avg) === Math.round(c.totalUnitCost)
+            ? " · same as the average on hand"
+            : <> · average on hand <strong>{money(avg)}</strong></>)}</p>
       )}
-      <div className={c ? undefined : "total"}><dt>Stock value</dt><dd className="r">{money(item.valueOnHand)}</dd></div>
-    </dl>
+    </>
   );
 }
 
