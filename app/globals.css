@@ -13924,3 +13924,9 @@ tr.bal-row.open > td { border-bottom-color: transparent; }
   .bal-narrow { display: inline-block; align-self: flex-start; margin-top: 3px; }
 }
 .bal-chev .ax-exp, .bal-chev .ax-exp:hover { background: transparent; border: 0; box-shadow: none; min-height: 0; height: 22px; padding: 0; }
+/* Summary card on one line on a laptop, however many figures (Payables has four). */
+@media (min-width: 1100px) {
+  .ax-sum { flex-wrap: nowrap; }
+  .ax-facts { flex-wrap: nowrap; gap: 28px; justify-content: flex-end; }
+  .ax-facts > span { max-width: 190px; }
+}
