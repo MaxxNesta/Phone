@@ -13,8 +13,7 @@ import { CatalogFilterFields, catalogSelection } from "@/components/catalog-filt
 import { AutoApply } from "@/components/auto-apply";
 import { ShareDonut, MeasureBars } from "@/components/charts";
 import { ChartTools } from "@/components/chart-tools";
-import { InventoryTrendChart } from "@/components/inventory-trend-chart";
-import { ComboLegend } from "@/components/sales-combo-chart";
+import { StockTrend } from "@/components/stock-trend";
 import { money } from "@/lib/format";
 import { compact } from "@/components/stat";
 import { paginate } from "@/lib/paging";
@@ -32,6 +31,8 @@ const TYPE: Record<string, [string, string]> = {
 };
 
 type Search = Record<string, string | undefined>;
+/** The trend's month keys, oldest first. */
+const trendRowsMonths = (rows: { month: string }[]) => rows.map((r) => r.month);
 /** The query string a link or form carries, minus the keys it replaces. */
 const qsWithout = (sp: Search, drop: string[], add: Record<string, string> = {}) => {
   const q = new URLSearchParams();
@@ -103,7 +104,8 @@ export default async function InventorySummary({ searchParams }: { searchParams:
     select coalesce(sum(qty_on_hand), 0)::float as units, coalesce(sum(value_on_hand), 0)::float as value
       from v_stock_on_hand
      where company_id = ${co} and is_quarantine ${scope.locs ? sql`and location_id = any(${scope.locs})` : sql``}`;
-  const [overview, table, facets, aging, groups, trend, flow] = await Promise.all([
+  const mvAt = scope.locs ? sql`and sm.location_id = any(${scope.locs})` : sql``;
+  const [overview, table, facets, aging, groups, trend, flow, catTrend] = await Promise.all([
     overviewP,
     tableFiltered ? facetsP.then((f) => inventorySummary(co, {
       ...scope, combine: true, q: sp.q || undefined, groupId: sp.category || undefined, ...catalogSelection(sp, f),
@@ -117,7 +119,7 @@ export default async function InventorySummary({ searchParams }: { searchParams:
     // month, rather than a separate scan per month.
     seeCost ? sql`
       with months as (
-        select generate_series(date_trunc('month', fn_shop_today()) - interval '6 months',
+        select generate_series(date_trunc('month', fn_shop_today()) - interval '11 months',
                                date_trunc('month', fn_shop_today()), interval '1 month')::date as m),
       agg as (
         select date_trunc('month', je.entry_date)::date as mon,
@@ -153,7 +155,41 @@ export default async function InventorySummary({ searchParams }: { searchParams:
                          join journal_entry je on je.id = jl.journal_entry_id
                         where jl.company_id = ${co} and a.subledger = 'INVENTORY' ${at}
                           and je.entry_date <= fn_shop_today()), 0)::float as closing` : Promise.resolve([]),
+    // Each top category's value at each month end, for the trend lines: one
+    // pass over stock movements grouped by month and category, then a running
+    // sum. Movements add up to the same stock value as the ledger.
+    seeCost ? sql`
+      with months as (
+        select generate_series(date_trunc('month', fn_shop_today()) - interval '11 months',
+                               date_trunc('month', fn_shop_today()), interval '1 month')::date as m),
+      cat as (
+        select i.id as item_id, coalesce(gp.name, g.name) as cat
+          from item i join item_group g on g.id = i.item_group_id
+          left join item_group gp on gp.id = g.parent_id
+         where i.company_id = ${co}),
+      mv as (
+        select date_trunc('month', sm.movement_date)::date as mon, c.cat, sum(sm.total_cost) as v
+          from stock_movement sm join cat c on c.item_id = sm.item_id
+         where sm.company_id = ${co}
+           and sm.movement_date < date_trunc('month', fn_shop_today()) + interval '1 month'
+           ${mvAt}
+         group by 1, 2),
+      cats as (select distinct cat from mv),
+      base as (select cat, sum(v) as b from mv where mon < (select min(m) from months) group by 1)
+      select to_char(months.m, 'YYYY-MM') as mon, cats.cat,
+             (coalesce(base.b, 0) + sum(coalesce(mv.v, 0)) over (partition by cats.cat order by months.m))::float as value
+        from months cross join cats
+        left join base on base.cat = cats.cat
+        left join mv on mv.mon = months.m and mv.cat = cats.cat
+       order by 1, 2` : Promise.resolve([]),
   ]);
+  const trendMonths = trendRowsMonths(trend as { month: string }[]);
+  const catLines = [...(catTrend as { mon: string; cat: string; value: number }[]).reduce((m, r) => {
+    const arr = m.get(r.cat) ?? trendMonths.map(() => 0);
+    const i = trendMonths.indexOf(r.mon);
+    if (i >= 0) arr[i] = Number(r.value);
+    return m.set(r.cat, arr);
+  }, new Map<string, number[]>())].map(([name, values]) => ({ name, values }));
   const trendRows = (trend as { month: string; value: number; received: number; cogs: number }[]).map((t) => ({
     month: t.month, value: Number(t.value), received: Number(t.received), cogs: Math.abs(Number(t.cogs)),
   }));
@@ -294,34 +330,29 @@ export default async function InventorySummary({ searchParams }: { searchParams:
         </form>
       </div>
 
-      <div className="kpis kpis-tiled kpis-compact">
-        {seeCost && kpi(<Wallet size={16} aria-hidden="true" />, "Inventory value", `${money(totalValue)} MMK`,
-          "At cost, landed costs included.")}
-        {kpi(<Layers size={16} aria-hidden="true" />, "Total on hand",
-          <>{(named + counted).toLocaleString("en-US")} units
-            {/* Counted in the warehouse, not for sale (0218): said, not hidden in a tooltip. */}
-            {quarantine.units > 0 && <span className="sbadge" data-tone="warn" style={{ marginLeft: 8 }}>
-              {quarantine.units.toLocaleString("en-US")} in quarantine</span>}</>,
-          `IMEI / serial: ${named.toLocaleString("en-US")} · Quantity: ${counted.toLocaleString("en-US")}`
-          + (quarantine.units > 0 ? ` · ${quarantine.units.toLocaleString("en-US")} of them in quarantine bins: counted in their warehouse, not for sale.` : ""))}
-        {seeCost && analysis ? <>
-          {kpi(<Repeat size={16} aria-hidden="true" />, "Inventory turnover", turnover === null ? "—" : `${turnover.toFixed(1)}×`,
-            "Cost of goods sold in the last 90 days over the average stock value (start and now).")}
-          {kpi(<Hourglass size={16} aria-hidden="true" />, "Days inventory outstanding", dio === null ? "—" : `${dio.toFixed(1)} days`,
-            "How many days the stock lasts at the last 90 days' rate of sale: 90 ÷ turnover.")}
-        </> : <>
-          {kpi(<Box size={16} aria-hidden="true" />, "Total products", all.length.toLocaleString("en-US"),
-            `${onHand.length.toLocaleString("en-US")} product models in stock.`)}
-          {alerts ? kpi(<AlertTriangle size={16} aria-hidden="true" />, "Low or out of stock", alert.length,
-            "Products at or under their reorder point — the same list as the Stock page.", alert.length > 0, lowHref)
-            : kpi(<AlertTriangle size={16} aria-hidden="true" />, "Out of stock", out.length,
-              "Product models with nothing left on the shelf.", out.length > 0)}
-        </>}
-      </div>
+      {/* One card for the headline figures, as on the aging and receivables pages (2026-12-04). */}
+      <section className="card ax-top">
+        <div className="ax-sum">
+          <div className="ax-sum-main">
+            <span className="page-sub">{seeCost ? "Stock on hand at cost" : "Units on hand"}</span>
+            <span className="ax-big">{seeCost ? money(totalValue) : (named + counted).toLocaleString("en-US")}<small>{seeCost ? "MMK" : "units"}</small></span>
+          </div>
+          <div className="ax-facts">
+            {seeCost && <span><small>Units on hand</small><b>{(named + counted).toLocaleString("en-US")}</b>
+              {quarantine.units > 0 && <small className="inv-q">{quarantine.units.toLocaleString("en-US")} in quarantine</small>}</span>}
+            {seeCost && analysis && <span><small>Turnover <HelpHint label="Inventory turnover">Cost of goods sold in the last 90 days over the average stock value (start and now).</HelpHint></small><b>{turnover === null ? "—" : `${turnover.toFixed(1)}×`}</b></span>}
+            {seeCost && analysis && <span><small>Days to sell through <HelpHint label="Days inventory outstanding">How many days the stock lasts at the last 90 days&apos; rate of sale: 90 ÷ turnover.</HelpHint></small><b>{dio === null ? "—" : Math.round(dio).toLocaleString("en-US")}</b></span>}
+            <span><small>Models in stock</small><b>{onHand.length.toLocaleString("en-US")} <small>of {all.length.toLocaleString("en-US")}</small></b></span>
+            {alerts
+              ? <span><small>Low or out of stock</small><b className={alert.length ? "bad" : undefined}><Link href={lowHref} className="inv-factlink">{alert.length}</Link></b></span>
+              : <span><small>Out of stock</small><b className={out.length ? "bad" : undefined}>{out.length}</b></span>}
+          </div>
+        </div>
+      </section>
 
       {/* Three charts in a row, one frame, one height; the value trend runs
           the full width under them. */}
-      <section className="inv-charts">
+      <section className="inv-charts inv-charts-two">
         {seeCost && (
           <div className="card inv-chart">
             <div className="card-head"><h2>Stock value by category</h2><span className="page-sub">MMK, at cost</span>
@@ -336,32 +367,13 @@ export default async function InventorySummary({ searchParams }: { searchParams:
             {bars.length ? <MeasureBars data={bars} format="plain" height={250} /> : <div className="empty">Nothing in stock yet.</div>}
           </div>
         </div>
-        <div className="card inv-chart inv-status-card">
-          <div className="card-head"><h2>Catalogue by model</h2><span className="page-sub">{all.length} models</span>
-            <ChartTools name="catalogue-by-stock-status" rows={[["Status", "Models"], ["In stock", healthy.length], ...(alerts ? [["Low stock", low.length]] : []), ["Out of stock", out.length]]} /></div>
-          <div className="card-body">
-            <ShareDonut count emptyLabel="No products yet." currency=""
-              centre={{ value: String(all.length), label: "Models" }}
-              colours={alerts ? ["var(--ok)", "#FF9F0A", "var(--bad)"] : ["var(--ok)", "var(--bad)"]}
-              data={[{ id: "in", name: "In stock", revenue: healthy.length },
-                     ...(alerts ? [{ id: "low", name: "Low stock", revenue: low.length }] : []),
-                     { id: "out", name: "Out of stock", revenue: out.length }]} />
-          </div>
-        </div>
         {seeCost && (
           <div className="card inv-chart inv-trend">
-            <div className="card-head"><h2>Inventory value trend</h2><span className="page-sub">last 7 months · MMK at cost</span>
-              <ChartTools name="inventory-value-trend" rows={[["Month", "Value at month end", "Stock in", "Cost of sales"],
-                ...trendRows.map((t) => [t.month, Math.round(t.value), Math.round(t.received), Math.round(t.cogs)])]} /></div>
+            <div className="card-head"><h2>Stock value</h2><span className="page-sub">month end, at cost · hover a month</span>
+              <ChartTools name="inventory-value-trend" rows={[["Month", "Value at month end", "Stock in", "Cost of sales", ...catLines.map((l) => l.name)],
+                ...trendRows.map((t, i) => [t.month, Math.round(t.value), Math.round(t.received), Math.round(t.cogs), ...catLines.map((l) => Math.round(l.values[i] ?? 0))])]} /></div>
             <div className="card-body">
-              <ComboLegend items={[
-                { color: "var(--chart-1)", label: "Stock value", value: compact(valNow),
-                  delta: pctMove(valNow, valPrev), note: valStart ? `${pctMove(valNow, valStart)?.text ?? "—"} over 6 months` : undefined },
-                { color: "color-mix(in srgb, var(--chart-3) 75%, transparent)", label: "Stock in", value: compact(sumIn) },
-                { color: "color-mix(in srgb, var(--chart-4) 75%, transparent)", label: "Cost of sales", value: compact(sumOut) },
-                ...(analysis && dio !== null ? [{ color: "var(--line)", label: "Stock cover", value: `${Math.round(dio)} days`, note: "at the last 90 days' pace" }] : []),
-              ]} />
-              <InventoryTrendChart data={trendRows} height={260} />
+              <StockTrend months={trendMonths} categories={catLines} flow={trendRows.map((t) => ({ received: t.received, cogs: t.cogs }))} />
             </div>
           </div>
         )}

@@ -169,6 +169,54 @@ export type PhoneStockFilter = {
 };
 
 /**
+ * The IMEI list's filters, shared by the page of units (phoneStock) and its
+ * model/variant roll-up (phoneStockGrouped) so the two can never disagree.
+ * Expects the aliases v (v_stock_serial), i (item) and loc (location).
+ */
+function phoneStockWhere(companyId: string, f: PhoneStockFilter, like: string | null) {
+  return sql`v.company_id = ${companyId}
+       and (${like}::text is null or v.imei ilike ${like} or v.imei2 ilike ${like} or i.code ilike ${like}
+            or v.device_serial ilike ${like} or v.item_name ilike ${like} or v.model_name ilike ${like})
+       and (${f.locationId ?? null}::uuid is null or v.location_id = ${f.locationId ?? null}
+            or loc.parent_id = ${f.locationId ?? null})
+       ${f.locs ? sql`and v.location_id = any(${f.locs})` : sql``}
+       and (${f.brand ?? null}::text is null or v.brand_name = ${f.brand ?? null})
+       and (${f.model ?? null}::text is null or v.model_name = ${f.model ?? null})
+       and (${f.storage ?? null}::text is null or ${optionMatching(STORAGE_RE)} = ${f.storage ?? null})
+       and (${f.colour ?? null}::text is null or ${optionMatching(COLOUR_RE)} = ${f.colour ?? null})
+       and (${f.status ?? null}::text is null or case when v.status = 'IN_STOCK' and loc.is_quarantine then 'QUARANTINE' when v.status = 'IN_STOCK' and loc.is_transit then 'OUT_FOR_DELIVERY' else v.status end = ${f.status ?? null})
+       and (${f.supplierId ?? null}::uuid is null or v.supplier_id = ${f.supplierId ?? null})
+       and (${f.condition ?? null}::text is null or (${f.condition ?? null} = 'USED') = (v.secondhand_grade is not null))`;
+}
+
+/**
+ * The same filtered units rolled up by variant, for the "By model" view: one
+ * grouped query (no per-model or per-variant query), each variant with its
+ * unit count, cost, average and oldest age, and how many are reserved or in
+ * quarantine. The page folds variants into their model.
+ */
+export async function phoneStockGrouped(companyId: string, f: PhoneStockFilter = {}) {
+  const like = f.q ? `%${imeiFromImeisv(f.q) ?? f.q.trim()}%` : null;
+  const st = sql`case when v.status = 'IN_STOCK' and loc.is_quarantine then 'QUARANTINE' when v.status = 'IN_STOCK' and loc.is_transit then 'OUT_FOR_DELIVERY' else v.status end`;
+  return sql<{ item_id: string; item_code: string; model_name: string; item_name: string; storage: string | null; colour: string | null;
+               units: number; cost: number; avg_age: number; oldest: number; reserved: number; quarantine: number; used: number }[]>`
+    select v.item_id, i.code as item_code, v.model_name, v.item_name,
+           ${optionMatching(STORAGE_RE)} as storage, ${optionMatching(COLOUR_RE)} as colour,
+           count(*)::int as units, coalesce(sum(v.unit_cost), 0)::float as cost,
+           coalesce(round(avg(fn_shop_today() - v.received_date)), 0)::int as avg_age,
+           coalesce(max(fn_shop_today() - v.received_date), 0)::int as oldest,
+           count(*) filter (where ${st} = 'RESERVED')::int as reserved,
+           count(*) filter (where ${st} = 'QUARANTINE')::int as quarantine,
+           count(*) filter (where v.secondhand_grade is not null)::int as used
+      from v_stock_serial v
+      join item i on i.id = v.item_id
+      left join location loc on loc.id = v.location_id
+     where ${phoneStockWhere(companyId, f, like)}
+     group by v.item_id, i.code, v.model_name, v.item_name, i.id
+     order by v.model_name, i.code`;
+}
+
+/**
  * One page of units, paged in SQL: `total` is how many match the filters,
  * whatever the page. Size 0 returns every match (capped), for callers that
  * still need the list whole.
@@ -198,19 +246,7 @@ export async function phoneStock(companyId: string, f: PhoneStockFilter & { page
       left join item p on p.id = i.parent_item_id
       left join location loc on loc.id = v.location_id
       left join location br on br.id = coalesce(loc.parent_id, loc.id)
-     where v.company_id = ${companyId}
-       and (${like}::text is null or v.imei ilike ${like} or v.imei2 ilike ${like} or i.code ilike ${like}
-            or v.device_serial ilike ${like} or v.item_name ilike ${like} or v.model_name ilike ${like})
-       and (${f.locationId ?? null}::uuid is null or v.location_id = ${f.locationId ?? null}
-            or loc.parent_id = ${f.locationId ?? null})
-       ${f.locs ? sql`and v.location_id = any(${f.locs})` : sql``}
-       and (${f.brand ?? null}::text is null or v.brand_name = ${f.brand ?? null})
-       and (${f.model ?? null}::text is null or v.model_name = ${f.model ?? null})
-       and (${f.storage ?? null}::text is null or ${optionMatching(STORAGE_RE)} = ${f.storage ?? null})
-       and (${f.colour ?? null}::text is null or ${optionMatching(COLOUR_RE)} = ${f.colour ?? null})
-       and (${f.status ?? null}::text is null or case when v.status = 'IN_STOCK' and loc.is_quarantine then 'QUARANTINE' when v.status = 'IN_STOCK' and loc.is_transit then 'OUT_FOR_DELIVERY' else v.status end = ${f.status ?? null})
-       and (${f.supplierId ?? null}::uuid is null or v.supplier_id = ${f.supplierId ?? null})
-       and (${f.condition ?? null}::text is null or (${f.condition ?? null} = 'USED') = (v.secondhand_grade is not null))
+     where ${phoneStockWhere(companyId, f, like)}
      order by case when v.status = 'IN_STOCK' and loc.is_quarantine then 'QUARANTINE' when v.status = 'IN_STOCK' and loc.is_transit then 'OUT_FOR_DELIVERY' else v.status end = 'IN_STOCK' desc, v.model_name, v.item_name, v.received_date, v.imei
      limit ${size > 0 ? size : 500} offset ${offset}`;
   return Object.assign(rows, { total: rows.length ? Number((rows[0] as any).total_count) : 0 });

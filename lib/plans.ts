@@ -131,7 +131,7 @@ export function limitFor(plan: Plan, what: keyof PlanLimits): number | null {
 export type Feature = "supplier_performance" | "dashboard_advanced" | "replenishment"
   | "financial_ratios" | "price_history" | "supply_chain"
   | "inventory_aging" | "financial_statements" | "sales_report" | "ar_ap_aging" | "inventory_analysis"
-  | "low_stock_alerts";
+  | "low_stock_alerts" | "stock_views";
 
 const FEATURES: Record<Feature, Plan[]> = {
   // Business and Enterprise. A Starter shop buys from a handful of people
@@ -153,6 +153,9 @@ const FEATURES: Record<Feature, Plan[]> = {
   // gets no "at or under the reorder point" lists, and cannot set one.
   // lowStockToday (lib/replenish-data) answers empty, so every alert goes quiet.
   low_stock_alerts: ["BUSINESS", "ENTERPRISE"],
+  // Stock's Grouped and Matrix views (owner, 2026-12-04). Essential reads its
+  // stock as the list; the page renders the list whatever ?view= says.
+  stock_views: ["BUSINESS", "ENTERPRISE"],
 
   // Advanced only (2026-11-13): the analysis screens.
   financial_ratios: ["ENTERPRISE"],

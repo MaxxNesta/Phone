@@ -23,6 +23,7 @@ import { loadPlan, lowStockFromPlan } from "@/lib/replenish-data";
 import { AddReorderPointForm } from "@/components/reorder-point-form";
 import { ReorderPointRow, type ReorderPoint } from "@/components/reorder-point-row";
 import { getTranslations } from "next-intl/server";
+import { PackageLocked } from "@/components/package-locked";
 import { currentUser, can } from "@/lib/auth";
 
 type Row = {
@@ -124,7 +125,10 @@ export default async function Stock({
    * both say "nothing here" are worse than no tabs at all.
    */
   const hasVariants = variantStock.length > 0;
-  const mode = hasVariants && (view === "grouped" || view === "matrix") ? view : "list";
+  // Grouped and Matrix: Standard and Advanced (owner, 2026-12-04). Essential
+  // gets the list whatever ?view= asks for.
+  const views = planIncludes(company.plan, "stock_views");
+  const mode = hasVariants && views && (view === "grouped" || view === "matrix") ? view : "list";
 
   const reorderableLocations = locations.filter((l) => l.is_stock_location);
   const lowWhere = location && location !== "all"
@@ -377,6 +381,7 @@ export default async function Stock({
     <div className="seg" role="group" aria-label="View">
       {([["list", t("stk.viewList")], ["grouped", t("stk.viewGrouped")],
          ["matrix", t("stk.viewMatrix")]] as const).map(([key, label]) => {
+        if (key !== "list" && !views) return <PackageLocked key={key} feature="stock_views" label={label} className="seg-locked" />;
         const q = new URLSearchParams();
         if (!allLocations) q.set("location", selectedLocationId);
         if (showZeros) q.set("zeros", "1");
@@ -410,19 +415,40 @@ export default async function Stock({
         <BranchScope />
       </div>
 
-      <div className="kpis kpis-tiled kpis-compact">
-        {seeCost && kpi(<Boxes size={16} aria-hidden="true" />, "var(--link)", t("stk.stockValue"), money(totalValue),
-          t("stk.itemsInStock", { n: visible.filter((i) => i.onHand !== 0).length }))}
-        {alerts && kpi(<AlertTriangle size={16} aria-hidden="true" />, "var(--warn)", t("stk.lowStock"), lowStock.length,
-          t("stk.lowPairs", { n: lowStock.length }), lowStock.length > 0)}
-        {kpi(<PackageCheck size={16} aria-hidden="true" />, "#3B6FD4", t("stk.incoming"), incoming.length,
-          t("stk.incomingPairs", { n: incoming.length }))}
-        {kpi(<TrendingDown size={16} aria-hidden="true" />, "#C2610A", t("stk.reserved"), reserved.length,
-          t("stk.reservedPairs", { n: reserved.length }))}
-        {kpi(<HandCoins size={16} aria-hidden="true" />, "#6C5CE0", t("stk.consigned"),
-          <Link href="/inventory/consignment" style={{ color: "inherit" }}>{consignedHere.length}</Link>,
-          t("stk.consignedCombos", { n: consignedHere.length }) + (allLocations ? "" : t("stk.atThisWarehouse")))}
-      </div>
+      {/* One card for the headline figures, with the status as tiles that filter the list (2026-12-04). */}
+      <section className="card ax-top">
+        <div className="ax-sum">
+          <div className="ax-sum-main">
+            <span className="page-sub">{seeCost ? t("stk.stockValue") : "Units on hand"}{allLocations ? "" : t("stk.atThisWarehouse")}</span>
+            <span className="ax-big">{seeCost ? money(totalValue) : qty(totalOnHand)}<small>{seeCost ? "MMK" : "units"}</small></span>
+          </div>
+          <div className="ax-facts">
+            {seeCost && <span><small>Units on hand</small><b>{qty(totalOnHand)}</b></span>}
+            <span><small>{t("stk.incoming")} <HelpHint label={t("stk.incoming")}>{t("stk.incomingPairs", { n: incoming.length })}</HelpHint></small><b>{qty(stocked.reduce((s2, i) => s2 + i.incomingQty, 0))}</b></span>
+            <span><small>{t("stk.reserved")} <HelpHint label={t("stk.reserved")}>{t("stk.reservedPairs", { n: reserved.length })}</HelpHint></small><b>{qty(stocked.reduce((s2, i) => s2 + i.reservedQty, 0))}</b></span>
+            <span><small>{t("stk.consigned")}</small><b><Link href="/inventory/consignment" className="inv-factlink">{qty(stocked.reduce((s2, i) => s2 + i.consignedQty, 0))}</Link></b></span>
+          </div>
+        </div>
+        <nav className="stk-tiles" aria-label="Show">
+          {([["", "All items", stocked.filter((i) => i.onHand !== 0).length],
+             ["IN", STATUS.IN, stocked.filter((i) => i.status === "IN" && i.onHand !== 0).length],
+             ...(alerts ? [["LOW", STATUS.LOW, stocked.filter((i) => i.status === "LOW").length] as const] : []),
+             ["OUT", STATUS.OUT, stocked.filter((i) => i.status === "OUT").length]] as const).map(([key, label, n]) => {
+            const q = new URLSearchParams();
+            if (!allLocations) q.set("location", selectedLocationId);
+            if (key === "OUT" || (key === "" && showZeros)) q.set("zeros", "1");
+            if (key) q.set("f_status", key);
+            const on = mode === "list" && (chosen.status ?? "") === key;
+            return (
+              <Link key={key || "all"} scroll={false} href={`/items/stock${q.size ? `?${q}` : ""}`}
+                    className={`stk-tile${on ? " on" : ""}${key === "OUT" && n > 0 ? " bad" : key === "LOW" && n > 0 ? " warn" : ""}`}
+                    aria-current={on || undefined}>
+                <span>{label}</span><b>{n.toLocaleString("en-US")}</b>
+              </Link>
+            );
+          })}
+        </nav>
+      </section>
 
       {mode === "list" && (
       <section>

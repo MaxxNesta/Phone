@@ -24,6 +24,10 @@ const ADDON: Record<string, string> = {
   product_photos: "Product photos", landed_cost: "Landed cost", fixed_assets: "Fixed Assets",
   hr: "HR & Payroll", management: "Management Reports",
 };
+/** Package features, by the key a refusal carries: "(package stock_views)". */
+const PACKAGE: Record<string, string> = {
+  stock_views: "Grouped and Matrix stock views",
+};
 const nameOf = (perm: string | null) => (perm && WHAT[perm]) || (perm?.startsWith("hr.") ? "HR & Payroll" : "this");
 
 function Dialog() {
@@ -45,7 +49,8 @@ function Dialog() {
   useEffect(() => {
     const on = (e: Event) => {
       const msg = (e as CustomEvent<string>).detail;
-      const a = /\(add-on ([a-z_]+)\)/.exec(msg)?.[1] ?? null;
+      const pk = /\(package ([a-z_]+)\)/.exec(msg)?.[1] ?? null;
+      const a = pk ? `pkg:${pk}` : /\(add-on ([a-z_]+)\)/.exec(msg)?.[1] ?? null;
       setAddon(a);
       setPerm(a ? null : /\(([a-z.]+)\)/.exec(msg)?.[1] ?? null);
       setDetail(a ? null : msg);
@@ -78,7 +83,9 @@ function Dialog() {
           <>
             <span className="denied-icon"><PackagePlus size={22} aria-hidden="true" /></span>
             <h2 id="denied-title">Not in your package</h2>
-            <p>{ADDON[addon] ?? "This"} is an add-on. Add it to the package to use it; nothing was saved.</p>
+            <p>{addon.startsWith("pkg:")
+              ? `${PACKAGE[addon.slice(4)] ?? "This"} come with the Standard and Advanced packages.`
+              : `${ADDON[addon] ?? "This"} is an add-on. Add it to the package to use it; nothing was saved.`}</p>
             <div className="denied-actions">
               <button type="button" className="btn ghost" onClick={close}>Not now</button>
               <Link className="btn primary" href="/settings/plan?tab=package" onClick={close} autoFocus>See the package</Link>

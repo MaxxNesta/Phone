@@ -3,7 +3,8 @@ import { seenLocations } from "@/lib/branch-scope";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requirePermission, can } from "@/lib/auth";
-import { phoneStock, phoneStockFacets, stripCost, serialKpis } from "@/lib/phone";
+import { phoneStock, phoneStockFacets, phoneStockGrouped, stripCost, serialKpis } from "@/lib/phone";
+import { ImeiGroups, type ImeiGroupRow } from "@/components/imei-groups";
 import { Boxes, PackageCheck, Lock, ShoppingBag, Search, Recycle } from "lucide-react";
 import { PAGE_SIZE } from "@/lib/paging";
 import { Pager } from "@/components/pager";
@@ -43,8 +44,12 @@ export default async function PhoneStock({ searchParams }: { searchParams: Promi
     locs: await seenLocations(),
   };
   const showCost = can(user, "cost.view");
-  const [rows, facets, k] = await Promise.all([
-    phoneStock(user.companyId, { ...f, page, size: PAGE_SIZE }), phoneStockFacets(user.companyId), serialKpis(user.companyId)]);
+  // By model (one grouped query) unless a search or ?view=list asks for the units themselves.
+  const byModel = sp.view !== "list" && !sp.q;
+  const [rows, facets, k, grouped] = await Promise.all([
+    byModel ? Promise.resolve(Object.assign([], { total: 0 })) : phoneStock(user.companyId, { ...f, page, size: PAGE_SIZE }),
+    phoneStockFacets(user.companyId), serialKpis(user.companyId),
+    byModel ? phoneStockGrouped(user.companyId, f) : Promise.resolve([])]);
   const multiBrand = facets.brands.length > 1;
   const manyWarehouses = facets.locations.filter((l: any) => l.is_stock_location).length > 1;
   const units = stripCost(rows as unknown as Record<string, any>[], showCost);
@@ -91,14 +96,36 @@ export default async function PhoneStock({ searchParams }: { searchParams: Promi
         )}
       </div>
 
-      <div className="imei-kpis">
-        {kpi(<Boxes size={17} />, "Total IMEIs", k.total)}
-        {kpi(<PackageCheck size={17} />, "In stock", k.available, share(k.available))}
-        {k.available_used > 0 && kpi(<Recycle size={17} />, "Secondhand in stock", k.available_used, share(k.available_used))}
-        {kpi(<Lock size={17} />, "Reserved", k.reserved, share(k.reserved))}
-        {k.quarantine > 0 && kpi(<Lock size={17} />, "In quarantine (defective)", k.quarantine, share(k.quarantine))}
-        {kpi(<ShoppingBag size={17} />, "Sold", k.sold, share(k.sold))}
-      </div>
+      {/* One card for the headline figures, with the status as tiles that filter (2026-12-04). */}
+      <section className="card ax-top">
+        <div className="ax-sum">
+          <div className="ax-sum-main">
+            <span className="page-sub">Phones and devices on hand</span>
+            <span className="ax-big">{(k.available + k.reserved + k.quarantine).toLocaleString("en-US")}<small>units</small></span>
+          </div>
+          <div className="ax-facts">
+            {k.available_used > 0 && <span><small>Secondhand in stock</small><b>{k.available_used.toLocaleString("en-US")}</b></span>}
+            <span><small>Sold, all time</small><b>{k.sold.toLocaleString("en-US")}</b></span>
+            <span><small>All IMEIs</small><b>{k.total.toLocaleString("en-US")}</b></span>
+          </div>
+        </div>
+        <nav className="stk-tiles" aria-label="Status">
+          {([["IN_STOCK", label("IN_STOCK"), k.available], ["RESERVED", label("RESERVED"), k.reserved],
+             ...(k.quarantine > 0 ? [["QUARANTINE", label("QUARANTINE"), k.quarantine] as const] : []),
+             ["SOLD", label("SOLD"), k.sold], ["ALL", "All statuses", k.total]] as const).map(([key, text, n]) => {
+            const q = new URLSearchParams();
+            for (const [kk, vv] of Object.entries(sp)) if (vv && !["status", "page", "unit", "tab"].includes(kk)) q.set(kk, vv);
+            q.set("status", key);
+            const current = sp.status ?? (sp.q ? "ALL" : "IN_STOCK");
+            return (
+              <Link key={key} scroll={false} href={`/inventory/phones?${q}`} aria-current={current === key || undefined}
+                    className={`stk-tile${current === key ? " on" : ""}${key === "QUARANTINE" ? " bad" : ""}`}>
+                <span>{text}</span><b>{Number(n).toLocaleString("en-US")}</b>
+              </Link>
+            );
+          })}
+        </nav>
+      </section>
 
       <div className="card imei-card">
         <form method="get" className="imei-bar">
@@ -119,13 +146,36 @@ export default async function PhoneStock({ searchParams }: { searchParams: Promi
           {select("condition", "New & secondhand", [{ v: "NEW", l: "New" }, { v: "USED", l: "Secondhand" }], sp.condition)}
           {manyWarehouses && select("location", "All locations", facets.locations.map((l: any) => ({ v: l.id, l: l.name })), sp.location)}
           {facets.suppliers.length > 1 && select("supplier", "All suppliers", facets.suppliers.map((s: any) => ({ v: s.id, l: s.name })), sp.supplier)}
+          {byModel ? null : <input type="hidden" name="view" value="list" />}
           <AutoApply />
           <button className="btn ghost" data-apply>{c("filterBtn")}</button>
+          <span className="dt-spacer" />
+          <div className="seg" role="group" aria-label="View">
+            {([["model", "By model"], ["list", "List"]] as const).map(([key, text]) => {
+              const q = new URLSearchParams();
+              for (const [kk, vv] of Object.entries(sp)) if (vv && !["view", "page", "unit", "tab"].includes(kk)) q.set(kk, vv);
+              if (key === "list") q.set("view", "list");
+              const on = (key === "model") === byModel;
+              return <Link key={key} scroll={false} data-active={on} aria-current={on || undefined} href={`/inventory/phones${q.size ? `?${q}` : ""}`}>{text}</Link>;
+            })}
+          </div>
         </form>
 
-        <ImeiTable rows={units as unknown as ImeiRow[]} showCost={showCost} showLocation={manyWarehouses}
-          emptyLabel={t("ph.noMatch")} />
-        <Pager p={pg} params={sp} />
+        {byModel ? (
+          <ImeiGroups rows={stripCost(grouped as unknown as Record<string, any>[], showCost) as unknown as ImeiGroupRow[]} showCost={showCost}
+            listQuery={(() => {
+              const q = new URLSearchParams();
+              for (const [kk, vv] of Object.entries(sp)) if (vv && !["view", "page", "unit", "tab", "q"].includes(kk)) q.set(kk, vv);
+              q.set("view", "list"); if (!sp.status) q.set("status", "IN_STOCK");
+              return q.toString();
+            })()} />
+        ) : (
+          <>
+            <ImeiTable rows={units as unknown as ImeiRow[]} showCost={showCost} showLocation={manyWarehouses}
+              emptyLabel={t("ph.noMatch")} />
+            <Pager p={pg} params={sp} />
+          </>
+        )}
       </div>
     </>
   );
