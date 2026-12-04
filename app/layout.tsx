@@ -3,6 +3,7 @@ import { AccessBanner } from "@/components/access-banner";
 import { TopSearch } from "@/components/top-search";
 import { PlanMark } from "@/components/plan-mark";
 import { DeniedDialog } from "@/components/denied-dialog";
+import { Assistant } from "@/components/assistant";
 import { Noto_Sans_Myanmar, Geist } from "next/font/google";
 import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getMessages, getTranslations } from "next-intl/server";
@@ -433,6 +434,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               </header>
             )}
             {user && <DeniedDialog />}
+            {user && hasModule(company, "ai_assistant") && <Assistant />}
             <div className="inner">
               {user && company && <AccessBanner until={company.access_until} status={company.access_status} />}
               {dbError ? (

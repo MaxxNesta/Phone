@@ -1,0 +1,60 @@
+// The AI assistant's loop (lib/assistant.ts) with the AI replaced by a
+// scripted stream: no key, no cost. Reads DEV through the real lookups as the
+// owner and as a cashier; writes nothing.
+//   npx tsx --env-file=.env scripts/test-assistant.mts
+import { runAssistant, type AssistantEvent } from "../lib/assistant.ts";
+import { asUser } from "../lib/auth.ts";
+import { ownerUser, can } from "../lib/auth-core.ts";
+import { sql } from "../lib/db.ts";
+
+process.env.DEEPSEEK_API_KEY = "test-key";
+let failed = 0;
+const check = (name: string, pass: boolean, more = "") => { if (!pass) failed++; console.log(`  ${pass ? "PASS" : "FAIL"}  ${name}${more ? `  (${more})` : ""}`); };
+
+// Two rounds per question: the model calls two lookups, its arguments split
+// across chunks as the API streams them, then answers.
+const sse = (chunks: object[]) => new Response(chunks.map((c) => `data: ${JSON.stringify(c)}\n\n`).join("") + "data: [DONE]\n\n");
+const delta = (d: object) => ({ choices: [{ delta: d }] });
+let sent: any[] = [];
+globalThis.fetch = (async (_url: string, init: RequestInit) => {
+  sent.push({ headers: init.headers, body: JSON.parse(String(init.body)) });
+  return sent.length % 2 ? sse([
+    delta({ content: "Let me check. " }),
+    delta({ tool_calls: [{ index: 0, id: "c1", type: "function", function: { name: "stock_aging", arguments: "{\"min_days\":" } }] }),
+    delta({ tool_calls: [{ index: 0, function: { arguments: "90}" } }] }),
+    delta({ tool_calls: [{ index: 1, id: "c2", type: "function", function: { name: "payables", arguments: "{}" } }] }),
+  ]) : sse([delta({ content: "Done." })]);
+}) as typeof fetch;
+
+async function ask(user: any) {
+  sent = [];
+  const events: AssistantEvent[] = [];
+  await asUser(user, async () => { for await (const e of runAssistant(user, "Test shop", [{ role: "user", content: "old stock?" }], new AbortController().signal)) events.push(e); });
+  const results = sent[1]?.body.messages.filter((m: any) => m.role === "tool").map((m: any) => JSON.parse(m.content)) ?? [];
+  return { events, results, tools: sent[0].body.tools.map((t: any) => t.function.name) as string[] };
+}
+
+const owner = await ownerUser();
+if (!owner) throw new Error("No owner on this database.");
+
+console.log("Owner:");
+const a = await ask(owner);
+check("text streams through, both rounds", a.events.filter((e) => e.t === "text").map((e: any) => e.d).join("") === "Let me check. Done.");
+check("split tool arguments are joined", a.events.some((e) => e.t === "step" && e.text.includes("over 90 days")));
+check("both lookups ran and returned", a.results.length === 2 && a.results.every((r: any) => !r.error), JSON.stringify(a.results.map((r: any) => r.error ?? "ok")));
+check("aging rows are all 90 days or older", a.results[0].rows.every((r: any) => r.oldest_days >= 90), `${a.results[0].lines} lines`);
+check("the owner sees cost", "value_at_cost" in a.results[0]);
+check("the key travels only in the header", !JSON.stringify(sent.map((s) => s.body)).includes("test-key"));
+check("every lookup offered to the owner", a.tools.length === 6, a.tools.join(","));
+check("ends with done", a.events.at(-1)?.t === "done");
+
+console.log("Cashier:");
+const cashier = { ...owner, role: "CASHIER" as const };
+const b = await ask(cashier);
+check("payables not offered without purchase.view", !b.tools.includes("payables") && !can(cashier, "purchase.view"));
+check("a lookup the role lacks is refused, not run", b.results[1]?.error?.includes("may not use") === true);
+check("no cost for a role without cost.view", !JSON.stringify(b.results[0]).includes("value_at_cost"));
+
+await sql.end({ timeout: 5 });
+console.log(failed ? `\n${failed} FAILED` : "\nAll passed.");
+process.exit(failed ? 1 : 0);

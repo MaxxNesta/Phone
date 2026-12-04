@@ -22,7 +22,7 @@ const WHAT: Record<string, string> = {
 /** The add-ons, by the key a refusal carries: "(add-on product_photos)". */
 const ADDON: Record<string, string> = {
   product_photos: "Product photos", landed_cost: "Landed cost", fixed_assets: "Fixed Assets",
-  hr: "HR & Payroll", management: "Management Reports",
+  hr: "HR & Payroll", management: "Management Reports", ai_assistant: "AI assistant",
 };
 /** Package features, by the key a refusal carries: "(package stock_views)". */
 const PACKAGE: Record<string, string> = {
