@@ -1,8 +1,9 @@
 import { can, type Permission, type SessionUser } from "./auth-core";
-import { seenLocations } from "./branch-scope";
+import { seenLocations, scopedBranch } from "./branch-scope";
 import { agingReport } from "./aging";
 import { inventorySummary, phoneSales, warrantyLookup } from "./phone";
-import { getPartnerBalances } from "./queries";
+import { getPartnerBalances, getIncomeStatement, getAccountTree } from "./queries";
+import { shapeIncome } from "../app/finance/income-statement/data";
 import { todayLocal } from "./format";
 
 /**
@@ -18,17 +19,21 @@ import { todayLocal } from "./format";
  */
 
 export type AssistantEvent =
-  | { t: "step"; text: string; href?: string }
+  // A step is a message key under assistant.step (messages/*.json), so it reads in the person's language.
+  | { t: "step"; key: string; vars: Record<string, string | number>; href?: string }
   | { t: "text"; d: string }
   | { t: "error"; m: string }
   | { t: "done" };
 export type ChatTurn = { role: "user" | "assistant"; content: string };
+export type Step = { key: string; vars: Record<string, string | number> };
+/** What a question used, for the question log (assistant_question). */
+export type Usage = { lookups: Step[]; input: number; output: number };
 
 type Ctx = { co: string; locs: string[] | null; cost: boolean; user: SessionUser };
 type Args = Record<string, unknown>;
 type Tool = {
   name: string; description: string; parameters: object; perm: Permission;
-  step: (a: Args) => string; href: (a: Args) => string;
+  step: (a: Args) => Step; href: (a: Args) => string;
   run: (a: Args, c: Ctx) => Promise<unknown>;
 };
 
@@ -47,7 +52,7 @@ const TOOLS: Tool[] = [
     description: "Units on hand, available, reserved and retail price for products matching a search (name, code or model, e.g. 'iPhone 16', 'AirPods'). Value at cost only if the user may see cost.",
     parameters: { type: "object", properties: { search: { type: "string", description: "Product name, code or model" } }, required: ["search"] },
     perm: "inventory.view",
-    step: (a) => `Checking stock for “${text(a.search)}”`,
+    step: (a) => ({ key: "stock", vars: { q: text(a.search) } }),
     href: (a) => `/items/stock${q(text(a.search))}`,
     run: async (a, c) => {
       const { rows } = await inventorySummary(c.co, { q: text(a.search), locs: c.locs, combine: true });
@@ -71,7 +76,10 @@ const TOOLS: Tool[] = [
       min_days: { type: "number", description: "Only stock whose oldest unit is at least this many days old" },
       search: { type: "string", description: "Optional product filter, e.g. 'iPhone'" } } },
     perm: "inventory.view",
-    step: (a) => `Reading inventory aging${text(a.search) ? ` for “${text(a.search)}”` : ""}${num(a.min_days) ? `, over ${num(a.min_days)} days` : ""}`,
+    step: (a) => {
+      const q = text(a.search), days = num(a.min_days);
+      return { key: `aging${q ? "For" : ""}${days ? "Over" : ""}`, vars: { q, days } };
+    },
     href: () => "/reports/phone-stock",
     run: async (a, c) => {
       const min = num(a.min_days);
@@ -92,7 +100,7 @@ const TOOLS: Tool[] = [
     description: "Look up a phone by IMEI, serial number, sales invoice number or customer name: status, who bought it and when, warranty.",
     parameters: { type: "object", properties: { query: { type: "string", description: "IMEI, serial, invoice number or customer name" } }, required: ["query"] },
     perm: "inventory.view",
-    step: (a) => `Looking up “${text(a.query)}”`,
+    step: (a) => ({ key: "serial", vars: { q: text(a.query) } }),
     href: (a) => `/inventory/phones${q(text(a.query))}`,
     run: async (a, c) => {
       const rows = await warrantyLookup(c.co, text(a.query), c.locs);
@@ -110,7 +118,7 @@ const TOOLS: Tool[] = [
     description: "What customers owe the shop: balance, overdue and due within 7 days per customer, largest first. Optional customer name filter.",
     parameters: { type: "object", properties: { customer: { type: "string", description: "Optional customer name filter" } } },
     perm: "sales.view",
-    step: (a) => `Reading receivables${text(a.customer) ? ` for “${text(a.customer)}”` : ""}`,
+    step: (a) => ({ key: text(a.customer) ? "receivablesFor" : "receivables", vars: { q: text(a.customer) } }),
     href: () => "/receivables",
     run: (a, c) => balances(c, "SALES_INVOICE", text(a.customer)),
   },
@@ -119,7 +127,7 @@ const TOOLS: Tool[] = [
     description: "What the shop owes suppliers: balance, overdue and due within 7 days per supplier, largest first. Optional supplier name filter.",
     parameters: { type: "object", properties: { supplier: { type: "string", description: "Optional supplier name filter" } } },
     perm: "purchase.view",
-    step: (a) => `Reading payables${text(a.supplier) ? ` for “${text(a.supplier)}”` : ""}`,
+    step: (a) => ({ key: text(a.supplier) ? "payablesFor" : "payables", vars: { q: text(a.supplier) } }),
     href: () => "/payables",
     run: (a, c) => balances(c, "PURCHASE_INVOICE", text(a.supplier)),
   },
@@ -131,7 +139,7 @@ const TOOLS: Tool[] = [
       to: { type: "string", description: "Last day, YYYY-MM-DD" },
       group_by: { type: "string", enum: GROUPS, description: "How to break the total down" } }, required: ["from", "to"] },
     perm: "sales.view",
-    step: (a) => `Adding up sales, ${day(a.from) || "this month"} to ${day(a.to) || "today"}`,
+    step: (a) => ({ key: "sales", vars: { from: day(a.from) || `${todayLocal().slice(0, 8)}01`, to: day(a.to) || todayLocal() } }),
     href: (a) => `/reports/phone-sales${day(a.from) && day(a.to) ? `?from=${day(a.from)}&to=${day(a.to)}` : ""}`,
     run: async (a, c) => {
       const today = todayLocal();
@@ -143,6 +151,32 @@ const TOOLS: Tool[] = [
         ...(c.cost ? { gross_profit: r0(r.gross_profit), margin_pct: r.margin_pct } : {}) });
       return { from, to, group_by: by, units: sum("units"), revenue: sum("revenue"),
         ...(c.cost ? { gross_profit: sum("gross_profit") } : {}), groups: rows.length, rows: rows.slice(0, 15).map(pick) };
+    },
+  },
+  {
+    name: "income_statement",
+    description: "The income statement (profit and loss) from the books between two dates inclusive: revenue, cost of goods sold, gross profit, operating expenses, operating profit, other income, non-operating expenses and net profit, with the largest expense accounts. Use for profit, net profit, expenses, P&L.",
+    parameters: { type: "object", properties: {
+      from: { type: "string", description: "First day, YYYY-MM-DD" },
+      to: { type: "string", description: "Last day, YYYY-MM-DD" } }, required: ["from", "to"] },
+    perm: "accounting.view",
+    step: (a) => ({ key: "income", vars: { from: day(a.from) || `${todayLocal().slice(0, 5)}01-01`, to: day(a.to) || todayLocal() } }),
+    href: (a) => `/finance/income-statement${day(a.from) && day(a.to) ? `?from=${day(a.from)}&to=${day(a.to)}` : ""}`,
+    run: async (a, c) => {
+      const today = todayLocal();
+      const to = day(a.to) || today, from = day(a.from) || `${today.slice(0, 5)}01-01`;
+      // The person's own branch if they see only theirs, else the whole company: as the page does.
+      const [rows, chart] = await Promise.all([
+        getIncomeStatement(c.co, from, to, await scopedBranch(null)) as Promise<any[]>, getAccountTree(c.co) as Promise<any[]>]);
+      // The page's own arithmetic (shapeIncome): other income and non-operating costs below the operating line.
+      const s = shapeIncome(chart, new Map(rows.map((r) => [r.id as string, Number(r.amount)])));
+      return {
+        from, to, revenue: r0(s.revenue), cost_of_goods_sold: r0(s.cogs), gross_profit: r0(s.grossProfit),
+        operating_expenses: r0(s.expense), operating_profit: r0(s.operatingProfit), other_income: r0(s.otherIncome),
+        non_operating_expenses: r0(s.nonOpExpense), net_profit: r0(s.netIncome),
+        largest_expenses: rows.filter((r) => r.account_type === "EXPENSE").sort((x, y) => Number(y.amount) - Number(x.amount))
+          .slice(0, 8).map((r) => ({ account: `${r.code} ${r.name}`, amount: r0(r.amount) })),
+      };
     },
   },
 ];
@@ -157,13 +191,17 @@ async function balances(c: Ctx, doc: "SALES_INVOICE" | "PURCHASE_INVOICE", name:
   };
 }
 
-function systemPrompt(user: SessionUser, cost: boolean, company: string) {
+function systemPrompt(user: SessionUser, cost: boolean, company: string, barred: Tool[]) {
   return [
     `You are the assistant inside ${company}'s ERP, a phone and electronics shop in Myanmar. Today is ${todayLocal()}. Currency MMK.`,
     `The person asking is ${user.name ?? "a user"} (role ${user.role}).${cost ? "" : " They may not see cost, margin or stock value: never estimate them."}`,
-    "Answer only from the lookups' results. Never invent or estimate a figure, name or IMEI. If a lookup returns nothing, say so. If a lookup is refused, say their role cannot see that and to ask a manager.",
-    "You can only read. If asked to create, change or delete anything, say you can only look things up and name the page where they can do it.",
-    "Reply in the language the person writes in. In Myanmar, keep accounting terms (Invoice, Receivables, Payables, COGS, Brand, Unit), product names and numbers in English.",
+    "Answer only from the lookups' results. Never invent or estimate a figure, name or IMEI. If a lookup returns nothing, say so.",
+    barred.length
+      ? `This person's role may not use these lookups: ${barred.map((t) => t.name).join(", ")}. Only when a question needs one of them, say their role cannot see that and an administrator can give access.`
+      : "This person may use every lookup.",
+    "If no lookup covers a question, say plainly you cannot answer that yet. Never name a menu, page or report: you do not know the app's menus, and each lookup step already links to its page.",
+    "You can only read. If asked to create, change or delete anything, say you can only look things up.",
+    "Reply in the language of the person's latest message, whatever earlier messages used. In Myanmar, keep accounting terms (Invoice, Receivables, Payables, COGS, Revenue, Net profit, Brand, Unit), product names and numbers in English.",
     "Do not announce a lookup before making it: the person already sees each step.",
     "Be brief: the answer first, in one or two sentences, then at most 8 short lines starting with '- ' if a list helps. Plain text only: no tables, no **bold**, no # headings. Amounts with thousands separators, e.g. 12,450,000 MMK; large totals may also be shown as 12.45M.",
   ].join("\n");
@@ -177,12 +215,12 @@ type Call = { id: string; type: "function"; function: { name: string; arguments:
 
 /** One model reply, streamed: text deltas out as they come; tool calls gathered. */
 async function* complete(messages: object[], tools: Tool[], last: boolean, signal: AbortSignal):
-  AsyncGenerator<AssistantEvent, { content: string; calls: Call[] }> {
+  AsyncGenerator<AssistantEvent, { content: string; calls: Call[]; input: number; output: number }> {
   const res = await fetch(`${BASE}/chat/completions`, {
     method: "POST", signal,
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${process.env.DEEPSEEK_API_KEY}` },
     body: JSON.stringify({
-      model: MODEL, messages, stream: true, max_tokens: 1500,
+      model: MODEL, messages, stream: true, stream_options: { include_usage: true }, max_tokens: 1500,
       // Thinking off: quicker, and tool calls then need no reasoning passed back.
       thinking: { type: "disabled" },
       tools: tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } })),
@@ -194,7 +232,7 @@ async function* complete(messages: object[], tools: Tool[], last: boolean, signa
     const why = await res.text().catch(() => "");
     throw new Error(`The AI service answered ${res.status}${res.status === 401 ? " (the API key was refused)" : res.status === 402 ? " (the account is out of credit)" : ""}. ${why.slice(0, 200)}`);
   }
-  let content = "", buf = "";
+  let content = "", buf = "", input = 0, output = 0;
   const calls: Call[] = [];
   const reader = res.body.getReader(), dec = new TextDecoder();
   for (;;) {
@@ -208,6 +246,7 @@ async function* complete(messages: object[], tools: Tool[], last: boolean, signa
       if (!data || data === "[DONE]") continue;
       let chunk: any;
       try { chunk = JSON.parse(data); } catch { continue; }
+      if (chunk.usage) { input = chunk.usage.prompt_tokens ?? 0; output = chunk.usage.completion_tokens ?? 0; }
       const delta = chunk.choices?.[0]?.delta ?? {};
       if (delta.content) { content += delta.content; yield { t: "text", d: delta.content }; }
       for (const tc of delta.tool_calls ?? []) {
@@ -218,20 +257,22 @@ async function* complete(messages: object[], tools: Tool[], last: boolean, signa
       }
     }
   }
-  return { content, calls: calls.filter(Boolean) };
+  return { content, calls: calls.filter(Boolean), input, output };
 }
 
 /**
  * One question: the model may call lookups up to ROUNDS times, then must
  * answer. Steps are reported as they run so the panel can show them.
  */
-export async function* runAssistant(user: SessionUser, company: string, history: ChatTurn[], signal: AbortSignal):
+export async function* runAssistant(user: SessionUser, company: string, history: ChatTurn[], signal: AbortSignal, usage: Usage):
   AsyncGenerator<AssistantEvent> {
   const ctx: Ctx = { co: user.companyId, locs: await seenLocations(), cost: can(user, "cost.view"), user };
   const tools = TOOLS.filter((t) => can(user, t.perm));
-  const messages: object[] = [{ role: "system", content: systemPrompt(user, ctx.cost, company) }, ...history];
+  const barred = TOOLS.filter((t) => !can(user, t.perm));
+  const messages: object[] = [{ role: "system", content: systemPrompt(user, ctx.cost, company, barred) }, ...history];
   for (let round = 0; round < ROUNDS; round++) {
-    const { content, calls } = yield* complete(messages, tools, round === ROUNDS - 1, signal);
+    const { content, calls, input, output } = yield* complete(messages, tools, round === ROUNDS - 1, signal);
+    usage.input += input; usage.output += output;
     if (!calls.length) { yield { t: "done" }; return; }
     messages.push({ role: "assistant", content: content || null, tool_calls: calls });
     for (const call of calls) {
@@ -241,7 +282,9 @@ export async function* runAssistant(user: SessionUser, company: string, history:
       let result: unknown;
       if (!tool) result = { error: "There is no such lookup, or this person's role may not use it." };
       else {
-        yield { t: "step", text: tool.step(args), href: tool.href(args) };
+        const step = tool.step(args);
+        usage.lookups.push(step);
+        yield { t: "step", ...step, href: tool.href(args) };
         try { result = await tool.run(args, ctx); }
         catch (e) { result = { error: `The lookup failed: ${(e as Error).message.slice(0, 200)}` }; }
       }

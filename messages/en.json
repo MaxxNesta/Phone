@@ -164,7 +164,9 @@
     "parcelsOut": "Parcels out",
     "delivery": "Delivery",
     "driverCash": "Driver cash",
-    "codCouriers": "COD couriers"
+    "codCouriers": "COD couriers",
+    "aiReports": "AI assistant",
+    "questionLog": "Question log"
   },
   "shell": {
     "appName": "Myanmar ERP",
@@ -2707,6 +2709,44 @@
       "missingTitle": "No {cur} rate for this month end",
       "readyTitle": "Ready to post for {d}: {net}",
       "voidOpen": "Void this run…"
+    }
+  },
+  "assistant": {
+    "open": "Open the assistant",
+    "title": "Assistant",
+    "readsOnly": "Reads only",
+    "newChat": "New chat",
+    "close": "Close the assistant",
+    "log": "Question log",
+    "helloTitle": "Ask about your shop",
+    "helloSub": "Stock, IMEIs, sales, who owes what. In English or Myanmar.",
+    "sample1": "Which iPhones are older than 90 days?",
+    "sample2": "Who owes us the most?",
+    "sample3": "Sales this month by model",
+    "sample4": "ဒီနေ့ ရောင်းအား ဘယ်လောက်လဲ",
+    "placeholder": "Ask about stock, IMEIs, sales, who owes what…",
+    "question": "Your question",
+    "send": "Send",
+    "stop": "Stop",
+    "note": "Reads only what you can see. Questions are saved for your shop's admins. Check figures before acting on them.",
+    "thinking": "Thinking…",
+    "stopped": "Stopped.",
+    "unreachable": "The assistant could not be reached. Check the connection and try again.",
+    "failed": "The assistant could not answer ({status}).",
+    "limit": "Your shop has used its {cap} questions for this month. It starts again on the 1st.",
+    "step": {
+      "stock": "Checking stock for “{q}”",
+      "aging": "Reading inventory aging",
+      "agingFor": "Reading inventory aging for “{q}”",
+      "agingOver": "Reading inventory aging, over {days} days",
+      "agingForOver": "Reading inventory aging for “{q}”, over {days} days",
+      "serial": "Looking up “{q}”",
+      "receivables": "Reading Receivables",
+      "receivablesFor": "Reading Receivables for “{q}”",
+      "payables": "Reading Payables",
+      "payablesFor": "Reading Payables for “{q}”",
+      "sales": "Adding up sales, {from} to {to}",
+      "income": "Reading the income statement, {from} to {to}"
     }
   }
 }

@@ -312,6 +312,8 @@ export function canSeeDocument(user: Pick<SessionUser, "role"> | null | undefine
 export function permissionForPath(path: string): Permission | null {
   // A product's photo is shown wherever its phone is: on the IMEI page anyone may open.
   if (/^\/items\/[^/]+\/photo$/.test(path)) return null;
+  // The assistant's question log: anyone signed in reads their own; admins read all (the page decides).
+  if (path === "/reports/assistant") return null;
   for (const [prefix, p] of PATH_PERMISSIONS) {
     if (path === prefix || path.startsWith(prefix + "/")) return p;
   }

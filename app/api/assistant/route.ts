@@ -1,7 +1,8 @@
 import { currentUser } from "@/lib/auth";
 import { getCompany } from "@/lib/queries";
 import { hasModule } from "@/lib/plans";
-import { runAssistant, type ChatTurn } from "@/lib/assistant";
+import { sql } from "@/lib/db";
+import { runAssistant, type ChatTurn, type Usage } from "@/lib/assistant";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -11,8 +12,9 @@ const MAX_TURNS = 12, MAX_CHARS = 2000;
 /**
  * The assistant panel's one call (components/assistant.tsx): the chat so far
  * in, the answer out as one JSON event per line (lib/assistant.ts). Signed
- * in (middleware), the add-on bought, and every lookup checked again as
- * this person inside runAssistant.
+ * in (middleware), the add-on bought, under the company's monthly cap
+ * (0252), and every lookup checked again as this person inside runAssistant.
+ * Each question is logged with its lookups and tokens; the answer is not.
  */
 export async function POST(req: Request) {
   const user = await currentUser();
@@ -31,16 +33,40 @@ export async function POST(req: Request) {
     .map((m: any) => ({ role: m.role, content: m.content.slice(0, MAX_CHARS) }));
   if (history.at(-1)?.role !== "user") return Response.json({ error: "Nothing was asked." }, { status: 400 });
 
+  // The month is the shop's (fn_shop_today), not the server's. Questions the
+  // service failed to answer do not count.
+  // ponytail: count, then insert; two questions in the same instant can pass the cap by one.
+  const [cap] = await sql`
+    select c.assistant_monthly_cap as cap,
+           (select count(*)::int from assistant_question q
+             where q.company_id = c.id and not q.failed
+               and q.asked_at >= (date_trunc('month', fn_shop_today())::timestamp at time zone 'Asia/Yangon')) as used
+      from company c where c.id = ${user.companyId}`;
+  if (cap?.cap != null && cap.used >= cap.cap) {
+    return Response.json({ code: "limit", cap: cap.cap, error: `This shop has used its ${cap.cap} questions for this month.` }, { status: 429 });
+  }
+  const [row] = await sql`
+    insert into assistant_question (company_id, user_id, question)
+    values (${user.companyId}, ${user.id}, ${history.at(-1)!.content}) returning id`;
+  const usage: Usage = { lookups: [], input: 0, output: 0 };
+
   const enc = new TextEncoder();
   const stream = new ReadableStream({
     async start(ctl) {
       const send = (e: object) => ctl.enqueue(enc.encode(JSON.stringify(e) + "\n"));
+      let failed = false;
       try {
-        for await (const e of runAssistant(user, company?.name ?? "the shop", history, req.signal)) send(e);
+        for await (const e of runAssistant(user, company?.name ?? "the shop", history, req.signal, usage)) send(e);
       } catch (e) {
-        if (!req.signal.aborted) send({ t: "error", m: (e as Error).message || "The assistant could not answer." });
+        // Stopped by the person is still a question asked; the service failing is not.
+        failed = !req.signal.aborted;
+        if (failed) send({ t: "error", m: (e as Error).message || "The assistant could not answer." });
       }
-      ctl.close();
+      await sql`update assistant_question
+                   set lookups = ${sql.json(usage.lookups)}, input_tokens = ${usage.input},
+                       output_tokens = ${usage.output}, failed = ${failed}
+                 where id = ${row.id}`.catch(() => {});
+      try { ctl.close(); } catch { /* the reader already went */ }
     },
   });
   return new Response(stream, { headers: { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store" } });

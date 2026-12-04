@@ -348,6 +348,11 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                     <NavLink href="/reports/voids" sub>{n("voidsCorrections")}</NavLink>
                   </NavSubGroup>
                 )}
+                {hasModule(company, "ai_assistant") && (
+                  <NavSubGroup label={n("aiReports")} match={["/reports/assistant"]}>
+                    <NavLink href="/reports/assistant" sub>{n("questionLog")}</NavLink>
+                  </NavSubGroup>
+                )}
               </NavGroup>
             )}
 

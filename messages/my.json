@@ -164,7 +164,9 @@
     "parcelsOut": "ပို့ဆောင်ဆဲ ပစ္စည်းများ",
     "delivery": "ပို့ဆောင်ရေး",
     "driverCash": "ယာဉ်မောင်းထံ ငွေ",
-    "codCouriers": "COD Courier များ"
+    "codCouriers": "COD Courier များ",
+    "aiReports": "AI လက်ထောက်",
+    "questionLog": "မေးခွန်းမှတ်တမ်း"
   },
   "shell": {
     "appName": "မြန်မာ ERP",
@@ -2707,6 +2709,44 @@
       "missingTitle": "ဤလကုန်အတွက် {cur} နှုန်း မရှိပါ",
       "readyTitle": "{d} အတွက် စာရင်းသွင်းရန် အသင့် — {net}",
       "voidOpen": "ဤအကြိမ်ကို ပယ်ဖျက်ရန်…"
+    }
+  },
+  "assistant": {
+    "open": "AI လက်ထောက်ကို ဖွင့်ရန်",
+    "title": "AI လက်ထောက်",
+    "readsOnly": "ဖတ်ရုံသာ",
+    "newChat": "စကားဝိုင်းအသစ်",
+    "close": "AI လက်ထောက်ကို ပိတ်ရန်",
+    "log": "မေးခွန်းမှတ်တမ်း",
+    "helloTitle": "ဆိုင်အကြောင်း မေးမြန်းပါ",
+    "helloSub": "Stock၊ IMEI၊ အရောင်း၊ ဘယ်သူ ဘယ်လောက် ပေးရန်ရှိသလဲ။ မြန်မာ သို့မဟုတ် English ဖြင့် မေးနိုင်ပါတယ်။",
+    "sample1": "ရက် ၉၀ ကျော်နေတဲ့ iPhone တွေက ဘာတွေလဲ",
+    "sample2": "ဘယ် customer က ငွေ အများဆုံး ပေးရန်ရှိလဲ",
+    "sample3": "ဒီလ အရောင်း model အလိုက်",
+    "sample4": "ဒီနေ့ ရောင်းအား ဘယ်လောက်လဲ",
+    "placeholder": "Stock၊ IMEI၊ အရောင်း၊ ပေးရန်ကျန်ငွေ အကြောင်း မေးပါ…",
+    "question": "သင့်မေးခွန်း",
+    "send": "ပို့ရန်",
+    "stop": "ရပ်ရန်",
+    "note": "သင်ကြည့်ခွင့်ရှိတာကိုသာ ဖတ်ပါတယ်။ မေးခွန်းများကို ဆိုင်၏ admin များအတွက် သိမ်းထားပါတယ်။ အရေးယူမီ ကိန်းဂဏန်းများကို စစ်ဆေးပါ။",
+    "thinking": "စဉ်းစားနေပါတယ်…",
+    "stopped": "ရပ်လိုက်ပါပြီ။",
+    "unreachable": "AI လက်ထောက်ကို ဆက်သွယ်၍ မရပါ။ အင်တာနက်ကို စစ်ပြီး ထပ်ကြိုးစားပါ။",
+    "failed": "AI လက်ထောက် ဖြေ၍ မရပါ ({status})။",
+    "limit": "ဒီလအတွက် ဆိုင်၏ မေးခွန်း {cap} ခု ကုန်သွားပါပြီ။ လာမည့်လ ၁ ရက်နေ့တွင် ပြန်စပါမည်။",
+    "step": {
+      "stock": "“{q}” ၏ stock ကို စစ်နေပါတယ်",
+      "aging": "Inventory aging ကို ဖတ်နေပါတယ်",
+      "agingFor": "“{q}” ၏ inventory aging ကို ဖတ်နေပါတယ်",
+      "agingOver": "ရက် {days} ကျော် inventory aging ကို ဖတ်နေပါတယ်",
+      "agingForOver": "“{q}” ၏ ရက် {days} ကျော် inventory aging ကို ဖတ်နေပါတယ်",
+      "serial": "“{q}” ကို ရှာနေပါတယ်",
+      "receivables": "Receivables ကို ဖတ်နေပါတယ်",
+      "receivablesFor": "“{q}” ၏ Receivables ကို ဖတ်နေပါတယ်",
+      "payables": "Payables ကို ဖတ်နေပါတယ်",
+      "payablesFor": "“{q}” ၏ Payables ကို ဖတ်နေပါတယ်",
+      "sales": "{from} မှ {to} အထိ အရောင်းကို ပေါင်းနေပါတယ်",
+      "income": "{from} မှ {to} အထိ Income statement ကို ဖတ်နေပါတယ်"
     }
   }
 }

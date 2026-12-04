@@ -29,7 +29,8 @@ globalThis.fetch = (async (_url: string, init: RequestInit) => {
 async function ask(user: any) {
   sent = [];
   const events: AssistantEvent[] = [];
-  await asUser(user, async () => { for await (const e of runAssistant(user, "Test shop", [{ role: "user", content: "old stock?" }], new AbortController().signal)) events.push(e); });
+  const usage = { lookups: [] as any[], input: 0, output: 0 };
+  await asUser(user, async () => { for await (const e of runAssistant(user, "Test shop", [{ role: "user", content: "old stock?" }], new AbortController().signal, usage)) events.push(e); });
   const results = sent[1]?.body.messages.filter((m: any) => m.role === "tool").map((m: any) => JSON.parse(m.content)) ?? [];
   return { events, results, tools: sent[0].body.tools.map((t: any) => t.function.name) as string[] };
 }
@@ -40,12 +41,12 @@ if (!owner) throw new Error("No owner on this database.");
 console.log("Owner:");
 const a = await ask(owner);
 check("text streams through, both rounds", a.events.filter((e) => e.t === "text").map((e: any) => e.d).join("") === "Let me check. Done.");
-check("split tool arguments are joined", a.events.some((e) => e.t === "step" && e.text.includes("over 90 days")));
+check("split tool arguments are joined", a.events.some((e) => e.t === "step" && e.key === "agingOver" && e.vars.days === 90));
 check("both lookups ran and returned", a.results.length === 2 && a.results.every((r: any) => !r.error), JSON.stringify(a.results.map((r: any) => r.error ?? "ok")));
 check("aging rows are all 90 days or older", a.results[0].rows.every((r: any) => r.oldest_days >= 90), `${a.results[0].lines} lines`);
 check("the owner sees cost", "value_at_cost" in a.results[0]);
 check("the key travels only in the header", !JSON.stringify(sent.map((s) => s.body)).includes("test-key"));
-check("every lookup offered to the owner", a.tools.length === 6, a.tools.join(","));
+check("every lookup offered to the owner", a.tools.length === 7, a.tools.join(","));
 check("ends with done", a.events.at(-1)?.t === "done");
 
 console.log("Cashier:");
@@ -54,6 +55,8 @@ const b = await ask(cashier);
 check("payables not offered without purchase.view", !b.tools.includes("payables") && !can(cashier, "purchase.view"));
 check("a lookup the role lacks is refused, not run", b.results[1]?.error?.includes("may not use") === true);
 check("no cost for a role without cost.view", !JSON.stringify(b.results[0]).includes("value_at_cost"));
+check("the cashier is told which lookups are barred", JSON.stringify(sent[0].body.messages[0]).includes("income_statement"));
+check("no income statement for a cashier", !b.tools.includes("income_statement"));
 
 await sql.end({ timeout: 5 });
 console.log(failed ? `\n${failed} FAILED` : "\nAll passed.");

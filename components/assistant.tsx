@@ -3,19 +3,16 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ArrowUp, SquarePen, X } from "lucide-react";
+import { useTranslations } from "next-intl";
+import { ArrowUp, History, SquarePen, X } from "lucide-react";
 import { DENIED_EVENT } from "@/components/denied-dialog";
-import type { AssistantEvent } from "@/lib/assistant";
+import type { AssistantEvent, Step } from "@/lib/assistant";
 
-type Msg = { role: "user" | "assistant"; content: string; steps?: { text: string; href?: string; done: boolean }[]; error?: string; stopped?: boolean };
-
-const SAMPLES = [
-  "Which iPhones are older than 90 days?",
-  "Who owes us the most?",
-  "Sales this month by model",
-  "ဒီနေ့ ရောင်းအား ဘယ်လောက်လဲ",
-];
-const MY = /[က-႟]/;
+type Msg = {
+  role: "user" | "assistant"; content: string;
+  steps?: (Step & { href?: string; done: boolean })[];
+  error?: string; stopped?: boolean;
+};
 
 /**
  * The company's letter tile (app/globals.css .amark), as on the sidebar and
@@ -33,9 +30,12 @@ function Mark({ letter, size, mood = "idle", still }: { letter: string; size?: "
 /**
  * The AI assistant (add-on ai_assistant): the letter-tile button that opens
  * a side panel (a full sheet on a phone). The chat lives here for the visit
- * and survives moving between pages; nothing is stored.
+ * and survives moving between pages; the server keeps only the questions
+ * (Reports → Question log), never the answers. Text in messages/*.json
+ * under "assistant", steps included, so it reads in English or Myanmar.
  */
 export function Assistant({ letter }: { letter: string }) {
+  const t = useTranslations("assistant");
   const path = usePathname();
   const [open, setOpen] = useState(false);
   const [msgs, setMsgs] = useState<Msg[]>([]);
@@ -59,6 +59,7 @@ export function Assistant({ letter }: { letter: string }) {
 
   // The answer being written is always the last message; a new chat mid-answer leaves none.
   const patch = (f: (m: Msg) => Msg) => setMsgs((all) => all.at(-1)?.role === "assistant" ? [...all.slice(0, -1), f(all[all.length - 1])] : all);
+  const stepText = (s: Step) => (t.has(`step.${s.key}`) ? t(`step.${s.key}`, s.vars) : s.key);
 
   async function ask(text: string) {
     const q = text.trim();
@@ -72,7 +73,8 @@ export function Assistant({ letter }: { letter: string }) {
     try {
       const res = await fetch("/api/assistant", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ messages: history }), signal: ctl.signal });
       if (!res.ok || !res.body) {
-        const why = (await res.json().catch(() => null))?.error ?? `The assistant could not answer (${res.status}).`;
+        const body = await res.json().catch(() => null);
+        const why = body?.code === "limit" ? t("limit", { cap: body.cap }) : body?.error ?? t("failed", { status: res.status });
         // A refusal opens the same popup as every other one; the chat keeps a short line.
         if (res.status === 403) window.dispatchEvent(new CustomEvent(DENIED_EVENT, { detail: why }));
         patch((m) => ({ ...m, error: why }));
@@ -89,18 +91,18 @@ export function Assistant({ letter }: { letter: string }) {
         for (const line of lines) {
           if (!line) continue;
           const e = JSON.parse(line) as AssistantEvent;
-          if (e.t === "step") { setMood("think"); patch((m) => ({ ...m, steps: [...(m.steps ?? []).map((s) => ({ ...s, done: true })), { text: e.text, href: e.href, done: false }] })); }
-          // Text after a lookup starts a new paragraph, not the end of "I'll check…".
-          else if (e.t === "text") { setMood("talk"); patch((m) => {
-            const gap = m.content && m.steps?.some((s) => !s.done) && !m.content.endsWith("\n") ? "\n\n" : "";
-            return { ...m, content: m.content + gap + e.d, steps: m.steps?.map((s) => ({ ...s, done: true })) };
-          }); }
+          // Anything written before a lookup is "I'll check…": the step line already says it, so it goes.
+          if (e.t === "step") {
+            setMood("think");
+            patch((m) => ({ ...m, content: "", steps: [...(m.steps ?? []).map((s) => ({ ...s, done: true })), { key: e.key, vars: e.vars, href: e.href, done: false }] }));
+          }
+          else if (e.t === "text") { setMood("talk"); patch((m) => ({ ...m, content: m.content + e.d, steps: m.steps?.map((s) => ({ ...s, done: true })) })); }
           else if (e.t === "error") patch((m) => ({ ...m, error: e.m }));
         }
       }
-    } catch (e) {
+    } catch {
       if (ctl.signal.aborted) patch((m) => ({ ...m, stopped: true }));
-      else patch((m) => ({ ...m, error: "The assistant could not be reached. Check the connection and try again." }));
+      else patch((m) => ({ ...m, error: t("unreachable") }));
     } finally {
       patch((m) => ({ ...m, steps: m.steps?.map((s) => ({ ...s, done: true })) }));
       stop.current = null;
@@ -110,30 +112,32 @@ export function Assistant({ letter }: { letter: string }) {
 
   const reset = () => { stop.current?.abort(); setMsgs([]); setDraft(""); box.current?.focus(); };
   const last = msgs.length - 1;
+  const samples = [t("sample1"), t("sample2"), t("sample3"), t("sample4")];
 
   return (
     <>
       {!open && (
-        <button type="button" className="asst-fab" aria-label="Open the assistant" title="Assistant" onClick={() => setOpen(true)}>
+        <button type="button" className="asst-fab" aria-label={t("open")} title={t("title")} onClick={() => setOpen(true)}>
           <Mark letter={letter} size="fab" mood={mood} />
         </button>
       )}
       {open && (
-        <aside className="asst" aria-label="Assistant">
+        <aside className="asst" aria-label={t("title")}>
           <header className="asst-head">
             <Mark letter={letter} size="sm" mood={mood} />
-            <strong>Assistant</strong><span className="asst-pill">Reads only</span><span className="asst-sp" />
-            <button type="button" className="asst-ib" title="New chat" aria-label="New chat" onClick={reset}><SquarePen size={17} aria-hidden="true" /></button>
-            <button type="button" className="asst-ib" title="Close" aria-label="Close the assistant" onClick={() => setOpen(false)}><X size={18} aria-hidden="true" /></button>
+            <strong>{t("title")}</strong><span className="asst-pill">{t("readsOnly")}</span><span className="asst-sp" />
+            <Link href="/reports/assistant" className="asst-ib" title={t("log")} aria-label={t("log")}><History size={17} aria-hidden="true" /></Link>
+            <button type="button" className="asst-ib" title={t("newChat")} aria-label={t("newChat")} onClick={reset}><SquarePen size={17} aria-hidden="true" /></button>
+            <button type="button" className="asst-ib" title={t("close")} aria-label={t("close")} onClick={() => setOpen(false)}><X size={18} aria-hidden="true" /></button>
           </header>
           <div className="asst-log" ref={log} aria-live="polite">
             {!msgs.length ? (
               <div className="asst-hello">
                 <Mark letter={letter} mood={mood} />
-                <h2>Ask about your shop</h2>
-                <p>Stock, IMEIs, sales, who owes what. In English or မြန်မာ.</p>
+                <h2>{t("helloTitle")}</h2>
+                <p>{t("helloSub")}</p>
                 <div className="asst-chips">
-                  {SAMPLES.map((s) => <button key={s} type="button" className="asst-chip" onClick={() => ask(s)}>{s}</button>)}
+                  {samples.map((s) => <button key={s} type="button" className="asst-chip" onClick={() => ask(s)}>{s}</button>)}
                 </div>
               </div>
             ) : msgs.map((m, i) => m.role === "user" ? (
@@ -146,29 +150,28 @@ export function Assistant({ letter }: { letter: string }) {
                     <div className="asst-steps">
                       {m.steps.map((s, j) => (
                         <span key={j} className={s.done ? "done" : undefined}><i aria-hidden="true" />
-                          {s.href ? <Link href={s.href}>{s.text}</Link> : s.text}</span>
+                          {s.href ? <Link href={s.href}>{stepText(s)}</Link> : stepText(s)}</span>
                       ))}
                     </div>
                   )}
                   {m.content && <div className="asst-txt">{m.content}</div>}
-                  {i === last && busy && !m.content && !m.steps?.length && <div className="asst-note">Thinking…</div>}
+                  {i === last && busy && !m.content && !m.steps?.length && <div className="asst-note">{t("thinking")}</div>}
                   {m.error && <div className="asst-err" role="alert">{m.error}</div>}
-                  {m.stopped && <div className="asst-note">Stopped.</div>}
+                  {m.stopped && <div className="asst-note">{t("stopped")}</div>}
                 </div>
               </div>
             ))}
           </div>
           <form className="asst-comp" onSubmit={(e) => { e.preventDefault(); if (busy) stop.current?.abort(); else ask(draft); }}>
             <div className="asst-box">
-              <textarea ref={box} rows={1} value={draft} placeholder="Ask about stock, IMEIs, sales, who owes what…" aria-label="Your question"
-                className={MY.test(draft) ? "my" : undefined}
+              <textarea ref={box} rows={1} value={draft} placeholder={t("placeholder")} aria-label={t("question")}
                 onChange={(e) => { setDraft(e.target.value); e.target.style.height = "auto"; e.target.style.height = `${e.target.scrollHeight}px`; }}
                 onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }} />
-              <button type="submit" className="asst-send" aria-label={busy ? "Stop" : "Send"} disabled={!busy && !draft.trim()}>
+              <button type="submit" className="asst-send" aria-label={busy ? t("stop") : t("send")} disabled={!busy && !draft.trim()}>
                 {busy ? <span className="asst-stop" /> : <ArrowUp size={16} strokeWidth={2.4} aria-hidden="true" />}
               </button>
             </div>
-            <p className="asst-note">Reads only what you can see in the app. Answers can be wrong: check the figures before acting on them.</p>
+            <p className="asst-note">{t("note")}</p>
           </form>
         </aside>
       )}

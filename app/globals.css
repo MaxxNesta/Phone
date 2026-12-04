@@ -14072,7 +14072,7 @@ tr.bal-row.open > td { border-bottom-color: transparent; }
 .asst-steps i { width: 13px; height: 13px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--blue); animation: asst-spin .8s linear infinite; flex: none; }
 .asst-steps .done i { animation: none; border: 0; background: var(--ok); clip-path: circle(50%); }
 .asst-txt { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }
-.asst-me, .asst-txt, .asst-chip, .asst textarea.my { font-family: var(--sans); }
+.asst-me, .asst-txt, .asst-chip { font-family: var(--sans); }
 .asst-err { margin-top: 6px; color: var(--bad); font-size: 14px; }
 .asst-note { font-size: 12px; margin: 7px 4px 0; }
 .asst-comp { padding: 10px 12px calc(12px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--line-soft); }
