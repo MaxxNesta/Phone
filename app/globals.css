@@ -14016,31 +14016,30 @@ tr.bal-row.open > td { border-bottom-color: transparent; }
 
 /* ======================================================================
    AI assistant (add-on ai_assistant, 2026-12-04): components/assistant.tsx.
-   The orb is the panel's one flourish: cobalt, cyan and violet layers
-   turning at different speeds inside a glass ball. Only transform and
-   opacity animate (no filters), so phones keep up. Same in both themes:
-   it is a lit object, not a surface.
+   Its mark is the company's letter tile (owner chose it over an orb,
+   2026-12-04): black in light mode and white in dark, as the logo is. A
+   soft cobalt glow breathes inside it; while it looks things up a cobalt
+   light runs around its edge; while it answers the letter beats. Only
+   transform and opacity animate.
    ====================================================================== */
-.orb { --s: 120px; position: relative; width: var(--s); height: var(--s); flex: none; }
-.orb .halo { position: absolute; inset: -24%; border-radius: 50%; background: radial-gradient(circle, rgba(76,141,255,.42) 0, rgba(76,141,255,.16) 42%, rgba(76,141,255,0) 68%); animation: orb-breathe 4.6s ease-in-out infinite; }
-.orb .ball { position: absolute; inset: 0; border-radius: 50%; overflow: hidden; background: radial-gradient(circle at 50% 58%, #2464C8 0, #0E2C6E 62%, #08183F 100%); box-shadow: 0 10px 30px -10px rgba(16,52,140,.55); }
-.orb i { position: absolute; inset: -32%; border-radius: 50%; }
-.orb .l1 { background: radial-gradient(circle at 30% 34%, rgba(116,218,255,.95) 0, rgba(116,218,255,0) 42%), radial-gradient(circle at 74% 68%, rgba(76,141,255,.9) 0, rgba(76,141,255,0) 46%); animation: orb-spin 13s linear infinite; }
-.orb .l2 { background: radial-gradient(circle at 70% 28%, rgba(164,147,255,.85) 0, rgba(164,147,255,0) 40%), radial-gradient(circle at 26% 76%, rgba(47,123,255,.9) 0, rgba(47,123,255,0) 44%); animation: orb-spin 19s linear infinite reverse; }
-.orb .l3 { background: radial-gradient(ellipse 34% 20% at 50% 50%, rgba(205,238,255,.6) 0, rgba(205,238,255,0) 100%); animation: orb-drift 6.5s ease-in-out infinite alternate; }
-.orb .gloss { position: absolute; inset: 0; border-radius: 50%; background: radial-gradient(ellipse 48% 24% at 50% 12%, rgba(255,255,255,.42) 0, rgba(255,255,255,0) 100%), radial-gradient(circle at 50% 115%, rgba(150,210,255,.5) 0, rgba(150,210,255,0) 48%); box-shadow: inset 0 0 0 1px rgba(255,255,255,.14), inset 0 -12px 26px rgba(3,10,35,.4); }
-.orb.busy .ball { animation: orb-pulse 1.1s ease-in-out infinite; }
-.orb.talk .ball { animation: orb-talk .7s ease-in-out infinite alternate; }
-.orb.still * { animation: none !important; }
-.orb.sm { --s: 26px; } .orb.sm .halo { inset: -18%; }
-.orb.xs { --s: 20px; } .orb.xs .halo { display: none; }
-.orb.fab { --s: 52px; }
-@keyframes orb-spin { to { transform: rotate(360deg); } }
-@keyframes orb-drift { from { transform: translate(-9%, 7%) scale(.88); } to { transform: translate(9%, -7%) scale(1.12); } }
-@keyframes orb-breathe { 0%, 100% { transform: scale(.93); opacity: .7; } 50% { transform: scale(1.07); opacity: 1; } }
-@keyframes orb-pulse { 0%, 100% { transform: scale(.95); } 50% { transform: scale(1.02); } }
-@keyframes orb-talk { from { transform: scale(.97, 1.01); } to { transform: scale(1.02, .97); } }
-@media (prefers-reduced-motion: reduce) { .orb * { animation: none !important; } }
+.amark { --s: 88px; position: relative; flex: none; width: var(--s); height: var(--s); border-radius: calc(var(--s) * .28); padding: max(1.5px, calc(var(--s) * .03)); overflow: hidden; }
+.amark::before { content: ""; position: absolute; inset: -50%; opacity: 0; background: conic-gradient(from 0deg, transparent 0 62%, #4C8DFF 82%, #BFE3FF 90%, transparent 100%); animation: asst-spin 1.3s linear infinite; transition: opacity .3s; }
+.amark.busy::before { opacity: 1; }
+.amark .tile { position: relative; display: grid; place-items: center; width: 100%; height: 100%; overflow: hidden; border-radius: calc(var(--s) * .25);
+  background: var(--brand); color: var(--brand-fg); font-family: var(--sans); font-weight: 700; font-size: calc(var(--s) * .46); letter-spacing: -.02em; line-height: 1; }
+.amark .tile i { position: absolute; inset: -20%; background: radial-gradient(circle at 50% 62%, rgba(76,141,255,.75) 0, rgba(76,141,255,0) 52%); animation: asst-glow 4.6s ease-in-out infinite; }
+.amark .tile b { position: relative; }
+.amark.talk .tile b { animation: asst-beat .6s ease-in-out infinite; }
+.amark.still .tile i, .amark.still .tile b { animation: none; }
+.amark.sm { --s: 24px; } .amark.sm::before { inset: -80%; }
+.amark.xs { --s: 20px; } .amark.xs::before { inset: -80%; }
+.amark.fab { --s: 52px; box-shadow: 0 10px 28px -12px rgba(0,0,0,.45); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .amark .tile i { background: radial-gradient(circle at 50% 62%, rgba(31,95,191,.38) 0, rgba(31,95,191,0) 52%); } }
+:root[data-theme="dark"] .amark .tile i { background: radial-gradient(circle at 50% 62%, rgba(31,95,191,.38) 0, rgba(31,95,191,0) 52%); }
+@keyframes asst-spin { to { transform: rotate(360deg); } }
+@keyframes asst-glow { 0%, 100% { opacity: .35; transform: scale(.9); } 50% { opacity: .85; transform: scale(1.08); } }
+@keyframes asst-beat { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.06); } }
+@media (prefers-reduced-motion: reduce) { .amark::before, .amark * { animation: none !important; } }
 
 .asst-fab { position: fixed; right: calc(20px + env(safe-area-inset-right, 0px)); bottom: calc(20px + env(safe-area-inset-bottom, 0px)); z-index: 45; border: 0; padding: 0; background: none; border-radius: 50%; cursor: pointer; }
 .asst-fab:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
@@ -14057,7 +14056,7 @@ tr.bal-row.open > td { border-bottom-color: transparent; }
 .asst-ib:focus-visible, .asst-chip:focus-visible, .asst-send:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .asst-log { flex: 1; overflow: auto; padding: 18px 16px 8px; display: flex; flex-direction: column; gap: 16px; overscroll-behavior: contain; }
 .asst-hello { margin: auto 0; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; padding: 12px 4px; }
-.asst-hello .orb { margin: 6px 0 22px; }
+.asst-hello .amark { margin: 6px 0 22px; }
 .asst-hello h2 { font-size: 24px; font-weight: 600; letter-spacing: -.02em; margin: 0; line-height: 1.15; }
 .asst-hello p { margin: 0 0 14px; max-width: 40ch; }
 .asst-chips { display: flex; flex-direction: column; gap: 8px; width: 100%; }
@@ -14065,12 +14064,12 @@ tr.bal-row.open > td { border-bottom-color: transparent; }
 .asst-chip:hover { border-color: var(--blue); }
 .asst-me { align-self: flex-end; max-width: 85%; background: var(--blue); color: #fff; padding: 9px 14px; border-radius: 18px 18px 4px 18px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .asst-ai { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 10px; align-items: start; }
-.asst-ai .orb { margin-top: 2px; }
+.asst-ai .amark { margin-top: 2px; }
 .asst-steps { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; font-size: 13px; }
 .asst-steps span { display: flex; align-items: center; gap: 7px; }
 .asst-steps a { color: inherit; text-decoration: none; }
 .asst-steps a:hover { color: var(--link); text-decoration: underline; }
-.asst-steps i { width: 13px; height: 13px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--blue); animation: orb-spin .8s linear infinite; flex: none; }
+.asst-steps i { width: 13px; height: 13px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--blue); animation: asst-spin .8s linear infinite; flex: none; }
 .asst-steps .done i { animation: none; border: 0; background: var(--ok); clip-path: circle(50%); }
 .asst-txt { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }
 .asst-me, .asst-txt, .asst-chip, .asst textarea.my { font-family: var(--sans); }

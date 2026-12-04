@@ -17,29 +17,25 @@ const SAMPLES = [
 ];
 const MY = /[က-႟]/;
 
-/** The cobalt orb (app/globals.css .orb): breathes at rest, swirls while looking up, pulses while answering. */
-function Orb({ size, mood = "idle", still }: { size?: "sm" | "xs" | "fab"; mood?: "idle" | "think" | "talk"; still?: boolean }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const rate = mood === "think" ? 3.2 : mood === "talk" ? 1.8 : 1;
-    ref.current?.getAnimations({ subtree: true }).forEach((a) => {
-      const name = (a as CSSAnimation).animationName;
-      if (name === "orb-spin" || name === "orb-drift" || name === "orb-breathe") a.playbackRate = rate;
-    });
-  }, [mood]);
+/**
+ * The company's letter tile (app/globals.css .amark), as on the sidebar and
+ * sign-in page: a cobalt glow at rest, a light running its edge while it
+ * looks things up, the letter beating while it answers.
+ */
+function Mark({ letter, size, mood = "idle", still }: { letter: string; size?: "sm" | "xs" | "fab"; mood?: "idle" | "think" | "talk"; still?: boolean }) {
   return (
-    <div ref={ref} aria-hidden="true" className={`orb${size ? ` ${size}` : ""}${still ? " still" : ""}${mood === "think" ? " busy" : mood === "talk" ? " talk" : ""}`}>
-      <span className="halo" /><span className="ball"><i className="l1" /><i className="l2" /><i className="l3" /></span><span className="gloss" />
+    <div aria-hidden="true" className={`amark${size ? ` ${size}` : ""}${still ? " still" : ""}${mood === "think" ? " busy" : mood === "talk" ? " talk" : ""}`}>
+      <span className="tile"><i /><b>{letter}</b></span>
     </div>
   );
 }
 
 /**
- * The AI assistant (add-on ai_assistant): an orb button that opens a side
- * panel (a full sheet on a phone). The chat lives here for the visit and
- * survives moving between pages; nothing is stored.
+ * The AI assistant (add-on ai_assistant): the letter-tile button that opens
+ * a side panel (a full sheet on a phone). The chat lives here for the visit
+ * and survives moving between pages; nothing is stored.
  */
-export function Assistant() {
+export function Assistant({ letter }: { letter: string }) {
   const path = usePathname();
   const [open, setOpen] = useState(false);
   const [msgs, setMsgs] = useState<Msg[]>([]);
@@ -58,7 +54,7 @@ export function Assistant() {
     window.addEventListener("keydown", esc);
     return () => window.removeEventListener("keydown", esc);
   }, [open]);
-  // The till is a full screen of its own; the orb would sit on its pay button.
+  // The till is a full screen of its own; the button would sit on its pay button.
   if (path?.startsWith("/pos")) return null;
 
   // The answer being written is always the last message; a new chat mid-answer leaves none.
@@ -115,13 +111,13 @@ export function Assistant() {
     <>
       {!open && (
         <button type="button" className="asst-fab" aria-label="Open the assistant" title="Assistant" onClick={() => setOpen(true)}>
-          <Orb size="fab" mood={mood} />
+          <Mark letter={letter} size="fab" mood={mood} />
         </button>
       )}
       {open && (
         <aside className="asst" aria-label="Assistant">
           <header className="asst-head">
-            <Orb size="sm" mood={mood} />
+            <Mark letter={letter} size="sm" mood={mood} />
             <strong>Assistant</strong><span className="asst-pill">Reads only</span><span className="asst-sp" />
             <button type="button" className="asst-ib" title="New chat" aria-label="New chat" onClick={reset}><SquarePen size={17} aria-hidden="true" /></button>
             <button type="button" className="asst-ib" title="Close" aria-label="Close the assistant" onClick={() => setOpen(false)}><X size={18} aria-hidden="true" /></button>
@@ -129,7 +125,7 @@ export function Assistant() {
           <div className="asst-log" ref={log} aria-live="polite">
             {!msgs.length ? (
               <div className="asst-hello">
-                <Orb mood={mood} />
+                <Mark letter={letter} mood={mood} />
                 <h2>Ask about your shop</h2>
                 <p>Stock, IMEIs, sales, who owes what. In English or မြန်မာ.</p>
                 <div className="asst-chips">
@@ -140,7 +136,7 @@ export function Assistant() {
               <div key={i} className="asst-me">{m.content}</div>
             ) : (
               <div key={i} className="asst-ai">
-                <Orb size="xs" mood={i === last ? mood : "idle"} still={i !== last} />
+                <Mark letter={letter} size="xs" mood={i === last ? mood : "idle"} still={i !== last} />
                 <div>
                   {!!m.steps?.length && (
                     <div className="asst-steps">
