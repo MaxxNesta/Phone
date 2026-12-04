@@ -14149,3 +14149,13 @@ table.stocktable tbody tr.stockrow[data-open] > td, table.stocktable tbody tr.st
 /* The IMEI, warehouse and history lists sit flat in the band: no header fill, no zebra. */
 table.stocktable tbody tr.stockdetail-row .stk-table tr > th,
 table.stocktable tbody tr.stockdetail-row .stk-table tr > td { background: transparent; }
+/* The band spans the table's visible width exactly: measured from the scroll
+   box (a container), not guessed from the screen minus a sidebar. Still
+   pinned left, so on a table wider than the screen it stays in view. */
+@supports (width: 1cqw) {
+  .tablewrap:has(> table.stocktable) { container-type: inline-size; }
+  .stockdetail-row > td > .stk-bar { width: 100cqw; }
+  .stockdetail-row > td > .stk-detail,
+  .stockdetail-row > td > .stk-table.wide,
+  .stockdetail-row > td > .hint { width: calc(100cqw - 2 * var(--s3)); }
+}
