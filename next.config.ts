@@ -26,7 +26,8 @@ const nextConfig: NextConfig = {
    * The headers a scan of the app found missing. Framing is refused so the
    * ERP cannot be loaded invisibly inside another site and clicked through;
    * types are not sniffed; a link out does not carry the page's address;
-   * the app asks for no camera, microphone or location and is given none.
+   * the camera only for this site's own pages (IMEI barcode scanning,
+   * components/camera-scan.tsx); no microphone; location for itself only.
    *
    * The Content-Security-Policy is set in middleware.ts, because its nonce
    * changes per request. Strict-Transport-Security is set by Vercel on every
@@ -40,7 +41,7 @@ const nextConfig: NextConfig = {
         { key: "X-Content-Type-Options", value: "nosniff" },
         { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
         // Location for this site only: clocking in (/hr/me, /staff) and pinning a branch.
-        { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(self)" },
+        { key: "Permissions-Policy", value: "camera=(self), microphone=(), geolocation=(self)" },
         { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
       ],
     }, {

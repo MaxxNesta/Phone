@@ -1,7 +1,8 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { ChevronDown, FileUp, ScanLine, X, ChevronUp } from "lucide-react";
+import { Camera, ChevronDown, FileUp, ScanLine, X, ChevronUp } from "lucide-react";
+import { CameraScan } from "@/components/camera-scan";
 
 export type ScannedSerial = { serial: string; imei2?: string | null };
 
@@ -9,7 +10,8 @@ export type ScannedSerial = { serial: string; imei2?: string | null };
  * IMEI entry for one form line, as a token field: the IMEIs chosen sit as
  * tokens inside the box and the cursor waits after them for the next scan.
  * A barcode scanner types the number and presses Enter, so each Enter adds a
- * unit; a pasted list works the same way. "IMEI1 IMEI2" (space, comma or tab)
+ * unit; a pasted list works the same way. On a phone or tablet the camera
+ * reads the box's barcodes instead (components/camera-scan.tsx). "IMEI1 IMEI2" (space, comma or tab)
  * on one line records a dual-SIM phone's second IMEI when `withImei2` is on.
  *
  * The units on this shelf are offered, not spread across the form: typing a
@@ -32,6 +34,7 @@ export function SerialEntry({ qty, value, onChange, withImei2 = false, label, su
 }) {
   const [draft, setDraft] = useState("");
   const [browsing, setBrowsing] = useState(false);
+  const [camera, setCamera] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
 
   const add = (text: string) => {
@@ -109,6 +112,10 @@ export function SerialEntry({ qty, value, onChange, withImei2 = false, label, su
           }}
           onBlur={() => { if (typed && !matches.length) add(draft); }}
         />
+        <button type="button" className="serialentry-icon" title="Scan with the camera" aria-label="Scan IMEI barcodes with the camera"
+          onClick={(e) => { e.stopPropagation(); setCamera(true); }}>
+          <Camera size={15} aria-hidden="true" />
+        </button>
         <label className="serialentry-icon" title="Import a CSV of IMEIs" onClick={(e) => e.stopPropagation()}>
           <FileUp size={15} aria-hidden="true" />
           <span className="sr-only">Import CSV</span>
@@ -116,6 +123,11 @@ export function SerialEntry({ qty, value, onChange, withImei2 = false, label, su
             onChange={(e) => { const f = e.target.files?.[0]; if (f) importCsv(f); e.target.value = ""; }} />
         </label>
       </div>
+
+      {camera && (
+        <CameraScan pairs={withImei2} onClose={() => setCamera(false)}
+          onAdd={(found) => { add(found.map((f) => (f.imei2 ? `${f.imei} ${f.imei2}` : f.imei)).join("\n")); setCamera(false); }} />
+      )}
 
       {n > 0 && (
         <div className="serialentry-tokens">
