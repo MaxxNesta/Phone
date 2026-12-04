@@ -100,22 +100,27 @@ export function PartnerLedgerView({ side, ledger, partners, townships, branches 
 
   return (
     <>
-      <form className="pl-filters" action={base}>
+      {/* One strip in the cards' own style (2026-12-04): each filter a segment with its label over its value,
+          hairlines between, Export at the end. Same form, same names, same auto-submit as before. */}
+      <form className="pl-strip-bar" action={base}>
         <AutoSubmit />
         {branches.length > 1 && (
-          <label className="pl-f">Branch
+          <label className="pl-seg">
+            <small>Branch</small>
             <select name="branch" defaultValue={sp.branch ?? ""}>
               <option value="">All branches</option>
               {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </select>
           </label>
         )}
-        <div className="pl-f grow"><span>{cust ? "Customers" : "Suppliers"}</span>
+        <div className="pl-seg grow">
+          <small>{cust ? "Customers" : "Suppliers"}</small>
           <PartnerPick name="partner" value={sp.partner ?? ""} partners={partners}
             allLabel={cust ? "All customers" : "All suppliers"} label={cust ? "Customers" : "Suppliers"} />
         </div>
         {cust && townships && (
-          <label className="pl-f">Township
+          <label className="pl-seg">
+            <small>Township</small>
             <select name="township" defaultValue={sp.township ?? ""}>
               <option value="">All townships</option>
               {townships.map((t) => <option key={t} value={t}>{t}</option>)}
@@ -123,16 +128,24 @@ export function PartnerLedgerView({ side, ledger, partners, townships, branches 
             </select>
           </label>
         )}
-        <label className="pl-f">From<input name="from" type="date" defaultValue={sp.from ?? ""} /></label>
-        <label className="pl-f">To<input name="to" type="date" defaultValue={sp.to ?? ""} /></label>
-        <label className="stmt-switch pl-switch" title="A voided document and its void cancel out; off, both are left out (balances do not change)">
+        <div className="pl-seg pl-range">
+          <small>Period</small>
+          <span>
+            <input name="from" type="date" aria-label="From" defaultValue={sp.from ?? ""} />
+            <em aria-hidden="true">→</em>
+            <input name="to" type="date" aria-label="To" defaultValue={sp.to ?? ""} />
+          </span>
+        </div>
+        <label className="pl-seg pl-tog" title="A voided document and its void cancel out; off, both are left out (balances do not change)">
           <input type="checkbox" name="voided" value="1" defaultChecked={sp.voided === "1"} />
-          <span className="stmt-track" aria-hidden="true" />Show voided
+          <span className="pl-track" aria-hidden="true" />Show voided
         </label>
-        <button type="button" className="pl-export" disabled={busy || ledger.length === 0}
-          onClick={async () => { setBusy(true); try { await exportLedger(side, ledger, periodText(sp.from, sp.to)); } finally { setBusy(false); } }}>
-          <Download size={15} aria-hidden="true" /> {busy ? "Exporting…" : "Export"}
-        </button>
+        <span className="pl-seg pl-exp">
+          <button type="button" className="pl-export" disabled={busy || ledger.length === 0}
+            onClick={async () => { setBusy(true); try { await exportLedger(side, ledger, periodText(sp.from, sp.to)); } finally { setBusy(false); } }}>
+            <Download size={15} aria-hidden="true" /> {busy ? "Exporting…" : "Export"}
+          </button>
+        </span>
       </form>
 
       {ledger.length === 0 ? (

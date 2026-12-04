@@ -28,16 +28,19 @@ export default async function SupplierLedgerPage({ searchParams }: { searchParam
   ]);
   return (
     <>
-      <div className="page-head">
-        <span className="eyebrow">Purchases</span>
-        <h1>Supplier ledger</h1>
-        <HelpHint>
-          Purchases and payments per supplier, with the running balance. A payment made before the bill is a supplier
-          advance (Purchase Advance): it shows on the day it was paid, and the balance stays below zero until the bill it
-          is applied to arrives.
-        </HelpHint>
+      {/* Title and the tabs on one row (2026-12-04), the filter strip under them. */}
+      <div className="pl-top">
+        <div className="page-head">
+          <span className="eyebrow">Purchases</span>
+          <h1>Supplier ledger</h1>
+          <HelpHint>
+            Purchases and payments per supplier, with the running balance. A payment made before the bill is a supplier
+            advance (Purchase Advance): it shows on the day it was paid, and the balance stays below zero until the bill it
+            is applied to arrives.
+          </HelpHint>
+        </div>
+        <PartnerTabs side="SUPPLIER" active="ledger" />
       </div>
-      <PartnerTabs side="SUPPLIER" active="ledger" />
       <PartnerLedgerView side="SUPPLIER" branches={branches} ledger={ledger} partners={suppliers as never} sp={{ ...sp, partner, branch: branch ?? "" }} base="/payables/ledger" />
     </>
   );

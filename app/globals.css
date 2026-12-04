@@ -14163,15 +14163,8 @@ table.stocktable tbody tr.stockdetail-row .stk-table tr > td { background: trans
    2026-12-04, after the owner's reference): hairline filters, a main card
    beside a dark balance card, a suggestion and two small figures.
    ====================================================================== */
-.pl-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 14px; margin-bottom: var(--s3); }
-.pl-f { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); min-width: 140px; }
-.pl-f.grow { flex: 1; min-width: 220px; }
-.pl-filters select, .pl-filters input[type=date] { height: 34px; min-height: 34px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); box-shadow: none; font: inherit; font-size: 13.5px; color: var(--ink); padding: 0 10px; }
-.pl-filters select:focus, .pl-filters input:focus { outline: none; border-color: var(--blue); box-shadow: none; }
-.pl-filters .dt-multi-btn { height: 34px; min-height: 34px; border-radius: 9px; box-shadow: none; }
-.pl-switch { height: 34px; display: inline-flex; align-items: center; }
-.pl-export, .pl-black { display: inline-flex; align-items: center; gap: 6px; height: 36px; border: 0; border-radius: 99px; background: var(--brand); color: var(--brand-fg); font: inherit; font-size: 13.5px; font-weight: 500; padding: 0 16px; cursor: pointer; text-decoration: none; margin-left: auto; }
-.pl-black { margin-left: 0; height: 32px; font-size: 13px; }
+.pl-export, .pl-black { display: inline-flex; align-items: center; gap: 6px; height: 36px; border: 0; border-radius: 99px; background: var(--brand); color: var(--brand-fg); font: inherit; font-size: 13.5px; font-weight: 500; padding: 0 16px; cursor: pointer; text-decoration: none; }
+.pl-black { height: 32px; font-size: 13px; }
 .pl-export:disabled { opacity: .5; cursor: default; }
 .pl-ghost { height: 32px; border: 1px solid var(--line); border-radius: 99px; background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; padding: 0 14px; cursor: pointer; margin-right: 6px; }
 .pl-grid { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; align-items: start; }
@@ -14261,4 +14254,36 @@ table.pl-table > tfoot > tr:nth-child(n) > td { border-bottom: 0; border-top: 1.
 .pl-mini b { font-size: 18px; font-variant-numeric: tabular-nums; }
 .pl-warn { color: var(--warn); }
 @media (max-width: 1100px) { .pl-grid { grid-template-columns: minmax(0, 1fr); } .pl-side { position: static; } .pl-totals { grid-template-columns: repeat(3, minmax(0, 1fr)); } .pl-tot-k { grid-column: 1 / -1; } }
-@media (max-width: 700px) { .pl-totals { grid-template-columns: minmax(0, 1fr); } .pl-barcol { display: none; } .pl-export { margin-left: 0; } }
+@media (max-width: 700px) { .pl-totals { grid-template-columns: minmax(0, 1fr); } .pl-barcol { display: none; } }
+
+/* Ledgers, the top (2026-12-04, owner: "that part feels messy"): the title
+   and the tabs on one row, the tabs as a pill switch; under them one filter
+   strip in the cards' style with Export at its end. Scoped to the ledger
+   pages; the same tabs elsewhere keep their underline. */
+.pl-top { display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; flex-wrap: wrap; margin-bottom: var(--s3); }
+.pl-top .page-head { border-bottom: 0; margin-bottom: 0; padding-bottom: 0; min-height: 0; }
+.pl-top .vtabs.pay-tabs { width: auto; align-self: center; margin: 0; padding: 3px; gap: 2px; border: 1px solid var(--line); border-radius: 99px; background: var(--surface); overflow: visible; }
+.pl-top .vtabs.pay-tabs > a { min-height: 32px; padding: 0 14px; border-radius: 99px; font-size: 13.5px; }
+.pl-top .vtabs.pay-tabs > a::after { display: none; }
+.pl-top .vtabs.pay-tabs > a.on { background: var(--brand); color: var(--brand-fg); font-weight: 500; }
+.pl-strip-bar { display: flex; align-items: stretch; flex-wrap: wrap; background: var(--surface); border: 1px solid var(--line-soft); border-radius: 18px; padding: 6px; margin-bottom: var(--s3); }
+.pl-seg { display: flex; flex-direction: column; justify-content: center; gap: 1px; padding: 6px 14px; min-width: 150px; border-radius: 12px; }
+.pl-seg + .pl-seg { border-left: 1px solid var(--line-soft); }
+.pl-seg:hover { background: color-mix(in srgb, var(--ink) 3%, var(--surface)); }
+.pl-seg.grow { flex: 1; min-width: 220px; }
+.pl-seg > small { font-size: 11px; color: var(--muted); }
+.pl-seg select, .pl-seg input[type=date] { border: 0; background: none; box-shadow: none; padding: 0; height: 24px; min-height: 0; font: inherit; font-size: 14px; font-weight: 500; color: var(--ink); outline: none; cursor: pointer; width: auto; }
+.pl-seg select:focus-visible, .pl-seg input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
+.pl-seg .dt-multi-btn { border: 0; background: none; box-shadow: none; padding: 0; min-height: 24px; height: 24px; font-weight: 500; }
+.pl-range span { display: flex; align-items: center; gap: 8px; }
+.pl-range em { font-style: normal; color: var(--muted); }
+.pl-tog { flex-direction: row; align-items: center; gap: 8px; font-size: 13.5px; min-width: 0; cursor: pointer; }
+.pl-tog input { position: absolute; opacity: 0; pointer-events: none; }
+.pl-track { width: 30px; height: 18px; border-radius: 99px; background: var(--line); position: relative; flex: none; transition: background .15s; }
+.pl-track::after { content: ""; position: absolute; left: 2px; top: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: transform .15s; box-shadow: 0 1px 2px rgba(0,0,0,.2); }
+.pl-tog input:checked + .pl-track { background: var(--blue); }
+.pl-tog input:checked + .pl-track::after { transform: translateX(12px); }
+.pl-tog input:focus-visible + .pl-track { outline: 2px solid var(--focus); outline-offset: 2px; }
+.pl-exp { min-width: 0; padding: 4px 4px 4px 12px; }
+.pl-exp:hover { background: none; }
+@media (max-width: 760px) { .pl-seg { flex: 1 1 100%; } .pl-seg + .pl-seg { border-left: 0; border-top: 1px solid var(--line-soft); } .pl-exp { padding: 8px 4px 2px; } }
