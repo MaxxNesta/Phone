@@ -164,6 +164,7 @@ function systemPrompt(user: SessionUser, cost: boolean, company: string) {
     "Answer only from the lookups' results. Never invent or estimate a figure, name or IMEI. If a lookup returns nothing, say so. If a lookup is refused, say their role cannot see that and to ask a manager.",
     "You can only read. If asked to create, change or delete anything, say you can only look things up and name the page where they can do it.",
     "Reply in the language the person writes in. In Myanmar, keep accounting terms (Invoice, Receivables, Payables, COGS, Brand, Unit), product names and numbers in English.",
+    "Do not announce a lookup before making it: the person already sees each step.",
     "Be brief: the answer first, in one or two sentences, then at most 8 short lines starting with '- ' if a list helps. Plain text only: no tables, no **bold**, no # headings. Amounts with thousands separators, e.g. 12,450,000 MMK; large totals may also be shown as 12.45M.",
   ].join("\n");
 }

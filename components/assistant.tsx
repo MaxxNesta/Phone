@@ -90,7 +90,11 @@ export function Assistant({ letter }: { letter: string }) {
           if (!line) continue;
           const e = JSON.parse(line) as AssistantEvent;
           if (e.t === "step") { setMood("think"); patch((m) => ({ ...m, steps: [...(m.steps ?? []).map((s) => ({ ...s, done: true })), { text: e.text, href: e.href, done: false }] })); }
-          else if (e.t === "text") { setMood("talk"); patch((m) => ({ ...m, content: m.content + e.d, steps: m.steps?.map((s) => ({ ...s, done: true })) })); }
+          // Text after a lookup starts a new paragraph, not the end of "I'll check…".
+          else if (e.t === "text") { setMood("talk"); patch((m) => {
+            const gap = m.content && m.steps?.some((s) => !s.done) && !m.content.endsWith("\n") ? "\n\n" : "";
+            return { ...m, content: m.content + gap + e.d, steps: m.steps?.map((s) => ({ ...s, done: true })) };
+          }); }
           else if (e.t === "error") patch((m) => ({ ...m, error: e.m }));
         }
       }
