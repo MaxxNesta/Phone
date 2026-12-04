@@ -6,6 +6,7 @@ import { runAssistant, type AssistantEvent } from "../lib/assistant.ts";
 import { asUser } from "../lib/auth.ts";
 import { ownerUser, can } from "../lib/auth-core.ts";
 import { sql } from "../lib/db.ts";
+import { getPartnerLedger } from "../lib/partner-ledger.ts";
 
 process.env.DEEPSEEK_API_KEY = "test-key";
 let failed = 0;
@@ -23,6 +24,7 @@ globalThis.fetch = (async (_url: string, init: RequestInit) => {
     delta({ tool_calls: [{ index: 0, id: "c1", type: "function", function: { name: "stock_aging", arguments: "{\"min_days\":" } }] }),
     delta({ tool_calls: [{ index: 0, function: { arguments: "90}" } }] }),
     delta({ tool_calls: [{ index: 1, id: "c2", type: "function", function: { name: "payables", arguments: "{}" } }] }),
+    delta({ tool_calls: [{ index: 2, id: "c3", type: "function", function: { name: "receivables", arguments: "{}" } }] }),
   ]) : sse([delta({ content: "Done." })]);
 }) as typeof fetch;
 
@@ -42,7 +44,11 @@ console.log("Owner:");
 const a = await ask(owner);
 check("text streams through, both rounds", a.events.filter((e) => e.t === "text").map((e: any) => e.d).join("") === "Let me check. Done.");
 check("split tool arguments are joined", a.events.some((e) => e.t === "step" && e.key === "agingOver" && e.vars.days === 90));
-check("both lookups ran and returned", a.results.length === 2 && a.results.every((r: any) => !r.error), JSON.stringify(a.results.map((r: any) => r.error ?? "ok")));
+check("the lookups ran and returned", a.results.length === 3 && a.results.every((r: any) => !r.error), JSON.stringify(a.results.map((r: any) => r.error ?? "ok")));
+const ledger = await getPartnerLedger(owner.companyId, "CUSTOMER", {});
+const ledgerTotal = Math.round(ledger.reduce((t, p) => t + p.closing, 0));
+check("receivables net balance = the Customer ledger's total", a.results[2].net_balance === ledgerTotal, `${a.results[2].net_balance} vs ${ledgerTotal}`);
+check("unpaid invoices less paid ahead = net", a.results[2].unpaid_invoices - a.results[2].paid_ahead === a.results[2].net_balance);
 check("aging rows are all 90 days or older", a.results[0].rows.every((r: any) => r.oldest_days >= 90), `${a.results[0].lines} lines`);
 check("the owner sees cost", "value_at_cost" in a.results[0]);
 check("the key travels only in the header", !JSON.stringify(sent.map((s) => s.body)).includes("test-key"));

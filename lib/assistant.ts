@@ -1,5 +1,7 @@
 import { can, type Permission, type SessionUser } from "./auth-core";
 import { seenLocations, scopedBranch } from "./branch-scope";
+import { getAdvanceBalances } from "./partner-ledger";
+import { sql } from "./db";
 import { agingReport } from "./aging";
 import { inventorySummary, phoneSales, warrantyLookup } from "./phone";
 import { getPartnerBalances, getIncomeStatement, getAccountTree } from "./queries";
@@ -118,7 +120,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: "receivables",
-    description: "What customers owe the shop: balance, overdue and due within 7 days per customer, largest first. Optional customer name filter.",
+    description: "What customers owe the shop, per customer and in total: unpaid invoices, money paid ahead (advance on account), net balance (unpaid less paid ahead; the Customer ledger's balance), overdue and due within 7 days, largest first. Optional customer name filter.",
     parameters: { type: "object", properties: { customer: { type: "string", description: "Optional customer name filter" } } },
     perm: "sales.view",
     step: (a) => ({ key: text(a.customer) ? "receivablesFor" : "receivables", vars: { q: text(a.customer) } }),
@@ -127,7 +129,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: "payables",
-    description: "What the shop owes suppliers: balance, overdue and due within 7 days per supplier, largest first. Optional supplier name filter.",
+    description: "What the shop owes suppliers, per supplier and in total: unpaid bills, money paid ahead (advance), net balance (the Supplier ledger's balance), overdue and due within 7 days, largest first. Optional supplier name filter.",
     parameters: { type: "object", properties: { supplier: { type: "string", description: "Optional supplier name filter" } } },
     perm: "purchase.view",
     step: (a) => ({ key: text(a.supplier) ? "payablesFor" : "payables", vars: { q: text(a.supplier) } }),
@@ -184,13 +186,34 @@ const TOOLS: Tool[] = [
   },
 ];
 
+/**
+ * What partners owe (or are owed), from the Receivables / Payables page's own
+ * two reads: open invoices (getPartnerBalances) and money paid ahead and not
+ * yet applied (getAdvanceBalances). Unpaid invoices less money paid ahead is
+ * the net balance, the figure the Customer and Supplier ledgers close on.
+ */
 async function balances(c: Ctx, doc: "SALES_INVOICE" | "PURCHASE_INVOICE", name: string) {
-  const rows = (await getPartnerBalances(c.co, doc, c.locs) as any[]).filter((r) => r.outstanding_material && like(name)(r.partner_name));
-  const sum = (k: string) => r0(rows.reduce((t, r) => t + Number(r[k] ?? 0), 0));
+  const [open, adv] = await Promise.all([
+    getPartnerBalances(c.co, doc, c.locs) as Promise<any[]>,
+    scopedBranch(null).then((b) => getAdvanceBalances(c.co, doc === "SALES_INVOICE" ? "CUSTOMER" : "SUPPLIER", b)),
+  ]);
+  const byId = new Map(open.map((r) => [r.partner_id as string, r]));
+  // A partner with only money on account still counts, as on the Receivables page.
+  const onlyAdv = [...adv.keys()].filter((id) => !byId.has(id));
+  const names = onlyAdv.length ? new Map((await sql`select id, code, name from business_partner where id = any(${onlyAdv})` as any[]).map((p) => [p.id as string, p])) : new Map();
+  const all = [...byId.keys(), ...onlyAdv].map((id) => {
+    const r = byId.get(id), a = adv.get(id) ?? 0, p = r ?? names.get(id);
+    const unpaid = Number(r?.outstanding ?? 0);
+    return { name: p?.partner_name ?? p?.name ?? "?", code: p?.partner_code ?? p?.code ?? null, open_invoices: Number(r?.open_invoices ?? 0),
+      unpaid_invoices: r0(unpaid), paid_ahead: r0(a), net_balance: r0(unpaid - a),
+      overdue: r0(r?.overdue ?? 0), due_within_7_days: r0(r?.due_soon ?? 0) };
+  });
+  const rows = all.filter((r) => like(name)(r.name)).sort((x, y) => y.net_balance - x.net_balance);
+  const sum = (k: "unpaid_invoices" | "paid_ahead" | "net_balance" | "overdue" | "due_within_7_days") => rows.reduce((t, r) => t + r[k], 0);
   return {
-    partners: rows.length, outstanding: sum("outstanding"), overdue: sum("overdue"), due_within_7_days: sum("due_soon"),
-    rows: rows.slice(0, 15).map((r) => ({ name: r.partner_name, code: r.partner_code, open_invoices: r.open_invoices,
-      outstanding: r0(r.outstanding), overdue: r0(r.overdue), due_within_7_days: r0(r.due_soon) })),
+    partners: rows.length, unpaid_invoices: sum("unpaid_invoices"), paid_ahead: sum("paid_ahead"), net_balance: sum("net_balance"),
+    overdue: sum("overdue"), due_within_7_days: sum("due_within_7_days"),
+    rows: rows.slice(0, 15),
   };
 }
 
@@ -206,6 +229,7 @@ function systemPrompt(user: SessionUser, cost: boolean, company: string, barred:
     "You can only read. If asked to create, change or delete anything, say you can only look things up.",
     "Reply in the language of the person's latest message, whatever earlier messages used. In Myanmar, keep accounting terms (Invoice, Receivables, Payables, COGS, Revenue, Net profit, Brand, Unit), product names and numbers in English.",
     "Do not announce a lookup before making it: the person already sees each step.",
+    "For what someone owes, lead with net_balance (it matches the Customer and Supplier ledgers). When paid_ahead is not zero, also give unpaid_invoices and paid_ahead so the two figures reconcile.",
     "Be brief: the answer first, in one or two sentences, then at most 8 short lines starting with '- ' if a list helps. Plain text only: no tables, no **bold**, no # headings. Amounts with thousands separators, e.g. 12,450,000 MMK; large totals may also be shown as 12.45M.",
   ].join("\n");
 }
