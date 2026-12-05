@@ -19,6 +19,8 @@ export type BookLine = {
   date: string; entry_no: string; journal_entry_id: string | null; doc_no: string | null; source_id: string | null;
   memo: string | null; partner: string | null; inn: number; out: number; balance: number | null;
   account_code: string | null; account_name: string | null;
+  /** The kind of document that moved it, as the where-it-came-from panel groups them. */
+  type: string;
 };
 type Daily = { account_id: string; d: string; dr: number; cr: number; n: number };
 type Acc = { id: string; code: string; name: string };
@@ -66,6 +68,9 @@ export function CashBook({ kind, accounts, selected, month, daily, lines, types 
   const [hover, setHover] = useState<number | null>(null);
   const [q, setQ] = useState("");
   const [more, setMore] = useState(25);
+  // A line of where-it-came-from (side 0) or where-it-went (side 1), narrowing the movements to it.
+  const [src, setSrc] = useState<{ name: string; side: 0 | 1 } | null>(null);
+  const pickSrc = (name: string, side: 0 | 1) => { setSrc(src && src.name === name && src.side === side ? null : { name, side }); setMore(25); };
 
   const monthEnd = iso(new Date(Date.UTC(y, mo + 1, 0)));
   const prevEnd = iso(new Date(Date.UTC(y, mo, 0)));
@@ -128,7 +133,8 @@ export function CashBook({ kind, accounts, selected, month, daily, lines, types 
       : `${sel?.name} ${closing >= opening ? "gained" : "lost"} ${short(Math.abs(closing - opening))} in ${MONTHS[mo]}${busiest ? `; the busiest day was ${dayLabel(busiest)}` : ""}`;
 
   const needle = q.trim().toLowerCase();
-  const list = lines.filter((x) => (!day || x.date === day) && (!needle || [x.entry_no, x.doc_no, x.memo, x.partner, x.account_code, x.account_name]
+  const fromSrc = (x: BookLine) => !src || (typeName(x.type, src.side) === src.name && (src.side ? x.out : x.inn) > 0.005);
+  const list = lines.filter((x) => (!day || x.date === day) && fromSrc(x) && (!needle || [x.entry_no, x.doc_no, x.memo, x.partner, x.account_code, x.account_name]
     .some((s) => s && s.toLowerCase().includes(needle)))).slice().reverse();
 
   const exportCsv = () => {
@@ -271,12 +277,13 @@ export function CashBook({ kind, accounts, selected, month, daily, lines, types 
         <aside className="pl-side">
           <section className="pl-main cb-src">
             <h2>Where it came from</h2>
+            <p className="cb-src-hint">Click one to list its lines below</p>
             {ins.length ? ins.map(([n, v], i) => (
-              <div key={n} className="cb-src-row"><span>{n}</span><b>{short(v)}</b><i><b className={`c${Math.min(i, 2)}`} style={{ width: `${(v / ins[0][1]) * 100}%` }} /></i></div>
+              <button key={n} type="button" className={`cb-src-row${src?.side === 0 && src.name === n ? " on" : ""}`} aria-pressed={src?.side === 0 && src.name === n} onClick={() => pickSrc(n, 0)}><span>{n}</span><b>{short(v)}</b><i><b className={`c${Math.min(i, 2)}`} style={{ width: `${(v / ins[0][1]) * 100}%` }} /></i></button>
             )) : <span className="pl-muted">Nothing came in.</span>}
             <h2 className="cb-src-h">Where it went</h2>
             {outs.length ? outs.map(([n, v], i) => (
-              <div key={n} className="cb-src-row"><span>{n}</span><b>{short(v)}</b><i><b className={`o${Math.min(i, 3)}`} style={{ width: `${(v / outs[0][1]) * 100}%` }} /></i></div>
+              <button key={n} type="button" className={`cb-src-row${src?.side === 1 && src.name === n ? " on" : ""}`} aria-pressed={src?.side === 1 && src.name === n} onClick={() => pickSrc(n, 1)}><span>{n}</span><b>{short(v)}</b><i><b className={`o${Math.min(i, 3)}`} style={{ width: `${(v / outs[0][1]) * 100}%` }} /></i></button>
             )) : <span className="pl-muted">Nothing went out.</span>}
           </section>
           {(short1 || lowest) && (
@@ -297,7 +304,7 @@ export function CashBook({ kind, accounts, selected, month, daily, lines, types 
         <div className="pl-head">
           <div>
             <h2>Movements</h2>
-            <p>{day ? <>Showing {dayLabel(day)} · <button type="button" className="ci-clear" onClick={() => setDay(null)}>show the whole month</button></> : `${lines.length} ${lines.length === 1 ? "line" : "lines"} in ${MONTHS[mo]} · newest first`}</p>
+            <p>{day || src ? <>Showing {[src?.name, day && dayLabel(day)].filter(Boolean).join(" · ")} · {list.length} {list.length === 1 ? "line" : "lines"} · <button type="button" className="ci-clear" onClick={() => { setDay(null); setSrc(null); }}>show all of {MONTHS[mo]}</button></> : `${lines.length} ${lines.length === 1 ? "line" : "lines"} in ${MONTHS[mo]} · newest first`}</p>
           </div>
           <label className="dt-search av-search">
             <Search size={15} aria-hidden="true" />
@@ -331,7 +338,7 @@ export function CashBook({ kind, accounts, selected, month, daily, lines, types 
                   <td colSpan={all ? 5 : 4}>Total · {list.length} {list.length === 1 ? "line" : "lines"}{list.length > more ? ` · ${more} shown` : ""}</td>
                   <td className="r cb-in-t">{money(list.reduce((t, x) => t + x.inn, 0))}</td>
                   <td className="r">{money(list.reduce((t, x) => t + x.out, 0))}</td>
-                  {!all && <td className="r">{money(day ? (list[0]?.balance ?? 0) : closing)}</td>}
+                  {!all && <td className="r">{src ? "" : money(day ? (list[0]?.balance ?? 0) : closing)}</td>}
                 </tr>
               </tfoot>
             </table>

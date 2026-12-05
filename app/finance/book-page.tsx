@@ -35,6 +35,7 @@ export async function BookPage({ kind, account, month }: { kind: "cash" | "bank"
     inn: Number(r.debit), out: Number(r.credit),
     balance: r.running_balance != null ? Number(r.running_balance) : null,
     account_code: r.account_code ?? null, account_name: r.account_name ?? null,
+    type: r.doc_type ?? r.source_type ?? "OTHER",
   }));
 
   return (

@@ -14696,3 +14696,9 @@ table.iv-table > tbody > tr.iv-day:nth-child(n) > th { background: color-mix(in 
 .os2-band-foot { padding: 6px 22px 0; font-size: 12.5px; }
 .os2-band-foot a { color: var(--link); }
 .cb-net-note { display: inline-flex; align-self: flex-start; font-size: 12px; padding: 3px 10px; border-radius: 99px; background: rgba(255,255,255,.14); color: #fff; }
+/* Where it came from / went: each line lists its movements below (2026-12-05). */
+button.cb-src-row { width: 100%; min-height: 0; border: 0; background: none; padding: 6px 8px; margin: 0 -8px; width: calc(100% + 16px); border-radius: 10px; font: inherit; font-size: 13px; font-weight: 400; color: var(--ink); text-align: left; cursor: pointer; }
+button.cb-src-row:hover { background: color-mix(in srgb, var(--ink) 4%, var(--surface)); }
+button.cb-src-row.on { background: color-mix(in srgb, var(--blue) 9%, var(--surface)); box-shadow: inset 3px 0 0 var(--blue); }
+button.cb-src-row:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.cb-src-hint { margin: -4px 0 2px; font-size: 12px; color: var(--muted); }
