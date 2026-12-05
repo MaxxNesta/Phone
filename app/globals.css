@@ -14482,3 +14482,47 @@ button.ci-wk { justify-content: center; }
 .ci-month button { flex: none; min-height: 0; height: 26px; width: 26px; display: inline-grid; place-items: center; border: 0; }
 .ci-cols button { min-height: 0; font-weight: 400; }
 .ci-grid .pl-strip { margin-top: 8px; }
+
+/* Customer & supplier advances (2026-12-05): money held, what can be used now, one table with a view switch. */
+.av-hero { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: var(--s3); margin-bottom: var(--s3); align-items: stretch; }
+.av-main { justify-content: center; gap: 6px; }
+.av-sub { font-size: 12.5px; color: var(--muted); max-width: 40rem; }
+.av-split { display: flex; gap: 4px; height: 12px; margin: 12px 0 4px; }
+.av-split i { border-radius: 99px; min-width: 6px; }
+.av-split i.ap, .av-facts i.ap { background: var(--ink); }
+.av-split i.hd, .av-facts i.hd { background: var(--blue); }
+.av-facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 6px; }
+.av-facts > span { display: grid; grid-template-columns: auto 1fr; column-gap: 8px; align-items: center; padding: 10px 12px; border-radius: 14px; background: color-mix(in srgb, var(--ink) 3.5%, var(--surface)); min-width: 0; }
+.av-facts i { width: 8px; height: 8px; border-radius: 50%; }
+.av-facts i.tk { background: #C9C2F0; }
+.av-facts i.wt { background: #E7A15C; }
+.av-facts small { font-size: 12px; color: var(--muted); }
+.av-facts b { grid-column: 1 / -1; font-size: 18px; font-weight: 600; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
+.av-facts em { grid-column: 1 / -1; font-style: normal; font-size: 11.5px; color: var(--muted); }
+.av-dark { min-height: 0; gap: 6px; }
+.av-can { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; }
+.av-can li { display: flex; align-items: center; gap: 8px; padding: 7px 2px; border-top: 1px solid rgba(255,255,255,.12); }
+.av-pill { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.av-can b { font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.av-can a { background: #fff; color: #0E1630; font-size: 12px; font-weight: 600; padding: 4px 12px; border-radius: 99px; text-decoration: none; }
+.av-can a:hover { background: #E9E7FF; }
+.av-old { margin-top: auto; padding-top: 8px; }
+.av-card .pl-head { align-items: flex-start; }
+.av-view { margin-bottom: 4px; }
+.av-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.av-search { border-radius: 99px; background: var(--surface); border: 1px solid var(--line); flex: 0 1 280px; }
+.av-table .av-chev { width: 32px; padding-right: 0; }
+.av-table .vicon { min-height: 0; height: 24px; width: 24px; padding: 0; border: 0; background: transparent; color: var(--muted); display: inline-grid; place-items: center; }
+.av-rot { transform: rotate(90deg); }
+.av-table tr.pl-row { cursor: pointer; }
+.av-barc { white-space: nowrap; }
+.av-barc small { font-size: 12.5px; color: var(--muted); margin-left: 8px; font-variant-numeric: tabular-nums; }
+.av-mini { display: inline-block; vertical-align: middle; width: 64px; height: 5px; border-radius: 99px; background: color-mix(in srgb, #C9C2F0 45%, var(--surface)); overflow: hidden; }
+.av-mini i { display: block; height: 100%; background: var(--ink); border-radius: 99px; }
+.av-use { height: 30px; font-size: 12px; padding: 0 12px; white-space: nowrap; }
+.av-note { font-size: 12.5px; white-space: nowrap; }
+.av-foot { padding: 10px 0 0; }
+.av-table .pl-who b { white-space: nowrap; }
+@media (max-width: 1100px) { .av-hero { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 760px) { .av-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.av-tools { justify-content: flex-end; } .av-search { flex: 0 0 250px; min-width: 0; }
