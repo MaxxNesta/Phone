@@ -1,132 +1,116 @@
-import { lowStockHref, planIncludes } from "@/lib/plans";
-import { getCompany } from "@/lib/queries";
 import Link from "next/link";
-import { ShoppingBag, FileText, Wallet, CalendarClock, Plus } from "lucide-react";
-import { getLocale, getTranslations } from "next-intl/server";
+import {
+  FileText, ShoppingCart, PackageOpen, HandCoins, Undo2, Ship, PenLine, Package, FileClock, AlertTriangle, CalendarClock,
+  TrendingDown, Tag, Smartphone, BarChart3, Wallet, Receipt,
+} from "lucide-react";
+import { getLocale } from "next-intl/server";
 import { requirePermission, can } from "@/lib/auth";
 import { seenLocations } from "@/lib/branch-scope";
 import { purchasesOverview } from "@/lib/overviews";
+import { purchasesHub } from "@/lib/section-hub";
 import { serialTrackingOn } from "@/lib/features";
 import { money } from "@/lib/format";
-import { KpiCard } from "@/components/kpi-card";
+import { getCompany } from "@/lib/queries";
+import { lowStockHref, pathRefusal, planIncludes, type Plan } from "@/lib/plans";
+import { SectionHome, type HomeAction, type HomePage, type HomeWaiting } from "@/components/section-home";
 
-export const metadata = { title: "Purchases overview" };
+export const metadata = { title: "Purchases" };
+
+const short = (n: number) => {
+  const a = Math.abs(n);
+  return a >= 1e9 ? `${(n / 1e9).toFixed(2)}B` : a >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : a >= 1e3 ? `${Math.round(n / 1e3)}K` : String(Math.round(n));
+};
+const SWATCH = ["var(--blue)", "#7A6FE0", "#C9C2F0", "#9FE3B9", "#F8D9C2"];
 
 /**
- * The Purchases menu's landing page: this month's buying. What is owed to
- * suppliers shows only to those who may see payables (accounting), low stock
- * only to those who may see inventory.
+ * The Purchases menu's home (2026-12-05, owner): what to start, what is
+ * waiting, this month's buying, and every page of Purchases with where it
+ * stands. What is owed to suppliers shows only to those who may see payables
+ * (accounting), low stock only to those who may see inventory.
  */
-export default async function PurchasesOverview() {
+export default async function PurchasesHome() {
   const user = await requirePermission("purchase.view");
-  const t = await getTranslations("overview");
   const dateLocale = (await getLocale()) === "my" ? "my-MM" : "en-GB";
   const company = await getCompany();
-  // The low-stock card: for whoever sees stock, in Standard and Advanced (2026-11-25).
   const see = { payables: can(user, "accounting.view"),
                 stock: can(user, "inventory.view") && (!company || planIncludes(company.plan, "low_stock_alerts")) };
   const serials = serialTrackingOn(company);
-  const d = await purchasesOverview(user.companyId, await seenLocations(), see, serials);
-  const day = (s: string, o: Intl.DateTimeFormatOptions) => new Date(`${s}T00:00:00Z`).toLocaleDateString(dateLocale, { ...o, timeZone: "UTC" });
-  const p = d.payables;
+  const locs = await seenLocations();
+  const [d, h] = await Promise.all([
+    purchasesOverview(user.companyId, locs, see, serials),
+    purchasesHub(user.companyId, locs, see),
+  ]);
+  const open = (href: string) => !company || !pathRefusal(href.split("?")[0], { plan: company.plan as Plan, modules: company.modules ?? null }, user.seatPlan ?? null);
+  const month = new Date(`${d.today}T00:00:00Z`).toLocaleDateString(dateLocale, { month: "long", year: "numeric", timeZone: "UTC" });
+  const day = new Date(`${d.today}T00:00:00Z`).toLocaleDateString(dateLocale, { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+  const c = (t: string) => h.counts.get(t) ?? { all: 0, month: 0 };
   const lowHref = company ? lowStockHref(company.plan) : "/items/stock";
+  const others = Math.max(0, d.month.spend - d.top.reduce((t, s) => t + s.spend, 0));
+  const parts = [...d.top.slice(0, 4).map((s) => ({ name: s.name, v: s.spend })), ...(others > 0.005 ? [{ name: "Others", v: others + d.top.slice(4).reduce((t, s) => t + s.spend, 0) }] : [])];
+
+  const actions: HomeAction[] = [
+    ...(can(user, "purchase.post") ? [
+      { icon: <FileText size={18} />, label: "Purchase invoice", sub: "A supplier bill", href: "/purchases/new", main: true },
+      { icon: <ShoppingCart size={18} />, label: "Purchase order", sub: "Order goods ahead", href: "/purchases/orders/new" },
+      { icon: <PackageOpen size={18} />, label: "Receive goods", sub: "Against an order or none", href: "/purchases/receive/new" },
+    ] : []),
+    ...(see.payables ? [{ icon: <HandCoins size={18} />, label: "Pay supplier", sub: "Against bills or ahead", href: "/payables/pay" }] : []),
+    ...(can(user, "purchase.post") ? [
+      { icon: <Undo2 size={18} />, label: "Return to supplier", sub: "Goods back to a supplier", href: "/purchases/returns/new" },
+      { icon: <Ship size={18} />, label: "Landed cost", sub: "Carriage and costs in", href: "/purchases/landed-costs/new" },
+    ] : []),
+  ].filter((a) => open(a.href));
+
+  const waiting: HomeWaiting[] = [
+    { icon: <PenLine size={16} />, label: "Drafts to finish", n: h.drafts.n, v: h.drafts.n ? short(h.drafts.v) : undefined, note: "Saved, not posted", href: "/purchases/invoices?status=DRAFT" },
+    { icon: <Package size={16} />, label: "Orders to receive", n: h.orders.n, v: h.orders.n ? short(h.orders.v) : undefined,
+      note: h.orders.late ? `${h.orders.late} past ${h.orders.late === 1 ? "its" : "their"} needed-by date` : "None past needed-by", tone: h.orders.late ? ("warn" as const) : undefined, href: "/purchases/orders?status=OPEN" },
+    { icon: <FileClock size={16} />, label: "Received, not billed", n: h.unbilled.n, v: h.unbilled.n ? short(h.unbilled.v) : undefined, note: "Goods in, waiting for the bill", href: "/purchases/received-not-invoiced" },
+    ...(see.payables ? [
+      { icon: <AlertTriangle size={16} />, label: "Overdue to pay", n: h.overdue.n, v: h.overdue.n ? short(h.overdue.v) : undefined,
+        note: h.overdue.n ? `Oldest ${h.overdue.oldest} days` : "Nothing past due", tone: h.overdue.n ? ("bad" as const) : undefined, href: "/purchases/invoices?status=OVERDUE" },
+      { icon: <CalendarClock size={16} />, label: "Due in 7 days", n: h.due.n, v: h.due.n ? short(h.due.v) : undefined, note: "Plan the cash", href: "/payables" },
+    ] : []),
+    ...(see.stock ? [{ icon: <TrendingDown size={16} />, label: "Running low", n: d.low.length, note: d.low[0] ? `${d.low[0].name}: ${d.low[0].left_} left` : "Nothing low", tone: d.low.length ? ("warn" as const) : undefined, href: lowHref }] : []),
+  ].filter((w) => open(w.href));
+
+  const pages: HomePage[] = [
+    { icon: <FileText size={16} />, label: "Purchase invoices", sub: `${c("PURCHASE_INVOICE").month.toLocaleString("en-US")} this month`, figure: c("PURCHASE_INVOICE").all.toLocaleString("en-US"), href: "/purchases/invoices" },
+    { icon: <ShoppingCart size={16} />, label: "Purchase orders", sub: `${h.orders.month} this month`, figure: `${h.orders.n} open`, href: "/purchases/orders" },
+    { icon: <PackageOpen size={16} />, label: "Goods received", sub: `${c("GOODS_RECEIPT").month.toLocaleString("en-US")} this month`, figure: `${h.unbilled.n} unbilled`, href: "/purchases/receive" },
+    { icon: <Ship size={16} />, label: "Landed costs", sub: "this month", figure: c("LANDED_COST").month.toLocaleString("en-US"), href: "/purchases/landed-costs" },
+    { icon: <Undo2 size={16} />, label: "Returns", sub: "this month", figure: c("PURCHASE_RETURN").month.toLocaleString("en-US"), href: "/purchases/returns" },
+    { icon: <Tag size={16} />, label: "Debit notes", sub: "this month", figure: c("DEBIT_NOTE").month.toLocaleString("en-US"), href: "/purchases/debit-notes" },
+    { icon: <Receipt size={16} />, label: "Discounts received", sub: "From suppliers", href: "/purchases/discounts-received" },
+    { icon: <Smartphone size={16} />, label: "Buy secondhand", sub: "A used phone from a person", href: "/purchases/secondhand/new" },
+    { icon: <BarChart3 size={16} />, label: "Supplier performance", sub: "On time, price, returns", href: "/purchases/supplier-performance" },
+    ...(see.payables ? [{ icon: <Wallet size={16} />, label: "Supplier advances", sub: "Paid ahead", href: "/payables/advances" }] : []),
+  ].filter((p) => open(p.href));
+
+  const side = (
+    <section className="pl-dark hb-till">
+      <span className="pl-dark-k">Buying in {month}</span>
+      <span className="pl-bignum">{money(d.month.spend)}<small>MMK</small></span>
+      <span className="pl-dark-s">{d.month.invoices} {d.month.invoices === 1 ? "bill" : "bills"} · by supplier</span>
+      {d.month.spend > 0.005 ? (
+        <>
+          <div className="hb-split" aria-hidden="true">{parts.map((p, i) => <i key={p.name} style={{ flexGrow: p.v, background: SWATCH[i % SWATCH.length] }} />)}</div>
+          <div className="hb-till-rows">{parts.map((p, i) => (
+            <span key={p.name}><i style={{ background: SWATCH[i % SWATCH.length] }} />{p.name}<b>{short(p.v)}</b></span>
+          ))}</div>
+        </>
+      ) : <p className="hb-quiet">No bills yet this month.</p>}
+      <div className="hb-till-acts">
+        {see.payables && <Link href="/payables" className="iv-dark-btn">Payables</Link>}
+        <Link href="/purchases/invoices?dp=month" className="hb-ghost">This month&apos;s bills</Link>
+      </div>
+    </section>
+  );
 
   return (
-    <>
-      <div className="page-head hero">
-        <h1>{t("purchasesTitle")}</h1>
-        <p className="page-sub">{t("purchasesSub", { month: day(d.today, { month: "long", year: "numeric" }) })}</p>
-        {can(user, "purchase.post") && (
-          <div className="head-actions"><Link className="btn" href="/purchases/new"><Plus size={15} aria-hidden="true" /> {t("newBill")}</Link></div>
-        )}
-      </div>
-
-      <div className="kpis kpis-tiled kpis-compact ov-kpis">
-        <KpiCard icon={<ShoppingBag size={16} aria-hidden="true" />} label={t("spend")} value={money(d.month.spend)} unit="MMK" hint={t("spendHint")} />
-        <KpiCard icon={<FileText size={16} aria-hidden="true" />} label={t("bills")} value={d.month.invoices} hint={t("billsHint")} />
-        {see.payables && <>
-          <KpiCard icon={<Wallet size={16} aria-hidden="true" />} label={t("payablesOwed")} value={money(p.owed)} unit="MMK"
-            hint={t("payablesOwedHint", { n: p.invoices, overdue: money(p.overdue) })} tone={p.overdue > 0.005 ? "warn" : undefined} />
-          <KpiCard icon={<CalendarClock size={16} aria-hidden="true" />} label={t("dueWeek")} value={money(p.due.total)} unit="MMK"
-            hint={t("dueWeekHint", { n: p.due.invoices })} />
-        </>}
-      </div>
-
-      <div className="section-grid eqrow">
-        <div className="card">
-          <div className="card-head"><h2>{t("recentBills")}</h2><Link href="/purchases/invoices">{t("viewAll")}</Link></div>
-          <table className="ov-table">
-            <thead><tr><th>{t("colInvoice")}</th><th>{t("colDate")}</th><th>{t("colSupplier")}</th><th className="num">{t("colItems")}</th><th className="num">{t("colTotal")}</th>{see.payables && <th>{t("colStatus")}</th>}</tr></thead>
-            <tbody>
-              {d.recent.map((r) => (
-                <tr key={r.id}>
-                  <td className="m"><Link href={`/documents/${r.id}`}>{r.doc_no}</Link></td>
-                  <td className="nowrap">{day(r.date, { day: "numeric", month: "short" })}</td>
-                  <td className="ov-name">{r.supplier}</td>
-                  <td className="num">{r.items}</td>
-                  <td className="num">{money(r.total)}</td>
-                  {see.payables && <td>{r.voided ? <span className="pill reversed">{t("voided")}</span>
-                    : r.outstanding <= 0.005 ? <span className="pill ok">{t("paid")}</span>
-                    : r.outstanding < r.total - 0.005 ? <span className="pill warn">{t("partial")}</span>
-                    : <span className="pill warn">{t("unpaid")}</span>}</td>}
-                </tr>
-              ))}
-              {d.recent.length === 0 && <tr><td colSpan={6} className="page-sub">{t("noBills")}</td></tr>}
-            </tbody>
-          </table>
-        </div>
-        <div className="card">
-          <div className="card-head"><h2>{t("topSuppliers")}</h2><span className="page-sub">{t("thisMonth")}</span></div>
-          <div className="card-body">
-            {d.top.length === 0 && <p className="page-sub">{t("noSpend")}</p>}
-            {d.top.map((s) => (
-              <div className="listrow" key={s.id}>
-                <span className="grow prod-text"><div className="prod-name clamp2" title={s.name}>{s.name}</div><div className="prod-sub">{t("invoicesN", { n: s.invoices })}</div></span>
-                <span className="num">{money(s.spend)}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {(see.payables || see.stock) && (
-        <div className="section-grid eqrow">
-          {see.payables && (
-            <div className="card">
-              <div className="card-head"><h2>{t("unpaidBills")}</h2><Link href="/payables">{t("viewAll")}</Link></div>
-              <table className="ov-table">
-                <thead><tr><th>{t("colInvoice")}</th><th>{t("colSupplier")}</th><th>{t("colDue")}</th><th className="num">{t("colOwed")}</th></tr></thead>
-                <tbody>
-                  {p.unpaid.map((b) => (
-                    <tr key={b.id}>
-                      <td className="m"><Link href={`/documents/${b.id}`}>{b.doc_no}</Link></td>
-                      <td className="ov-name">{b.supplier}</td>
-                      <td className="nowrap">{b.due_date ? <>{day(b.due_date, { day: "numeric", month: "short" })}{b.due_date < d.today && <> <span className="pill overdue">{t("overdue")}</span></>}</> : t("noDue")}</td>
-                      <td className="num">{money(b.outstanding)}</td>
-                    </tr>
-                  ))}
-                  {p.unpaid.length === 0 && <tr><td colSpan={4} className="page-sub">{t("nothingOwed")}</td></tr>}
-                </tbody>
-              </table>
-            </div>
-          )}
-          {see.stock && (
-            <div className="card">
-              <div className="card-head"><h2>{t("lowStock")}</h2><Link href={lowHref}>{t("viewAll")}</Link></div>
-              <div className="card-body">
-                <p className="page-sub ov-sub">{t(serials ? "lowStockSub" : "lowStockSubAny")}</p>
-                {d.low.length === 0 && <p className="page-sub">{t("nothingLow")}</p>}
-                {d.low.map((l) => (
-                  <div className="listrow" key={l.name}>
-                    <span className="grow prod-text"><div className="prod-name clamp2" title={l.name}>{l.name}</div><div className="prod-sub">{t("sold60", { n: l.sold_60 })}</div></span>
-                    <span className="num low">{t("left", { n: l.left_ })}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-    </>
+    <SectionHome eyebrow={day} title="Purchases"
+      sub="What to start, what is waiting, and where everything in Purchases is. How the business is doing lives on the dashboard."
+      headLinks={<Link href="/" className="pl-ghost ci-btn">Dashboard</Link>}
+      actions={actions} waiting={waiting} side={side} pages={pages} />
   );
 }
