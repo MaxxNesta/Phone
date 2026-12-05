@@ -14687,3 +14687,11 @@ table.iv-table > tbody > tr.iv-day:nth-child(n) > th { background: color-mix(in 
 @media (max-width: 900px) { .iv-hero-row { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 640px) { .iv-card > b { font-size: 22px; } .iv-bars { height: 110px; gap: 2px; } .iv-wks b { font-size: 11px; } }
 .iv-table .iv-who, .iv-table .iv-who b { color: var(--ink); }
+/* Outstanding summary: a row opens into that partner's ledger lines (2026-12-05). */
+.os2-table tr.os2-row { cursor: pointer; }
+.os2-open { display: inline-grid; place-items: center; width: 20px; height: 20px; min-height: 0; padding: 0; margin-right: 4px; border: 0; background: transparent; color: var(--muted); vertical-align: middle; }
+.os2-open svg { transition: transform .15s; }
+.os2-open svg.on { transform: rotate(90deg); }
+.os2-load { margin: 0; padding: 12px 22px; font-size: 13px; color: var(--muted); }
+.os2-band-foot { padding: 6px 22px 0; font-size: 12.5px; }
+.os2-band-foot a { color: var(--link); }

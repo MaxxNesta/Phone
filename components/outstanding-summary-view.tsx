@@ -2,7 +2,10 @@
 
 import { Fragment, useMemo, useState } from "react";
 import { ChevronRight, Download } from "lucide-react";
-import { money } from "@/lib/format";
+import Link from "next/link";
+import { money, shortDate } from "@/lib/format";
+import { partnerLedgerLines } from "@/lib/ledger-lines";
+import type { LedgerRow } from "@/lib/partner-ledger";
 import { PartnerPick } from "@/components/partner-pick";
 import type { Side, SummaryRow } from "@/lib/partner-ledger";
 import { AutoSubmit } from "./auto-submit";
@@ -92,6 +95,20 @@ export function OutstandingSummaryView({ side, rows, townships, branches = [], p
     </td>
   ));
   // Each group's first serial number, so folding one does not renumber the rest.
+  // A row opens into that partner's ledger lines for the same period (2026-12-05),
+  // read when first opened and kept while the page is up.
+  const [openRows, setOpenRows] = useState<Set<string>>(new Set());
+  const [lines, setLines] = useState<Record<string, { opening: number; rows: LedgerRow[]; closing: number } | "loading" | "error">>({});
+  const toggleRow = (id: string) => {
+    setOpenRows((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+    if (lines[id] && lines[id] !== "error") return;
+    setLines((m) => ({ ...m, [id]: "loading" }));
+    partnerLedgerLines(side, id, { from: sp.from, to: sp.to, branch: sp.branch, voided: sp.voided === "1" })
+      .then((g) => setLines((m) => ({ ...m, [id]: g ?? "error" })))
+      .catch(() => setLines((m) => ({ ...m, [id]: "error" })));
+  };
+  const neg = (n: number) => (n < 0 ? "neg" : "");
+  const span = 3 + cols.length;
   const firstSr = groups.map((_, i) => 1 + groups.slice(0, i).reduce((t, g) => t + g.rows.length, 0));
 
   return (
@@ -231,14 +248,52 @@ export function OutstandingSummaryView({ side, rows, townships, branches = [], p
                           {cells(add(g.rows), true)}
                         </tr>
                       )}
-                      {!closed && g.rows.map((r, i) => (
-                        <tr key={r.partnerId} className="os2-row">
-                          <td className="pl-muted">{firstSr[gi] + i}</td>
-                          <td className="code pl-muted">{r.code}</td>
-                          <td><span className="pl-who"><span className="pl-av" style={{ background: HUE[i % HUE.length] }} aria-hidden="true">{initials(r.name)}</span><b>{r.name}</b></span></td>
-                          {cells(r)}
-                        </tr>
-                      ))}
+                      {!closed && g.rows.map((r, i) => {
+                        const isOpen = openRows.has(r.partnerId), l = lines[r.partnerId];
+                        return (
+                          <Fragment key={r.partnerId}>
+                            <tr className={`os2-row pl-row${isOpen ? " on" : ""}`} onClick={() => toggleRow(r.partnerId)}>
+                              <td className="pl-muted">
+                                <button type="button" className="os2-open" aria-expanded={isOpen} aria-label={`${isOpen ? "Hide" : "Show"} ${r.name}'s ledger lines`}
+                                  onClick={(e) => { e.stopPropagation(); toggleRow(r.partnerId); }}>
+                                  <ChevronRight size={14} className={isOpen ? "on" : ""} aria-hidden="true" />
+                                </button>{firstSr[gi] + i}
+                              </td>
+                              <td className="code pl-muted">{r.code}</td>
+                              <td><span className="pl-who"><span className="pl-av" style={{ background: HUE[i % HUE.length] }} aria-hidden="true">{initials(r.name)}</span><b>{r.name}</b></span></td>
+                              {cells(r)}
+                            </tr>
+                            {isOpen && (
+                              <tr className="pl-docs"><td colSpan={span}>
+                                {l === "loading" || l === undefined ? <p className="os2-load">Reading the ledger…</p>
+                                  : l === "error" ? <p className="os2-load">Could not read this ledger. Close and open the row to try again.</p>
+                                  : (
+                                  <table>
+                                    <thead><tr><th>Date</th><th>Type</th><th>Document</th><th>Old ref</th><th>Description</th><th className="r">Increase</th><th className="r">Decrease</th><th className="r">Balance</th></tr></thead>
+                                    <tbody>
+                                      <tr className="pl-open"><td /><td>Opening</td><td colSpan={3} /><td className={`r ${neg(l.opening)}`}>{l.opening ? money(l.opening) : ""}</td><td /><td className={`r ${neg(l.opening)}`}>{money(l.opening)}</td></tr>
+                                      {l.rows.length === 0 && <tr><td colSpan={8} className="pl-muted">Nothing in this period.</td></tr>}
+                                      {l.rows.map((x) => (
+                                        <tr key={`${x.entryNo}-${x.kind}`}>
+                                          <td className="code">{shortDate(x.date)}</td>
+                                          <td>{x.kind}</td>
+                                          <td className="code">{x.docId ? <Link href={`/documents/${x.docId}`}>{x.docNo}</Link> : x.entryNo}</td>
+                                          <td className="code pl-muted">{x.oldRef ?? ""}</td>
+                                          <td className="pl-muted pl-desc" title={x.description}>{x.description}</td>
+                                          <td className="r">{x.charge ? money(x.charge) : ""}</td>
+                                          <td className="r">{x.settle ? money(x.settle) : ""}</td>
+                                          <td className={`r ${neg(x.balance)}`}><b>{money(x.balance)}</b></td>
+                                        </tr>
+                                      ))}
+                                    </tbody>
+                                  </table>
+                                )}
+                                {l && typeof l === "object" && <div className="os2-band-foot"><Link href={`${base.replace("/summary", "/ledger")}?partner=${r.partnerId}${sp.from ? `&from=${sp.from}` : ""}${sp.to ? `&to=${sp.to}` : ""}`}>Open in the ledger</Link></div>}
+                              </td></tr>
+                            )}
+                          </Fragment>
+                        );
+                      })}
                     </tbody>
                   );
                 })}
