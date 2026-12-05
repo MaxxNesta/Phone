@@ -28,30 +28,38 @@ export const isoWeek = (s: string) => {
   return Math.ceil(((d.getTime() - Date.UTC(d.getUTCFullYear(), 0, 1)) / DAY + 1) / 7);
 };
 
-/** `window` is the [from, to) the period means, in UTC-midnight ms; null or open-ended reads the rows' own span. */
-export function overview(rows: OvRow[], window: [number, number] | null, statuses: string[]): Overview {
-  const sum = (rs: OvRow[], f: (r: OvRow) => number) => rs.reduce((t, r) => t + f(r), 0);
-  const dates = rows.map((r) => r.date).sort();
+/**
+ * The bars a period is drawn with (2026-12-05): a day each up to about two
+ * months, a week each up to half a year, else a month each. `window` is the
+ * [from, to) the period means in UTC-midnight ms; null or open-ended reads the
+ * dates' own span, and a period running past the last date stops at today.
+ */
+export function periodSlots(dateList: string[], window: [number, number] | null) {
+  const dates = [...dateList].sort();
   let a = window && Number.isFinite(window[0]) ? window[0] : dates.length ? Date.parse(`${dates[0]}T00:00:00Z`) : NaN;
   let b = window && Number.isFinite(window[1]) ? window[1] - DAY : dates.length ? Date.parse(`${dates[dates.length - 1]}T00:00:00Z`) : NaN;
-  // A period that runs past the last invoice (this year, say) stops at today rather than drawing empty months ahead.
   if (dates.length && Number.isFinite(b)) b = Math.max(Math.min(b, Date.now()), Date.parse(`${dates[dates.length - 1]}T00:00:00Z`));
   if (!Number.isFinite(a) || !Number.isFinite(b) || b < a) { a = NaN; b = NaN; }
   const span = Number.isFinite(a) ? Math.round((b - a) / DAY) + 1 : 0;
-  // A bar a day up to about two months, a week up to half a year, else a month.
-  const unit: Overview["unit"] = span <= 62 ? "day" : span <= 186 ? "week" : "month";
+  const unit: "day" | "week" | "month" = span <= 62 ? "day" : span <= 186 ? "week" : "month";
   const keyOf = (d: string) => (unit === "day" ? d : unit === "week" ? `${d.slice(0, 4)}-${isoWeek(d)}` : d.slice(0, 7));
-
-  const buckets: Bucket[] = [];
-  const at = new Map<string, Bucket>();
+  const slots: { from: string; to: string; label: string }[] = [];
   for (let t = a, i = 0; span && i < span; t += DAY, i++) {
-    const d = iso(t), k = keyOf(d), last = buckets[buckets.length - 1];
-    if (last && keyOf(last.from) === k) last.to = d;
-    else { const nb = { from: d, to: d, label: "", n: 0, total: 0, owed: 0, od: 0, odN: 0 }; buckets.push(nb); at.set(k, nb); }
+    const d = iso(t), last = slots[slots.length - 1];
+    if (last && keyOf(last.from) === keyOf(d)) last.to = d; else slots.push({ from: d, to: d, label: "" });
   }
-  for (const bk of buckets) bk.label = bk.from === bk.to ? dayLong(bk.from)
-    : unit === "month" ? new Date(`${bk.from}T00:00:00Z`).toLocaleDateString("en-GB", { timeZone: "UTC", month: "long", year: "numeric" })
-    : `${dayLabel(bk.from)} – ${dayLabel(bk.to)}`;
+  for (const sl of slots) sl.label = sl.from === sl.to ? dayLong(sl.from)
+    : unit === "month" ? new Date(`${sl.from}T00:00:00Z`).toLocaleDateString("en-GB", { timeZone: "UTC", month: "long", year: "numeric" })
+    : `${dayLabel(sl.from)} – ${dayLabel(sl.to)}`;
+  return { unit, slots, keyOf };
+}
+
+/** `window` is the [from, to) the period means, in UTC-midnight ms; null or open-ended reads the rows' own span. */
+export function overview(rows: OvRow[], window: [number, number] | null, statuses: string[]): Overview {
+  const sum = (rs: OvRow[], f: (r: OvRow) => number) => rs.reduce((t, r) => t + f(r), 0);
+  const { unit, slots, keyOf } = periodSlots(rows.map((r) => r.date), window);
+  const buckets: Bucket[] = slots.map((sl) => ({ ...sl, n: 0, total: 0, owed: 0, od: 0, odN: 0 }));
+  const at = new Map(buckets.map((bk) => [keyOf(bk.from), bk]));
   for (const r of rows) { const bk = at.get(keyOf(r.date)); if (bk) { bk.n++; bk.total += r.total; bk.owed += r.owed; if (r.overdue) { bk.od += r.owed; bk.odN++; } } }
 
   // Above the bars, each week's (or month's) share collected.
