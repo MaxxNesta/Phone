@@ -10,7 +10,7 @@
 export const DATE_PRESETS = [
   ["", "Any date"], ["today", "Today"], ["yesterday", "Yesterday"], ["7d", "Last 7 days"],
   ["30d", "Last 30 days"], ["month", "This month"], ["lastmonth", "Last month"],
-  ["year", "This year"], ["custom", "Custom range…"],
+  ["year", "This year"], ["lastyear", "Last year"], ["custom", "Custom range…"],
 ] as const;
 export type DatePreset = (typeof DATE_PRESETS)[number][0];
 export type DateRange = { preset: DatePreset; from: string; to: string };
@@ -32,6 +32,7 @@ export function dateWindow({ preset, from, to }: DateRange): [number, number] | 
     case "month": return [Date.UTC(now.getFullYear(), now.getMonth(), 1), today + DAY];
     case "lastmonth": return [Date.UTC(now.getFullYear(), now.getMonth() - 1, 1), Date.UTC(now.getFullYear(), now.getMonth(), 1)];
     case "year": return [Date.UTC(now.getFullYear(), 0, 1), today + DAY];
+    case "lastyear": return [Date.UTC(now.getFullYear() - 1, 0, 1), Date.UTC(now.getFullYear(), 0, 1)];
     case "custom": {
       const a = parseDay(from), b = parseDay(to);
       if (Number.isNaN(a) && Number.isNaN(b)) return null;

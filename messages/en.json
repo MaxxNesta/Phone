@@ -553,6 +553,7 @@
       "month": "This month",
       "lastmonth": "Last month",
       "year": "This year",
+      "lastyear": "Last year",
       "custom": "Custom range…"
     }
   },
