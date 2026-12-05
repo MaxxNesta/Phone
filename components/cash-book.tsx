@@ -160,21 +160,6 @@ export function CashBook({ kind, accounts, selected, month, daily, lines, types 
         </nav>
       </div>
 
-      {/* The accounts as cards, in place of the picker: each one's balance at the month's end. */}
-      <nav className="cb-accs" aria-label="Account">
-        {cards.map((c) => {
-          const tag = c.id === "all" ? null : c.bal < -0.005 ? ["Overdrawn", "l"] : c.n === 0 ? ["Quiet", "q"] : c.n === most && most > 0 ? ["Busiest", "b"] : null;
-          return (
-            <Link key={c.id} href={href(c.id, month)} className={`cb-acc${selected === c.id ? " on" : ""}`} aria-current={selected === c.id ? "page" : undefined}>
-              <span className="cb-acc-top"><small>{c.id === "all" ? "Together" : c.code}</small><span className="cb-arrow" aria-hidden="true"><ArrowUpRight size={13} /></span></span>
-              <b>{c.name}</b>
-              <span className="cb-acc-bal">{money(c.bal)}</span>
-              <span className="cb-acc-foot">{c.n} {c.n === 1 ? "line" : "lines"} in {MONTHS[mo].slice(0, 3)}{tag && <em className={`cb-tag ${tag[1]}`}>{tag[0]}</em>}</span>
-            </Link>
-          );
-        })}
-      </nav>
-
       <div className="pl-strip-bar">
         <div className="pl-seg ci-month"><small>Month</small>
           <span>
@@ -190,6 +175,21 @@ export function CashBook({ kind, accounts, selected, month, daily, lines, types 
           <Link href={kind === "cash" ? "/finance/cash-receipt" : "/finance/bank-receipt"} className="pl-export">+ {kind === "cash" ? "Cash" : "Bank"} receipt</Link>
         </span>
       </div>
+
+      {/* The accounts as cards, in place of the picker: each one's balance at the month's end. */}
+      <nav className="cb-accs" aria-label="Account">
+        {cards.map((c) => {
+          const tag = c.id === "all" ? null : c.bal < -0.005 ? ["Overdrawn", "l"] : c.n === 0 ? ["Quiet", "q"] : c.n === most && most > 0 ? ["Busiest", "b"] : null;
+          return (
+            <Link key={c.id} href={href(c.id, month)} className={`cb-acc${selected === c.id ? " on" : ""}`} aria-current={selected === c.id ? "page" : undefined}>
+              <span className="cb-acc-top"><small>{c.id === "all" ? "Together" : c.code}</small><span className="cb-arrow" aria-hidden="true"><ArrowUpRight size={13} /></span></span>
+              <b>{c.name}</b>
+              <span className="cb-acc-bal">{money(c.bal)}</span>
+              <span className="cb-acc-foot">{c.n} {c.n === 1 ? "line" : "lines"} in {MONTHS[mo].slice(0, 3)}{tag && <em className={`cb-tag ${tag[1]}`}>{tag[0]}</em>}</span>
+            </Link>
+          );
+        })}
+      </nav>
 
       <div className="cb-top">
         <section className="pl-main cb-bal">
@@ -215,9 +215,10 @@ export function CashBook({ kind, accounts, selected, month, daily, lines, types 
         </section>
 
         <section className="pl-dark cb-dark">
-          <span className="pl-dark-k">In and out · {MONTHS[mo]}</span>
+          <span className="pl-dark-k">Net in {MONTHS[mo]}</span>
           <span className="pl-bignum">{Math.abs(inn - out) < 0.5 ? "" : inn - out > 0 ? "+" : "−"}{money(Math.abs(inn - out))}<small>MMK</small></span>
-          <span className="pl-dark-s">{short(inn)} in · {short(out)} out · {byDay.size} {byDay.size === 1 ? "day" : "days"} with movement</span>
+          <span className="pl-dark-s">{money(inn)} in − {money(out)} out</span>
+          <span className="cb-net-note">{Math.abs(inn - out) < 0.5 ? "Balance unchanged" : `Balance ${inn > out ? "up" : "down"} ${money(Math.abs(inn - out))}`} · {byDay.size} {byDay.size === 1 ? "day" : "days"} with movement</span>
           <div className="cb-pairs">
             {weeks.map((w, i) => (
               <span key={i} title={`Week ${isoWeek(w[0])}: in ${money(wk[i].inn)}, out ${money(wk[i].out)}`}>

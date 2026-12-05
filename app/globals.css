@@ -14695,3 +14695,4 @@ table.iv-table > tbody > tr.iv-day:nth-child(n) > th { background: color-mix(in 
 .os2-load { margin: 0; padding: 12px 22px; font-size: 13px; color: var(--muted); }
 .os2-band-foot { padding: 6px 22px 0; font-size: 12.5px; }
 .os2-band-foot a { color: var(--link); }
+.cb-net-note { display: inline-flex; align-self: flex-start; font-size: 12px; padding: 3px 10px; border-radius: 99px; background: rgba(255,255,255,.14); color: #fff; }
