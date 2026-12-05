@@ -205,16 +205,23 @@ export function CashBook({ kind, accounts, selected, month, daily, lines, types 
           </div>
           <div className="cb-bal-row">
             <div className="cb-bal-num">
-              <span className="bh-big">{money(hs ? hs.bal : closing)}<small>MMK</small></span>
+              <span className={`bh-big${(hs ? hs.bal : closing) < -0.005 ? " cb-neg" : ""}`}>{money(hs ? hs.bal : closing)}<small>MMK</small></span>
               <span className="cb-bal-k">{hs ? `End of ${dayLabel(hs.d)} · in ${short(hs.inn)} · out ${short(hs.out)}` : Math.abs(closing - opening) < 0.5 ? "Closing balance · unchanged on the month" : `Closing balance · ${closing > opening ? "+" : "−"}${short(Math.abs(closing - opening))} on the month`}</span>
             </div>
-            <div className="cb-bars" onPointerLeave={() => setHover(null)} role="group" aria-label="Balance at the end of each day">
-              {series.map((s, i) => (
-                <button key={s.d} type="button" className={`${(day ? s.d === day : i === series.length - 1) ? "on" : ""}${hover === i ? " hv" : ""}${s.bal < 0 ? " neg" : ""}`}
-                  style={{ height: `${bmax === bmin ? 2 : Math.max(2, (Math.abs(s.bal) / Math.max(bmax, -bmin)) * 100)}%` }}
-                  onPointerEnter={() => setHover(i)} onFocus={() => setHover(i)} onBlur={() => setHover(null)}
-                  onClick={() => setDay(day === s.d ? null : s.d)} aria-label={`${dayLabel(s.d)}: ${money(s.bal)}`} />
-              ))}
+            {/* A zero line: a balance above zero stands on it, one below hangs under it in red. */}
+            <div className="cb-bars" onPointerLeave={() => setHover(null)} role="group" aria-label="Balance at the end of each day"
+              style={{ ["--up" as string]: `${bmax - bmin > 0 ? (bmax / (bmax - bmin)) * 100 : 100}%` }}>
+              {series.map((s, i) => {
+                const range = bmax - bmin || 1;
+                const h = Math.max(s.bal ? 1.5 : 0.8, (Math.abs(s.bal) / range) * 100);
+                return (
+                  <button key={s.d} type="button" className={`${(day ? s.d === day : i === series.length - 1) ? "on" : ""}${hover === i ? " hv" : ""}${s.bal < -0.005 ? " neg" : ""}`}
+                    onPointerEnter={() => setHover(i)} onFocus={() => setHover(i)} onBlur={() => setHover(null)}
+                    onClick={() => setDay(day === s.d ? null : s.d)} aria-label={`${dayLabel(s.d)}: ${money(s.bal)}`}>
+                    <i style={{ height: `${h}%` }} />
+                  </button>
+                );
+              })}
             </div>
           </div>
           <div className="cb-axis"><span>{dayLabel(days[0])}</span><span>{dayLabel(days[Math.floor(days.length / 2)])}</span><span>{dayLabel(days[days.length - 1])}</span></div>
