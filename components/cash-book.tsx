@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUpRight, Download, Search } from "lucide-react";
 import { money } from "@/lib/format";
 import { HelpHint } from "@/components/help-hint";
@@ -70,6 +70,12 @@ export function CashBook({ kind, accounts, selected, month, daily, lines, types 
   const [more, setMore] = useState(25);
   // A line of where-it-came-from (side 0) or where-it-went (side 1), narrowing the movements to it.
   const [src, setSrc] = useState<{ name: string; side: 0 | 1 } | null>(null);
+  // A day or a kind picked anywhere above brings the movements into view (2026-12-05, owner).
+  const firstPick = useRef(true);
+  useEffect(() => {
+    if (firstPick.current) { firstPick.current = false; return; }
+    if (day || src) document.getElementById("cb-moves")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [day, src?.name, src?.side]); // eslint-disable-line react-hooks/exhaustive-deps
   const pickSrc = (name: string, side: 0 | 1) => { setSrc(src && src.name === name && src.side === side ? null : { name, side }); setMore(25); };
 
   const monthEnd = iso(new Date(Date.UTC(y, mo + 1, 0)));
@@ -307,7 +313,7 @@ export function CashBook({ kind, accounts, selected, month, daily, lines, types 
         </aside>
       </div>
 
-      <section className="pl-main bal2 cb-moves">
+      <section className="pl-main bal2 cb-moves" id="cb-moves">
         <div className="pl-head">
           <div>
             <h2>Movements</h2>

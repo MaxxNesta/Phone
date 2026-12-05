@@ -11,8 +11,8 @@ import { serverPage } from "@/lib/server-page";
 import { SalesInvoiceExport } from "@/components/sales-invoice-export";
 import { HelpHint } from "@/components/help-hint";
 import { dateWindow, type DateRange } from "@/lib/date-range";
-import { overview, periodWords, previousWords } from "@/lib/invoice-overview";
-import { InvoiceOverview, InvoicePeriod } from "@/components/invoice-overview";
+import { overview, parsePick, periodWords, previousWords } from "@/lib/invoice-overview";
+import { InvoiceOverview, InvoicePeriod, InvoiceListLink, LIST_ID } from "@/components/invoice-overview";
 import { PartnerCell } from "@/components/balance-hero";
 import { withDayHeads } from "@/components/invoice-day-heads";
 
@@ -197,7 +197,10 @@ export default async function SalesInvoices({
   }
 
   // The list: the status on top of everything else, then the page on screen.
-  const listRows = status ? rowsAll.filter((r) => byKey.get(r.key)?.display === status) : rowsAll;
+  // A bar picked above (?pick=) narrows the list to its days; the figures above keep the whole period.
+  const pick = parsePick(sp.pick);
+  const inPick = (k: string) => { if (!pick) return true; const d = dayOf(byKey.get(k)?.posting_date); return d >= pick.from && d <= pick.to; };
+  const listRows = rowsAll.filter((r) => (!status || byKey.get(r.key)?.display === status) && inPick(r.key));
   const page = serverPage(listRows, sp, DEFAULT_SORT);
   const dateOf = new Map(page.matched.map((r) => [r.key, dayOf(byKey.get(r.key)?.posting_date)]));
   const dayTotals = new Map<string, { n: number; total: number; owed: number }>();
@@ -230,7 +233,7 @@ export default async function SalesInvoices({
     const s = p.toString();
     return `/sales/invoices${s ? `?${s}` : ""}`;
   };
-  const count = (s: string) => (s ? matched.filter((r) => r.display === s).length : matched.length);
+  const count = (s: string) => matched.filter((r) => (!s || r.display === s) && inPick(r.document_id)).length;
   const draftsHere = matched.filter((r) => r.doc_status === "DRAFT");
   const words = periodWords(dates.preset, dates.from, dates.to);
   const lead = `${ov.count.toLocaleString("en-US")} ${ov.count === 1 ? "invoice" : "invoices"}${words ? ` ${words}` : ""} for ${short(ov.total)}`
@@ -255,42 +258,41 @@ export default async function SalesInvoices({
           </HelpHint>
         </div>
         <span className="iv-head-acts">
+          <InvoicePeriod label="Invoice date" value={dates} />
+          {customerName && <span className="iv-chip">Customer: {customerName} <Link href={href({ customer: null })} aria-label="Clear">×</Link></span>}
           <Link href="/pos" className="pl-ghost ci-btn">Open POS</Link>
           <Link href="/sales/invoices/import" className="pl-ghost ci-btn">Import invoices</Link>
           <Link href="/sales/new" className="pl-export">+ New sales invoice</Link>
         </span>
       </div>
 
-      <div className="pl-strip-bar">
-        <InvoicePeriod label="Invoice date" value={dates} />
-        {customerName && <span className="pl-seg"><small>Customer</small><span className="iv-filter">{customerName} · <Link href={href({ customer: null })}>clear</Link></span></span>}
-      </div>
 
       <InvoiceOverview sales ov={ov} prevPct={prevPct} prevName={previousWords(dates.preset)} received={totalPaid} adv={totalAdv}
         active={status ?? ""}
-        hrefs={{ all: href({ status: null }), paid: href({ status: "PAID" }), open: href({ status: "OPEN" }), overdue: href({ status: "OVERDUE" }), pay: "/receivables/receive",
-          status: Object.fromEntries(["PAID", "PARTIALLY_PAID", "OPEN", "OVERDUE"].map((s) => [s, href({ status: s })])) }}
+        pick={pick}
+        hrefs={{ all: href({ status: null, pick: null }), paid: href({ status: "PAID", pick: null }), open: href({ status: "OPEN", pick: null }), overdue: href({ status: "OVERDUE", pick: null }), pay: "/receivables/receive",
+          status: Object.fromEntries(["PAID", "PARTIALLY_PAID", "OPEN", "OVERDUE"].map((s) => [s, href({ status: s, pick: null })])) }}
         statusLabel={INVOICE_STATUS_LABEL} partnerBase="/sales/invoices?customer=" channelLabel={CHANNEL} />
 
-      <section className="pl-main bal2 iv-list">
+      <section className="pl-main bal2 iv-list" id={LIST_ID}>
         <div className="pl-head">
           <div>
             <h2>{TABS.find(([v]) => v === (status ?? ""))?.[1] ?? "All"} invoices</h2>
-            <p>{page.matched.length.toLocaleString("en-US")} {page.matched.length === 1 ? "invoice" : "invoices"}{byDate ? " · newest first, by day" : ""}</p>
+            <p>{page.matched.length.toLocaleString("en-US")} {page.matched.length === 1 ? "invoice" : "invoices"}{pick ? <> · {pick.from === pick.to ? shortDate(pick.from) : `${shortDate(pick.from)} – ${shortDate(pick.to)}`} · <Link href={href({ pick: null })} scroll={false}>show the whole period</Link></> : byDate ? " · newest first, by day" : ""}</p>
           </div>
           <nav className="bal2-chips iv-chips" aria-label="Status">
             {TABS.map(([value, label]) => (
-              <Link key={value} href={href({ status: value || null })} className={(status ?? "") === value ? "on" : undefined}
-                    aria-current={(status ?? "") === value ? "page" : undefined}>
+              <InvoiceListLink key={value} href={href({ status: value || null })} className={(status ?? "") === value ? "on" : undefined}
+                    active={(status ?? "") === value}>
                 {label}<small>{count(value).toLocaleString("en-US")}</small>
-              </Link>
+              </InvoiceListLink>
             ))}
           </nav>
         </div>
         {draftsHere.length > 0 && status !== "DRAFT" && (
           <div className="iv-drafts"><span className="iv-dot" aria-hidden="true" />
             {draftsHere.length} {draftsHere.length === 1 ? "invoice" : "invoices"} not posted yet · {money(draftsHere.reduce((t, r) => t + Number(r.gross_total ?? 0), 0))} MMK
-            <Link href={href({ status: "DRAFT" })}>Show drafts</Link>
+            <InvoiceListLink href={href({ status: "DRAFT" })}>Show drafts</InvoiceListLink>
           </div>
         )}
         <DataTable

@@ -7,7 +7,7 @@ export type OvRow = {
   date: string; total: number; owed: number; overdue: boolean; late: number;
   partner_id: string | null; partner_name: string; channel?: string; display: string;
 };
-export type Bucket = { from: string; to: string; label: string; n: number; total: number; owed: number };
+export type Bucket = { from: string; to: string; label: string; n: number; total: number; owed: number; od: number; odN: number };
 export type Overview = {
   unit: "day" | "week" | "month";
   buckets: Bucket[];
@@ -47,12 +47,12 @@ export function overview(rows: OvRow[], window: [number, number] | null, statuse
   for (let t = a, i = 0; span && i < span; t += DAY, i++) {
     const d = iso(t), k = keyOf(d), last = buckets[buckets.length - 1];
     if (last && keyOf(last.from) === k) last.to = d;
-    else { const nb = { from: d, to: d, label: "", n: 0, total: 0, owed: 0 }; buckets.push(nb); at.set(k, nb); }
+    else { const nb = { from: d, to: d, label: "", n: 0, total: 0, owed: 0, od: 0, odN: 0 }; buckets.push(nb); at.set(k, nb); }
   }
   for (const bk of buckets) bk.label = bk.from === bk.to ? dayLong(bk.from)
     : unit === "month" ? new Date(`${bk.from}T00:00:00Z`).toLocaleDateString("en-GB", { timeZone: "UTC", month: "long", year: "numeric" })
     : `${dayLabel(bk.from)} – ${dayLabel(bk.to)}`;
-  for (const r of rows) { const bk = at.get(keyOf(r.date)); if (bk) { bk.n++; bk.total += r.total; bk.owed += r.owed; } }
+  for (const r of rows) { const bk = at.get(keyOf(r.date)); if (bk) { bk.n++; bk.total += r.total; bk.owed += r.owed; if (r.overdue) { bk.od += r.owed; bk.odN++; } } }
 
   // Above the bars, each week's (or month's) share collected.
   const groups: Overview["groups"] = [];
@@ -113,4 +113,10 @@ export function previousWords(preset: string): string {
     : preset === "month" || preset === "lastmonth" ? "the month before"
     : preset === "year" || preset === "lastyear" ? "the year before"
     : "the period before";
+}
+
+/** The ?pick= a bar writes ("2026-02-01_2026-02-07"), as two days; null when absent or not two days. */
+export function parsePick(v: string | undefined): { from: string; to: string } | null {
+  const m = /^(\d{4}-\d{2}-\d{2})_(\d{4}-\d{2}-\d{2})$/.exec(v ?? "");
+  return m ? { from: m[1], to: m[2] } : null;
 }

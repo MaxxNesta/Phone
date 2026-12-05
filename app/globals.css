@@ -14715,3 +14715,23 @@ button.cb-src-row:focus-visible { outline: 2px solid var(--focus); outline-offse
 .cb-bars button.hv i { background: color-mix(in srgb, var(--blue) 70%, var(--surface)); }
 .cb-bars button.neg.hv i { background: color-mix(in srgb, var(--bad) 75%, var(--surface)); }
 .bh-big.cb-neg { color: var(--bad); }
+/* Invoices, round 2 (2026-12-05): period as a header pill, a bar picks its day, roomier ring, lists come into view. */
+.iv-period { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 6px 0 14px; border: 1px solid var(--line); border-radius: 99px; background: var(--surface); }
+.iv-period > small { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+.iv-period .dt-dates { display: flex; align-items: center; gap: 6px; }
+.iv-period select, .iv-period input[type=date] { border: 0; background: none; box-shadow: none; padding: 0 4px; height: 30px; min-height: 0; font: inherit; font-size: 13.5px; font-weight: 500; color: var(--ink); cursor: pointer; width: auto; }
+.iv-chip { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px; border-radius: 99px; background: color-mix(in srgb, var(--blue) 9%, var(--surface)); font-size: 13px; }
+.iv-chip a { color: var(--muted); text-decoration: none; font-size: 16px; line-height: 1; }
+.iv-dark-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.iv-dark .iv-ring { width: 76px; height: 76px; background: radial-gradient(closest-side, #16224A 84%, transparent 86%), conic-gradient(#fff var(--p), rgba(255,255,255,.16) 0); }
+.iv-dark .iv-ring b { font-size: 16px; }
+.iv-dark .iv-ring small { font-size: 9.5px; }
+.iv-dark .pl-bignum { margin-top: -18px; }
+.iv-focus { align-self: flex-start; font-size: 12px; font-weight: 600; padding: 2px 10px; border-radius: 99px; background: color-mix(in srgb, var(--blue) 10%, var(--surface)); color: var(--blue); }
+.iv-whole { align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; min-height: 0; height: 28px; padding: 0 12px; margin-top: 6px; border: 1px solid var(--line); border-radius: 99px; background: var(--surface); color: var(--ink); font: inherit; font-size: 12.5px; font-weight: 500; cursor: pointer; }
+.iv-whole:hover { background: color-mix(in srgb, var(--ink) 4%, var(--surface)); }
+.iv-bars.picked button:not(.on):not(.hv) { opacity: .4; }
+.iv-bars button.on { outline: 2px solid var(--blue); outline-offset: 1px; }
+.iv-list { scroll-margin-top: 12px; }
+.iv-list .pl-head p a { color: var(--link); }
+.cb-moves { scroll-margin-top: 12px; }
