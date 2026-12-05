@@ -1,3 +1,4 @@
+import { switchRefusal } from "@/lib/features";
 import { NextResponse, type NextRequest } from "next/server";
 import { userForToken, permissionForPath, can, SESSION_COOKIE, authRequired, ROLES } from "@/lib/auth-core";
 import { begin, heavyKindFor, TooBusy } from "@/lib/heavy";
@@ -77,11 +78,12 @@ const LOOKS_LIKE_A_FILE = /\.[A-Za-z0-9]{1,10}$/;
  * database, so one row.
  * ponytail: kept 30 s per server instance; a package change shows within that.
  */
-let pkg: { at: number; plan: Plan; modules: string[] | null } | null = null;
+let pkg: { at: number; plan: Plan; modules: string[] | null; retail_mode: boolean | null; features: Record<string, unknown> | null } | null = null;
 async function companyPackage() {
   if (!pkg || Date.now() - pkg.at > 30_000) {
-    const [c] = await sql`select plan, modules from company order by created_at limit 1`;
-    pkg = { at: Date.now(), plan: (c?.plan ?? "ENTERPRISE") as Plan, modules: (c?.modules as string[] | null) ?? null };
+    const [c] = await sql`select plan, modules, retail_mode, features from company order by created_at limit 1`;
+    pkg = { at: Date.now(), plan: (c?.plan ?? "ENTERPRISE") as Plan, modules: (c?.modules as string[] | null) ?? null,
+            retail_mode: (c?.retail_mode as boolean | null) ?? null, features: (c?.features as Record<string, unknown> | null) ?? null };
   }
   return pkg;
 }
@@ -101,6 +103,20 @@ async function packageDoor(req: NextRequest, path: string, seatPlan: string | nu
   const to = req.nextUrl.clone();
   to.pathname = "/";
   to.search = `?denied=${encodeURIComponent(why)}`;
+  return NextResponse.redirect(to);
+}
+
+/**
+ * A page behind a shop switch that is off (orders & deliveries, consignment;
+ * lib/features.ts switchRefusal): a page goes to its section's home, an API
+ * call or an action gets a plain 403. Refused, not just hidden (2026-12-05).
+ */
+async function switchDoor(req: NextRequest, path: string) {
+  const home = switchRefusal(path, await companyPackage());
+  if (!home) return null;
+  if (path.startsWith("/api/") || req.method !== "GET") return NextResponse.json({ error: "This is switched off for this shop." }, { status: 403 });
+  const to = req.nextUrl.clone();
+  to.pathname = home; to.search = "";
   return NextResponse.redirect(to);
 }
 
@@ -142,6 +158,8 @@ export async function middleware(req: NextRequest) {
     // The owner, or on a test site the role and package being previewed (as lib/auth.ts reads them).
     const shut = await packageDoor(req, path, as && (ROLES as readonly string[]).includes(as) ? req.cookies.get("preview_plan")?.value ?? null : null);
     if (shut) return withCsp(shut);
+    const off = await switchDoor(req, path);
+    if (off) return withCsp(off);
     const busy = await overLimit(req, null, headers);
     if (busy) return withCsp(busy);
     return withCsp(NextResponse.next({ request: { headers } }));
@@ -167,6 +185,8 @@ export async function middleware(req: NextRequest) {
   }
   const shut = await packageDoor(req, path, user.seatPlan ?? null);
   if (shut) return withCsp(shut);
+  const off = await switchDoor(req, path);
+  if (off) return withCsp(off);
 
   const busy = await overLimit(req, user, headers);
   if (busy) return withCsp(busy);

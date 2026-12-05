@@ -21,14 +21,14 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
 
   // Phones and documents of other branches stay out of a search by someone who sees only their own.
   const locs = await seenLocations();
-  const [units, allDocs, partners, oldPurchases] = await Promise.all([
+  const [units, allDocs, allPartners, oldPurchases] = await Promise.all([
     sql`select serial_id, imei, item_name, status, customer_name from v_stock_serial
          where company_id = ${co} and (imei = any(${lookupKeys(q)}) or imei2 = any(${lookupKeys(q)}) or device_serial = ${q}
                or imei ilike ${like}) ${locs ? sql`and location_id = any(${locs})` : sql``} limit 20`,
     sql`select id, doc_no, doc_type, posting_date, gross_total::float as total from document
          where company_id = ${co} and (doc_no ilike ${like} or source_ref ilike ${like}) and status <> 'DRAFT' ${locs ? sql`and location_id = any(${locs})` : sql``}
          order by posting_date desc limit 20`,
-    sql`select id, name, code, is_customer from business_partner
+    sql`select id, name, code, is_customer, is_supplier from business_partner
          where company_id = ${co} and (name ilike ${like} or code ilike ${like}) limit 20`,
     // Purchases from the old system: by old ID, new number or an IMEI on them.
     sql`select h.invoice_no, h.old_ref, h.doc_date, h.net_total::float as total, p.name as supplier
@@ -41,6 +41,8 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
   // Only document types this person may open, and old purchases only for those who may see purchases.
   const docs = allDocs.filter((d) => canSeeDocument(user, d.doc_type as string));
   const imported = can(user, "purchase.view") ? oldPurchases : ([] as unknown as typeof oldPurchases);
+  // Customers for those who may see sales, suppliers for those who may see purchases (2026-12-05).
+  const partners = allPartners.filter((p: any) => (p.is_customer && can(user, "sales.view")) || (p.is_supplier && can(user, "purchase.view")));
   const exactUnit = units.find((u: any) => u.imei === q);
   if (exactUnit) redirect(`/imei/${exactUnit.serial_id}`);
   const exactDoc = docs.find((d: any) => d.doc_no.toLowerCase() === q.toLowerCase());

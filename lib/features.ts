@@ -69,3 +69,24 @@ export function ordersAndDeliveriesOn(company: HasFeatures) {
 // ON since 2026-11-14 (owner's go-ahead). Test accounts with known passwords
 // for DEV: scripts/test-accounts.mjs (re-run it to reset them).
 export const SIGN_IN_REQUIRED = true;
+
+/**
+ * Pages that exist only where a shop's switch is on (2026-12-05, owner: "make
+ * sure it is enforced, not just hidden"). The menu has always hidden them;
+ * this is the door (middleware.ts) that refuses them too, so a link, a
+ * bookmark or a typed address cannot reach a page the shop has switched off.
+ * Returns where to send the person instead, or null when the page is on.
+ */
+const SWITCHED: { prefix: string; on: (c: HasFeatures) => boolean; home: string }[] = [
+  { prefix: "/sales/orders", on: ordersAndDeliveriesOn, home: "/sales" },
+  { prefix: "/sales/deliver", on: ordersAndDeliveriesOn, home: "/sales" },
+  { prefix: "/receivables/drivers", on: ordersAndDeliveriesOn, home: "/receivables" },
+  { prefix: "/receivables/couriers", on: ordersAndDeliveriesOn, home: "/receivables" },
+  { prefix: "/finance/shipped-not-invoiced", on: ordersAndDeliveriesOn, home: "/" },
+  { prefix: "/sales/consignment", on: (c) => !c?.retail_mode, home: "/sales" },
+  { prefix: "/inventory/consignment", on: (c) => !c?.retail_mode, home: "/inventory" },
+];
+export function switchRefusal(path: string, company: HasFeatures): string | null {
+  const gate = SWITCHED.find((s) => path === s.prefix || path.startsWith(s.prefix + "/"));
+  return gate && !gate.on(company) ? gate.home : null;
+}

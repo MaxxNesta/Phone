@@ -8,7 +8,7 @@ import { requirePermission, can } from "@/lib/auth";
 import { seenLocations, scopedBranch } from "@/lib/branch-scope";
 import { salesOverview } from "@/lib/overviews";
 import { salesHub } from "@/lib/section-hub";
-import { serialTrackingOn, ordersAndDeliveriesOn } from "@/lib/features";
+import { serialTrackingOn, ordersAndDeliveriesOn, switchRefusal } from "@/lib/features";
 import { money } from "@/lib/format";
 import { getCompany } from "@/lib/queries";
 import { pathRefusal, type Plan } from "@/lib/plans";
@@ -39,7 +39,9 @@ export default async function SalesHome() {
     salesHub(user.companyId, locs, { branch: await scopedBranch(null), cod }),
   ]);
   // What the package does not include is not offered (the door would refuse it anyway).
-  const open = (href: string) => !company || !pathRefusal(href.split("?")[0], { plan: company.plan as Plan, modules: company.modules ?? null }, user.seatPlan ?? null);
+  // What the package or the shop's switches leave out is not offered: the same rules the door (middleware.ts) refuses by.
+  const open = (href: string) => !company || (!pathRefusal(href.split("?")[0], { plan: company.plan as Plan, modules: company.modules ?? null }, user.seatPlan ?? null)
+    && !switchRefusal(href.split("?")[0], company));
   const day = new Date(`${d.today}T00:00:00Z`).toLocaleDateString(dateLocale, { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
   const takings = d.takings.reduce((s, x) => s + x.revenue, 0);
   const c = (t: string) => h.counts.get(t) ?? { all: 0, month: 0 };

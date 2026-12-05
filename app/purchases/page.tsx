@@ -8,7 +8,7 @@ import { requirePermission, can } from "@/lib/auth";
 import { seenLocations } from "@/lib/branch-scope";
 import { purchasesOverview } from "@/lib/overviews";
 import { purchasesHub } from "@/lib/section-hub";
-import { serialTrackingOn } from "@/lib/features";
+import { serialTrackingOn, switchRefusal } from "@/lib/features";
 import { money } from "@/lib/format";
 import { getCompany } from "@/lib/queries";
 import { lowStockHref, pathRefusal, planIncludes, type Plan } from "@/lib/plans";
@@ -40,7 +40,9 @@ export default async function PurchasesHome() {
     purchasesOverview(user.companyId, locs, see, serials),
     purchasesHub(user.companyId, locs, see),
   ]);
-  const open = (href: string) => !company || !pathRefusal(href.split("?")[0], { plan: company.plan as Plan, modules: company.modules ?? null }, user.seatPlan ?? null);
+  // What the package or the shop's switches leave out is not offered: the same rules the door (middleware.ts) refuses by.
+  const open = (href: string) => !company || (!pathRefusal(href.split("?")[0], { plan: company.plan as Plan, modules: company.modules ?? null }, user.seatPlan ?? null)
+    && !switchRefusal(href.split("?")[0], company));
   const month = new Date(`${d.today}T00:00:00Z`).toLocaleDateString(dateLocale, { month: "long", year: "numeric", timeZone: "UTC" });
   const day = new Date(`${d.today}T00:00:00Z`).toLocaleDateString(dateLocale, { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
   const c = (t: string) => h.counts.get(t) ?? { all: 0, month: 0 };
