@@ -10,9 +10,20 @@ import { DataTable, type DataRow } from "@/components/data-table";
 import { serverPage } from "@/lib/server-page";
 import { SalesInvoiceExport } from "@/components/sales-invoice-export";
 import { HelpHint } from "@/components/help-hint";
-import { MonthTotals, monthTotals } from "@/components/month-totals";
+import { dateWindow, type DateRange } from "@/lib/date-range";
+import { overview, periodWords, previousWords } from "@/lib/invoice-overview";
+import { InvoiceOverview, InvoicePeriod } from "@/components/invoice-overview";
+import { PartnerCell } from "@/components/balance-hero";
+import { withDayHeads } from "@/components/invoice-day-heads";
 
 const toTime = (v: unknown) => (v ? new Date(v as string).getTime() : 0);
+const dayOf = (v: unknown) => (v ? new Date(v as string).toISOString().slice(0, 10) : "");
+const short = (n: number) => {
+  const a = Math.abs(n);
+  return a >= 1e9 ? `${(n / 1e9).toFixed(2)}B` : a >= 1e6 ? `${(n / 1e6).toFixed(a >= 1e8 ? 0 : 1)}M` : a >= 1e3 ? `${Math.round(n / 1e3)}K` : String(Math.round(n));
+};
+const DEFAULT_SORT = { key: "posting_date", dir: "desc" as const };
+const CHANNEL: Record<string, string> = { POS: "Counter sale", INVOICE: "Sales invoice", COD: "Cash on delivery" };
 
 const TABS: Array<["" | InvoiceDisplayStatus, string]> = [
   ["", "All"],
@@ -46,8 +57,7 @@ export default async function SalesInvoices({
    * They live in their own table rather than in `document` (see migration
    * 0103), so they are joined on here instead of coming back from the same
    * query. Nil paid and nil outstanding are the truth, not placeholders: a
-   * draft has never been a receivable. The Draft tab has existed all along
-   * and had nothing to show.
+   * draft has never been a receivable.
    */
   const drafts = draftsAll as any[];
   const draftRows = drafts.map((d) => ({
@@ -60,9 +70,7 @@ export default async function SalesInvoices({
     line_count: Number(d.line_count ?? 0),
   }));
 
-  const all = [...draftRows, ...posted_];
-
-  const withStatus = all.map((r) => ({
+  const withStatus = [...draftRows, ...posted_].map((r) => ({
     ...r,
     display: invoiceDisplayStatus({
       docStatus: r.doc_status, paymentStatus: r.payment_status,
@@ -74,14 +82,12 @@ export default async function SalesInvoices({
   // them — which is right: that view is "this customer's invoices", and an
   // unposted one is not yet anybody's.
   const forCustomer = customer ? withStatus.filter((r) => r.partner_id === customer) : withStatus;
-  const invoices = status ? forCustomer.filter((r) => r.display === status) : forCustomer;
-
+  const byKey = new Map(forCustomer.map((r) => [r.document_id as string, r]));
   // Paid is new money; an advance put against a bill is shown on its own.
   const advOf = (r: any) => Number(r.adv_applied ?? 0);
-
   const customerName = customer ? forCustomer[0]?.partner_name : null;
 
-  const rows: DataRow[] = invoices.map((i) => ({
+  const rowsAll: DataRow[] = forCustomer.map((i) => ({
     key: i.document_id,
     searchText: [i.doc_no, i.partner_name].filter(Boolean).join(" "),
     facet: { channel: i.channel ?? "INVOICE", customer: i.partner_id ?? "" },
@@ -99,6 +105,9 @@ export default async function SalesInvoices({
     },
     // Built only when sent: of a long list, only the page on screen is.
     get node() {
+      const ch = i.channel ?? "INVOICE";
+      const late = i.display === "OVERDUE" ? Number(i.days_overdue ?? 0) : 0;
+      const owed = Number(i.outstanding), total = Number(i.gross_total);
       return (
       <tr className="link">
         <td className="code">
@@ -109,14 +118,16 @@ export default async function SalesInvoices({
                 style={{ color: "var(--link)" }}>
             {i.doc_no ?? "Resume"}
           </Link>
+          {!i.draft_id && <small className={`iv-ch ${ch}`}>{CHANNEL[ch]}</small>}
         </td>
         <td className="code">{shortDate(i.posting_date)}</td>
         <td>
-          <span className={`pill ${i.channel === "POS" ? "posted" : i.channel === "COD" ? "warn" : "draft"}`}>
-            {i.channel === "POS" ? "Counter sale" : i.channel === "COD" ? "Cash on delivery" : "Sales invoice"}
-          </span>
+          <span className={`pill ${ch === "POS" ? "posted" : ch === "COD" ? "warn" : "draft"}`}>{CHANNEL[ch]}</span>
         </td>
-        <td className="code">{i.due_date ? shortDate(i.due_date) : "—"}</td>
+        <td className="code">
+          {i.due_date ? shortDate(i.due_date) : "—"}
+          {late > 0 && <small className="iv-late">{late} {late === 1 ? "day" : "days"} late</small>}
+        </td>
         <td className="wrap">
           {i.draft_id ? (
             <>
@@ -126,22 +137,25 @@ export default async function SalesInvoices({
               </div>
             </>
           ) : (
-            <Link href={`/sales/invoices?customer=${i.partner_id}`} style={{ color: "inherit" }}>
-              {i.partner_name}
+            <Link href={`/sales/invoices?customer=${i.partner_id}`} className="iv-who">
+              <PartnerCell id={i.partner_id} name={i.partner_name} code={i.partner_code ?? null} />
             </Link>
           )}
         </td>
         <td className="r">{money(i.gross_total)}</td>
-        <td className="r">{money(Number(i.paid) - advOf(i))}</td>
+        <td className="r pl-muted">{money(Number(i.paid) - advOf(i))}</td>
         <td className="r">{advOf(i) > 0.005 ? <span className="bal-adv">{money(advOf(i))}</span> : "—"}</td>
-        <td className="r">{money(i.outstanding)}</td>
+        <td className="r">
+          <strong>{money(i.outstanding)}</strong>
+          {owed > 0.005 && owed < total - 0.005 && <span className="iv-mini" aria-hidden="true"><i style={{ width: `${((total - owed) / total) * 100}%` }} /></span>}
+        </td>
         <td>
           <span className={`pill ${INVOICE_STATUS_PILL[i.display as InvoiceDisplayStatus]}`}>
             {INVOICE_STATUS_LABEL[i.display as InvoiceDisplayStatus]}
           </span>
         </td>
         <td className="tight">
-          {i.channel === "POS" && i.doc_status === "POSTED" && !i.draft_id && (
+          {ch === "POS" && i.doc_status === "POSTED" && !i.draft_id && (
             <a href={`/pos/receipt/${i.document_id}?print=1`} target="_blank" rel="noopener" className="btn ghost tiny">
               Receipt
             </a>
@@ -157,127 +171,148 @@ export default async function SalesInvoices({
     },
   }));
 
-  // Cut to the page on screen here, so only its rows are rendered and sent.
-  const page = serverPage(rows, sp, { key: "posting_date", dir: "desc" });
-
-  /* The KPIs add up what the table shows (2026-12-02): the tab, the search,
-     the filters and the date range, on every page of it, not just the one on
-     screen. Only what posted counts: a draft was never a receivable. One pass
-     over rows already loaded; no query of its own. */
-  const inView = new Set(page.matched.map((r) => r.key));
-  const posted = invoices.filter((r) => r.doc_status === "POSTED" && inView.has(r.document_id));
-  const totalInvoiced = posted.reduce((s, r) => s + Number(r.gross_total), 0);
-  const totalOutstanding = posted.reduce((s, r) => s + Number(r.outstanding), 0);
-  const totalOverdue = posted
-    .filter((r) => r.display === "OVERDUE")
-    .reduce((s, r) => s + Number(r.outstanding), 0);
+  /* Everything above the list adds up what it matches (2026-12-05): the
+     period, the search and the filters, on every page — every status, so
+     picking one does not empty the cards. Only what posted counts: a draft
+     was never a receivable. One pass over rows already loaded. */
+  const base = serverPage(rowsAll, sp, DEFAULT_SORT);
+  const matched = base.matched.map((r) => byKey.get(r.key)!);
+  const posted = matched.filter((r) => r.doc_status === "POSTED");
+  const dates = { preset: sp.dp ?? "", from: sp.dfrom ?? "", to: sp.dto ?? "" } as DateRange;
+  const win = dateWindow(dates);
+  const ov = overview(posted.map((r) => ({
+    date: dayOf(r.posting_date), total: Number(r.gross_total), owed: Number(r.outstanding),
+    overdue: r.display === "OVERDUE", late: r.display === "OVERDUE" ? Number(r.days_overdue ?? 0) : 0,
+    partner_id: r.partner_id, partner_name: r.partner_name, channel: r.channel ?? "INVOICE", display: r.display,
+  })), win, ["PAID", "PARTIALLY_PAID", "OPEN", "OVERDUE"]);
   const totalAdv = posted.reduce((s, r) => s + advOf(r), 0);
   const totalPaid = posted.reduce((s, r) => s + Number(r.paid), 0) - totalAdv;
-  const filtered = page.matched.length !== rows.length;
-  const months = monthTotals(invoices.filter((r) => r.doc_status === "POSTED"));
+  // The same filters over the period just before, for the comparison.
+  let prevPct: number | null = null;
+  if (win && Number.isFinite(win[0]) && Number.isFinite(win[1])) {
+    const len = win[1] - win[0];
+    const prev = serverPage(rowsAll, { ...sp, dp: "custom", dfrom: dayOf(win[0] - len), dto: dayOf(win[0] - 86_400_000) }, DEFAULT_SORT)
+      .matched.map((r) => byKey.get(r.key)!).filter((r) => r.doc_status === "POSTED").reduce((t, r) => t + Number(r.gross_total), 0);
+    if (prev > 0.005) prevPct = Math.round((ov.total / prev - 1) * 100);
+  }
+
+  // The list: the status on top of everything else, then the page on screen.
+  const listRows = status ? rowsAll.filter((r) => byKey.get(r.key)?.display === status) : rowsAll;
+  const page = serverPage(listRows, sp, DEFAULT_SORT);
+  const dateOf = new Map(page.matched.map((r) => [r.key, dayOf(byKey.get(r.key)?.posting_date)]));
+  const dayTotals = new Map<string, { n: number; total: number; owed: number }>();
+  for (const r of page.matched) {
+    const i = byKey.get(r.key)!, d = dateOf.get(r.key)!;
+    const t = dayTotals.get(d) ?? { n: 0, total: 0, owed: 0 };
+    t.n++; if (i.doc_status === "POSTED") { t.total += Number(i.gross_total); t.owed += Number(i.outstanding); }
+    dayTotals.set(d, t);
+  }
+  const byDate = !page.server.sort || page.server.sort.key === "posting_date";
+  const COLUMNS = [
+    { key: "doc_no", label: "Invoice #", sortable: true },
+    { key: "posting_date", label: "Date", sortable: true },
+    { key: "channel", label: "Channel", sortable: true },
+    { key: "due_date", label: "Due Date", sortable: true },
+    { key: "partner_name", label: "Customer", sortable: true },
+    { key: "gross_total", label: "Total", sortable: true, align: "r" as const },
+    { key: "paid", label: "Paid", sortable: true, align: "r" as const },
+    { key: "adv_applied", label: "Adv. applied", sortable: true, align: "r" as const },
+    { key: "outstanding", label: "Balance", sortable: true, align: "r" as const },
+    { key: "display", label: "Status", sortable: true },
+    { key: "actions", label: "" },
+  ];
+  const shown = byDate ? withDayHeads(page.rows, dateOf, dayTotals, COLUMNS.length, ["invoice", "invoices"], "to collect") : page.rows;
+
+  const href = (patch: Record<string, string | null>) => {
+    const p = new URLSearchParams();
+    for (const [k, v] of Object.entries(sp)) if (v && k !== "page" && !(k in patch)) p.set(k, v);
+    for (const [k, v] of Object.entries(patch)) if (v) p.set(k, v);
+    const s = p.toString();
+    return `/sales/invoices${s ? `?${s}` : ""}`;
+  };
+  const count = (s: string) => (s ? matched.filter((r) => r.display === s).length : matched.length);
+  const draftsHere = matched.filter((r) => r.doc_status === "DRAFT");
+  const words = periodWords(dates.preset, dates.from, dates.to);
+  const lead = `${ov.count.toLocaleString("en-US")} ${ov.count === 1 ? "invoice" : "invoices"}${words ? ` ${words}` : ""} for ${short(ov.total)}`
+    + (prevPct !== null ? `, ${prevPct >= 0 ? "up" : "down"} ${Math.abs(prevPct)}% on ${previousWords(dates.preset)}` : "")
+    + ` · ${short(ov.owed)} still to collect`;
 
   return (
     <>
-      <div className="page-head">
-        <span className="eyebrow">Sales</span>
-        <h1>Sales Invoices</h1>
-        <HelpHint>
-          {customerName ? (
-            <>
-              Filtered to <strong>{customerName}</strong>.{" "}
-              <Link href="/sales/invoices" style={{ color: "var(--link)" }}>Clear</Link>
-            </>
-          ) : (
-            "Manage sales invoices."
-          )}
-        </HelpHint>
+      <div className="pl-top">
+        <div className="page-head">
+          <span className="eyebrow">Sales · {lead}</span>
+          <h1>Sales Invoices</h1>
+          <HelpHint>
+            {customerName ? (
+              <>
+                Filtered to <strong>{customerName}</strong>.{" "}
+                <Link href="/sales/invoices" style={{ color: "var(--link)" }}>Clear</Link>
+              </>
+            ) : (
+              "Every sales invoice, from the counter, on account and cash on delivery. The cards, the bars and the panels add up what the list below matches: the period, the search and the filters."
+            )}
+          </HelpHint>
+        </div>
+        <span className="iv-head-acts">
+          <Link href="/pos" className="pl-ghost ci-btn">Open POS</Link>
+          <Link href="/sales/invoices/import" className="pl-ghost ci-btn">Import invoices</Link>
+          <Link href="/sales/new" className="pl-export">+ New sales invoice</Link>
+        </span>
       </div>
 
-      <div className="actions">
-        <Link href="/sales/new" className="btn">+ New sales invoice</Link>
-        <Link href="/sales/invoices/import" className="btn ghost">Import invoices</Link>
-        <Link href="/pos" className="btn ghost">Open POS</Link>
+      <div className="pl-strip-bar">
+        <InvoicePeriod label="Invoice date" value={dates} />
+        {customerName && <span className="pl-seg"><small>Customer</small><span className="iv-filter">{customerName} · <Link href={href({ customer: null })}>clear</Link></span></span>}
       </div>
 
-      <div className="kpis">
-        <div className="kpi">
-          <span className="kpi-label">Invoices</span>
-          <span className="kpi-value">{posted.length.toLocaleString("en-US")}</span>
-          <span className="kpi-note">{filtered ? "in the list below" : "all posted"}</span>
-        </div>
-        <div className="kpi">
-          <span className="kpi-label">Total Invoiced</span>
-          <span className="kpi-value">{money(totalInvoiced)}</span>
-        </div>
-        <div className="kpi">
-          <span className="kpi-label">Outstanding</span>
-          <span className="kpi-value">{money(totalOutstanding)}</span>
-        </div>
-        <div className="kpi">
-          <span className="kpi-label">Overdue</span>
-          <span className="kpi-value" style={{ color: totalOverdue > 0 ? "var(--bad)" : undefined }}>
-            {money(totalOverdue)}
-          </span>
-        </div>
-        <div className="kpi">
-          <span className="kpi-label">Received</span>
-          <span className="kpi-value">{money(totalPaid)}</span>
-          {totalAdv > 0.005 && <span className="kpi-note">+ {money(totalAdv)} from advances</span>}
-        </div>
-      </div>
+      <InvoiceOverview sales ov={ov} prevPct={prevPct} prevName={previousWords(dates.preset)} received={totalPaid} adv={totalAdv}
+        active={status ?? ""}
+        hrefs={{ all: href({ status: null }), paid: href({ status: "PAID" }), open: href({ status: "OPEN" }), overdue: href({ status: "OVERDUE" }), pay: "/receivables/receive",
+          status: Object.fromEntries(["PAID", "PARTIALLY_PAID", "OPEN", "OVERDUE"].map((s) => [s, href({ status: s })])) }}
+        statusLabel={INVOICE_STATUS_LABEL} partnerBase="/sales/invoices?customer=" channelLabel={CHANNEL} />
 
-      <div className="flow">
-        {TABS.map(([value, label]) => (
-          <Link
-            key={value}
-            href={
-              (value ? `/sales/invoices?status=${value}` : "/sales/invoices") +
-              (customer && value ? `&customer=${customer}` : customer ? `?customer=${customer}` : "")
-            }
-            className={`flow-node ${(status ?? "") === value ? "here" : ""}`}
-          >
-            {label}
-          </Link>
-        ))}
-      </div>
-
-      <MonthTotals months={months} sp={sp} noun="invoices" />
-
-      <section>
-        <div className="card">
-          <div className="card-head">
-            <h2>{TABS.find(([v]) => v === (status ?? ""))?.[1] ?? "All"}</h2>
-            <span className="page-sub">{page.matched.length} invoice{page.matched.length === 1 ? "" : "s"}</span>
+      <section className="pl-main bal2 iv-list">
+        <div className="pl-head">
+          <div>
+            <h2>{TABS.find(([v]) => v === (status ?? ""))?.[1] ?? "All"} invoices</h2>
+            <p>{page.matched.length.toLocaleString("en-US")} {page.matched.length === 1 ? "invoice" : "invoices"}{byDate ? " · newest first, by day" : ""}</p>
           </div>
-          <DataTable
-            rows={page.rows}
-            server={page.server}
-            emptyLabel="No sales invoices"
-            searchPlaceholder="Search invoices…"
-            defaultSort={{ key: "posting_date", dir: "desc" }}
-            filters={[{ key: "channel", allLabel: "All channels",
-                        options: [{ value: "POS", label: "Counter sale" }, { value: "INVOICE", label: "Sales invoice" }, { value: "COD", label: "Cash on delivery" }] },
-                      // Some customers' invoices: what a statement or an export for a few shops starts from.
-                      { key: "customer", allLabel: "All customers", label: "Customers", multi: true,
-                        options: [...new Map(invoices.filter((i) => i.partner_id && i.partner_name)
-                          .map((i) => [i.partner_id as string, i.partner_name as string])).entries()]
-                          .sort((a, b) => a[1].localeCompare(b[1])).map(([value, label]) => ({ value, label })) }]}
-            toolbarEnd={<SalesInvoiceExport />}
-            columns={[
-              { key: "doc_no", label: "Invoice #", sortable: true },
-              { key: "posting_date", label: "Date", sortable: true },
-              { key: "channel", label: "Channel", sortable: true },
-              { key: "due_date", label: "Due Date", sortable: true },
-              { key: "partner_name", label: "Customer", sortable: true },
-              { key: "gross_total", label: "Total", sortable: true, align: "r" },
-              { key: "paid", label: "Paid", sortable: true, align: "r" },
-              { key: "adv_applied", label: "Adv. applied", sortable: true, align: "r" },
-              { key: "outstanding", label: "Balance", sortable: true, align: "r" },
-              { key: "display", label: "Status", sortable: true },
-              { key: "actions", label: "" },
-            ]}
-          />
+          <nav className="bal2-chips iv-chips" aria-label="Status">
+            {TABS.map(([value, label]) => (
+              <Link key={value} href={href({ status: value || null })} className={(status ?? "") === value ? "on" : undefined}
+                    aria-current={(status ?? "") === value ? "page" : undefined}>
+                {label}<small>{count(value).toLocaleString("en-US")}</small>
+              </Link>
+            ))}
+          </nav>
         </div>
+        {draftsHere.length > 0 && status !== "DRAFT" && (
+          <div className="iv-drafts"><span className="iv-dot" aria-hidden="true" />
+            {draftsHere.length} {draftsHere.length === 1 ? "invoice" : "invoices"} not posted yet · {money(draftsHere.reduce((t, r) => t + Number(r.gross_total ?? 0), 0))} MMK
+            <Link href={href({ status: "DRAFT" })}>Show drafts</Link>
+          </div>
+        )}
+        <DataTable
+          tableClassName="pl-table iv-table"
+          rows={shown}
+          // The period is the page's own (above); the table keeps search, filters, columns and pages.
+          server={{ ...page.server, dates: undefined }}
+          dateKey="__none"
+          defaultHidden={["channel"]}
+          emptyLabel="No sales invoices"
+          searchPlaceholder="Search invoices…"
+          defaultSort={DEFAULT_SORT}
+          filters={[{ key: "channel", allLabel: "All channels",
+                      options: [{ value: "POS", label: "Counter sale" }, { value: "INVOICE", label: "Sales invoice" }, { value: "COD", label: "Cash on delivery" }] },
+                    // Some customers' invoices: what a statement or an export for a few shops starts from.
+                    { key: "customer", allLabel: "All customers", label: "Customers", multi: true,
+                      options: [...new Map(forCustomer.filter((i) => i.partner_id && i.partner_name)
+                        .map((i) => [i.partner_id as string, i.partner_name as string])).entries()]
+                        .sort((a, b) => a[1].localeCompare(b[1])).map(([value, label]) => ({ value, label })) }]}
+          toolbarEnd={<SalesInvoiceExport />}
+          columns={COLUMNS}
+        />
       </section>
     </>
   );
