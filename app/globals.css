@@ -14526,3 +14526,10 @@ button.ci-wk { justify-content: center; }
 @media (max-width: 1100px) { .av-hero { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 760px) { .av-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .av-tools { justify-content: flex-end; } .av-search { flex: 0 0 250px; min-width: 0; }
+/* Advances: the status chips and the search read as one row of matching pills. */
+.av-card .pl-head { flex-wrap: nowrap; }
+.av-tools { flex-wrap: nowrap; }
+.av-search { height: 38px; padding: 0 14px; gap: 6px; border: 1px solid var(--line); background: var(--surface); }
+.av-search input[type="search"], .av-search input { font-size: 13px; }
+.av-search svg { width: 14px; height: 14px; }
+@media (max-width: 900px) { .av-card .pl-head, .av-tools { flex-wrap: wrap; } .av-search { flex: 1 1 220px; } }
