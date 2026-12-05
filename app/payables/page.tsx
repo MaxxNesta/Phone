@@ -13,6 +13,7 @@ import { HelpHint } from "@/components/help-hint";
 import { CouriersView } from "./couriers-view";
 import { costSection } from "@/lib/courier-payables";
 import { getAdvanceBalances } from "@/lib/partner-ledger";
+import { BalanceHero, PartnerCell } from "@/components/balance-hero";
 
 const TABS: Array<["" | "current" | "overdue" | "partial", string]> = [
   ["", "All"],
@@ -44,10 +45,10 @@ export default async function Payables({
 
   // Two kinds of creditor: suppliers billing goods, and couriers owed for
   // bringing them in. Each its own tab, same page.
-  const head = (
-    <>
+  const head = (eyebrow = "Purchases") => (
+    <div className="pl-top">
       <div className="page-head">
-        <span className="eyebrow">Purchases</span>
+        <span className="eyebrow">{eyebrow}</span>
         <h1>Payables</h1>
         <BranchScope />
         <HelpHint>
@@ -57,9 +58,9 @@ export default async function Payables({
         </HelpHint>
       </div>
       <PartnerTabs side="SUPPLIER" active={couriers ? "couriers" : "list"} section={section} />
-    </>
+    </div>
   );
-  if (couriers) return <>{head}<CouriersView companyId={company.id} section={section} /></>;
+  if (couriers) return <>{head()}<CouriersView companyId={company.id} section={section} /></>;
 
   const [billed, unbilledRows, advances, bills] = await Promise.all([
     getPartnerBalances(company.id, "PURCHASE_INVOICE", await seenLocations(), period) as Promise<any[]>,
@@ -127,10 +128,7 @@ export default async function Payables({
     },
     node: (
       <BalanceRow cols={10} advCol={6} bills={billsOf(s.partner_id)} partnerId={s.partner_id} advance={advanceOf(s.partner_id)} kind="pay">
-        <td className="wrap">
-          <strong>{s.partner_name}</strong>
-          <div className="m" style={{ color: "var(--muted)" }}>{s.partner_code}</div>
-        </td>
+        <td className="wrap"><PartnerCell id={s.partner_id} name={s.partner_name} code={s.partner_code} /></td>
         <td className="r">{s.open_invoices}</td>
         <td className="r">{money(s.outstanding)}</td>
         <td className="r" style={{ color: Number(s.overdue) > 0 ? "var(--bad)" : undefined }}>
@@ -151,47 +149,42 @@ export default async function Payables({
     ),
   }));
 
+  const overdueN = all.filter((r) => rowState(r) === "overdue").length;
   return (
     <>
-      {head}
+      {head(`Purchases · ${suppliers.length} ${suppliers.length === 1 ? "supplier" : "suppliers"} with a balance${overdueN ? ` · ${overdueN} overdue` : ""}`)}
 
-      {/* One card for the headline figures, as on AR/AP aging (2026-12-04). */}
-      <section className="card ax-top">
-        <div className="ax-sum">
-          <div className="ax-sum-main">
-            <span className="page-sub">We owe suppliers</span>
-            <span className="ax-big">{moneyOrTrace(totalPayable)}<small>MMK</small></span>
-          </div>
-          <div className="ax-facts">
-            <span><small>Overdue</small><b className={totalOverdue > 0 ? "bad" : undefined}>{moneyOrTrace(totalOverdue)}</b></span>
-            <span><small>Due in the next 7 days</small><b>{money(totalDueSoon)}</b></span>
-            <span><small>Advance on account</small><b>{money(totalAdvance)}</b><Link href="/payables/advances" className="bal-factlink">Paid ahead, not yet on a bill</Link></span>
-            <span><small>Received, not billed</small><b className={totalUnbilled > 0 ? "warn" : undefined}>{money(totalUnbilled)}</b><Link href="/purchases/received-not-invoiced" className="bal-factlink">Goods in awaiting their invoice</Link></span>
-          </div>
+      {/* Date and the main action; search and status sit on the table they filter (2026-12-05). */}
+      <div className="pl-strip-bar">
+        <div className="pl-seg"><small>Bill date</small><UrlDateFilter /></div>
+        <span className="pl-seg pl-exp" style={{ marginLeft: "auto" }}>
+          <Link href="/payables/pay" className="pl-export">Pay supplier</Link>
+        </span>
+      </div>
+
+      <BalanceHero label="We owe suppliers" total={totalPayable} noun="supplier"
+        bars={all.map((r) => ({ id: r.partner_id, name: r.partner_name, code: r.partner_code, v: Number(r.outstanding), n: Number(r.open_invoices) }))}
+        cards={[
+          { label: "Overdue", value: totalOverdue, tone: "bad", note: totalPayable > 0 ? `${Math.round((totalOverdue / totalPayable) * 100)}% of what we owe` : undefined },
+          { label: "Due in the next 7 days", value: totalDueSoon, note: "Falling due this week" },
+          { label: "Advance on account", value: totalAdvance, note: "Paid ahead, not yet on a bill", href: "/payables/advances" },
+          { label: "Received, not billed", value: totalUnbilled, tone: "warn", note: "Goods in awaiting their invoice", href: "/purchases/received-not-invoiced" },
+        ]} />
+
+      <section className="pl-main bal2">
+        <div className="pl-head">
+          <div><h2>Suppliers</h2><p>{suppliers.length} with a balance · open a row for its bills</p></div>
+          <nav className="bal2-chips" aria-label="Show">
+            {TABS.map(([value, label]) => (
+              <Link key={value} href={tabHref(value)} className={(status ?? "") === value ? "on" : undefined}
+                    aria-current={(status ?? "") === value ? "page" : undefined}>
+                {label}<small>{value ? all.filter((r) => rowState(r) === value).length : all.length}</small>
+              </Link>
+            ))}
+          </nav>
         </div>
-      </section>
-
-      {/* The status as a segmented control, with how many in each (2026-12-04). */}
-      <nav className="segmented ax-side bal-tabs" aria-label="Show">
-        {TABS.map(([value, label]) => (
-          <Link key={value} href={tabHref(value)} className={`seg${(status ?? "") === value ? " on" : ""}`}
-                aria-current={(status ?? "") === value ? "page" : undefined}>
-            {label}<small className="ax-seg-n">{value ? all.filter((r) => rowState(r) === value).length : all.length}</small>
-          </Link>
-        ))}
-      </nav>
-
-      <section>
-        <div className="card">
-          <div className="card-head">
-            <h2>Suppliers</h2>
-            <span className="actions">
-              <UrlDateFilter />
-              <span className="page-sub">{suppliers.length} with a balance</span>
-              <Link href="/payables/pay" className="btn">Pay supplier</Link>
-            </span>
-          </div>
           <DataTable
+            tableClassName="pl-table"
             rows={rows}
             emptyLabel="Nothing outstanding"
             searchPlaceholder="Search suppliers…"
@@ -222,7 +215,6 @@ export default async function Payables({
               </tr>
             }
           />
-        </div>
       </section>
     </>
   );

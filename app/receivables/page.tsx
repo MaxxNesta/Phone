@@ -11,6 +11,7 @@ import { getAdvanceBalances } from "@/lib/partner-ledger";
 import { DataTable, type DataRow } from "@/components/data-table";
 import { HelpHint } from "@/components/help-hint";
 import { redirect } from "next/navigation";
+import { BalanceHero, PartnerCell } from "@/components/balance-hero";
 
 const TABS: Array<["" | "current" | "overdue" | "partial", string]> = [
   ["", "All"],
@@ -88,10 +89,7 @@ export default async function Receivables({
     },
     node: (
       <BalanceRow cols={9} advCol={5} bills={billsOf(c.partner_id)} partnerId={c.partner_id} advance={advanceOf(c.partner_id)} kind="receive">
-        <td className="wrap">
-          <strong>{c.partner_name}</strong>
-          <div className="m" style={{ color: "var(--muted)" }}>{c.partner_code}</div>
-        </td>
+        <td className="wrap"><PartnerCell id={c.partner_id} name={c.partner_name} code={c.partner_code} /></td>
         <td className="r">{c.open_invoices}</td>
         <td className="r">{moneyOrTrace(c.outstanding)}</td>
         <td className="r" style={{ color: Number(c.overdue) > 0 ? "var(--bad)" : undefined }}>
@@ -99,7 +97,7 @@ export default async function Receivables({
         </td>
         <td className="r">{advAppliedOf(c.partner_id) > 0.005 ? money(advAppliedOf(c.partner_id)) : "—"}</td>
         <td className="r">{advanceOf(c.partner_id) ? <strong className="bal-adv">{money(advanceOf(c.partner_id))}</strong> : "—"}</td>
-        <td className="r">{c.credit_limit != null ? money(c.credit_limit) : "—"}</td>
+        <td className="r">{c.credit_limit != null ? <CreditUse owed={Number(c.outstanding)} limit={Number(c.credit_limit)} /> : "—"}</td>
         <td className="tight">
           <Link href={`/receivables/ledger?partner=${c.partner_id}`} className="btn ghost tiny">Ledger</Link>
         </td>
@@ -107,56 +105,53 @@ export default async function Receivables({
     ),
   }));
 
+  const overdueN = all.filter((r) => rowState(r) === "overdue").length;
   return (
     <>
-      <div className="page-head">
-        <span className="eyebrow">Sales</span>
-        <h1>Receivables</h1>
-        <BranchScope />
-        <HelpHint>
-          What each customer owes, rolled up from their open invoices — not a
-          balance kept on the customer, so it can never drift from the invoices
-          behind it.
-        </HelpHint>
-      </div>
-      <PartnerTabs side="CUSTOMER" active="list" />
-
-      {/* One card for the headline figures, as on AR/AP aging (2026-12-04). */}
-      <section className="card ax-top">
-        <div className="ax-sum">
-          <div className="ax-sum-main">
-            <span className="page-sub">Customers owe us</span>
-            <span className="ax-big">{moneyOrTrace(totalReceivable)}<small>MMK</small></span>
-          </div>
-          <div className="ax-facts">
-            <span><small>Overdue</small><b className={totalOverdue > 0 ? "bad" : undefined}>{moneyOrTrace(totalOverdue)}</b></span>
-            <span><small>Due in the next 7 days</small><b>{money(totalDueSoon)}</b></span>
-            <span><small>Advance on account</small><b>{money(totalAdvance)}</b><Link href="/receivables/advances" className="bal-factlink">Taken ahead, not yet on an invoice</Link></span>
-          </div>
+      <div className="pl-top">
+        <div className="page-head">
+          <span className="eyebrow">Sales · {customers.length} {customers.length === 1 ? "customer" : "customers"} with a balance{overdueN ? ` · ${overdueN} overdue` : ""}</span>
+          <h1>Receivables</h1>
+          <BranchScope />
+          <HelpHint>
+            What each customer owes, rolled up from their open invoices — not a
+            balance kept on the customer, so it can never drift from the invoices
+            behind it.
+          </HelpHint>
         </div>
-      </section>
+        <PartnerTabs side="CUSTOMER" active="list" />
+      </div>
 
-      {/* The status as a segmented control, with how many in each (2026-12-04). */}
-      <nav className="segmented ax-side bal-tabs" aria-label="Show">
-        {TABS.map(([value, label]) => (
-          <Link key={value} href={tabHref(value)} className={`seg${(status ?? "") === value ? " on" : ""}`}
-                aria-current={(status ?? "") === value ? "page" : undefined}>
-            {label}<small className="ax-seg-n">{value ? all.filter((r) => rowState(r) === value).length : all.length}</small>
-          </Link>
-        ))}
-      </nav>
+      {/* Date and the main action; search and status sit on the table they filter (2026-12-05). */}
+      <div className="pl-strip-bar">
+        <div className="pl-seg"><small>Invoice date</small><UrlDateFilter /></div>
+        <span className="pl-seg pl-exp" style={{ marginLeft: "auto" }}>
+          <Link href="/receivables/receive" className="pl-export">Receive payment</Link>
+        </span>
+      </div>
 
-      <section>
-        <div className="card">
-          <div className="card-head">
-            <h2>Customers</h2>
-            <span className="actions">
-              <UrlDateFilter />
-              <span className="page-sub">{customers.length} with a balance</span>
-              <Link href="/receivables/receive" className="btn">Receive payment</Link>
-            </span>
-          </div>
+      <BalanceHero label="Customers owe us" total={totalReceivable} noun="customer"
+        bars={all.map((r) => ({ id: r.partner_id, name: r.partner_name, code: r.partner_code, v: Number(r.outstanding), n: Number(r.open_invoices) }))}
+        cards={[
+          { label: "Overdue", value: totalOverdue, tone: "bad", note: totalReceivable > 0 ? `${Math.round((totalOverdue / totalReceivable) * 100)}% of what is owed` : undefined },
+          { label: "Due in the next 7 days", value: totalDueSoon, note: "Falling due this week" },
+          { label: "Advance on account", value: totalAdvance, note: "Taken ahead, not yet on an invoice", href: "/receivables/advances" },
+        ]} />
+
+      <section className="pl-main bal2">
+        <div className="pl-head">
+          <div><h2>Customers</h2><p>{customers.length} with a balance · open a row for its invoices</p></div>
+          <nav className="bal2-chips" aria-label="Show">
+            {TABS.map(([value, label]) => (
+              <Link key={value} href={tabHref(value)} className={(status ?? "") === value ? "on" : undefined}
+                    aria-current={(status ?? "") === value ? "page" : undefined}>
+                {label}<small>{value ? all.filter((r) => rowState(r) === value).length : all.length}</small>
+              </Link>
+            ))}
+          </nav>
+        </div>
           <DataTable
+            tableClassName="pl-table"
             rows={rows}
             emptyLabel="Nothing outstanding"
             searchPlaceholder="Search customers…"
@@ -184,8 +179,18 @@ export default async function Receivables({
               </tr>
             }
           />
-        </div>
       </section>
     </>
+  );
+}
+
+/** Credit limit with how much of it is used; red once it is passed. */
+function CreditUse({ owed, limit }: { owed: number; limit: number }) {
+  const used = limit > 0 ? owed / limit : 0;
+  return (
+    <span className="bal2-lim" title={limit > 0 ? `${Math.round(used * 100)}% of the limit used` : undefined}>
+      {money(limit)}
+      {limit > 0 && <i className={used > 1 ? "over" : undefined}><b style={{ width: `${Math.min(100, used * 100)}%` }} /></i>}
+    </span>
   );
 }
