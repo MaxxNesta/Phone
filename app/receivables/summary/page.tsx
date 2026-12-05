@@ -6,6 +6,8 @@ import { getOutstandingSummary, partnerIdsOf } from "@/lib/partner-ledger";
 import { OutstandingSummaryView } from "@/components/outstanding-summary-view";
 import { HelpHint } from "@/components/help-hint";
 
+const short = (n: number) => (Math.abs(n) >= 1e9 ? `${(n / 1e9).toFixed(2)}B` : Math.abs(n) >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : Math.round(n).toLocaleString("en-US"));
+
 export const metadata = { title: "Customer outstanding summary" };
 
 /** The old Customer Outstanding Summary (2026-11-25): a line a customer, by township, from the customer ledger. */
@@ -24,15 +26,18 @@ export default async function CustomerSummaryPage({ searchParams }: { searchPara
   ]);
   return (
     <>
-      <div className="page-head">
-        <span className="eyebrow">Sales</span>
-        <h1>Customer outstanding summary</h1>
-        <HelpHint>
-          One line a customer, grouped by township: opening, sales, returns, discounts and payments in the period, then
-          what is paid ahead (prepaid, part of the balance) and the balance. The same figures as the customer ledger.
-        </HelpHint>
+      {/* Title and the tabs on one row, as on the ledgers (2026-12-05). */}
+      <div className="pl-top">
+        <div className="page-head">
+          <span className="eyebrow">Sales · {rows.length.toLocaleString("en-US")} customers · {short(rows.reduce((t, r) => t + r.balance, 0))} outstanding</span>
+          <h1>Customer outstanding summary</h1>
+          <HelpHint>
+            One line a customer, grouped by township: opening, sales, returns, discounts and payments in the period, then
+            what is paid ahead (prepaid, part of the balance) and the balance. The same figures as the customer ledger.
+          </HelpHint>
+        </div>
+        <PartnerTabs side="CUSTOMER" active="summary" />
       </div>
-      <PartnerTabs side="CUSTOMER" active="summary" />
       <OutstandingSummaryView side="CUSTOMER" rows={rows} townships={towns.map((t) => t.township as string)}
         branches={branches} partners={customers as never} sp={{ ...sp, branch: branch ?? "" }} base="/receivables/summary" />
     </>

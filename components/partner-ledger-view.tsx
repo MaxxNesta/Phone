@@ -6,7 +6,6 @@ import { ArrowDownLeft, ArrowUpRight, ChevronRight, Download, Scale } from "luci
 import { money, shortDate, todayLocal } from "@/lib/format";
 import type { PartnerLedger, Side } from "@/lib/partner-ledger";
 import { PartnerPick } from "@/components/partner-pick";
-import { DotNumber } from "@/components/dot-number";
 import { AutoSubmit } from "./auto-submit";
 import { exportLedger, periodText } from "./ledger-workbook";
 
@@ -263,8 +262,8 @@ export function PartnerLedgerView({ side, ledger, partners, townships, branches 
           <aside className="pl-side">
             <section className="pl-dark">
               <span className="pl-dark-k">{cust ? "Owed to us" : "We owe"}</span>
-              <DotNumber className="pl-dotnum" text={short(all.b)} />
-              <span className="pl-dark-s">{money(all.b)} · {owing.length.toLocaleString("en-US")} {noun(owing.length)} with a balance</span>
+              <span className="pl-bignum">{money(all.b)}<small>MMK</small></span>
+              <span className="pl-dark-s">{owing.length.toLocaleString("en-US")} {noun(owing.length)} with a balance</span>
               {months.length > 0 && (
                 <>
                   <div className="pl-cols" aria-label={`${settled} by month`}>
