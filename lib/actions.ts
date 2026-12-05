@@ -4588,6 +4588,38 @@ export async function getAccountsLedger(accountIds: string[], from?: string, to?
      order by entry_date, entry_no`;
 }
 
+/**
+ * Money in and out per account per day, every day — what the cash and bank
+ * book's account cards, calendar and balance bars are drawn from (2026-12-05).
+ * Read from the same view as the book itself, so the cards cannot disagree
+ * with the lines under them.
+ */
+export async function getAccountsDaily(accountIds: string[]) {
+  await requirePermission("accounting.view");
+  const co = await companyId();
+  if (accountIds.length === 0) return [];
+  return (await sql`
+    select account_id, to_char(entry_date, 'YYYY-MM-DD') as d,
+           sum(debit)::float as dr, sum(credit)::float as cr, count(*)::int as n
+      from v_account_ledger
+     where company_id = ${co} and account_id = any(${accountIds})
+     group by account_id, entry_date
+     order by entry_date`) as unknown as { account_id: string; d: string; dr: number; cr: number; n: number }[];
+}
+
+/** In and out on these accounts between two dates, by the kind of document that moved it. */
+export async function getAccountsByType(accountIds: string[], from: string, to: string) {
+  await requirePermission("accounting.view");
+  const co = await companyId();
+  if (accountIds.length === 0) return [];
+  return (await sql`
+    select coalesce(doc_type, source_type, 'OTHER') as t, sum(debit)::float as dr, sum(credit)::float as cr
+      from v_account_ledger
+     where company_id = ${co} and account_id = any(${accountIds})
+       and entry_date >= ${from}::date and entry_date <= ${to}::date
+     group by 1`) as unknown as { t: string; dr: number; cr: number }[];
+}
+
 // ------------------------------------------------------------- form lookups --
 
 export async function getFormData() {
