@@ -9037,6 +9037,8 @@ export async function salesLast30(companyId: string, locs: string[] | null) {
   const sum = (r: SalesPoint[], k: "revenue" | "profit" | "customers") => r.reduce((t, x) => t + Number(x[k]), 0);
   return {
     from: now[0]?.day ?? to, to, rows: now,
+    /** The thirty days before, for a sixty-day view (2026-12-05). */
+    prevRows: prev,
     now: { revenue: sum(now, "revenue"), profit: sum(now, "profit"), customers: sum(now, "customers") },
     before: { revenue: sum(prev, "revenue"), profit: sum(prev, "profit"), customers: sum(prev, "customers") },
   };

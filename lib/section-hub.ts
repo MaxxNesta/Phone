@@ -28,7 +28,7 @@ const docCounts = async (co: string, types: string[], locs: string[] | null) => 
 };
 
 /** Open invoices or bills past their due date: how many, how much, how late the oldest. */
-const overdue = async (co: string, docType: string, locs: string[] | null) => {
+export const overdue = async (co: string, docType: string, locs: string[] | null) => {
   const today = yangonToday();
   const [r] = await sql`
     select count(*)::int as n, coalesce(sum(outstanding), 0)::float as v,
