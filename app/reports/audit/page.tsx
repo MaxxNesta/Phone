@@ -20,7 +20,8 @@ const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 export default async function AuditPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const user = await requirePermission("users.manage");
   const sp = await searchParams;
-  const dates: DateRange = { preset: (sp.dp ?? "7d") as DateRange["preset"], from: sp.dfrom ?? "", to: sp.dto ?? "" };
+  // Opens on the last 7 days; "Any date" is written as dp=all so it is not taken for "nothing chosen yet".
+  const dates: DateRange = { preset: (sp.dp === "all" ? "" : sp.dp ?? "7d") as DateRange["preset"], from: sp.dfrom ?? "", to: sp.dto ?? "" };
   const w = dateWindow(dates);
   const kind: AuditKind | "" = (AUDIT_KINDS as string[]).includes(sp.kind ?? "") ? (sp.kind as AuditKind) : "";
   const who = /^[0-9a-f-]{36}$/.test(sp.who ?? "") ? sp.who! : "";
@@ -50,7 +51,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
           </HelpHint>
         </div>
         <span className="iv-head-acts">
-          <InvoicePeriod label="When" value={dates} />
+          <InvoicePeriod label="When" value={dates} anyAs="all" />
         </span>
       </div>
 

@@ -50,7 +50,8 @@ function useNav() {
 }
 
 /** The period for the whole page, as a pill beside the title; written where the list reads it (dp, dfrom, dto). */
-export function InvoicePeriod({ label, value }: { label: string; value: DateRange }) {
+/** `anyAs`: what to write for "Any date" on a page whose own default is a narrower period (the audit trail: "all"). */
+export function InvoicePeriod({ label, value, anyAs }: { label: string; value: DateRange; anyAs?: string }) {
   const { nav } = useNav();
   const [v, setV] = useState(value);
   return (
@@ -60,7 +61,7 @@ export function InvoicePeriod({ label, value }: { label: string; value: DateRang
         setV(d);
         // A custom range waits for at least one day before it narrows anything.
         if (d.preset === "custom" && !d.from && !d.to) return;
-        nav({ dp: d.preset || null, dfrom: d.preset === "custom" ? d.from || null : null, dto: d.preset === "custom" ? d.to || null : null, pick: null });
+        nav({ dp: d.preset || anyAs || null, dfrom: d.preset === "custom" ? d.from || null : null, dto: d.preset === "custom" ? d.to || null : null, pick: null });
       }} />
     </span>
   );
