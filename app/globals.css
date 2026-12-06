@@ -15352,3 +15352,14 @@ a.pc-miss:hover, a.pc-gap:hover { text-decoration: underline; }
   .pc-row > :nth-child(4) { justify-self: start; padding-left: 74px; }
   .pc .pc-gaps { flex-wrap: wrap; }
 }
+/* Suggestions under the Products search (codes first). */
+.pc-searchwrap { position: relative; flex: 1 1 220px; min-width: 0; display: flex; }
+.pc-searchwrap .pc-search { flex: 1; }
+.pc-sug { position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 30; list-style: none; margin: 0; padding: 4px;
+  background: var(--surface); border: 1px solid var(--line-soft); border-radius: 12px; box-shadow: 0 12px 30px rgb(0 0 0 / .14); max-height: 320px; overflow-y: auto; }
+.pc-sug li { display: flex; align-items: baseline; gap: 10px; padding: 7px 10px; border-radius: 8px; cursor: pointer; font-size: 13px; min-width: 0; }
+.pc-sug li[aria-selected="true"] { background: var(--line-soft); }
+.pc-sug code { font-size: 12.5px; font-weight: 600; color: var(--ink); flex: none; }
+.pc-sug span { color: color-mix(in srgb, var(--ink) 60%, transparent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.pc-sug em { font-style: normal; font-size: 11px; color: color-mix(in srgb, var(--ink) 50%, transparent); margin-left: auto; }
+.pc-var.hit { background: color-mix(in srgb, #F5C26B 22%, transparent); border-radius: 8px; }

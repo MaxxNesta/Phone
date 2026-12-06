@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import type { CatalogueModel } from "@/lib/catalogue";
 
 /**
@@ -27,11 +27,13 @@ type Props = {
   totals: { products: number; models: number; tracked: number; byQty: number; needSetup: number; hidden: number };
   categories: { id: string; name: string; n: number }[]; brands: { name: string; n: number }[];
   sp: Record<string, string | undefined>; photosOn: boolean;
+  /** Every code and name, for suggestions while typing. */
+  index: { c: string; n: string; m: string; v: string | null; a: boolean }[];
   /** Export and Delete, drawn by the page (they keep their own logic). */
   tools: React.ReactNode;
 };
 
-export function ProductCatalogue({ models, levels, matched, page, pages, totals, categories, brands, sp, photosOn, tools }: Props) {
+export function ProductCatalogue({ models, levels, matched, page, pages, totals, categories, brands, sp, photosOn, tools, index }: Props) {
   const router = useRouter();
   const [busy, start] = useTransition();
   const [pick, setPick] = useState<string | null>(models[0]?.id ?? null);
@@ -39,8 +41,38 @@ export function ProductCatalogue({ models, levels, matched, page, pages, totals,
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [text, setText] = useState(sp.q ?? "");
   const [allBrands, setAllBrands] = useState(false);
+  // Suggestions while typing: codes that start with it first, then codes and names that contain it.
+  const [sugOpen, setSugOpen] = useState(false);
+  const [hi, setHi] = useState(0);
+  const lastQ = useRef(sp.q ?? "");
+  const want = useRef<{ m: string; v: string | null } | null>(null);
+  const [hit, setHit] = useState<string | null>(null);
+  const suggestions = useMemo(() => {
+    const t = text.trim().toLowerCase();
+    if (!t) return [];
+    const rank = (x: (typeof index)[number]) => {
+      const c = x.c.toLowerCase();
+      return c === t ? 0 : c.startsWith(t) ? 1 : c.includes(t) ? 2 : x.n.toLowerCase().includes(t) ? 3 : 9;
+    };
+    return index.map((x) => ({ x, r: rank(x) + (x.a ? 0 : 4) })).filter((y) => y.r < 9)
+      .sort((p, q) => p.r - q.r || p.x.c.localeCompare(q.x.c)).slice(0, 8).map((y) => y.x);
+  }, [text, index]);
   const view = sp.view === "cards" ? "cards" : "list";
-  useEffect(() => { setPick((p) => (models.some((m) => m.id === p) ? p : models[0]?.id ?? null)); }, [models]);
+  useEffect(() => {
+    // A suggestion picked: open that model (and its variant row) once the list has it.
+    const w = want.current;
+    if (w && models.some((m) => m.id === w.m)) {
+      want.current = null;
+      setPick(w.m);
+      if (w.v) {
+        setOpen((o) => ({ ...o, [w.m]: true }));
+        setHit(w.v);
+        setTimeout(() => document.getElementById(`pv-${w.v}`)?.scrollIntoView({ block: "center", behavior: "smooth" }), 80);
+      }
+      return;
+    }
+    setPick((p) => (models.some((m) => m.id === p) ? p : models[0]?.id ?? null));
+  }, [models]);
 
   const nav = (patch: Record<string, string | null>) => {
     const u = new URLSearchParams(window.location.search);
@@ -50,8 +82,8 @@ export function ProductCatalogue({ models, levels, matched, page, pages, totals,
     start(() => router.replace(`/products${qs ? `?${qs}` : ""}`, { scroll: false }));
   };
   useEffect(() => {
-    if (text === (sp.q ?? "")) return;
-    const t = setTimeout(() => nav({ q: text.trim() || null }), 350);
+    if (text.trim() === lastQ.current.trim()) return;
+    const t = setTimeout(() => { lastQ.current = text.trim(); nav({ q: text.trim() || null }); }, 350);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [text]);
@@ -64,6 +96,11 @@ export function ProductCatalogue({ models, levels, matched, page, pages, totals,
     return lo === hi ? (x.isModel ? short(lo) : full(lo)) : `${short(lo)} – ${short(hi)}`;
   };
   const choose = (id: string) => { setPick(id); setSheet(true); };
+  const takeSuggestion = (x: (typeof index)[number]) => {
+    setText(x.c); setSugOpen(false); lastQ.current = x.c;
+    want.current = { m: x.m, v: x.v };
+    nav({ q: x.c, show: x.a ? null : "all" });
+  };
   const editHref = (x: CatalogueModel) => `/items/${x.id}/edit`;
 
   return (
@@ -103,9 +140,31 @@ export function ProductCatalogue({ models, levels, matched, page, pages, totals,
 
         <section className="pc-main">
           <div className="pc-bar">
-            <label className="pc-search"><span aria-hidden="true">⌕</span>
-              <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Name, SKU, storage, colour…" aria-label="Search products" />
-            </label>
+            <div className="pc-searchwrap">
+              <label className="pc-search"><span aria-hidden="true">⌕</span>
+                <input value={text} placeholder="Code, name, storage, colour…" aria-label="Search products"
+                  role="combobox" aria-expanded={sugOpen && suggestions.length > 0} aria-controls="pc-sug" aria-autocomplete="list"
+                  onChange={(e) => { setText(e.target.value); setSugOpen(true); setHi(0); }}
+                  onFocus={() => setSugOpen(true)} onBlur={() => setTimeout(() => setSugOpen(false), 120)}
+                  onKeyDown={(e) => {
+                    if (!sugOpen || suggestions.length === 0) return;
+                    if (e.key === "ArrowDown") { e.preventDefault(); setHi((h) => Math.min(suggestions.length - 1, h + 1)); }
+                    else if (e.key === "ArrowUp") { e.preventDefault(); setHi((h) => Math.max(0, h - 1)); }
+                    else if (e.key === "Enter") { e.preventDefault(); takeSuggestion(suggestions[hi]); }
+                    else if (e.key === "Escape") setSugOpen(false);
+                  }} />
+              </label>
+              {sugOpen && suggestions.length > 0 && (
+                <ul className="pc-sug" id="pc-sug" role="listbox">
+                  {suggestions.map((x, i) => (
+                    <li key={`${x.c}-${x.v ?? x.m}`} role="option" aria-selected={i === hi}
+                      onMouseDown={(e) => { e.preventDefault(); takeSuggestion(x); }} onMouseEnter={() => setHi(i)}>
+                      <code>{x.c}</code><span>{x.n}</span>{!x.a && <em>Hidden</em>}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
             <span className="pc-chips" role="group" aria-label="Tracking">
               {[["", "Any tracking"], ["IMEI", "IMEI"], ["SERIAL", "Serial"], ["OPTIONAL", "Optional"], ["NONE", "Quantity"]].map(([v, l]) => (
                 <button key={v} type="button" className={(sp.tracking ?? "") === v ? "on" : undefined} onClick={() => nav({ tracking: v || null })}>{l}</button>
@@ -145,7 +204,7 @@ export function ProductCatalogue({ models, levels, matched, page, pages, totals,
                         : <span key={g} className="pc-gap">{GAP[g]}</span>) : <span className="pc-ok">Ready</span>}</span>
                     </div>
                     {many && isOpen && x.variants.map((v) => (
-                      <div key={v.id} className={`pc-var${v.active ? "" : " off"}`}>
+                      <div key={v.id} id={`pv-${v.id}`} className={`pc-var${v.active ? "" : " off"}${hit === v.id ? " hit" : ""}`}>
                         <span className="pc-vname">
                           <input type="checkbox" className="bulk-pick pc-pick" value={v.id} aria-label={`Select ${v.name}`} />
                           <Link href={`/items/${v.id}/edit`}><code>{v.code}</code></Link>

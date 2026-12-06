@@ -111,5 +111,10 @@ export async function productCatalogue(co: string, sp: Record<string, string | u
       hidden: models.reduce((s, m) => s + m.variants.filter((v) => !v.active).length, 0),
     },
     categories, brands: brandCounts,
+    /** Every code and name, for the search box's suggestions: c code, n name, m model, v the variant (null for a model or a plain product). */
+    index: [
+      ...models.filter((m) => m.isModel).map((m) => ({ c: m.code, n: m.name, m: m.id, v: null as string | null, a: m.active })),
+      ...models.flatMap((m) => m.variants.map((v) => ({ c: v.code, n: v.name, m: m.id, v: m.isModel ? v.id : null, a: v.active }))),
+    ],
   };
 }
