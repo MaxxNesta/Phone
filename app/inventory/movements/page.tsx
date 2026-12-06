@@ -1,6 +1,7 @@
 import { BranchScope } from "@/components/branch-scope";
 import { seenLocations } from "@/lib/branch-scope";
 import Link from "next/link";
+import { DetailsCloser } from "@/components/details-closer";
 import { money, qty, sql } from "@/lib/db";
 import { getCompany, getItems, getStockOpeningBalance } from "@/lib/queries";
 import { AccountPicker } from "@/components/account-picker";
@@ -121,6 +122,7 @@ export default async function StockMovements({ searchParams }: { searchParams: P
 
   return (
     <div className="mv">
+      <DetailsCloser selector="details.mv-when" />
       <header className="mv-head">
         <div>
           <h1>Stock movements</h1>

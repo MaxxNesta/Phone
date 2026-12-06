@@ -1,5 +1,7 @@
 import Link from "next/link";
-import { Download, Info, RotateCcw } from "lucide-react";
+import { ClickRow } from "@/components/click-row";
+import { DetailsCloser } from "@/components/details-closer";
+import { ArrowLeft, Download, Info } from "lucide-react";
 import { sql } from "@/lib/db";
 import { requirePermission, can } from "@/lib/auth";
 import { getPriceHistory, getOrderInvoiceVariance, type PriceSide, type PriceRow } from "@/lib/queries";
@@ -7,8 +9,8 @@ import { OrderVariance } from "./variance";
 import { money, shortDate, todayLocal } from "@/lib/format";
 import { paginate } from "@/lib/paging";
 import { Pager } from "@/components/pager";
-import { AutoApply } from "@/components/auto-apply";
 import { PricePicker } from "@/components/price-picker";
+import { PriceSearch } from "@/components/price-search";
 import { PriceProduct } from "@/components/price-product";
 import { productPrices } from "@/lib/price-product";
 import { productTrends, priceChanges, type ProductTrend, type PriceChange } from "@/lib/price-trends";
@@ -62,6 +64,9 @@ const SORTS: Record<string, (t: ProductTrend) => number | string> = {
  * over time and how it differed by customer group, price level, branch,
  * customer or supplier, and discount.
  */
+/** A link's id, or nothing: a hand-typed ?category=x must not reach the database as a uuid. */
+const uuid = (v: string | undefined) => (v && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v) ? v : undefined);
+
 export default async function PriceHistory({ searchParams }: { searchParams: Promise<Search> }) {
   const user = await requirePermission("reports.view");
   const sp = await searchParams;
@@ -75,12 +80,13 @@ export default async function PriceHistory({ searchParams }: { searchParams: Pro
   const listTab = sp.side === "list";
   const tab = listTab ? "list" : variance ? "variance" : side;
   const buying = side !== "sale";
-  const range = { from: sp.from || firstOfLastMonth(), to: sp.to || todayLocal() };
+  const isDay = (v?: string) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined);
+  const range = { from: isDay(sp.from) ?? firstOfLastMonth(), to: isDay(sp.to) ?? todayLocal() };
 
   const filters = {
-    q: sp.q || undefined, partnerId: sp.partner || undefined, currency: sp.currency || undefined,
-    locationId: sp.location || undefined, from: range.from, to: range.to,
-    categoryId: sp.category || undefined, brandId: sp.brand || undefined, branchId: sp.branch || undefined,
+    q: sp.q || undefined, partnerId: uuid(sp.partner), currency: sp.currency || undefined,
+    locationId: uuid(sp.location), from: range.from, to: range.to,
+    categoryId: uuid(sp.category), brandId: uuid(sp.brand), branchId: uuid(sp.branch),
   };
   const [rows, vrows, partners, currencies, locations, categories, brands, branches] = await Promise.all([
     variance || listTab ? Promise.resolve([] as PriceRow[]) : getPriceHistory(co, side, filters),
@@ -139,85 +145,124 @@ export default async function PriceHistory({ searchParams }: { searchParams: Pro
   const pickFrom = focus && filters.q ? productTrends(await getPriceHistory(co, side, { ...filters, q: undefined }))
     .sort((a, b) => b.lines - a.lines || a.item.localeCompare(b.item)) : byLines;
   const pickerOptions = pickFrom.map((t) => ({ key: t.key, item: t.item, code: t.code, uom: t.uom, lines: t.lines, change: moved(t) ? t.change : null }));
-  const sel = (id: string, name: string, label: string, all: string, opts: { id: string; name: string }[]) => opts.length > 1 && (
-    <div className="field">
-      <label htmlFor={id}>{label}</label>
-      <select id={id} name={name} defaultValue={sp[name] ?? ""}>
-        <option value="">{all}</option>
-        {opts.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-      </select>
-    </div>
-  );
+  /* The header and tools (2026-12-06, owner-approved preview): When as a menu,
+     the note behind an (i), tabs beside the search, filters as pills — the
+     three most used in view, the rest under More with chips for what is set.
+     Plain links and GET forms: every choice stays in the URL. */
+  const today = todayLocal();
+  const ymd = (d: Date) => d.toISOString().slice(0, 10);
+  const monthStart = (n: number) => { const d = new Date(`${today.slice(0, 7)}-01T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() + n); return ymd(d); };
+  const presets: [string, string, string][] = [
+    ["This month", monthStart(0), today],
+    ["Last month", monthStart(-1), ymd(new Date(Date.parse(`${monthStart(0)}T00:00:00Z`) - 86_400_000))],
+    ["Last 3 months", monthStart(-2), today],
+    ["This year", `${today.slice(0, 4)}-01-01`, today],
+    ["All time", "2000-01-01", today],
+  ];
+  const preset = presets.find(([, f, t]) => f === range.from && t === range.to);
+  const whenLabel = preset?.[0] ?? `${shortDate(range.from)} – ${shortDate(range.to)}`;
+  type Opt = { id: string; name: string };
+  const named = (opts: unknown, id?: string) => (opts as Opt[]).find((o) => o.id === id)?.name;
+  const pills: [string, string, Opt[]][] = [
+    ...(!listTab ? [["partner", partnerLabel, partners as unknown as Opt[]]] as [string, string, Opt[]][] : []),
+    ...(!variance ? [["category", "Category", categories as unknown as Opt[]], ["brand", "Brand", brands as unknown as Opt[]]] as [string, string, Opt[]][] : []),
+  ];
+  const moreFields: [string, string, Opt[]][] = !listTab ? [
+    ["currency", "Currency", (currencies as unknown as { code: string }[]).map((c) => ({ id: c.code, name: c.code }))],
+    ["location", "Warehouse", locations as unknown as Opt[]],
+    ...(!variance ? [["branch", "Branch", branches as unknown as Opt[]]] as [string, string, Opt[]][] : []),
+  ] : [];
+  const moreSet = moreFields.filter(([k]) => sp[k]);
+  const anyFilter = [...pills, ...moreFields].some(([k]) => sp[k]);
+  const hidden = (skip: string[]) => Object.entries({ ...sp, side: tab, page: undefined }).filter(([k, v]) => v && !skip.includes(k))
+    .map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />);
 
   return (
-    <>
-      <div className="page-head">
+    <div className="ph">
+      <DetailsCloser selector="details.ph-pop" />
+      <header className="ph-head">
         <div>
           <h1>Price history</h1>
-          <p className="page-sub">{listTab ? "Changes to the price list, as they were" : "Actual prices from posted documents"}</p>
+          <p>{listTab ? "Changes to the price list, as they were." : "What things actually sold and were bought for, and how the price list moved."}
+            <span className="ph-info" tabIndex={0} aria-label="How prices are measured"><Info size={14} aria-hidden="true" />
+              <span role="tooltip">{listTab
+                ? "Every change to the price list, by level and unit, against the price before it. A change is a new dated price; the old one is never rewritten."
+                : variance
+                ? "Supplier bills against the purchase order behind them. A bill raised straight from an order is held to its price, so a difference comes from goods received first and billed later at another price."
+                : "Net unit price after line discounts, before tax. Converted at each document's own saved exchange rate, so a later rate change does not alter history."}</span></span>
+          </p>
         </div>
-        {!listTab && <a href={exportHref} className="btn ghost" style={{ marginLeft: "auto" }}>
-          <Download size={15} aria-hidden="true" /> Export
-        </a>}
-      </div>
+        <div className="ph-acts">
+          <details className="ph-pop">
+            <summary className="ph-when"><small>When</small>{whenLabel}</summary>
+            <div className="ph-menu right">
+              {presets.map(([l, f, t]) => <Link key={l} scroll={false} href={keep({ from: f, to: t })} className={preset?.[0] === l ? "on" : undefined}>{l}</Link>)}
+              <form method="get" className="ph-range">
+                {hidden(["from", "to"])}
+                <label><span>From</span><input type="date" name="from" defaultValue={range.from} /></label>
+                <label><span>To</span><input type="date" name="to" defaultValue={range.to} /></label>
+                <button type="submit" className="btn">Show</button>
+              </form>
+            </div>
+          </details>
+          {!listTab && <a href={exportHref} className="pl-ghost ci-btn"><Download size={15} aria-hidden="true" /> Export</a>}
+        </div>
+      </header>
 
-      <div className="scopetabs" style={{ margin: "0 0 12px" }} role="tablist" aria-label="Side">
-        {seeCost && <Link scroll={false} className="scopetab" data-active={!variance && !listTab && side === "purchase"} href={keep({ side: "purchase", partner: undefined })}>Purchases</Link>}
-        {seeCost && <Link scroll={false} className="scopetab" data-active={!variance && !listTab && side === "receipt"} href={keep({ side: "receipt", partner: undefined })}>Goods receipts</Link>}
-        <Link scroll={false} className="scopetab" data-active={!variance && !listTab && side === "sale"} href={keep({ side: "sale", partner: undefined })}>Sales</Link>
-        <Link scroll={false} className="scopetab" data-active={listTab} href={keep({ side: "list", partner: undefined, item: undefined })}>Price list</Link>
-        {seeCost && <Link scroll={false} className="scopetab" data-active={variance} href={keep({ side: "variance", partner: undefined, item: undefined })}>Order vs invoice</Link>}
-      </div>
-
-      <form className="card filters ph-filters" method="get">
-        <input type="hidden" name="side" value={tab} />
-        {variance && sp.only && <input type="hidden" name="only" value={sp.only} />}
-        <div className="field ph-q">
-          <label htmlFor="ph-q">Product</label>
-          <input id="ph-q" name="q" data-live defaultValue={sp.q ?? ""} placeholder="Search product name, SKU, item code or barcode…" />
+      <section className="ph-tools">
+        <div className="ph-bar">
+          <nav className="ph-tabs" aria-label="What to look at">
+            {seeCost && <Link scroll={false} className={!variance && !listTab && side === "purchase" ? "on" : undefined} href={keep({ side: "purchase", partner: undefined })}>Purchases</Link>}
+            {seeCost && <Link scroll={false} className={!variance && !listTab && side === "receipt" ? "on" : undefined} href={keep({ side: "receipt", partner: undefined })}>Goods receipts</Link>}
+            <Link scroll={false} className={!variance && !listTab && side === "sale" ? "on" : undefined} href={keep({ side: "sale", partner: undefined })}>Sales</Link>
+            <Link scroll={false} className={listTab ? "on" : undefined} href={keep({ side: "list", partner: undefined, item: undefined })}>Price list</Link>
+            {seeCost && <Link scroll={false} className={variance ? "on" : undefined} href={keep({ side: "variance", partner: undefined, item: undefined })}>Order vs invoice</Link>}
+          </nav>
+          <PriceSearch key={`${sp.q ?? ""}|${focus?.key ?? ""}`} options={pickerOptions} value={sp.q ?? ""}
+            base={keep({ q: undefined, item: undefined })} current={focus ? { code: focus.code, item: focus.item } : null} />
         </div>
-        {!listTab && sel("ph-partner", "partner", partnerLabel, `All ${buying ? "suppliers" : "customers"}`, partners as unknown as { id: string; name: string }[])}
-        <div className="field">
-          <label htmlFor="ph-from">From</label>
-          <input id="ph-from" name="from" type="date" defaultValue={range.from} />
-        </div>
-        <div className="field">
-          <label htmlFor="ph-to">To</label>
-          <input id="ph-to" name="to" type="date" defaultValue={range.to} />
-        </div>
-        {!variance && sel("ph-cat", "category", "Category", "All categories", categories as unknown as { id: string; name: string }[])}
-        {!variance && sel("ph-brand", "brand", "Brand", "All brands", brands as unknown as { id: string; name: string }[])}
-        {!variance && !listTab && sel("ph-branch", "branch", "Branch", "All branches", branches as unknown as { id: string; name: string }[])}
-        {!listTab && <div className="field">
-          <label htmlFor="ph-cur">Currency</label>
-          <select id="ph-cur" name="currency" defaultValue={sp.currency ?? ""}>
-            <option value="">All currencies</option>
-            {(currencies as unknown as { code: string }[]).map((c) => <option key={c.code}>{c.code}</option>)}
-          </select>
-        </div>}
-        {!listTab && sel("ph-loc", "location", "Warehouse", "All warehouses", locations as unknown as { id: string; name: string }[])}
-        <div className="actions">
-          <AutoApply />
-          <button type="submit" className="btn ghost" data-apply>Filter</button>
-          <Link href={`?side=${tab}`} className="btn ghost"><RotateCcw size={14} aria-hidden="true" /> Reset</Link>
-        </div>
-      </form>
-
-      <p className="ph-note">
-        <Info size={15} aria-hidden="true" />
-        {listTab
-          ? <>Every change to the price list, by level and unit, against the price before it. A change is a new dated price; the old one is never rewritten, so last month&rsquo;s figure stays as it was.</>
-          : variance
-          ? <>Supplier bills against the purchase order behind them. A bill raised straight from an order is held to the order&rsquo;s price, so a difference comes from goods received first and billed later at another price.</>
-          : <>Net unit price after line discounts, before tax. Converted at each document&rsquo;s own saved exchange rate — a later rate change does not alter history.</>}
-      </p>
+        {(pills.length > 0 || moreFields.length > 0) && (
+          <div className="ph-filters">
+            {pills.filter(([, , opts]) => opts.length > 1).map(([k, label, opts]) => (
+              <details key={k} className="ph-pop">
+                <summary className={`ph-pill${sp[k] ? " on" : ""}`}>{sp[k] ? <><small>{label}</small>{named(opts, sp[k]) ?? "—"}</> : label}</summary>
+                <div className="ph-menu">
+                  <Link scroll={false} href={keep({ [k]: undefined })} className={!sp[k] ? "on" : undefined}>Any {label.toLowerCase()}</Link>
+                  {opts.map((o) => <Link key={o.id} scroll={false} href={keep({ [k]: o.id })} className={sp[k] === o.id ? "on" : undefined}>{o.name}</Link>)}
+                </div>
+              </details>
+            ))}
+            {moreFields.length > 0 && (
+              <details className="ph-pop">
+                <summary className={`ph-pill${moreSet.length ? " on" : ""}`}>More{moreSet.length ? ` · ${moreSet.length}` : ""}</summary>
+                <form method="get" className="ph-menu wide">
+                  {hidden(moreFields.map(([k]) => k))}
+                  {moreFields.map(([k, label, opts]) => (
+                    <label key={k}><span>{label}</span>
+                      <select name={k} defaultValue={sp[k] ?? ""}>
+                        <option value="">Any {label.toLowerCase()}</option>
+                        {opts.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+                      </select></label>
+                  ))}
+                  <button type="submit" className="btn">Done</button>
+                </form>
+              </details>
+            )}
+            {moreSet.map(([k, label, opts]) => (
+              <span key={k} className="ph-chip">{label}: <b>{named(opts, sp[k]) ?? sp[k]}</b>
+                <Link scroll={false} href={keep({ [k]: undefined })} aria-label={`Remove ${label}`}>×</Link></span>
+            ))}
+            {anyFilter && <Link scroll={false} className="ph-clear" href={keep(Object.fromEntries([...pills, ...moreFields].map(([k]) => [k, undefined])))}>Clear all</Link>}
+          </div>
+        )}
+      </section>
 
       {listTab ? <ListChanges rows={listChanges} />
         : variance ? <OrderVariance rows={vrows} all={sp.only === "all"} keep={keep} />
         : focus ? <ProductView focus={focus} co={co} seeCost={seeCost} keep={keep} sp={sp}
             pickerOptions={pickerOptions} range={range} filters={filters} />
         : <Overview rows={rows} trends={trends} side={side} sp={sp} keep={keep} pick={pick} partnerLabel={partnerLabel} range={range} />}
-    </>
+    </div>
   );
 }
 
@@ -322,7 +367,7 @@ function Overview({ rows, trends, side, sp, keep, pick, partnerLabel, range }: {
             </thead>
             <tbody>
               {pgp.rows.map((t) => (
-                <tr key={t.key} className="ph-pick-row">
+                <ClickRow key={t.key} className="ph-pick-row" href={pick(t.key)}>
                   <td className="wrapcell"><Link scroll={false} href={pick(t.key)} className="ph-prod">{t.item}</Link><div className="ph-sku">{t.code}</div></td>
                   <td>{t.uom}</td>
                   <td className="r">{t.orders}</td>
@@ -333,7 +378,7 @@ function Overview({ rows, trends, side, sp, keep, pick, partnerLabel, range }: {
                   <td className="r">{t.high - t.low >= 0.5 ? <>{money(t.high - t.low)}<div className="ph-sku">{t.low > 0 ? pct((t.high - t.low) / t.low) : ""}</div></> : "—"}</td>
                   <td className="r"><Change t={t} /></td>
                   <td><Spark v={t.spark} /></td>
-                </tr>
+                </ClickRow>
               ))}
               {list.length === 0 && <tr><td colSpan={10} className="page-sub" style={{ textAlign: "center", padding: 24 }}>No product&rsquo;s price moved in these filters. All products shows every one.</td></tr>}
             </tbody>
@@ -370,7 +415,7 @@ async function ProductView({ focus, co, seeCost, keep, sp, pickerOptions, range,
     <div className="pp">
       <header className="pp-head">
         <div>
-          <Link scroll={false} href={clear} className="pp-back">← All products</Link>
+          <Link scroll={false} href={clear} className="pp-back"><ArrowLeft size={16} aria-hidden="true" /> All products</Link>
           <span className="pp-code">{focus.code} · per {uom}</span>
           <h2>{focus.item}</h2>
         </div>
