@@ -14,9 +14,9 @@ import { DocHeading } from "@/components/doc-heading";
 export default async function NewSalesInvoice({
   searchParams,
 }: {
-  searchParams: Promise<{ delivery_id?: string; draft?: string; order?: string }>;
+  searchParams: Promise<{ delivery_id?: string; draft?: string; order?: string; customer?: string }>;
 }) {
-  const { delivery_id, draft: draftId, order: orderId } = await searchParams;
+  const { delivery_id, draft: draftId, order: orderId, customer: customerId } = await searchParams;
   const d = await getFormData();
   const company = await getCompany();
   // How money taken now is paid, as each location's branch maps it.
@@ -93,6 +93,7 @@ export default async function NewSalesInvoice({
         retail={Boolean((co as { retail_mode?: boolean }).retail_mode)}
         fulfilment={ordersAndDeliveriesOn(co as { retail_mode?: boolean })}
         initialOrderId={orderId ?? null}
+        initialCustomerId={customerId ?? null}
         action={createSalesInvoice}
         saveDraft={saveInvoiceDraft}
         draft={draft}

@@ -32,6 +32,16 @@ export type NavAction = { label: string; en: string; href: string; section: stri
 type T = (key: string) => string;
 type Company = NonNullable<Awaited<ReturnType<typeof getCompany>>>;
 
+/** The door's own answer for a link: the same three checks the middleware makes (permission, package, switches). */
+export function opensPath(href: string, user: SessionUser | null, company: Company | null) {
+  const path = href.split("?")[0];
+  const need = permissionForPath(path);
+  if (need && !can(user, need)) return false;
+  if (company && pathRefusal(path, { plan: company.plan as Plan, modules: company.modules ?? null }, user?.seatPlan ?? null)) return false;
+  if (company && switchRefusal(path, company)) return false;
+  return true;
+}
+
 export function buildNav({ company, user, linked, t, en }: {
   company: Company | null; user: SessionUser | null; linked: boolean; t: T; en: T;
 }): { sections: NavSection[]; actions: NavAction[] } {
@@ -42,15 +52,7 @@ export function buildNav({ company, user, linked, t, en }: {
   const deliveries = ordersAndDeliveriesOn(company);
   const serials = serialTrackingOn(company);
 
-  /** The door's own answer for a path: the same three checks the middleware makes. */
-  const opens = (href: string) => {
-    const path = href.split("?")[0];
-    const need = permissionForPath(path);
-    if (need && !can(user, need)) return false;
-    if (company && pathRefusal(path, { plan: company.plan as Plan, modules: company.modules ?? null }, user?.seatPlan ?? null)) return false;
-    if (company && switchRefusal(path, company)) return false;
-    return true;
-  };
+  const opens = (href: string) => opensPath(href, user, company);
   const it = (key: string, href: string, exact?: boolean): NavItem | null => ({ label: t(key), en: en(key), href, exact });
   const when = (ok: unknown, item: NavItem | null) => (ok ? item : null);
   const group = (key: string | null, items: (NavItem | null)[]): NavGroup => ({

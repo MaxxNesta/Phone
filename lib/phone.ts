@@ -162,6 +162,8 @@ export async function unitsOnShelf(companyId: string, itemId: string, locationId
 export type PhoneStockFilter = {
   q?: string; locationId?: string; brand?: string; model?: string;
   storage?: string; colour?: string; status?: string; supplierId?: string;
+  /** Units sold to this customer (the customer page's "Phones bought" link). */
+  customerId?: string;
   /** New stock, or secondhand (bought back or traded in, 0209). */
   condition?: "NEW" | "USED";
   /** The locations the reader may see (seenLocations); null for every one. */
@@ -186,6 +188,8 @@ function phoneStockWhere(companyId: string, f: PhoneStockFilter, like: string | 
        and (${f.colour ?? null}::text is null or ${optionMatching(COLOUR_RE)} = ${f.colour ?? null})
        and (${f.status ?? null}::text is null or case when v.status = 'IN_STOCK' and loc.is_quarantine then 'QUARANTINE' when v.status = 'IN_STOCK' and loc.is_transit then 'OUT_FOR_DELIVERY' else v.status end = ${f.status ?? null})
        and (${f.supplierId ?? null}::uuid is null or v.supplier_id = ${f.supplierId ?? null})
+       ${f.customerId ? sql`and exists (select 1 from stock_serial_event e join document d on d.id = e.document_id
+            where e.serial_id = v.serial_id and e.event = 'SOLD' and d.partner_id = ${f.customerId})` : sql``}
        and (${f.condition ?? null}::text is null or (${f.condition ?? null} = 'USED') = (v.secondhand_grade is not null))`;
 }
 

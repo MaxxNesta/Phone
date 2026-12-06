@@ -146,7 +146,10 @@ export function SalesVoucher({
   retail = false,
   fulfilment = true,
   initialOrderId = null,
+  initialCustomerId = null,
 }: {
+  /** Opened from a customer's page ("New sale"): that customer is chosen. */
+  initialCustomerId?: string | null;
   /** Opened from a sales order ("Create invoice"): its customer and lines fill in. */
   initialOrderId?: string | null;
   /** Counter retail: the invoice hands the goods over, so there is no
@@ -536,6 +539,10 @@ export function SalesVoucher({
   // Opened on an order: choose its customer, then, once the open orders for
   // that customer are in view, fill the lines from it — once.
   const [orderOpened, setOrderOpened] = useState(false);
+  useEffect(() => {
+    if (initialCustomerId && !initialOrderId && !restored?.customerId && customers.some((c) => c.id === initialCustomerId)) pickCustomer(initialCustomerId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   useEffect(() => {
     if (!initialOrderId || orderOpened) return;
     const row = (awaiting ?? []).find((a) => a.order_id === initialOrderId);

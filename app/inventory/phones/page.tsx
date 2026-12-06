@@ -12,6 +12,7 @@ import { HelpHint } from "@/components/help-hint";
 import { AutoApply } from "@/components/auto-apply";
 import { ImeiTable, type ImeiRow } from "@/components/imei-inventory";
 import { getTranslations } from "next-intl/server";
+import { sql } from "@/lib/db";
 
 export async function generateMetadata() {
   return { title: "IMEI Inventory" };
@@ -40,6 +41,8 @@ export default async function PhoneStock({ searchParams }: { searchParams: Promi
     // A search is about one phone, wherever it is now; browsing is about the shelf.
     status: sp.status === "ALL" ? undefined : (sp.status || (sp.q ? undefined : "IN_STOCK")),
     supplierId: sp.supplier || undefined,
+    // The customer page's "Phones bought" link: every unit sold to them.
+    customerId: sp.customer && /^[0-9a-f-]{36}$/i.test(sp.customer) ? sp.customer : undefined,
     condition: (sp.condition === "NEW" || sp.condition === "USED" ? sp.condition : undefined) as "NEW" | "USED" | undefined,
     locs: await seenLocations(),
   };
@@ -58,6 +61,9 @@ export default async function PhoneStock({ searchParams }: { searchParams: Promi
   if (exact.length === 1 && rows.total === 1) redirect(`/inventory/phones?unit=${exact[0].serial_id}&tab=overview`);
 
   const total = rows.total;
+  const [soldTo] = f.customerId
+    ? await sql`select name from business_partner where id = ${f.customerId} and company_id = ${user.companyId}` as unknown as { name: string }[]
+    : [];
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const pg = { page: Math.min(page, pages), pages, total,
     from: total ? (Math.min(page, pages) - 1) * PAGE_SIZE + 1 : 0,
@@ -91,6 +97,7 @@ export default async function PhoneStock({ searchParams }: { searchParams: Promi
       <div className="page-head">
         <h1>IMEI Inventory <HelpHint label="About IMEI Inventory">All serialized items with cost and status.</HelpHint></h1>
         <BranchScope />
+        {soldTo && <p className="page-sub">Phones sold to <strong>{soldTo.name}</strong>. <Link href="/inventory/phones">Show every phone</Link></p>}
         {can(user, "inventory.manage") && (
           <div className="head-actions"><Link className="btn" href="/purchases/receive/new">{t("ph.receive")}</Link></div>
         )}
@@ -147,6 +154,7 @@ export default async function PhoneStock({ searchParams }: { searchParams: Promi
           {manyWarehouses && select("location", "All locations", facets.locations.map((l: any) => ({ v: l.id, l: l.name })), sp.location)}
           {facets.suppliers.length > 1 && select("supplier", "All suppliers", facets.suppliers.map((s: any) => ({ v: s.id, l: s.name })), sp.supplier)}
           {byModel ? null : <input type="hidden" name="view" value="list" />}
+          {f.customerId && <input type="hidden" name="customer" value={f.customerId} />}
           <AutoApply />
           <button className="btn ghost" data-apply>{c("filterBtn")}</button>
           <span className="dt-spacer" />

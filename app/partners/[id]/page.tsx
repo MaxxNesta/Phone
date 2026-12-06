@@ -2,18 +2,20 @@ import { TrailEnd } from "@/components/top-crumb";
 import { seenLocations } from "@/lib/branch-scope";
 import { serialTrackingOn } from "@/lib/features";
 import { getCompany, getPartners } from "@/lib/queries";
-import { payHabits } from "@/lib/pay-rhythm";
-import { hueFor, initials } from "@/lib/initials";
-import { updatePartner } from "@/lib/actions";
-import { HowTheyPay, RhythmChart } from "@/components/pay-rhythm";
-import { CustomerPageTabs } from "@/components/customer-page-tabs";
+import { payHabits, lastBought } from "@/lib/pay-rhythm";
+import { updatePartner, deletePartner } from "@/lib/actions";
+import { RhythmChart } from "@/components/pay-rhythm";
+import { CustomerDetails, CustomerMenu } from "@/components/customer-details";
+import { CustomerTile, TagPill } from "@/components/customer-directory";
+import { customerTag, agoText } from "@/lib/customer-tag";
+import { opensPath } from "@/lib/nav-tree";
 import { creditState } from "@/lib/credit-state";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { RecordHistory } from "@/components/record-history";
-import { requirePermission } from "@/lib/auth";
+import { requirePermission, can } from "@/lib/auth";
 import { sql } from "@/lib/db";
-import { money, shortDate } from "@/lib/format";
+import { money, shortDate, todayLocal } from "@/lib/format";
 import { paginate } from "@/lib/paging";
 import { Pager } from "@/components/pager";
 import { getTranslations } from "next-intl/server";
@@ -36,6 +38,92 @@ export default async function Partner({ params, searchParams }: {
     select id, code, name, is_customer, is_supplier, phone, address
       from business_partner where id = ${id} and company_id = ${user.companyId}`;
   if (!p) notFound();
+
+  /* A customer is master data (2026-12-06, owner-approved preview): who they
+     are, how they pay, their details edited card by card. Their invoices,
+     payments, sales and phones live in the reports, linked here already
+     filtered to them. A supplier keeps the page below. */
+  if (p.is_customer) {
+    const company = await getCompany();
+    const [[full], habits, levels, cats, boughtMap, currencies] = await Promise.all([
+      getPartners(user.companyId, id) as Promise<any[]>,
+      payHabits(user.companyId, [id]),
+      sql`select id, name from price_level where company_id = ${user.companyId} order by sort_order` as unknown as Promise<{ id: string; name: string }[]>,
+      sql`select id, name from partner_category where company_id = ${user.companyId} and is_active and kind = 'CUSTOMER' order by sort_order, name` as unknown as Promise<{ id: string; name: string }[]>,
+      lastBought(user.companyId, id),
+      sql`select code, name from currency order by code`,
+    ]);
+    const habit = habits.get(id);
+    const bought = boughtMap.get(id);
+    const terms = Number(full.payment_terms_days);
+    const cs = creditState(full);
+    const owes = Number(full.outstanding);
+    const today = todayLocal();
+    const days = bought ? Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${bought.last}T00:00:00Z`)) / 86_400_000) : null;
+    const tag = customerTag(full, habit, days);
+    const reports = [
+      { href: `/receivables/ledger?partner=${id}`, title: "Statement", sub: "Every invoice, payment and the running balance", where: "Customer ledger" },
+      { href: `/sales/invoices?customer=${id}`, title: "Invoices", sub: owes > 0.005 ? `${money(owes)} still owed` : bought ? `${bought.n} ${bought.n === 1 ? "invoice" : "invoices"}, all settled` : "None yet", where: "Sales invoices" },
+      { href: `/sales/reports?customer=${id}&by=item&from=${bought?.first ?? today}`, title: "What they bought", sub: "By item, model, brand or category", where: "Sales report" },
+      ...(serialTrackingOn(company) ? [{ href: `/inventory/phones?customer=${id}&status=ALL&view=list`, title: "Phones bought", sub: "Every IMEI sold to them", where: "IMEI inventory" }] : []),
+    ].filter((r) => opensPath(r.href, user, company));
+    const canEdit = can(user, "partners.manage");
+    return (
+      <div className="cd cd-page">
+        <TrailEnd parent="/partners?role=customer" steps={[{ label: p.name }]} />
+        <datalist id="currency-codes">{(currencies as any[]).map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}</datalist>
+        <header className="cd-phead">
+          <CustomerTile id={id} name={full.name} size={72} />
+          <div>
+            <h1>{full.name}</h1>
+            <p>{[full.code, full.name_my, [full.category_name, full.price_level_name ? `${full.price_level_name} price` : "Default price"].filter(Boolean).join(" · "),
+              [full.township, full.region].filter(Boolean).join(", "), bought ? `customer since ${shortDate(bought.first)}` : null].filter(Boolean).join(" · ")}</p>
+            <div className="cd-chips">
+              <TagPill tag={tag} />
+              {full.phone && <span>☎ {full.phone}</span>}
+              <span>{cs.kind === "NONE" ? "Cash only" : `${terms}-day credit`}</span>
+            </div>
+          </div>
+          <div className="cd-pacts">
+            {full.is_active && opensPath("/sales/new", user, company) && <Link href={`/sales/new?customer=${id}`} className="pl-ghost ci-btn">New sale</Link>}
+            {owes > 0.005 && opensPath("/receivables/receive", user, company) && <Link href={`/receivables/receive?partner=${id}`} className="btn">Receive payment</Link>}
+            {canEdit && <CustomerMenu partner={full} deleteAction={deletePartner} />}
+          </div>
+        </header>
+
+        <section className="cd-stats">
+          <div><small>Owes now</small><b className={cs.kind === "OVER" ? "bad" : undefined}>{money(owes)}</b>
+            {(cs.kind === "LIMIT" || cs.kind === "OVER")
+              ? <><i className="cd-bar"><i className={cs.kind === "OVER" ? "bad" : cs.pct >= 80 ? "warn" : undefined} style={{ width: `${Math.min(100, cs.pct)}%` }} /></i><span>of {money(cs.limit)} limit</span></>
+              : <span>{cs.kind === "UNLIMITED" ? "no limit set" : "cash customer"}</span>}</div>
+          <div><small>Days to pay, on average</small><b>{habit?.avgDays ?? "—"}</b><span>{cs.kind === "NONE" ? "pays on the day" : `terms are ${terms}`}</span></div>
+          <div><small>Paid on time</small><b>{habit ? `${habit.onTimePct}%` : "—"}</b><span>{habit ? `${habit.lateCount} of the last ${habit.sticks.length} late` : "no credit history"}</span></div>
+          <div><small>Bought, all time</small><b>{bought ? money(bought.total) : "—"}</b><span>{bought ? `${bought.n} ${bought.n === 1 ? "invoice" : "invoices"} · last ${agoText(days).toLowerCase()}` : "nothing yet"}</span></div>
+        </section>
+
+        <div className="cd-pgrid">
+          <section className="cd-box">
+            <div className="cd-cardhead">
+              <div><h2>Payment rhythm</h2><p>Days from invoice to paid, last {habit?.sticks.length ?? 0} credit invoices</p></div>
+              <div className="cpage-legend"><span><i className="on" />On time</span><span><i className="late" />Late</span>{terms > 0 && <span><i className="terms" />{terms}-day terms</span>}</div>
+            </div>
+            <RhythmChart habit={habit} terms={terms} />
+          </section>
+          <section className="cd-box">
+            <h2>Reports for this customer</h2>
+            <p className="cd-sub">Transactions live in the reports, opened already filtered to {full.name}.</p>
+            {reports.map((r) => (
+              <Link key={r.title} href={r.href} className="cd-rep"><span><b>{r.title}</b><small>{r.sub}</small></span><em>{r.where} →</em></Link>
+            ))}
+          </section>
+        </div>
+
+        <h2 className="cd-h">Details</h2>
+        <CustomerDetails key={JSON.stringify(full)} partner={full} levels={levels} groups={cats} canEdit={canEdit} updateAction={updatePartner} />
+        <RecordHistory tables={["business_partner"]} id={id} />
+      </div>
+    );
+  }
 
   // A customer's dealings at other branches stay out of view for someone who sees only their own.
   const locs = await seenLocations();
@@ -63,114 +151,6 @@ export default async function Partner({ params, searchParams }: {
   const pt = await getTranslations("partners");
   const pgUnits = paginate((phones as any[]), sp.units);
   const pgDocs = paginate((docs as any[]), sp.docs);
-
-  const phonesTable = (
-    <div className="tablewrap">
-      <table>
-        <thead><tr><th>IMEI</th><th>{t("model")}</th><th>{t("what")}</th><th>{c("document")}</th><th>{c("date")}</th><th>{t("now")}</th></tr></thead>
-        <tbody>
-          {pgUnits.rows.map((r, i) => (
-            <tr key={i}>
-              <td className="m"><Link href={`/imei/${r.serial_id}`}>{r.imei}</Link></td>
-              <td>{r.item_name}</td>
-              <td>{EVENTS.has(r.event) ? t(`event.${r.event}`) : r.event}</td>
-              <td><Link href={`/documents/${r.document_id}`}>{r.doc_no ?? "—"}</Link></td>
-              <td>{r.posting_date ? shortDate(r.posting_date) : "—"}</td>
-              <td>{String(r.status).replace(/_/g, " ").toLowerCase()}</td>
-            </tr>
-          ))}
-          {phones.length === 0 && <tr><td colSpan={6} className="page-sub">{t("noPhones")}</td></tr>}
-        </tbody>
-      </table>
-      <Pager p={pgUnits} params={sp} name="units" />
-    </div>
-  );
-
-  /* A customer (2026-12-06, owner-approved preview): who they are, how they
-     pay, what they owe, then the panel's tabs at full width. A supplier keeps
-     the plain page below. */
-  if (p.is_customer) {
-    const [[full], habits, levels, cats, [bought], open] = await Promise.all([
-      getPartners(user.companyId, id) as Promise<any[]>,
-      payHabits(user.companyId, [id]),
-      sql`select id, name from price_level where company_id = ${user.companyId} order by sort_order` as unknown as Promise<{ id: string; name: string }[]>,
-      sql`select id, name from partner_category where company_id = ${user.companyId} and is_active and kind = 'CUSTOMER' order by sort_order, name` as unknown as Promise<{ id: string; name: string }[]>,
-      sql`select coalesce(sum(gross_total), 0)::float as total, count(*)::int as n, min(posting_date)::text as first
-            from document where company_id = ${user.companyId} and partner_id = ${id} and doc_type = 'SALES_INVOICE'
-             and status = 'POSTED' and reverses_document_id is null and reversed_by_document_id is null`,
-      sql`select d.id, d.doc_no, d.posting_date::text as date, greatest(d.due_date, d.posting_date + coalesce(bp.payment_terms_days, 0))::text as due, oi.outstanding::float as owed
-            from v_open_item oi join document d on d.id = oi.document_id join business_partner bp on bp.id = d.partner_id
-           where oi.partner_id = ${id} and d.company_id = ${user.companyId} and d.doc_type = 'SALES_INVOICE' and oi.outstanding > 0.005
-           order by d.posting_date limit 6`,
-    ]);
-    const habit = habits.get(id);
-    const terms = Number(full.payment_terms_days);
-    const cs = creditState(full);
-    const owes = Number(full.outstanding);
-    const today = new Date().toISOString().slice(0, 10);
-    return (
-      <div className="cpage">
-        <TrailEnd parent="/partners?role=customer" steps={[{ label: p.name }]} />
-        <header className="cpage-head">
-          <span className="cpage-av" style={{ background: hueFor(id) }}>{initials(String(p.name))}</span>
-          <div>
-            <h1>{p.name}</h1>
-            <p className="page-sub">{[full.code, bought.first ? `Customer since ${shortDate(bought.first)}` : "No sales yet",
-              terms ? `${terms} days credit` : "Cash only", [full.township, full.region].filter(Boolean).join(", ")].filter(Boolean).join(" · ")}</p>
-            <div className="cpage-chips">
-              {full.phone && <span>☎ {full.phone}</span>}
-              <span>{full.category_name ?? "No group"} · {full.price_level_name ?? "Default price"}</span>
-              {open.length > 0 && <span className="warn">● {open.length} open {open.length === 1 ? "invoice" : "invoices"}</span>}
-              {!full.is_active && <span className="warn">Inactive</span>}
-            </div>
-          </div>
-          <div className="cpage-acts">
-            <Link href={`/receivables/ledger?partner=${id}`} className="pl-ghost ci-btn">Statement</Link>
-            <Link href={`/receivables/receive?partner=${id}`} className="btn">Receive payment</Link>
-          </div>
-        </header>
-
-        <section className="cpage-stats">
-          <div><small>Days to pay, on average</small><b>{habit?.avgDays ?? "—"}</b><span>{terms ? `terms are ${terms}` : "cash customer"}</span></div>
-          <div><small>Paid on time</small><b>{habit ? `${habit.onTimePct}%` : "—"}</b><span>{habit ? `${habit.lateCount} of the last ${habit.sticks.length} were late` : "no credit invoice paid off yet"}</span></div>
-          <div><small>Owes now</small><b>{money(owes)}</b>
-            <span>{cs.kind === "LIMIT" || cs.kind === "OVER" ? `of a ${money(cs.limit)} limit` : cs.kind === "UNLIMITED" ? "no limit set" : "no credit"}</span>
-            {(cs.kind === "LIMIT" || cs.kind === "OVER") && <i className="cpage-limit"><i className={cs.kind === "OVER" ? "over" : undefined} style={{ width: `${cs.pct}%` }} /></i>}</div>
-          <div><small>Bought, all time</small><b>{money(bought.total)}</b><span>{bought.n} {bought.n === 1 ? "invoice" : "invoices"}</span></div>
-        </section>
-
-        <div className="cpage-grid">
-          <section className="cpage-card">
-            <div className="cpage-cardhead">
-              <div><h2>Payment rhythm</h2><p>Days from invoice to paid, last {habit?.sticks.length ?? 0} credit invoices</p></div>
-              <div className="cpage-legend"><span><i className="on" />On time</span><span><i className="late" />Late</span>{terms > 0 && <span><i className="terms" />{terms}-day terms</span>}</div>
-            </div>
-            <RhythmChart habit={habit} terms={terms} />
-          </section>
-          <aside className="cpage-side">
-            <HowTheyPay habit={habit} terms={terms} />
-            <section className="cpage-card">
-              <h2 className="cpage-h">Open invoices</h2>
-              {open.length === 0 ? <p className="page-sub">Nothing owed.</p> : open.map((o: any) => {
-                const left = o.due ? Math.round((Date.parse(o.due) - Date.parse(today)) / 86_400_000) : null;
-                return (
-                  <div key={o.id} className="cpage-open">
-                    <span><Link href={`/documents/${o.id}`}>{o.doc_no}</Link><small>{shortDate(o.date)}</small></span>
-                    <span className="num">{money(o.owed)}</span>
-                    <span className={`cpage-due${left !== null && left < 0 ? " late" : ""}`}>{left === null ? "" : left < 0 ? `${-left} days late` : left === 0 ? "due today" : `${left} days left`}</span>
-                  </div>
-                );
-              })}
-              <Link href={`/receivables/ledger?partner=${id}`} className="cpanel-link">Full statement →</Link>
-            </section>
-          </aside>
-        </div>
-
-        <CustomerPageTabs partner={full} priceLevels={levels} categories={cats} updateAction={updatePartner}
-          phones={serials ? phonesTable : null} history={<RecordHistory tables={["business_partner"]} id={id} />} />
-      </div>
-    );
-  }
 
   return (
     <>

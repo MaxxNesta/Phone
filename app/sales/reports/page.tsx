@@ -1,7 +1,7 @@
 import { todayLocal } from "@/lib/format";
 import { scopedBranch, seenBranches } from "@/lib/branch-scope";
 import Link from "next/link";
-import { money } from "@/lib/db";
+import { money, sql } from "@/lib/db";
 import { AutoApply } from "@/components/auto-apply";
 import { HelpHint } from "@/components/help-hint";
 import { DataTable, type DataRow } from "@/components/data-table";
@@ -42,16 +42,23 @@ export default async function SalesReports({
   searchParams,
 }: {
   searchParams: Promise<{
-    by?: string; from?: string; to?: string; branch?: string }>;
+    by?: string; from?: string; to?: string; branch?: string; customer?: string }>;
 }) {
   const p = await searchParams;
   const company = await getCompany();
   if (!company) return <div className="empty">No company found.</div>;
 
+  /* One customer's sales (?customer=, from the customer page): what they
+     bought, by item, model, brand or category. The overview and pivot read
+     the whole shop, so they step aside while a customer is picked. */
+  const [customer] = p.customer && /^[0-9a-f-]{36}$/i.test(p.customer)
+    ? await sql`select id, name from business_partner where id = ${p.customer} and company_id = ${company.id}` as unknown as { id: string; name: string }[]
+    : [];
   // By brand only once there is more than one brand to compare.
   const multiBrand = (await getBrandsInUse(company.id)).length > 1;
-  const tabs = TABS.filter(([k]) => k !== "brand" || multiBrand);
-  const tab = (tabs.find(([k]) => k === p.by)?.[0] ?? "overview") as Tab;
+  const tabs = TABS.filter(([k]) => (k !== "brand" || multiBrand)
+    && (!customer || ["item", "model", "brand", "category"].includes(k)));
+  const tab = (tabs.find(([k]) => k === p.by)?.[0] ?? (customer ? "item" : "overview")) as Tab;
   const by = (tab === "overview" || tab === "pivot" ? "item" : tab) as SalesBreakdownBy;
   const range = { from: p.from || defaultFrom(), to: p.to || today() };
   // Retail invoices move the goods themselves, so nothing is ever invoiced
@@ -80,10 +87,10 @@ export default async function SalesReports({
   const [rows, modelRows, townRows] = tab === "overview" || tab === "pivot"
     ? [[], [], []]
     : await Promise.all([
-        getSalesBreakdown(company.id, range.from, range.to, by, branchId),
+        getSalesBreakdown(company.id, range.from, range.to, by, branchId, customer?.id),
         // The item tab's donut is drawn by model: colours of one phone are
         // one slice, so five slices cover most of the sales, not a third.
-        by === "item" ? getSalesBreakdown(company.id, range.from, range.to, "model", branchId) : Promise.resolve([]),
+        by === "item" ? getSalesBreakdown(company.id, range.from, range.to, "model", branchId, customer?.id) : Promise.resolve([]),
         // The region map's zoom: each region's townships, in the same query shape.
         by === "region" ? getSalesBreakdown(company.id, range.from, range.to, "township", branchId) : Promise.resolve([]),
       ]);
@@ -116,7 +123,7 @@ export default async function SalesReports({
   const link = (over: Record<string, string | undefined>) => {
     const q = new URLSearchParams();
     const all = { by: tab, from: range.from, to: range.to,
-                  branch: branchId ?? undefined, ...over };
+                  branch: branchId ?? undefined, customer: customer?.id, ...over };
     for (const [k, v] of Object.entries(all)) if (v) q.set(k, String(v));
     return `/sales/reports?${q.toString()}`;
   };
@@ -246,6 +253,10 @@ export default async function SalesReports({
         </HelpHint>
       </div>
 
+      {customer && (
+        <p className="page-sub">What <strong>{customer.name}</strong> bought.{" "}
+          <Link href={link({ customer: undefined, by: "overview" })}>Show every customer</Link></p>
+      )}
       <div className="erp-tabs">
         {tabs.map(([k, t, hint]) => (
           <Link key={k} href={link({ by: k })} title={hint}
@@ -256,6 +267,7 @@ export default async function SalesReports({
 
       <form className="row" style={{ margin: 0, alignItems: "flex-end" }}>
         <input type="hidden" name="by" value={tab} />
+        {customer && <input type="hidden" name="customer" value={customer.id} />}
         <div className="field">
           <label htmlFor="from">From</label>
           <input id="from" name="from" type="date" defaultValue={range.from} />

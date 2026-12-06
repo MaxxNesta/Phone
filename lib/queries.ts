@@ -8304,9 +8304,11 @@ async function matchInvoicedSales(
 export async function getSalesBreakdown(
   companyId: string, from: string, to: string,
   by: SalesBreakdownBy, branchId?: string | null,
+  /** One customer's sales only: the customer page's "What they bought" link. */
+  partnerId?: string | null,
 ): Promise<SalesBreakdownRow[]> {
   const { dim, code, name, joins } = salesDimension(by);
-  const branch = salesBranch(sql`d.location_id`, branchId);
+  const branch = sql`${salesBranch(sql`d.location_id`, branchId)} ${partnerId ? sql`and d.partner_id = ${partnerId}` : sql``}`;
 
   /* Credited back to the customer in the same period. Its own query rather
      than a negative sale: a return is a document of its own, and folding it
@@ -8373,6 +8375,7 @@ export async function getSalesBreakdown(
        and pd.posting_date between ${from}::date and ${to}::date
        ${branchId ? sql`and (pd.location_id = ${branchId} or exists (
              select 1 from location l where l.id = pd.location_id and l.parent_id = ${branchId}))` : sql``}
+       ${partnerId ? sql`and d.partner_id = ${partnerId}` : sql``}
      group by 1, 2, 3`
 
   /* Revenue invoiced in the period with no goods behind it yet.

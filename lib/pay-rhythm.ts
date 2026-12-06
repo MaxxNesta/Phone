@@ -79,12 +79,16 @@ export async function payHabits(co: string, partnerIds?: string[]): Promise<Map<
 }
 
 /** When each customer last bought (any posted sale), for the list. */
-export async function lastBought(co: string): Promise<Map<string, string>> {
+export type Bought = { last: string; total: number; n: number; first: string };
+/** When each customer last bought, and how much in all (posted, not voided). One grouped query. */
+export async function lastBought(co: string, partnerId?: string): Promise<Map<string, Bought>> {
   const rows = await sql`
-    select partner_id, max(posting_date)::text as d
+    select partner_id, max(posting_date)::text as last, min(posting_date)::text as first,
+           sum(gross_total)::float as total, count(*)::int as n
       from document
      where company_id = ${co} and doc_type = 'SALES_INVOICE' and status = 'POSTED'
-       and reverses_document_id is null and partner_id is not null
+       and reverses_document_id is null and reversed_by_document_id is null and partner_id is not null
+       ${partnerId ? sql`and partner_id = ${partnerId}` : sql``}
      group by partner_id`;
-  return new Map((rows as any[]).map((r) => [r.partner_id as string, r.d as string]));
+  return new Map((rows as any[]).map((r) => [r.partner_id as string, { last: r.last, first: r.first, total: Number(r.total), n: r.n }]));
 }

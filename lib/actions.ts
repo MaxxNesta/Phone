@@ -298,6 +298,9 @@ export async function createPartner(_prev: unknown, fd: FormData): Promise<Actio
 
 /** The partner list as it was being viewed, so a save returns to it. */
 function listPath(fd: FormData): string {
+  // Edited on a customer's own page: back to that page.
+  const back = String(fd.get("back") ?? "");
+  if (/^\/partners\/[0-9a-f-]{36}$/i.test(back)) return back;
   const role = String(fd.get("role") ?? "");
   return role === "customer" || role === "supplier"
     ? `/partners?role=${role}`
@@ -418,7 +421,7 @@ export async function deletePartner(_prev: unknown, fd: FormData): Promise<Actio
   }
 
   revalidatePath("/partners");
-  redirectWithToast("/partners", await m("partnerDeleted"));
+  redirectWithToast(listPath(fd), await m("partnerDeleted"));
 }
 
 // ------------------------------------------------------ categories & items --
