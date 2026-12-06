@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowLeft, Download, Info, RotateCcw } from "lucide-react";
+import { Download, Info, RotateCcw } from "lucide-react";
 import { sql } from "@/lib/db";
 import { requirePermission, can } from "@/lib/auth";
 import { getPriceHistory, getOrderInvoiceVariance, type PriceSide, type PriceRow } from "@/lib/queries";
@@ -8,13 +8,10 @@ import { money, shortDate, todayLocal } from "@/lib/format";
 import { paginate } from "@/lib/paging";
 import { Pager } from "@/components/pager";
 import { AutoApply } from "@/components/auto-apply";
-import { PriceTimeline } from "@/components/price-timeline";
 import { PricePicker } from "@/components/price-picker";
-import { GroupBars, type GroupBar } from "@/components/price-group-bars";
-import {
-  productTrends, timeline, bucketOf, trendKey, priceChanges, breakdown,
-  type ProductTrend, type PriceChange, type Slice,
-} from "@/lib/price-trends";
+import { PriceProduct } from "@/components/price-product";
+import { productPrices } from "@/lib/price-product";
+import { productTrends, priceChanges, type ProductTrend, type PriceChange } from "@/lib/price-trends";
 
 const pct = (c: number) => `${(Math.abs(c) * 100).toFixed(Math.abs(c) < 0.001 ? 2 : 1)}%`;
 /** Flat only when the price did not move by a whole kyat. */
@@ -217,9 +214,9 @@ export default async function PriceHistory({ searchParams }: { searchParams: Pro
 
       {listTab ? <ListChanges rows={listChanges} />
         : variance ? <OrderVariance rows={vrows} all={sp.only === "all"} keep={keep} />
-        : focus ? <ProductView focus={focus} rows={rows.filter((r) => trendKey(r) === focus.key)} side={side} sp={sp} keep={keep}
-            pickerOptions={pickerOptions} partnerLabel={partnerLabel} range={range} />
-        : <Overview rows={rows} trends={trends} side={side} sp={sp} keep={keep} pick={pick} partnerLabel={partnerLabel} />}
+        : focus ? <ProductView focus={focus} co={co} seeCost={seeCost} keep={keep} sp={sp}
+            pickerOptions={pickerOptions} range={range} filters={filters} />
+        : <Overview rows={rows} trends={trends} side={side} sp={sp} keep={keep} pick={pick} partnerLabel={partnerLabel} range={range} />}
     </>
   );
 }
@@ -262,8 +259,8 @@ function ListChanges({ rows }: { rows: ListChange[] }) {
 }
 
 /** Every product: tiles, the product table, then price changes and lines. */
-function Overview({ rows, trends, side, sp, keep, pick, partnerLabel }: {
-  rows: PriceRow[]; trends: ProductTrend[]; side: PriceSide; sp: Search;
+function Overview({ rows, trends, side, sp, keep, pick, partnerLabel, range }: {
+  rows: PriceRow[]; trends: ProductTrend[]; side: PriceSide; sp: Search; range: { from: string; to: string };
   keep: (o: Search) => string; pick: (k: string) => string; partnerLabel: string;
 }) {
   const changes = priceChanges(rows);
@@ -291,12 +288,20 @@ function Overview({ rows, trends, side, sp, keep, pick, partnerLabel }: {
   if (trends.length === 0) return <ChangesAndLines rows={rows} changes={changes} side={side} sp={sp} keep={keep} pick={pick} partnerLabel={partnerLabel} />;
   return (
     <>
-      <div className="kpis ph-kpis">
-        <div className="kpi"><div className="kpi-label">Price changes</div><div className="kpi-value">{changes.length.toLocaleString("en-US")}</div><div className="kpi-note">from {rows.length.toLocaleString("en-US")} posted lines</div></div>
-        <div className="kpi"><div className="kpi-label">Products changed</div><div className="kpi-value">{trends.filter(moved).length}</div><div className="kpi-note">of {trends.length} {side === "sale" ? "sold" : "bought"}</div></div>
-        <div className="kpi"><div className="kpi-label">Price went up</div><div className="kpi-value">{up}</div><div className="kpi-note">products, first day to last</div></div>
-        <div className="kpi"><div className="kpi-label">Price went down</div><div className="kpi-value">{down}</div><div className="kpi-note">products, first day to last</div></div>
-      </div>
+      {/* The summary as one cobalt card and three plain figures (2026-12-06, preview v2). */}
+      <section className="pp-kpis">
+        <div className="pl-dark pp-hero">
+          <span className="pp-tk">{side === "sale" ? "Sold at" : side === "receipt" ? "Received at" : "Bought at"} · {shortDate(range.from)} – {shortDate(range.to)}</span>
+          <b>{changes.length.toLocaleString("en-US")}<small>price changes</small></b>
+          <span className="pp-split"><span><i className="d" />{down} products down</span><span><i className="u" />{up} up</span></span>
+        </div>
+        <div className="pp-k"><small>Products {side === "sale" ? "sold" : "bought"}</small><b>{trends.length.toLocaleString("en-US")}</b><span>{trends.filter(moved).length} changed price</span></div>
+        <div className="pp-k"><small>Posted lines</small><b>{rows.length.toLocaleString("en-US")}</b><span>net of discount, before tax</span></div>
+        {(() => {
+          const w = trends.filter((t) => t.low > 0).sort((a, b) => (b.high - b.low) / b.low - (a.high - a.low) / a.low)[0];
+          return <div className="pp-k"><small>Widest range</small><b>{w ? pct((w.high - w.low) / w.low) : "—"}</b><span>{w ? `${w.item}, ${money(w.low)} – ${money(w.high)}` : "no product yet"}</span></div>;
+        })()}
+      </section>
 
       <section className="card">
         <div className="card-head">
@@ -346,120 +351,47 @@ function Overview({ rows, trends, side, sp, keep, pick, partnerLabel }: {
 }
 
 /**
- * One product, laid out as a report page: the figures that matter in the top
- * left, the price by group beside them, the price over time across the
- * bottom, in the app's blue with slate beside it.
+ * One product (2026-12-06, owner-approved preview v2): today's prices across
+ * every price level, then what it sold at, was bought at and was listed at on
+ * one interactive chart, the price by any grouping, and every change. Sales,
+ * purchases and the price list together, whichever tab it was opened from.
  */
-function ProductView({ focus, rows, side, sp, keep, pickerOptions, partnerLabel, range }: {
-  focus: ProductTrend; rows: PriceRow[]; side: PriceSide; sp: Search; keep: (o: Search) => string;
+async function ProductView({ focus, co, seeCost, keep, sp, pickerOptions, range, filters }: {
+  focus: ProductTrend; co: string; seeCost: boolean; keep: (o: Search) => string; sp: Search;
   pickerOptions: { key: string; item: string; code: string; uom: string; lines: number; change: number | null }[];
-  partnerLabel: string; range: { from: string; to: string };
+  range: { from: string; to: string };
+  filters: { partnerId?: string; currency?: string; locationId?: string; branchId?: string };
 }) {
-  const changes = priceChanges(rows);
-  // Grouping follows the product's own span, not the filter's: two days of
-  // sales inside a year-long filter are two days, not one month.
-  const dates = rows.map((r) => r.date).sort();
-  const size = bucketOf(dates[0] ?? range.from, dates[dates.length - 1] ?? range.to);
-  const tl = timeline(rows, size);
-  // The same periods priced including tax, for the second line.
-  const withTax = rows.map((r) => ({ ...r, unit_base: r.unit_base + r.unit_tax }));
-  const tlTax = timeline(withTax, size);
-  const buckets = tl.buckets.map((b) => ({ ...b, avgTax: tlTax.buckets.find((x) => x.t === b.t)?.avg }));
-  const taxed = rows.some((r) => Math.abs(r.unit_tax) >= 0.005);
-  const avgTax = focus.qty ? withTax.reduce((t, r) => t + r.unit_base * r.qty, 0) / focus.qty : 0;
-  const sale = side === "sale";
-
-  /** A grouping as bars: before and including tax, side by side. */
-  const bars = (by: (r: PriceRow) => string | null | undefined): GroupBar[] => {
-    const tax = new Map(breakdown(withTax, by).map((x) => [x.label, x.avg]));
-    return breakdown(rows, by).map((x) => ({ label: x.label, avg: x.avg, avgTax: tax.get(x.label) ?? null, qty: x.qty }));
-  };
-  const left: [string, GroupBar[], string] = sale
-    ? ["Average price by customer group", bars((r) => r.pgroup), "No customer here belongs to a customer group."]
-    : ["Average price by supplier", bars((r) => r.partner), "No supplier on these lines."];
-  const right: [string, GroupBar[], string] = sale
-    ? ["Average price by price level", bars((r) => r.level), "No sale of it recorded a price level."]
-    : ["Average price by branch", bars((r) => r.branch), "No branch on these lines."];
-  // The groupings not on the board, as tables underneath — only where there
-  // are two or more to compare.
-  const more = ([
-    ...(sale ? [["By branch", breakdown(rows, (r) => r.branch)], [`By ${partnerLabel.toLowerCase()}`, breakdown(rows, (r) => r.partner).slice(0, 8)]] : []),
-    ["By discount", breakdown(rows, (r) => r.disc_kind ?? "No discount")],
-  ] as [string, Slice[]][]).filter(([label, x]) => x.length > 1 || (label === "By discount" && x.some((y) => y.label !== "No discount")));
+  const [itemId, uom] = focus.key.split(":");
+  const d = await productPrices(co, itemId, uom, range, { currency: filters.currency, locationId: filters.locationId, branchId: filters.branchId }, seeCost);
+  const first = d.current.find((l) => l.price !== null);
   const clear = keep({ item: undefined, q: sp.q && sp.q.trim().toLowerCase() === focus.code.toLowerCase() ? undefined : sp.q });
-  const big = (v: number) => (v >= 1e9 ? `${+(v / 1e9).toFixed(2)}B` : v >= 1e6 ? `${+(v / 1e6).toFixed(2)}M` : v >= 1e4 ? `${+(v / 1e3).toFixed(1)}K` : v.toLocaleString("en-US"));
-
   return (
-    <>
-      <section className="pbi">
-        <header className="pbi-head">
-          <Link scroll={false} href={clear} className="pbi-back" aria-label="Back to all products" title="All products"><ArrowLeft size={18} aria-hidden="true" /></Link>
-          <div className="pbi-title">
-            <h2>{focus.item}</h2>
-            <p>Product price analysis <span className="ph-sku">· {focus.code} · per {focus.uom}</span></p>
-            <PricePicker value={focus.key} baseQuery={keep({ item: undefined, q: undefined })} options={pickerOptions} />
-          </div>
-        </header>
-
-        <div className="pbi-top">
-          <dl className="pbi-kpis">
-            <div><dd title={`${money(focus.avg)} MMK`}>{big(focus.avg)}</dd><dt>Average price</dt></div>
-            {taxed
-              ? <div><dd title={`${money(avgTax)} MMK`}>{big(avgTax)}</dd><dt>Average price incl tax</dt></div>
-              : <div><dd title={`${money(focus.low)} – ${money(focus.high)} MMK`}>{big(focus.high - focus.low)}</dd><dt>Price range</dt></div>}
-            <div><dd>{focus.orders.toLocaleString("en-US")}</dd><dt>{sale ? "Invoices" : "Bills"} count</dt></div>
-            <div><dd>{big(focus.qty)}</dd><dt>Quantity {sale ? "sold" : "bought"}</dt></div>
-          </dl>
-          {[left, right].map(([title, data, empty]) => (
-            <div key={title} className="pbi-panel">
-              <h3>{title}</h3>
-              <GroupBars data={data} empty={empty} />
-            </div>
-          ))}
+    <div className="pp">
+      <header className="pp-head">
+        <div>
+          <Link scroll={false} href={clear} className="pp-back">← All products</Link>
+          <span className="pp-code">{focus.code} · per {uom}</span>
+          <h2>{focus.item}</h2>
         </div>
+        <PricePicker value={focus.key} baseQuery={keep({ item: undefined, q: undefined })} options={pickerOptions} />
+      </header>
 
-        <div className="pbi-panel pbi-time">
-          <h3>Average price timeline</h3>
-          <p className="pbi-legend">
-            <i style={{ background: "var(--pbi-line)" }} /> Average price
-            {taxed && <><i style={{ background: "var(--pbi-alt)" }} /> Average price incl tax</>}
-            <i className="dot" style={{ background: "var(--pbi-alt)", opacity: 0.6 }} /> each {sale ? "sale" : "purchase"}
-            <span className="pbi-note">{size === "day" ? "daily" : size === "week" ? "weekly" : "monthly"} · {money(focus.first)} → {money(focus.last)} · <Change t={focus} /> · {changes.length} change{changes.length === 1 ? "" : "s"}</span>
-          </p>
-          <PriceTimeline points={tl.points} buckets={buckets}
-            label={`${focus.item}: unit price from ${money(focus.first)} to ${money(focus.last)} MMK, ${focus.lines} lines`} />
+      <section className="pl-dark pp-today">
+        <span className="pp-tk">Today</span>
+        <div className="pp-levels" role="list" aria-label="Price levels today">
+          {d.current.map((l) => <span key={l.name} role="listitem"><small>{l.name}</small><b>{l.price === null ? "—" : money(l.price)}</b></span>)}
         </div>
+        <div className="pp-tvals">
+          {seeCost && <span><small>Last cost</small><b>{d.lastCost ? money(d.lastCost.price) : "—"}</b></span>}
+          {seeCost && <span><small>Margin on {first?.name ?? "the list"}</small><b>{first?.price && d.lastCost ? `${(((first.price - d.lastCost.price) / first.price) * 100).toFixed(1)}%` : "—"}</b></span>}
+          <span><small>Last sold at</small><b>{d.lastSale ? money(d.lastSale.price) : "—"}</b></span>
+        </div>
+        <Link href="/items/prices" className="pp-btn">Change prices in Price levels →</Link>
       </section>
 
-      {more.length > 0 && (
-        <div className="ph-parts">
-          {more.map(([label, slices]) => (
-            <section key={label} className="card ph-part">
-              <div className="card-head"><h2>{label}</h2></div>
-              <table className="ph-table ph-part-table">
-                <thead><tr><th /><th className="r">Average</th><th className="r">vs all</th><th className="r">Share of qty</th></tr></thead>
-                <tbody>
-                  {slices.map((x) => {
-                    const d = focus.avg ? (x.avg - focus.avg) / focus.avg : 0;
-                    return (
-                      <tr key={x.label}>
-                        <td className="wrapcell">{x.label}<div className="ph-sku">{x.qty.toLocaleString("en-US")} {focus.uom} · {x.lines} line{x.lines === 1 ? "" : "s"}</div></td>
-                        <td className="r ph-base">{money(x.avg)}</td>
-                        <td className="r">{Math.abs(d) < 0.0005 ? <span className="ph-flat">Same</span>
-                          : <span className={d > 0 ? "ph-up" : "ph-down"}>{d > 0 ? "▲" : "▼"} {pct(d)}</span>}</td>
-                        <td className="r"><span className="ph-share"><span style={{ width: `${Math.max(2, x.share * 100)}%` }} /></span><div className="ph-sku">{Math.round(x.share * 100)}%</div></td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </section>
-          ))}
-        </div>
-      )}
-
-      <ChangesAndLines rows={rows} changes={changes} side={side} sp={sp} keep={keep} pick={null} partnerLabel={partnerLabel} />
-    </>
+      <PriceProduct sales={d.sales} bills={d.bills} levels={d.levels} changes={d.changes} seeCost={seeCost} uom={uom} />
+    </div>
   );
 }
 
