@@ -5343,6 +5343,9 @@ export async function saveItemEdit(_prev: unknown, fd: FormData): Promise<Action
       const problem = await manualCodeProblem(co, [code], 1, [], [id]);
       if (problem) return { error: problem };
     }
+    // A variant's own weight (a product's goes through updateItem): only when the form carries it.
+    const weight = item.parent_item_id && fd.has("weight_kg") ? weightKg(fd) : undefined;
+    if (weight === "bad") return { error: "Weight must be a number of kg above zero." };
     // A variant's own picture (a product's goes through updateItem).
     const photo = item.parent_item_id ? await photoFrom(fd) : null;
     let replaced: string | null = null;
@@ -5351,6 +5354,7 @@ export async function saveItemEdit(_prev: unknown, fd: FormData): Promise<Action
         update item set name = ${name}, name_is_custom = ${fd.get("name_custom") === "1"}, barcode = ${barcode},
                is_active = ${fd.get("is_active") === "1"}
          where id = ${id} and company_id = ${co}`;
+      if (weight !== undefined) await tx`update item set weight_kg = ${weight} where id = ${id} and company_id = ${co}`;
       if (photo) {
         const [old] = await tx`select photo_key from item where id = ${id} and company_id = ${co}`;
         if (old?.photo_key) replaced = old.photo_key as string;

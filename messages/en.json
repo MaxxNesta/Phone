@@ -279,7 +279,7 @@
   },
   "products": {
     "title": "Products",
-    "sub": "Manage models, accessories, prices, and stock settings",
+    "sub": "The catalogue: what you sell and how each one is set up. Stock, IMEIs and costs live in Inventory.",
     "new": "New Product",
     "statTotal": "Total Products",
     "statSerialized": "Serialized Models",
