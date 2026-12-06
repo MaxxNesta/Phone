@@ -1,292 +1,264 @@
 import { BranchScope } from "@/components/branch-scope";
 import { seenLocations } from "@/lib/branch-scope";
 import Link from "next/link";
-import { money, qty, shortDate, sql } from "@/lib/db";
-import {
-  getCompany, getItems, getStockMovements, getStockOpeningBalance, getVariantStock,
-} from "@/lib/queries";
-import { VariantTags, asVariant } from "@/components/variant-tags";
-import { ItemThumb } from "@/components/item-thumb";
-import { variantPhotos } from "@/lib/variants";
+import { money, qty, sql } from "@/lib/db";
+import { getCompany, getItems, getStockOpeningBalance } from "@/lib/queries";
 import { AccountPicker } from "@/components/account-picker";
-import { DataTable, type DataRow } from "@/components/data-table";
 import { HelpHint } from "@/components/help-hint";
+import { AutoApply } from "@/components/auto-apply";
 import { requireUser, can } from "@/lib/auth";
+import { todayLocal } from "@/lib/format";
 import { getTranslations } from "next-intl/server";
+import { KINDS, KIND_LABEL, bucketFor, movementFlow, movementList, movementMonths, type MoveKind, type MoveFilter } from "@/lib/movements";
 
+/**
+ * Stock movements (2026-12-06, owner-approved preview): what came in and went
+ * out, by day; the kind of movement as cards that filter; the list grouped by
+ * day. One item turns the list into its stock card, with the running balance.
+ * Everything is read in SQL a page at a time (lib/movements.ts).
+ */
 
-/** Only a real date gets through; anything else is treated as not set. */
-const asDate = (v: string | undefined) =>
-  v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null;
+type Search = {
+  item?: string; category?: string; from?: string; to?: string; kind?: string; day?: string;
+  q?: string; cond?: string; page?: string; period?: string;
+};
+const asDate = (v: string | undefined) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
+const PAGE = 100;
+const KCLASS: Record<MoveKind, string> = { received: "k-in", sold: "k-out", returned: "k-ret", transfer: "k-tr", counted: "k-adj", cost: "k-cost" };
+const monthName = (ym: string) => new Date(`${ym}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
+const dayName = (d: string, year = true) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "long", ...(year ? { year: "numeric" } : {}), timeZone: "UTC" });
+const lastDay = (ym: string) => new Date(Date.UTC(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)), 0)).toISOString().slice(0, 10);
+const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+const units = (n: number) => Math.round(n).toLocaleString("en-US").replace("-", "−");
 
-export default async function StockMovements({
-  searchParams,
-}: {
-  searchParams: Promise<{ item?: string; from?: string; to?: string; category?: string }>;
-}) {
-  const { item, from: rawFrom, to: rawTo, category: rawCategory } = await searchParams;
-  const pk = await getTranslations("picker");
+export default async function StockMovements({ searchParams }: { searchParams: Promise<Search> }) {
+  const sp = await searchParams;
   const t = await getTranslations("inventory");
   const c = await getTranslations("common");
-  const n = await getTranslations("nav");
-  const label = (ty: string) => (t.has(`docType.${ty}`) ? t(`docType.${ty}`) : ty.replace(/_/g, " ").toLowerCase());
   const company = await getCompany();
-  // Cost per movement is for those who may see cost; without it the column is not sent.
   const seeCost = can(await requireUser(), "cost.view");
   if (!company) return <div className="empty">{c("noCompany")}</div>;
+  const locs = await seenLocations();
 
-  const from = asDate(rawFrom);
-  const to = asDate(rawTo);
-
-  const allItems = (await getItems(company.id)) as unknown as Array<{
-    id: string; code: string; name: string; is_stocked: boolean;
-    variant_count: number; variant: unknown; photo_version: string | null;
-  }>;
-  /**
-   * A product with variants stands for its variants (2026-11-25): it cannot
-   * be on a document line itself (fn_document_line_not_parent), so choosing
-   * it lists every variant's movements, each row saying which variant, with
-   * the balance of them all together.
-   */
+  const [allItems, categories, months] = await Promise.all([
+    getItems(company.id) as unknown as Promise<Array<{ id: string; code: string; name: string; is_stocked: boolean; variant_count: number }>>,
+    sql`select id, name from item_group where company_id = ${company.id} and is_active order by name` as unknown as Promise<{ id: string; name: string }[]>,
+    movementMonths(company.id, locs),
+  ]);
+  // A product with variants stands for its variants: choosing it lists every variant's movements.
   const items = allItems.filter((i) => i.is_stocked);
+  const selected = sp.item && sp.item !== "all" ? items.find((i) => i.id === sp.item) ?? null : null;
+  const category = categories.find((g) => g.id === sp.category) ?? null;
+  const kind = (KINDS as readonly string[]).includes(sp.kind ?? "") ? (sp.kind as MoveKind) : null;
+  const cond = sp.cond === "GOOD" || sp.cond === "DEFECTIVE" ? sp.cond : null;
+  const q = sp.q?.trim().slice(0, 80) || null;
 
-  /**
-   * Everything, unless one item is asked for.
-   *
-   * The default used to be whichever item sorted first, which answered a
-   * question nobody had asked and left the rest of the ledger behind a
-   * dropdown. Opening on the whole log is the honest default; narrowing to
-   * one item is the deliberate act.
-   */
-  const selected = item && item !== "all" ? items.find((i) => i.id === item) ?? null : null;
-  const oneItem = selected !== null;
-  const family = !!selected && selected.variant_count > 0;
+  /* The window: what was asked, else all time, else the latest month anything
+     moved in (a quiet shop opens on its last busy month, not an empty one). */
+  const today = todayLocal();
+  const allTime = sp.period === "all";
+  const latest = months[0]?.m ?? today.slice(0, 7);
+  const earliest = `${months[months.length - 1]?.m ?? latest}-01`;
+  const custom = Boolean(asDate(sp.from) || asDate(sp.to));
+  const from = asDate(sp.from) ?? (custom || allTime ? earliest : `${latest}-01`);
+  const to = asDate(sp.to) ?? (custom ? today : allTime ? months[0]?.last ?? today : lastDay(latest));
+  const day = asDate(sp.day);
+  const wholeMonth = !sp.from && !sp.to ? !allTime : from.endsWith("-01") && to === lastDay(from.slice(0, 7));
+  const periodLabel = allTime && !sp.from ? "All time" : wholeMonth ? monthName(from.slice(0, 7)) : `${dayName(from)} – ${dayName(to)}`;
 
-  // Narrowed to one product category: what the supply-chain canvas links here with.
-  const categories = (await sql`select id, name from item_group where company_id = ${company.id} and is_active order by name`) as unknown as { id: string; name: string }[];
-  const category = categories.find((g) => g.id === rawCategory) ?? null;
+  const href = (over: Partial<Record<keyof Search, string | null>>) => {
+    const p = new URLSearchParams();
+    const cur: Record<string, string | null | undefined> = { item: selected?.id, category: category?.id, from: sp.from, to: sp.to, period: sp.period, kind, day, q, cond };
+    for (const [k, v] of Object.entries({ ...cur, ...over })) if (v) p.set(k, v);
+    const s = p.toString();
+    return `/inventory/movements${s ? `?${s}` : ""}`;
+  };
 
-  const rows = (await getStockMovements(
-    company.id, selected?.id ?? null, from, to, await seenLocations(), category?.id ?? null,
-  )) as unknown as Array<{
-    id: string; movement_date: string; qty: string; unit_cost: string;
-    total_cost: string; batch_no: string | null; doc_no: string | null;
-    doc_type: string; document_id: string | null; location_code: string; is_quarantine: boolean;
-    item_code: string; item_name: string;
-  }>;
+  const f: MoveFilter = { itemId: selected?.id ?? null, categoryId: category?.id ?? null, locs, from, to, cond, q };
+  const bucket = bucketFor(from, to);
+  const page = Math.max(1, Math.floor(Number(sp.page)) || 1);
+  const [flow, rows, opening] = await Promise.all([
+    movementFlow(company.id, f, bucket),
+    movementList(company.id, f, { kind, day, newestFirst: !selected, limit: PAGE, offset: (page - 1) * PAGE }),
+    selected ? getStockOpeningBalance(company.id, selected.id, from) : Promise.resolve(0),
+  ]);
+  const total = rows[0]?.total ?? 0;
 
-  /**
-   * A running balance means something only for one item, and only if it
-   * starts from where that item actually stood.
-   *
-   * Filtering to September and beginning the column at nought would say the
-   * item was empty on the first, which the filter never claimed. So what it
-   * held before the window opens is carried in.
-   */
-  const opening = oneItem && from
-    ? await getStockOpeningBalance(company.id, selected!.id, from)
-    : 0;
-
-  let balance = opening;
-  const withBalance = rows.map((r) => {
-    balance += Number(r.qty);
-    return { ...r, balance };
-  });
-  // Newest first when it is a log; a stock card stays chronological or its
-  // running balance reads as wrong.
-  const ordered = oneItem ? withBalance : [...withBalance].reverse();
-
-  // The garment beside the heading, resolved by colour so a card for the
-  // small red one shows the red shirt even when the photograph was
-  // uploaded against the medium.
-  const variantStock = (await getVariantStock(company.id)) as unknown as
-    Parameters<typeof variantPhotos>[0];
-  const photos = variantPhotos(variantStock);
-  const mine = selected ? variantStock.find((v) => v.id === selected.id) : undefined;
-  const photoSrc = mine
-    ? photos.srcFor(mine)
-    : selected?.photo_version
-      ? `/items/${selected.id}/photo?v=${selected.photo_version}`
-      : null;
-
-  const moved = ordered.reduce((t, r) => t + Math.abs(Number(r.qty)), 0);
-
-  const tableRows: DataRow[] = ordered.map((r) => ({
-    key: r.id,
-    searchText: [r.doc_no, r.doc_type, r.location_code, r.batch_no,
-                 r.item_code, r.item_name, r.is_quarantine ? "defective quarantine" : null].filter(Boolean).join(" "),
-    // Into or out of a quarantine bin (0218) is defective stock; anywhere else, good stock.
-    facet: { condition: r.is_quarantine ? "DEFECTIVE" : "GOOD" },
-    node: (
-      <tr>
-        <td className="code">{shortDate(r.movement_date)}</td>
-        {(!oneItem || family) && (
-          <td className="wrap">
-            <span className="m">{r.item_code}</span>
-            <div className="subline">{r.item_name}</div>
-          </td>
-        )}
-        <td className="code">
-          {r.document_id ? (
-            <Link href={`/documents/${r.document_id}`} style={{ color: "var(--link)" }}>
-              {r.doc_no ?? label(r.doc_type)}
-            </Link>
-          ) : (
-            "—"
-          )}
-        </td>
-        <td className="code">{r.location_code}</td>
-        <td>{r.is_quarantine
-          ? <span className="pill warn" title="Quarantine bin: defective, not for sale">Defective</span>
-          : <span className="pill plain">Good</span>}</td>
-        <td className="code">
-          {/* A revaluation moves value and no goods: the bill disagreed with
-              the receipt and the difference went back onto stock that was
-              already here. Said in the batch column because both quantity
-              columns are correctly empty, and a row with nothing in either
-              otherwise reads as a movement that failed to record. */}
-          {Number(r.qty) === 0 ? t("mov.revaluation") : r.batch_no ?? "—"}
-        </td>
-        <td className="r">{Number(r.qty) > 0 ? qty(r.qty) : ""}</td>
-        <td className="r">{Number(r.qty) < 0 ? qty(String(-Number(r.qty))) : ""}</td>
-        {seeCost && <td className="r">
-          {Number(r.qty) === 0 ? money(r.total_cost) : money(r.unit_cost)}
-        </td>}
-        {oneItem && <td className="r">{qty(String(r.balance))}</td>}
-      </tr>
-    ),
-  }));
-
-  const columns = [
-    { key: "date", label: c("date") },
-    ...(!oneItem || family ? [{ key: "item", label: t("item") }] : []),
-    { key: "document", label: c("document") },
-    { key: "location", label: t("mov.location") },
-    { key: "condition", label: "Condition" },
-    { key: "batch", label: t("mov.batch") },
-    { key: "in", label: t("mov.in"), align: "r" as const },
-    { key: "out", label: t("mov.out"), align: "r" as const },
-    ...(seeCost ? [{ key: "cost", label: t("unitCost"), align: "r" as const }] : []),
-    ...(oneItem ? [{ key: "balance", label: t("mov.balance"), align: "r" as const }] : []),
+  // The chart: every bucket in the window, in and out (transfers and cost changes move no stock in or out of the shop).
+  const buckets: string[] = [];
+  const startOf = (d: string) => bucket === "day" ? d : bucket === "month" ? `${d.slice(0, 7)}-01`
+    : addDays(d, -((new Date(`${d}T00:00:00Z`).getUTCDay() + 6) % 7));
+  for (let d = startOf(from); d <= to; d = bucket === "day" ? addDays(d, 1) : bucket === "week" ? addDays(d, 7) : addDays(lastDay(d.slice(0, 7)), 1)) buckets.push(d);
+  const flows = new Map(buckets.map((b) => [b, { inn: 0, out: 0 }]));
+  const byKind = Object.fromEntries(KINDS.map((k) => [k, { inn: 0, out: 0, n: 0 }])) as Record<MoveKind, { inn: number; out: number; n: number }>;
+  for (const r of flow) {
+    const k = byKind[r.kind]; k.inn += r.inn; k.out += r.out; k.n += r.n;
+    if (r.kind === "transfer" || r.kind === "cost") continue;
+    const b = flows.get(r.at); if (b) { b.inn += r.inn; b.out += r.out; }
+  }
+  const max = Math.max(1, ...[...flows.values()].map((b) => Math.max(b.inn, b.out)));
+  const focus = day ? flows.get(day) : null;
+  const sumIn = [...flows.values()].reduce((s, b) => s + b.inn, 0), sumOut = [...flows.values()].reduce((s, b) => s + b.out, 0);
+  const cards: { k: MoveKind; n: number; note: string }[] = [
+    { k: "received", n: byKind.received.inn - byKind.received.out, note: "units in" },
+    { k: "sold", n: byKind.sold.out - byKind.sold.inn, note: byKind.sold.inn ? `units out · ${units(byKind.sold.inn)} voided back` : "units out" },
+    { k: "returned", n: byKind.returned.inn + byKind.returned.out, note: `${units(byKind.returned.inn)} back in · ${units(byKind.returned.out)} to suppliers` },
+    { k: "transfer", n: byKind.transfer.inn, note: "units moved between places" },
+    { k: "counted", n: byKind.counted.inn - byKind.counted.out, note: "units, counts and write-offs" },
   ];
+  const tick = (b: string, i: number) => bucket === "day" ? (Number(b.slice(8)) % 7 === 1 ? String(Number(b.slice(8))) : "")
+    : bucket === "week" ? (i % 4 === 0 ? dayName(b, false).replace(/ \w+$/, (m) => m.slice(0, 4)) : "") : new Date(`${b}T00:00:00Z`).toLocaleDateString("en-GB", { month: "short", timeZone: "UTC" });
+  const barHref = (b: string) => bucket === "day" ? href({ day: day === b ? null : b, page: null })
+    : href({ from: b, to: bucket === "week" ? addDays(b, 6) : lastDay(b.slice(0, 7)), period: null, day: null, page: null });
 
-  const dated = Boolean(from || to);
+  // The list, grouped by day.
+  const groups: { d: string; rows: typeof rows }[] = [];
+  for (const r of rows) {
+    const g = groups[groups.length - 1];
+    if (g && g.d === r.movement_date) g.rows.push(r); else groups.push({ d: r.movement_date, rows: [r] });
+  }
+  const filtered = Boolean(kind || day || q || cond || category);
 
   return (
-    <>
-      <div className="page-head">
-        <h1>{t("mov.title")}</h1>
-        <BranchScope />
-        <HelpHint>
-          {t("mov.help")}
-        </HelpHint>
-      </div>
-
-      {items.length === 0 ? (
-        <div className="empty">{t("mov.noStocked")}</div>
-      ) : (
-        <>
-          <div className="filterbar">
-            <AccountPicker
-              accounts={[{ id: "all", code: "—", name: c("allItems") }, ...items]}
-              selectedId={selected?.id ?? "all"}
-              basePath="/inventory/movements"
-              paramName="item"
-              label={t("item")}
-              keep={{ from: from ?? undefined, to: to ?? undefined, category: category?.id }}
-            />
-
-            {/* A plain GET form: two dates and a button, no JavaScript, and
-                what comes back is a URL somebody can keep. */}
-            <form method="get" action="/inventory/movements" className="daterange">
-              <input type="hidden" name="item" value={selected?.id ?? "all"} />
-              <div className="field">
-                <label htmlFor="mv-category">{pk("category")}</label>
-                <select id="mv-category" name="category" defaultValue={category?.id ?? ""}>
-                  <option value="">{pk("allCategories")}</option>
-                  {categories.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
-                </select>
-              </div>
-              <div className="field">
-                <label htmlFor="from">{c("from")}</label>
-                <input id="from" name="from" type="date" defaultValue={from ?? ""} />
-              </div>
-              <div className="field">
-                <label htmlFor="to">{c("to")}</label>
-                <input id="to" name="to" type="date" defaultValue={to ?? ""} />
-              </div>
-              <button type="submit" className="btn ghost">{c("apply")}</button>
-              {(dated || category) && (
-                <Link className="btn ghost"
-                      href={`/inventory/movements${selected ? `?item=${selected.id}` : ""}`}>
-                  {c("clear")}
-                </Link>
-              )}
-            </form>
-          </div>
-
-          <section>
-            <div className="card">
-              <div className="card-head">
-                {oneItem ? (
-                  <h2 className="movehead">
-                    <ItemThumb src={photoSrc} name={selected!.name} />
-                    <span>
-                      {selected!.code} &middot; {selected!.name}
-                      <VariantTags variant={asVariant(selected!.variant)}
-                                   className="vartags-inline" labelled />
-                    </span>
-                  </h2>
-                ) : (
-                  <h2>{c("allItems")}</h2>
-                )}
-                <span className="page-sub">
-                  {t("mov.count", { n: ordered.length })}
-                  {dated && ` · ${t("mov.range", { from: from ? shortDate(from) : t("mov.theStart"), to: to ? shortDate(to) : t("mov.today") })}`}
-                  {oneItem
-                    ? ` · ${t("mov.onHandNow", { n: qty(String(balance)) })}`
-                    : ` · ${t("mov.unitsMoved", { n: qty(String(moved)) })}`}
-                </span>
-              </div>
-
-              {/* Said out loud, because a running balance that begins part
-                  way through its own history is the one figure on this page
-                  somebody could reasonably misread. */}
-              {oneItem && from && (
-                <div className="card-body" style={{ paddingBottom: 0 }}>
-                  <span className="page-sub">
-                    {t("mov.carriedIn", { date: shortDate(from) })}{" "}
-                    <strong>{qty(String(opening))}</strong>
-                  </span>
-                </div>
-              )}
-
-              {ordered.length === 0 ? (
-                <div className="empty">
-                  {dated
-                    ? t("mov.nothingPeriod")
-                    : oneItem
-                      ? t("mov.nothingItem")
-                      : t("mov.nothingYet")}
-                </div>
-              ) : (
-                // Search only, deliberately no sort — Balance is a running
-                // total tied to chronological order, and reordering the rows
-                // would make it read as wrong even though each value is
-                // still historically accurate.
-                <DataTable
-                  rows={tableRows}
-                  emptyLabel={t("mov.noMatches")}
-                  searchPlaceholder={t("mov.searchPlaceholder")}
-                  columns={columns}
-                  filters={[{ key: "condition", allLabel: "Good and defective",
-                              options: [{ value: "GOOD", label: "Good stock" }, { value: "DEFECTIVE", label: "Defective (quarantine)" }] }]}
-                />
-              )}
+    <div className="mv">
+      <header className="mv-head">
+        <div>
+          <h1>Stock movements</h1>
+          <p>Every unit in and out: received, sold, returned, moved between places and counted.</p>
+        </div>
+        <div className="mv-headr">
+          <BranchScope />
+          <details className="mv-when">
+            <summary><small>When</small>{periodLabel}</summary>
+            <div className="mv-whenpop">
+              <Link href={href({ period: "all", from: null, to: null, day: null, page: null })} className={allTime && !sp.from ? "on" : undefined}>All time</Link>
+              {months.slice(0, 12).map((m) => (
+                <Link key={m.m} href={href({ from: `${m.m}-01`, to: lastDay(m.m), period: null, day: null, page: null })}
+                  className={wholeMonth && from.startsWith(m.m) ? "on" : undefined}>{monthName(m.m)}</Link>
+              ))}
+              <form method="get" action="/inventory/movements" className="mv-range">
+                {selected && <input type="hidden" name="item" value={selected.id} />}
+                {category && <input type="hidden" name="category" value={category.id} />}
+                <label><span>From</span><input type="date" name="from" defaultValue={from} /></label>
+                <label><span>To</span><input type="date" name="to" defaultValue={to} /></label>
+                <button type="submit" className="btn">Show</button>
+              </form>
             </div>
-          </section>
-        </>
-      )}
-    </>
+          </details>
+          <HelpHint>{t("mov.help")}</HelpHint>
+        </div>
+      </header>
+
+      <section className="mv-top">
+        <div className="mv-flow">
+          <div className="mv-flowhead">
+            <div>
+              <span className="mv-k">{day ? dayName(day) : periodLabel}{selected ? ` · ${selected.code}` : ""}</span>
+              <b className="mv-big">+{units(focus ? focus.inn : sumIn)} <i>/</i> −{units(focus ? focus.out : sumOut)}<small>units in / out</small></b>
+            </div>
+            <div className="mv-legend">
+              <span><i className="in" />In</span><span><i className="out" />Out</span>
+              {day && <Link href={href({ day: null, page: null })} className="pl-ghost ci-btn">Whole {wholeMonth ? "month" : "period"}</Link>}
+            </div>
+          </div>
+          <div className="mv-bars" style={{ gridTemplateColumns: `repeat(${buckets.length}, minmax(0, 1fr))` }}>
+            {buckets.map((b, i) => {
+              const v = flows.get(b)!;
+              return (
+                <Link key={b} href={barHref(b)} scroll={false} className={`mv-day${day === b ? " on" : ""}`}
+                  title={`${bucket === "day" ? dayName(b) : bucket === "week" ? `Week of ${dayName(b)}` : monthName(b.slice(0, 7))}: +${units(v.inn)} in, −${units(v.out)} out`}
+                  aria-label={`${b}: ${units(v.inn)} in, ${units(v.out)} out`}>
+                  <span className="mv-up"><i style={{ height: `${(v.inn / max) * 100}%` }} /></span>
+                  <span className="mv-dn"><i style={{ height: `${(v.out / max) * 100}%` }} /></span>
+                  <small>{tick(b, i)}</small>
+                </Link>
+              );
+            })}
+          </div>
+        </div>
+        <div className="mv-cards">
+          {cards.map(({ k, n, note }) => (
+            <Link key={k} href={href({ kind: kind === k ? null : k, page: null })} scroll={false}
+              className={`mv-card ${KCLASS[k]}${k === "received" ? " pl-dark cob" : ""}${kind === k ? " on" : ""}`} aria-current={kind === k || undefined}>
+              <small>{KIND_LABEL[k]}</small><b>{n > 0 && k === "counted" ? "+" : ""}{units(n)}</b><span>{note}</span>
+            </Link>
+          ))}
+          <Link href={href({ kind: kind === "cost" ? null : "cost", page: null })} scroll={false} className={`mv-card k-cost${kind === "cost" ? " on" : ""}`}>
+            <small>Cost changes</small><b>{units(byKind.cost.n)}</b><span>value only: landed cost, bill price</span>
+          </Link>
+        </div>
+      </section>
+
+      <section className="mv-list">
+        <div className="mv-bar">
+          <nav className="mv-chips" aria-label="Kind">
+            <Link href={href({ kind: null, page: null })} className={!kind ? "on" : undefined} scroll={false}>All units</Link>
+            {KINDS.map((k) => <Link key={k} href={href({ kind: k, page: null })} className={kind === k ? "on" : undefined} scroll={false}>{KIND_LABEL[k]}</Link>)}
+          </nav>
+          <form method="get" action="/inventory/movements" className="mv-search">
+            {Object.entries({ item: selected?.id, category: category?.id, from: sp.from, to: sp.to, period: sp.period, kind, day, cond })
+              .filter(([, v]) => v).map(([k, v]) => <input key={k} type="hidden" name={k} value={v!} />)}
+            <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="6" /><path d="M14 14l4 4" /></svg>
+            <input name="q" type="search" defaultValue={q ?? ""} placeholder="Product code, name, document or batch…" aria-label="Search movements" />
+          </form>
+          <nav className="mv-chips" aria-label="Condition">
+            <Link href={href({ cond: null, page: null })} className={!cond ? "on" : undefined} scroll={false}>Good and defective</Link>
+            <Link href={href({ cond: "DEFECTIVE", page: null })} className={cond === "DEFECTIVE" ? "on" : undefined} scroll={false}>Defective only</Link>
+          </nav>
+        </div>
+        <div className="mv-bar">
+          <AccountPicker accounts={[{ id: "all", code: "—", name: c("allItems") }, ...items]} selectedId={selected?.id ?? "all"}
+            basePath="/inventory/movements" paramName="item" label={t("item")}
+            keep={{ from: sp.from, to: sp.to, period: sp.period, category: category?.id, cond: cond ?? undefined }} />
+          <form method="get" action="/inventory/movements" className="mv-cat">
+            {Object.entries({ item: selected?.id, from: sp.from, to: sp.to, period: sp.period, cond })
+              .filter(([, v]) => v).map(([k, v]) => <input key={k} type="hidden" name={k} value={v!} />)}
+            <AutoApply />
+            <select name="category" defaultValue={category?.id ?? ""} aria-label="Category">
+              <option value="">All categories</option>
+              {categories.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+            </select>
+          </form>
+          {(filtered || selected) && <Link href={`/inventory/movements${sp.from || sp.to || sp.period ? `?${new URLSearchParams(Object.entries({ from: sp.from, to: sp.to, period: sp.period }).filter(([, v]) => v) as [string, string][])}` : ""}`} className="mv-clear">Clear filters</Link>}
+          <span className="mv-count">{total.toLocaleString("en-US")} {total === 1 ? "movement" : "movements"}</span>
+        </div>
+
+        {selected && (
+          <p className="mv-card-note">Stock card for <b>{selected.code} · {selected.name}</b>, oldest first. On hand on {dayName(from)}: <b>{qty(String(opening))}</b>.</p>
+        )}
+
+        {groups.length === 0 ? (
+          <div className="mv-empty">{q || filtered ? "No movements match." : "Nothing moved in this period."}</div>
+        ) : groups.map((g) => {
+          const inn = g.rows.reduce((s, r) => s + (r.qty > 0 && r.kind !== "transfer" ? r.qty : 0), 0);
+          const out = g.rows.reduce((s, r) => s + (r.qty < 0 && r.kind !== "transfer" ? -r.qty : 0), 0);
+          return (
+            <div key={g.d} className="mv-dayg">
+              <div className="mv-dayh">{dayName(g.d)}<em>{units(inn)} in · {units(out)} out</em></div>
+              {g.rows.map((r) => (
+                <div key={r.id} className={`mv-row${selected ? " bal" : ""}${seeCost ? "" : " nocost"}`}>
+                  <span className={`mv-kind ${KCLASS[r.kind]}`}>{KIND_LABEL[r.kind]}{r.reversal ? " · voided" : ""}</span>
+                  <span className="mv-item"><b title={r.item_name}>{r.item_name}</b>
+                    <small><code>{r.item_code}</code>{r.batch_no ? ` · ${r.batch_no}` : ""}{r.is_quarantine && <em> · Defective</em>}</small></span>
+                  {r.document_id ? <Link href={`/documents/${r.document_id}`} className="mv-doc">{r.doc_no ?? r.doc_type?.replace(/_/g, " ").toLowerCase()}</Link> : <span className="mv-doc">—</span>}
+                  <span className="mv-loc">{r.location_code}</span>
+                  <span className={`mv-qty ${r.qty > 0 ? "in" : r.qty < 0 ? "out" : ""}`}>{r.qty > 0 ? "+" : r.qty < 0 ? "−" : ""}{r.qty === 0 ? "value" : qty(String(Math.abs(r.qty)))}</span>
+                  {seeCost && <span className="mv-cost">{money(String(r.qty === 0 ? r.total_cost : r.unit_cost))}</span>}
+                  {selected && <span className="mv-bal">{qty(String(opening + r.run))}</span>}
+                </div>
+              ))}
+            </div>
+          );
+        })}
+
+        {total > PAGE && (
+          <nav className="mv-pager" aria-label="Pages">
+            {page > 1 ? <Link href={href({ page: String(page - 1) })}>← {selected ? "Earlier" : "Newer"}</Link> : <span />}
+            <span>{units((page - 1) * PAGE + 1)}–{units(Math.min(total, page * PAGE))} of {units(total)}</span>
+            {page * PAGE < total ? <Link href={href({ page: String(page + 1) })}>{selected ? "Later" : "Older"} →</Link> : <span />}
+          </nav>
+        )}
+      </section>
+    </div>
   );
 }
