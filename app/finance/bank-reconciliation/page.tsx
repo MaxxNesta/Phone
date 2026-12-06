@@ -70,7 +70,6 @@ export default async function BankReconciliation() {
   return (
     <>
       <div className="page-head">
-        <span className="eyebrow">Cash &amp; bank</span>
         <h1>Bank reconciliation</h1>
         <HelpHint>
           The bank&rsquo;s record of an account beside ours, so every line that

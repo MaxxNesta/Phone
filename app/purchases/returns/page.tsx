@@ -40,7 +40,6 @@ export default async function SupplierReturns() {
   return (
     <>
       <div className="page-head">
-        <span className="eyebrow">Purchases</span>
         <h1>Supplier Returns</h1>
         <HelpHint>
           Stock goes back out and the payable it came from is reduced.

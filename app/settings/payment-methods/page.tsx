@@ -32,7 +32,6 @@ export default async function PaymentMethods() {
   return (
     <>
       <div className="page-head hero">
-        <span className="eyebrow">Settings · Finance</span>
         <h1>Payment methods</h1>
         <HelpHint>
           How money comes in and goes out, and which cash or bank account each method uses. The

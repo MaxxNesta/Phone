@@ -16,7 +16,6 @@ export default async function ImportBankStatement() {
   return (
     <>
       <div className="page-head">
-        <span className="eyebrow">Cash &amp; bank</span>
         <h1>Import a bank statement</h1>
         <HelpHint>
           A CSV or spreadsheet as the bank exported it — no template. The

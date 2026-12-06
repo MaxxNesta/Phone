@@ -20,7 +20,6 @@ export default async function ImportItems() {
   return (
     <>
       <div className="page-head">
-        <span className="eyebrow">{t("eyebrow")}</span>
         <h1>{t("title")}</h1>
         <HelpHint>
           {t("help")}

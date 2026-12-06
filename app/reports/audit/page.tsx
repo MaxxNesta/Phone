@@ -43,7 +43,6 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
     <>
       <div className="pl-top">
         <div className="page-head">
-          <span className="eyebrow">Reports · Audit</span>
           <h1>Audit trail</h1>
           <HelpHint>
             Everything that happened, who did it and when. Rows can only be added: nobody, not even an administrator, can change or

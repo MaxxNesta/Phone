@@ -16,7 +16,6 @@ export default async function CashReceipt() {
     return (
       <>
         <div className="page-head">
-          <span className="eyebrow">Cash &amp; Bank</span>
           <h1>Cash receipt</h1>
         </div>
         <div className="alert">No cash account is set up. Mark one in the chart of accounts as a till.</div>
@@ -27,7 +26,6 @@ export default async function CashReceipt() {
   return (
     <>
       <div className="page-head">
-        <span className="eyebrow">Cash &amp; Bank</span>
         <h1>Cash receipt</h1>
         <HelpHint>
           Money received into the till that isn&rsquo;t against a customer invoice — use{" "}

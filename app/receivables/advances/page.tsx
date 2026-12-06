@@ -28,7 +28,7 @@ export default async function CustomerAdvances({
     <>
       <div className="pl-top">
         <div className="page-head">
-          <span className="eyebrow">Sales · {holders} {holders === 1 ? "customer" : "customers"} with money on account</span>
+          <span className="eyebrow">{holders} {holders === 1 ? "customer" : "customers"} with money on account</span>
           <h1>Customer advances</h1>
           <BranchScope />
           <HelpHint>

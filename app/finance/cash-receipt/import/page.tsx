@@ -17,7 +17,6 @@ export default async function ImportCashReceipts() {
   return (
     <>
       <div className="page-head">
-        <span className="eyebrow">Cash &amp; bank</span>
         <h1>Import cash receipts</h1>
         <HelpHint>
           A spreadsheet of receipts, posted as cash vouchers — the same two lines the

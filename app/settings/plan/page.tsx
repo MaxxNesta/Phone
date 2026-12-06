@@ -128,7 +128,6 @@ export default async function PackageAndSeats({ searchParams }: { searchParams: 
         <div className="acct-title">
           <span className={`acct-plan-icon ${plan.toLowerCase()}`}><PlanIcon size={20} strokeWidth={2.2} aria-hidden="true" /></span>
           <div>
-            <span className="eyebrow">Settings · Account</span>
             <h1>Package &amp; seats</h1>
             <p className="page-sub">{PLAN_NAME[plan]} package · {holders.length} of {seatTotal} seats in use · set by your provider</p>
           </div>

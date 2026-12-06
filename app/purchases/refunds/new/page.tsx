@@ -30,7 +30,6 @@ export default async function NewSupplierRefund({ searchParams }: { searchParams
       <ErpCrumbs steps={[{ label: "Debit notes", href: "/purchases/debit-notes" },
         { label: meta.doc_no as string, href: `/documents/${note}` }, { label: "Refund from supplier" }]} />
       <div className="page-head">
-        <span className="eyebrow">Purchases</span>
         <h1>Refund from supplier</h1>
         <HelpHint>
           The supplier pays back what the debit note left owing on a bill you had already paid. The money comes

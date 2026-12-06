@@ -113,13 +113,13 @@ export default async function TrialBalance({
   return (
     <>
       <div className="page-head">
-        <span className="eyebrow">
-          {backHref
-            ? <Link href={backHref} className="backlink">
-                <ArrowLeft size={13} aria-hidden="true" /> General ledger
-              </Link>
-            : "Accounting"}
-        </span>
+        {backHref && (
+          <span className="eyebrow">
+            <Link href={backHref} className="backlink">
+              <ArrowLeft size={13} aria-hidden="true" /> General ledger
+            </Link>
+          </span>
+        )}
         <h1>{version === "unadjusted" ? "Unadjusted trial balance" : version === "worksheet" ? "Trial balance worksheet" : "Adjusted trial balance"}</h1>
         <HelpHint>
           Summary of debit and credit balances, read from the ledger and never

@@ -108,7 +108,6 @@ export default async function Partners({
         <CustomerPanelProvider customers={customers} priceLevels={priceLevels}
           categories={categories} updateAction={updatePartner}>
           <div className="page-head">
-            <span className="eyebrow">{it("masterData")}</span>
             <h1>{t("customers")}</h1>
             <HelpHint>{t("filteredHelp")}</HelpHint>
           </div>
@@ -207,7 +206,6 @@ export default async function Partners({
         <SupplierPanelProvider suppliers={suppliers} supplierCategories={supplierCategories}
           updateAction={updatePartner} saveTermAction={saveSupplierItem} deleteTermAction={deleteSupplierItem}>
           <div className="page-head">
-            <span className="eyebrow">{it("masterData")}</span>
             <h1>{t("suppliers")}</h1>
             <HelpHint>{t("filteredHelp")}</HelpHint>
           </div>
@@ -302,7 +300,6 @@ export default async function Partners({
         {currencies.map((c: any) => <option key={c.code} value={c.code}>{c.name}</option>)}
       </datalist>
       <div className="page-head">
-        <span className="eyebrow">{it("masterData")}</span>
         <h1>{role === "customer" ? t("customers") : role === "supplier" ? t("suppliers") : t("businessPartners")}</h1>
         <HelpHint>
           {role

@@ -12,7 +12,6 @@ export default async function ImportPurchaseInvoices() {
     <>
       <Breadcrumbs trail={[{ label: "Purchase invoices", href: "/purchases/invoices" }, { label: "Import" }]} />
       <div className="page-head">
-        <span className="eyebrow">Purchases</span>
         <h1>Import invoices</h1>
         <HelpHint>The purchase invoice report, pasted from Excel. Each invoice posts as a real bill with its goods receipt.</HelpHint>
       </div>

@@ -192,7 +192,7 @@ export async function OrdersPage({ side, sp }: { side: "SALES" | "PURCHASE"; sp:
     <>
       <div className="pl-top">
         <div className="page-head">
-          <span className="eyebrow">{sales ? "Sales" : "Purchases"} · {lead}</span>
+          <span className="eyebrow">{lead}</span>
           <h1>{sales ? "Sales Orders" : "Purchase Orders"}</h1>
           <HelpHint>
             {sales ? "What customers have committed to buy." : "What has been ordered from suppliers."} An order posts nothing on its

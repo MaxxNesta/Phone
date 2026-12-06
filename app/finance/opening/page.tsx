@@ -26,7 +26,6 @@ export default async function OpeningSetupPage() {
     return (
       <>
         <div className="page-head">
-          <span className="eyebrow">Accounting</span>
           <h1>Opening balances</h1>
           <HelpHint>
             Posted as at {batch.cutover_date}. What the business held on the day
@@ -99,7 +98,6 @@ export default async function OpeningSetupPage() {
   return (
     <>
       <div className="page-head">
-        <span className="eyebrow">Accounting</span>
         <h1>Opening balances</h1>
         <HelpHint>
           What the business already had on the day it starts using this system:

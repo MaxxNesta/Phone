@@ -47,7 +47,6 @@ export default async function PurchasingTerms({ searchParams }: { searchParams: 
   return (
     <>
       <div className="page-head hero">
-        <span className="eyebrow">{cat("eyebrow")}</span>
         <h1>{pu("title")}</h1>
         <HelpHint>{pu("help", { days: company.default_lead_time_days })}</HelpHint>
         <p className="page-sub">{pu("sub")}</p>

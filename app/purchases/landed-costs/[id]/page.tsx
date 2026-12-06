@@ -101,7 +101,6 @@ export default async function LandedCostPage({ params }: { params: Promise<{ id:
     <>
       <ErpCrumbs steps={[{ label: "Landed costs", href: "/purchases/landed-costs" }, { label: head.doc_no }]} />
       <div className="page-head">
-        <span className="eyebrow">Purchases · Landed cost</span>
         <h1 className="m">{head.doc_no}</h1>
         <span className={`lc-status lc-${status.toLowerCase()}`}>{LC_STATUS[status] ?? status}</span>
         <span className="page-sub">{money(head.total)} {base} in charges</span>

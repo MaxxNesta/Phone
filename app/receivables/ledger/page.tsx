@@ -33,7 +33,6 @@ export default async function CustomerLedgerPage({ searchParams }: { searchParam
       {/* Title and the tabs on one row (2026-12-04), the filter strip under them. */}
       <div className="pl-top">
         <div className="page-head">
-          <span className="eyebrow">Sales</span>
           <h1>Customer ledger</h1>
           <HelpHint>
             Sales and payments per customer, grouped by township, with the running balance and each township&apos;s total.

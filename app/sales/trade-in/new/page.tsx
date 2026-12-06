@@ -25,7 +25,6 @@ export default async function NewTradeIn() {
   return (
     <>
       <div className="page-head">
-        <span className="eyebrow">Sales</span>
         <h1>New trade-in</h1>
         <HelpHint>Sell a phone and take the customer&rsquo;s old one against it. The old phone is bought at its inspected value, the new one is sold, and the two settle against each other through Trade-in Clearing; the customer pays only the difference. A promotion above the inspected value is a discount on the new phone. Everything posts together, or not at all.</HelpHint>
       </div>

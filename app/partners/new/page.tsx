@@ -29,7 +29,6 @@ export default async function NewPartner() {
   return (
     <>
       <div className="page-head">
-        <span className="eyebrow">{it("masterData")}</span>
         <h1>{t("newTitle")}</h1>
         <HelpHint>{t("newHelp")}</HelpHint>
       </div>

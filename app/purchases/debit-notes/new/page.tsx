@@ -53,7 +53,6 @@ export default async function NewDebitNote({
         { label: "Debit note" },
       ]} />
       <div className="page-head">
-        <span className="eyebrow">Purchases</span>
         <h1>Debit note</h1>
         <HelpHint>
           Reduces what you owe a supplier without goods going back &mdash;

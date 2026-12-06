@@ -175,7 +175,6 @@ export default async function StockMovements({
   return (
     <>
       <div className="page-head">
-        <span className="eyebrow">{n("inventory")}</span>
         <h1>{t("mov.title")}</h1>
         <BranchScope />
         <HelpHint>

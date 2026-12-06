@@ -60,7 +60,6 @@ export default async function FinancialRatiosPage({
     <div className="reportpage">
       <div className="reporthead">
         <div className="page-head">
-          <span className="eyebrow">Reports</span>
           <h1>Financial ratios</h1>
           <p className="page-sub">How liquid, efficient, profitable and geared the business is, from the ledger.</p>
         </div>

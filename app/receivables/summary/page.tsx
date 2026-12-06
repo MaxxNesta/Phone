@@ -29,7 +29,7 @@ export default async function CustomerSummaryPage({ searchParams }: { searchPara
       {/* Title and the tabs on one row, as on the ledgers (2026-12-05). */}
       <div className="pl-top">
         <div className="page-head">
-          <span className="eyebrow">Sales · {rows.length.toLocaleString("en-US")} customers · {short(rows.reduce((t, r) => t + r.balance, 0))} outstanding</span>
+          <span className="eyebrow">{rows.length.toLocaleString("en-US")} customers · {short(rows.reduce((t, r) => t + r.balance, 0))} outstanding</span>
           <h1>Customer outstanding summary</h1>
           <HelpHint>
             One line a customer, grouped by township: opening, sales, returns, discounts and payments in the period, then

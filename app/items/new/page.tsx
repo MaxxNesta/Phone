@@ -26,7 +26,6 @@ export default async function NewItem() {
     return (
       <>
         <div className="page-head">
-          <span className="eyebrow">{t("masterData")}</span>
           <h1>{t("newItem")}</h1>
         </div>
         <div className="alert">
@@ -42,7 +41,6 @@ export default async function NewItem() {
   return (
     <>
       <div className="page-head">
-        <span className="eyebrow">{t("masterData")}</span>
         <h1>{t("newItem")}</h1>
         <HelpHint>{t("newItemHelp")}</HelpHint>
       </div>

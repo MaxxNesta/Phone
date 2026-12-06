@@ -244,7 +244,7 @@ export default async function SalesInvoices({
     <>
       <div className="pl-top">
         <div className="page-head">
-          <span className="eyebrow">Sales · {lead}</span>
+          <span className="eyebrow">{lead}</span>
           <h1>Sales Invoices</h1>
           <HelpHint>
             {customerName ? (

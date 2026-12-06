@@ -52,7 +52,6 @@ export default async function StockTransfers() {
   return (
     <>
       <div className="page-head">
-        <span className="eyebrow">{n("inventory")}</span>
         <h1>{n("stockTransfers")}</h1>
         <BranchScope />
         <HelpHint>{t("tr.help")}</HelpHint>

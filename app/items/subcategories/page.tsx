@@ -53,7 +53,6 @@ export default async function Subcategories() {
   return (
     <>
       <div className="page-head hero">
-        <span className="eyebrow">{t("eyebrow")}</span>
         <h1>{t("subsTitle")}</h1>
         <HelpHint>{t("subsHelp")}</HelpHint>
         <p className="page-sub">{t("subsSub")}</p>

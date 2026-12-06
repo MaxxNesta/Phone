@@ -2,23 +2,18 @@
 
 import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
-import { Search, Clock } from "lucide-react";
+import { Clock } from "lucide-react";
 import { DISPLAY_TZ } from "@/lib/format";
 
 /**
- * The top bar's left slot: the global search everywhere, and on the counter
- * sale a live date and time instead. The till has its own scan bar, and a
- * cashier needs the clock (for the slip, the shift) more than a second search.
+ * The top bar's middle: the Ctrl K box everywhere (components/command-box.tsx),
+ * and on the counter sale a live date and time instead. The till has its own
+ * scan bar, and a cashier needs the clock (for the slip, the shift) more than
+ * a second search.
  */
-export function TopSearch({ placeholder, label }: { placeholder: string; label: string }) {
+export function TopSearch({ children }: { children: React.ReactNode }) {
   const onTill = usePathname()?.startsWith("/pos") ?? false;
-  if (onTill) return <TillClock />;
-  return (
-    <form action="/search" className="topsearch" role="search">
-      <Search size={15} aria-hidden="true" />
-      <input name="q" placeholder={placeholder} aria-label={label} />
-    </form>
-  );
+  return onTill ? <TillClock /> : <>{children}</>;
 }
 
 function TillClock() {

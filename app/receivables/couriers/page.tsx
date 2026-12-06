@@ -10,7 +10,6 @@ export default async function CodCouriers() {
   return (
     <>
       <div className="page-head">
-        <span className="eyebrow">Delivery</span>
         <h1>COD couriers</h1>
         <HelpHint>
           Cash on delivery carried by courier companies: what each is carrying, what it has collected and not

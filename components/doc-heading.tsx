@@ -1,6 +1,5 @@
-import Link from "next/link";
+import { TrailEnd } from "@/components/top-crumb";
 import { BackLink } from "@/components/back-link";
-import { Fragment } from "react";
 import { ArrowLeft } from "lucide-react";
 
 /**
@@ -26,14 +25,8 @@ export function DocHeading({ back, trail, title, status, badges, children }: {
       <BackLink href={back.href} className="doc-heading-back" aria-label={back.label}>
         <ArrowLeft size={18} aria-hidden="true" />
       </BackLink>
-      <nav className="doc-heading-trail" aria-label="Breadcrumb">
-        {trail.map((t) => (
-          <Fragment key={t.href}>
-            <Link href={t.href}>{t.label}</Link>
-            <span aria-hidden="true">/</span>
-          </Fragment>
-        ))}
-      </nav>
+      {/* The trail is drawn once, in the top bar (components/top-crumb.tsx). */}
+      <TrailEnd parent={trail[0]?.href} steps={[...trail.slice(1), { label: title }]} />
       <h1>{title}</h1>
       {status && <span className={`pill${status === "Draft" ? " draft" : ""}`}>{status}</span>}
       {badges}

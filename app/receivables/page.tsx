@@ -110,7 +110,7 @@ export default async function Receivables({
     <>
       <div className="pl-top">
         <div className="page-head">
-          <span className="eyebrow">Sales · {customers.length} {customers.length === 1 ? "customer" : "customers"} with a balance{overdueN ? ` · ${overdueN} overdue` : ""}</span>
+          <span className="eyebrow">{customers.length} {customers.length === 1 ? "customer" : "customers"} with a balance{overdueN ? ` · ${overdueN} overdue` : ""}</span>
           <h1>Receivables</h1>
           <BranchScope />
           <HelpHint>

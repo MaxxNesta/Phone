@@ -87,7 +87,6 @@ export function NotesList({
   return (
     <>
       <div className="page-head">
-        <span className="eyebrow">{isCredit ? "Sales" : "Purchases"}</span>
         <h1>{isCredit ? "Credit notes" : "Debit notes"}</h1>
         <HelpHint>
           {isCredit

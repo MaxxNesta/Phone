@@ -48,7 +48,6 @@ export default async function LandedCostTemplates() {
   return (
     <>
       <div className="page-head hero">
-        <span className="eyebrow">Settings · Purchasing</span>
         <h1>Landed cost templates</h1>
         <HelpHint>
           A template is a starting list of charges for a kind of shipment —

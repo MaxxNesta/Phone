@@ -21,6 +21,7 @@ export async function RecordHistory({ tables, id, hide }: { tables: string[]; id
   return (
     <div className="card">
       <div className="card-head"><h2>History</h2><span className="page-sub">who changed what, and when · kept for good</span></div>
+      <div className="card-body">
       {rows.length === 0 ? <p className="page-sub rh-none">No changes recorded yet. Changes are kept from 6 December 2026.</p> : (
         <ol className="rh">
           {rows.map((e) => (
@@ -41,6 +42,7 @@ export async function RecordHistory({ tables, id, hide }: { tables: string[]; id
           ))}
         </ol>
       )}
+      </div>
     </div>
   );
 }

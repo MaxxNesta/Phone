@@ -51,7 +51,6 @@ export default async function Salespersons() {
   return (
     <>
       <div className="page-head hero">
-        <span className="eyebrow">{l("eyebrow")}</span>
         <h1>{s("title")}</h1>
         <HelpHint>
           Staff who get credited on a sale. Commission is reported on here,

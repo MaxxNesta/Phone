@@ -75,7 +75,6 @@ export default async function LandedCostTypes() {
   return (
     <>
       <div className="page-head hero">
-        <span className="eyebrow">Settings · Purchasing</span>
         <h1>Landed cost types</h1>
         <HelpHint>
           The kinds of cost that come with imported goods. Each has the way it

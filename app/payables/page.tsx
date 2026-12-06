@@ -48,7 +48,6 @@ export default async function Payables({
   const head = (eyebrow = "Purchases") => (
     <div className="pl-top">
       <div className="page-head">
-        <span className="eyebrow">{eyebrow}</span>
         <h1>Payables</h1>
         <BranchScope />
         <HelpHint>

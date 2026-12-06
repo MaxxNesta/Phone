@@ -81,7 +81,6 @@ export default async function Replenishment({
   return (
     <>
       <div className="page-head">
-        <span className="eyebrow">{n("inventory")}</span>
         <h1>{t("title")}</h1>
         <BranchScope />
         <HelpHint>{t("help")}</HelpHint>

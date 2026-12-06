@@ -1,3 +1,4 @@
+import { TrailEnd } from "@/components/top-crumb";
 import { RecordHistory } from "@/components/record-history";
 import { seenLocations } from "@/lib/branch-scope";
 import Link from "next/link";
@@ -137,9 +138,7 @@ export default async function ItemPage({
   return (
     <>
       <div className="page-head">
-        <span className="eyebrow">
-          <Link href="/products" className="plain">{it("masterData")}</Link> · {t("items")}
-        </span>
+        <TrailEnd parent="/products" steps={[{ label: item.name }]} />
         <h1>
           {item.code} · {item.name}
           <VariantTags variant={asVariant(item.variant)} className="vartags-inline" />

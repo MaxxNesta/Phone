@@ -161,6 +161,8 @@
     "auditReports": "Audit",
     "voidsCorrections": "Voids & corrections",
     "auditTrail": "Audit trail",
+    "checks": "Checks",
+    "stockWork": "Count & move",
     "fxRevaluation": "Exchange revaluation",
     "parcelsOut": "Parcels out",
     "delivery": "Delivery",
@@ -170,6 +172,13 @@
     "questionLog": "Question log"
   },
   "shell": {
+    "jumpPlaceholder": "Search or jump to…",
+    "jumpRecords": "Records",
+    "jumpPages": "Pages",
+    "jumpActions": "Make something",
+    "jumpRecent": "Recent",
+    "jumpNone": "Nothing matches. Press Enter to search everything.",
+    "jumpSearchAll": "Search everything for",
     "appName": "Myanmar ERP",
     "notSetUp": "not set up",
     "searchPlaceholder": "Search IMEI, invoice, customer…",

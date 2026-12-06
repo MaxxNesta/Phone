@@ -81,7 +81,6 @@ export default async function PaymentsReceived({
   return (
     <>
       <div className="page-head hero">
-        <span className="eyebrow">Accounting · Cash & bank</span>
         <h1>{out ? "Payments made" : "Payments received"}</h1>
         <HelpHint>
           Every payment taken from customers, at the till or on a receipt, by how it was paid. Check a

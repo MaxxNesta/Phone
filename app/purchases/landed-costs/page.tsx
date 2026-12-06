@@ -59,7 +59,6 @@ export default async function LandedCosts({ searchParams }: { searchParams: Prom
   return (
     <>
       <div className="page-head">
-        <span className="eyebrow">Purchases</span>
         <h1>Landed costs</h1>
         <BranchScope />
         <HelpHint>

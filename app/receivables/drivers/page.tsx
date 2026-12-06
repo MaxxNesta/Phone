@@ -23,7 +23,6 @@ export default async function ReceiveFromDriver({ searchParams }: { searchParams
   return (
     <>
       <div className="page-head">
-        <span className="eyebrow">Delivery</span>
         <h1>Driver cash</h1>
         <HelpHint>
           Cash on delivery a driver collected at the door sits in Cash with Drivers under that driver until it is handed in.

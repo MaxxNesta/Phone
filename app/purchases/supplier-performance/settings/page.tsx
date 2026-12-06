@@ -37,7 +37,6 @@ export default async function SupplierPerformanceSettingsPage() {
   return (
     <>
       <div className="page-head">
-        <span className="eyebrow">Supplier performance</span>
         <h1>Settings</h1>
         <HelpHint>
           Company-wide, and presentation only: everything here changes how

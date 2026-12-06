@@ -153,7 +153,7 @@ export function CashBook({ kind, accounts, selected, month, daily, lines, types 
     <>
       <div className="pl-top">
         <div className="page-head">
-          <span className="eyebrow">Cash &amp; Bank · {lead}</span>
+          <span className="eyebrow">{lead}</span>
           <h1>{kind === "cash" ? "Cash book" : "Bank book"}</h1>
           <HelpHint>
             Every movement on the account with a running balance, whatever

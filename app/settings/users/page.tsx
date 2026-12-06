@@ -110,7 +110,6 @@ export default async function Users({ searchParams }: { searchParams: Promise<{ 
   return (
     <>
       <div className="page-head hero">
-        <span className="eyebrow">Settings · Account</span>
         <h1>Users</h1>
         <p className="page-sub">
           {inSeat("package")} of {seats} package seats in use

@@ -69,7 +69,6 @@ export default async function ChartOfAccounts({
   return (
     <>
       <div className="page-head hero">
-        <span className="eyebrow">Settings · Accounting</span>
         <h1>Chart of accounts</h1>
         <HelpHint>
           Created with the company and yours to customise. Accounts nest to any

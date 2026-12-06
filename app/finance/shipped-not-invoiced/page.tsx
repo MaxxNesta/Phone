@@ -137,7 +137,6 @@ export default async function ShippedNotInvoiced({
   return (
     <div className="reportpage">
       <div className="page-head">
-        <span className="eyebrow">Finance</span>
         <h1>Goods shipped not invoiced</h1>
         <HelpHint label="What this counts">
           Goods that have left the building with no sales invoice behind them,

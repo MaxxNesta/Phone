@@ -24,7 +24,6 @@ export default async function NegativeStock() {
   return (
     <>
       <div className="page-head">
-        <span className="eyebrow">{n("inventory")}</span>
         <h1>{t("neg.title")}</h1>
         <BranchScope />
         <HelpHint>

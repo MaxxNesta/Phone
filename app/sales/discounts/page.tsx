@@ -53,7 +53,6 @@ export default async function Discounts() {
   return (
     <>
       <div className="page-head">
-        <span className="eyebrow">Sales</span>
         <h1>Volume discounts</h1>
         <HelpHint>
           Discounts the order earns, as opposed to the one a seller types on a

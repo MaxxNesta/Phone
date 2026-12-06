@@ -1,5 +1,4 @@
-import { Fragment } from "react";
-import Link from "next/link";
+import { TrailEnd } from "@/components/top-crumb";
 import type { LucideIcon } from "lucide-react";
 
 /**
@@ -32,21 +31,10 @@ import type { LucideIcon } from "lucide-react";
  * beside it is how Balance sheet came to claim it lived under General ledger.
  */
 export function ErpCrumbs({ steps }: { steps: { label: string; href?: string }[] }) {
-  return (
-    <div className="erp-crumb">
-      {steps.map((s, i) => {
-        const last = i === steps.length - 1;
-        return (
-          <Fragment key={`${s.label}-${i}`}>
-            {i > 0 && <span className="erp-crumb-sep">/</span>}
-            {s.href
-              ? <Link href={s.href} className="erp-crumb-link">{s.label}</Link>
-              : <span className={last ? "erp-crumb-here" : "erp-crumb-group"}>{s.label}</span>}
-          </Fragment>
-        );
-      })}
-    </div>
-  );
+  // Drawn once in the top bar since 2026-12-06 (components/top-crumb.tsx): hand over the list and the page.
+  const last = steps[steps.length - 1];
+  const parent = [...steps.slice(0, -1)].reverse().find((s) => s.href)?.href;
+  return last ? <TrailEnd parent={parent} steps={[{ label: last.label }]} /> : null;
 }
 
 /** Back to the document that sent you here. */
@@ -59,24 +47,15 @@ export function ErpBackCrumb({
   doc?: { id: string; docNo: string } | null;
   here: string;
 }) {
-  return (
-    <div className="erp-crumb">
-      <Link href={listHref} className="erp-crumb-link">{listLabel}</Link>
-      <span className="erp-crumb-sep">/</span>
-      {doc && (
-        <>
-          <Link href={`/documents/${doc.id}`} className="erp-crumb-link">{doc.docNo}</Link>
-          <span className="erp-crumb-sep">/</span>
-        </>
-      )}
-      <span className="erp-crumb-here">{here}</span>
-    </div>
-  );
+  void listLabel;
+  // The top bar draws it (components/top-crumb.tsx): the list, the document it came from, this page.
+  return <TrailEnd parent={listHref} steps={[...(doc ? [{ label: doc.docNo, href: `/documents/${doc.id}` }] : []), { label: here }]} />;
 }
 
 export function ErpPageHead({
-  eyebrow, title, lead, action,
+  title, lead, action,
 }: {
+  /** Kept for the callers; the top bar's trail names the section now. */
   eyebrow: string;
   title: string;
   lead: string;
@@ -85,7 +64,7 @@ export function ErpPageHead({
   return (
     <header className="erp-pagehead">
       <div>
-        <span className="erp-pagehead-eyebrow">{eyebrow}</span>
+        {/* The section is in the top bar's trail now (components/top-crumb.tsx). */}
         <h1>{title}</h1>
         <span className="erp-pagehead-lead">{lead}</span>
       </div>

@@ -47,7 +47,6 @@ export default async function TaxCodes() {
   return (
     <>
       <div className="page-head hero">
-        <span className="eyebrow">Settings · Accounting</span>
         <h1>Tax codes</h1>
         <HelpHint>
           Commercial tax, as charged on an invoice line. Tax charged on a sale

@@ -40,7 +40,6 @@ export default async function CustomerReturns() {
   return (
     <>
       <div className="page-head">
-        <span className="eyebrow">Sales</span>
         <h1>Customer Returns</h1>
         <HelpHint>
           Stock comes back in and revenue reverses against the invoice it came from.

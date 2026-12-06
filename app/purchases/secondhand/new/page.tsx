@@ -25,7 +25,6 @@ export default async function BuySecondhand() {
   return (
     <>
       <div className="page-head">
-        <span className="eyebrow">Purchases</span>
         <h1>Buy secondhand</h1>
         <HelpHint>Record a phone bought from a customer or another shop. It is a purchase with its goods receipt: the phone goes on the shelf at the buyback price, as secondhand, with its inspection. A phone we sold before comes back as a new purchase and keeps its history; if the customer is returning that sale, record a customer return instead.</HelpHint>
       </div>

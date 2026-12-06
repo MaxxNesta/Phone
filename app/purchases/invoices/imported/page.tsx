@@ -16,7 +16,6 @@ export default async function ImportedPurchaseInvoices({ searchParams }: { searc
     <>
       <Breadcrumbs trail={[{ label: "Purchase invoices", href: "/purchases/invoices" }, { label: "Imported" }]} />
       <div className="page-head">
-        <span className="eyebrow">Purchases</span>
         <h1>Imported invoices</h1>
         <HelpHint>Purchase invoices from the old system — a record only. No stock, journal or payable.</HelpHint>
       </div>

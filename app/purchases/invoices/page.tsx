@@ -252,7 +252,7 @@ export default async function PurchaseInvoices({
     <>
       <div className="pl-top">
         <div className="page-head">
-          <span className="eyebrow">Purchases · {lead}</span>
+          <span className="eyebrow">{lead}</span>
           <h1>Purchase Invoices</h1>
           <HelpHint>
             {supplierName ? (

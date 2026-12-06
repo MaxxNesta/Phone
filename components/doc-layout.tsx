@@ -1,3 +1,4 @@
+import { TrailEnd } from "@/components/top-crumb";
 import Link from "next/link";
 import { BackLink } from "@/components/back-link";
 import {
@@ -54,6 +55,8 @@ export function DocLayout({
   const word = status.charAt(0) + status.slice(1).toLowerCase();
   return (
     <div className="dl">
+      {/* The top bar's trail runs through this document's list (components/top-crumb.tsx). */}
+      <TrailEnd parent={listHref} steps={[{ label: docNo }]} />
       <header className="dl-head">
         <div className="dl-head-id">
           <BackLink href={backHref ?? listHref} className="dl-back">

@@ -129,7 +129,6 @@ export default async function AgingPage({
   return (
     <>
       <div className="page-head">
-        <span className="eyebrow">Accounting</span>
         <h1>AR / AP aging</h1>
         <BranchScope />
         <span className="actions">

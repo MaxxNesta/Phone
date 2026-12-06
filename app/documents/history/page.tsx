@@ -31,7 +31,6 @@ export default async function DocumentHistory({ searchParams }: { searchParams: 
   return (
     <>
       <div className="page-head">
-        <span className="eyebrow">Documents</span>
         <h1>History log</h1>
         <HelpHint>
           Every document that has been voided or edited. Nothing here was

@@ -225,7 +225,6 @@ export default async function SalesReports({
           page means anything. */}
       <div className="reporthead">
       <div className="page-head">
-        <span className="eyebrow">Sales</span>
         <h1>Sales report</h1>
         <HelpHint label="Where these figures come from">
           Revenue is posted sales invoices in the period. Cost is the FIFO

@@ -1,3 +1,4 @@
+import { TrailEnd } from "@/components/top-crumb";
 import Link from "next/link";
 import { BackLink } from "@/components/back-link";
 import { ArrowLeft } from "lucide-react";
@@ -177,9 +178,9 @@ export function ErpDocShell({
             <span className="erp-crumb-sep">/</span>
           </>
         )}
-        <Link href={listHref} className="erp-crumb-link">{listLabel}</Link>
-        <span className="erp-crumb-sep">/</span>
-        <span className="erp-crumb-here">{docNo}</span>
+        {/* The trail is drawn once, in the top bar (components/top-crumb.tsx); here the number and its copy button. */}
+        <TrailEnd parent={listHref} steps={[{ label: docNo }]} />
+        <span className="erp-crumb-here" title={listLabel}>{docNo}</span>
         <ErpCopyNumber docNo={docNo} />
       </div>
 

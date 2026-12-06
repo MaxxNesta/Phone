@@ -114,7 +114,6 @@ export default async function GeneralLedger({
   return (
     <>
       <div className="page-head">
-        <span className="eyebrow">Accounting · Ledgers</span>
         <h1>General ledger</h1>
         <HelpHint>
           Every posted entry, whatever document wrote it. Read it in date

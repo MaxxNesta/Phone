@@ -42,7 +42,6 @@ export default async function Brands() {
   return (
     <>
       <div className="page-head hero">
-        <span className="eyebrow">{cat("eyebrow")}</span>
         <h1>{t("title")}</h1>
         <HelpHint>{t("help")}</HelpHint>
         <p className="page-sub">{t("sub")}</p>

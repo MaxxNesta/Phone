@@ -52,7 +52,6 @@ export default async function NewCreditNote({
         { label: "Credit note" },
       ]} />
       <div className="page-head">
-        <span className="eyebrow">Sales</span>
         <h1>Credit note</h1>
         <HelpHint>
           Reduces what a customer owes without goods coming back &mdash; a

@@ -161,6 +161,8 @@
     "auditReports": "စစ်ဆေးမှတ်တမ်း",
     "voidsCorrections": "ပယ်ဖျက်ခြင်းနှင့် ပြင်ဆင်ခြင်း",
     "auditTrail": "လုပ်ဆောင်ချက်မှတ်တမ်း",
+    "checks": "စစ်ဆေးရန်",
+    "stockWork": "ရေတွက်ခြင်းနှင့် ရွှေ့ခြင်း",
     "fxRevaluation": "ငွေလဲနှုန်း ပြန်တွက်ခြင်း",
     "parcelsOut": "ပို့ဆောင်ဆဲ ပစ္စည်းများ",
     "delivery": "ပို့ဆောင်ရေး",
@@ -170,6 +172,13 @@
     "questionLog": "မေးခွန်းမှတ်တမ်း"
   },
   "shell": {
+    "jumpPlaceholder": "ရှာရန် သို့မဟုတ် သွားရန်…",
+    "jumpRecords": "မှတ်တမ်းများ",
+    "jumpPages": "စာမျက်နှာများ",
+    "jumpActions": "အသစ်ပြုလုပ်ရန်",
+    "jumpRecent": "မကြာသေးမီက",
+    "jumpNone": "မတွေ့ပါ။ အားလုံးကိုရှာရန် Enter နှိပ်ပါ။",
+    "jumpSearchAll": "အားလုံးတွင် ရှာရန်",
     "appName": "မြန်မာ ERP",
     "notSetUp": "မသတ်မှတ်ရသေး",
     "searchPlaceholder": "IMEI၊ ငွေတောင်းခံလွှာ၊ ဖောက်သည် ရှာရန်…",

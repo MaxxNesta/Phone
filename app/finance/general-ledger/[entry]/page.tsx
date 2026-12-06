@@ -1,3 +1,4 @@
+import { TrailEnd } from "@/components/top-crumb";
 import { hidesPay } from "@/lib/hr";
 import { requireUser } from "@/lib/auth";
 import Link from "next/link";
@@ -67,6 +68,7 @@ export default async function JournalEntryDetail({
   return (
     <>
       <div className="page-head">
+        <TrailEnd parent="/finance/general-ledger" steps={[{ label: entry.entry_no }]} />
         <span className="eyebrow">
           <Link href={backHref} className="backlink">
             <ArrowLeft size={13} aria-hidden="true" /> General ledger

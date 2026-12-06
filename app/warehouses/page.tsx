@@ -60,7 +60,6 @@ export default async function Warehouses() {
   return (
     <>
       <div className="page-head hero">
-        <span className="eyebrow">{l("eyebrow")}</span>
         <h1>{l("title")}</h1>
         <HelpHint>
           Branches and the warehouses inside them, shown as one tree. A

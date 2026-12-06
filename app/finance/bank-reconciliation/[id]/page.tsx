@@ -1,3 +1,4 @@
+import { TrailEnd } from "@/components/top-crumb";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { money, shortDate } from "@/lib/format";
@@ -30,11 +31,7 @@ export default async function BankStatementDetail({
   return (
     <>
       <div className="page-head">
-        <span className="eyebrow">
-          <Link href="/finance/bank-reconciliation" style={{ color: "inherit" }}>
-            Bank reconciliation
-          </Link>
-        </span>
+        <TrailEnd parent="/finance/bank-reconciliation" steps={[{ label: statement.statement_no }]} />
         <h1>{statement.statement_no}</h1>
         <span className="page-sub">
           {statement.account_code} · {statement.account_name} ·{" "}

@@ -1,3 +1,4 @@
+import { listHrefFor } from "@/lib/doc-lists";
 import { StatusBanner } from "@/components/status-banner";
 import { hasModule } from "@/lib/plans";
 import { DISPLAY_TZ, todayLocal } from "@/lib/format";
@@ -1243,7 +1244,7 @@ export default async function DocumentPage({
           typeLabel: sales ? "Sales Order" : "Purchase Order",
           partyLabel: sales ? "Customer" : "Vendor",
           fulfilledLabel: sales ? "Delivered" : "Received",
-          listHref: `/documents?type=${doc.doc_type}`,
+          listHref: listHrefFor(doc.doc_type),
           listLabel: PLURAL[doc.doc_type] ?? label(doc.doc_type),
         }}
         docId={doc.id}
@@ -1684,7 +1685,7 @@ export default async function DocumentPage({
         && String(doc.reference ?? "").startsWith("POS:") ? `/pos/receipt/${doc.id}` : null}
       typeLabel={label(doc.doc_type).replace(/\b\w/g, (c) => c.toUpperCase())}
       status={doc.status}
-      listHref={`/documents?type=${doc.doc_type}`}
+      listHref={listHrefFor(doc.doc_type)}
       listLabel={PLURAL[doc.doc_type] ?? label(doc.doc_type)}
       chain={chain.map((step) => ({
         type: step,

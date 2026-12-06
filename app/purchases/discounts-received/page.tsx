@@ -21,7 +21,6 @@ export default async function DiscountsReceived({ searchParams }: { searchParams
   return (
     <>
       <div className="page-head">
-        <span className="eyebrow">Purchases</span>
         <h1>Discounts &amp; free goods received</h1>
         <BranchScope />
         <HelpHint>

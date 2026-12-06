@@ -132,7 +132,6 @@ export default async function InventoryIntelligence({
   return (
     <>
       <div className="page-head">
-        <span className="eyebrow">{n("inventory")}</span>
         <h1>{t("int.title")}</h1>
         <BranchScope />
         <HelpHint>

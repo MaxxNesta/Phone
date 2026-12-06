@@ -1,3 +1,4 @@
+import { TrailEnd } from "@/components/top-crumb";
 import { serialTrackingOn } from "@/lib/features";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -73,15 +74,7 @@ export default async function CategoryLevel({ params }: { params: Promise<{ id: 
   return (
     <>
       <div className="page-head">
-        <span className="eyebrow">
-          <Link href="/items/categories" style={{ color: "var(--muted)" }}>{t("title")}</Link>
-          {crumbs.slice(0, -1).map((c) => (
-            <span key={c.id}>
-              {" / "}
-              <Link href={`/items/categories/${c.id}`} style={{ color: "var(--muted)" }}>{c.name}</Link>
-            </span>
-          ))}
-        </span>
+        <TrailEnd parent="/items/categories" steps={crumbs.map((c, i) => (i < crumbs.length - 1 ? { label: c.name, href: `/items/categories/${c.id}` } : { label: c.name }))} />
         <h1>{here.name}</h1>
         <HelpHint>
           <span className="m">{here.code}</span>

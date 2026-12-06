@@ -7,26 +7,24 @@ import { Assistant } from "@/components/assistant";
 import { Noto_Sans_Myanmar, Geist } from "next/font/google";
 import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getMessages, getTranslations } from "next-intl/server";
-import { ordersAndDeliveriesOn, serialTrackingOn } from "@/lib/features";
 import "flag-icons/css/flag-icons.min.css";
 import "./globals.css";
 import "./logistics.css";
 import "./executive.css";
 import Link from "next/link";
 import { getCompany } from "@/lib/queries";
-import { planIncludes, hasModule } from "@/lib/plans";
-import { NavLink, NavGroup, NavSubGroup } from "./nav";
+import { hasModule } from "@/lib/plans";
+import { SideNav } from "@/components/side-nav";
+import { TopCrumb } from "@/components/top-crumb";
+import { CommandBox } from "@/components/command-box";
+import { buildNav } from "@/lib/nav-tree";
 import { MobileNav } from "@/components/mobile-nav";
 import { ShellUser } from "@/components/shell-user";
 import { linkedEmployee } from "@/lib/hr-shell";
 import { SidebarCollapse } from "@/components/sidebar-collapse";
 import { Toast } from "@/components/toast";
-import {
-  LayoutDashboard, ShoppingCart, Package, BookOpen, Landmark, Boxes, Truck, ScanLine, Users, BarChart3, Settings,
-  Smartphone, FileText, PieChart, Briefcase,
-} from "lucide-react";
 import { headers } from "next/headers";
-import { currentUser, can, seesMainDashboard, type Permission } from "@/lib/auth";
+import { currentUser } from "@/lib/auth";
 import { DatePickerFix } from "@/components/date-picker-fix";
 import { NavTracker } from "@/components/back-link";
 import { Analytics } from "@vercel/analytics/next";
@@ -105,7 +103,6 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   if (companyResult.status === "fulfilled") company = companyResult.value;
   else dbError = companyResult.reason instanceof Error ? companyResult.reason.message : String(companyResult.reason);
   const user = bare || dbError || userResult.status === "rejected" ? null : userResult.value;
-  const may = (p: Permission) => can(user, p);
   // My leave shows for a login linked to an active employee; My attendance if they also clock in (one indexed lookup).
   const linked = user && hasModule(company, "hr") ? await linkedEmployee(user.id) : null;
   const clocksIn = Boolean(linked && linked.clock_in !== "NONE");
@@ -113,13 +110,11 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const locale = await getLocale();
   const messages = await getMessages();
   const n = await getTranslations("nav");
+  const nEn = await getTranslations({ locale: "en", namespace: "nav" });
   const sh = await getTranslations("shell");
-  // Distribution screens (orders, deliveries, routes) only in the trading flow.
-  const wholesale = company ? !company.retail_mode : false;
-  // Per-company switches (company.features, lib/features.ts).
-  const deliveries = ordersAndDeliveriesOn(company);
-  // IMEI and serial numbers: off for a shop that counts its stock rather than naming each unit.
-  const serials = serialTrackingOn(company);
+
+  // The menu, once: the sidebar, the breadcrumb and Ctrl K read it (lib/nav-tree.ts).
+  const nav = buildNav({ company, user, linked: Boolean(linked), t: (k) => n(k as never), en: (k) => nEn(k as never) });
 
   if (bare) {
     return (
@@ -166,277 +161,21 @@ export default async function RootLayout({ children }: { children: React.ReactNo
 
             <SidebarCollapse />
 
-            {seesMainDashboard(user) && <NavLink href="/" exact><LayoutDashboard size={15} /> <span className="navlink-text">{n("dashboard")}</span></NavLink>}
-
-            {may("pos.sell") && hasModule(company, "sales") && <NavLink href="/pos"><ScanLine size={15} /> <span className="navlink-text">{n("counterSale")}</span></NavLink>}
-
-            {may("sales.view") && hasModule(company, "sales") && (
-              <NavGroup label={n("salesHistory")} icon={<ShoppingCart size={15} />} match={["/sales", "/receivables"]}
-                except={["/sales/discounts-given", "/sales/reports", "/sales/deliver", "/receivables/drivers", "/receivables/couriers"]}>
-                <NavLink href="/sales" exact>{n("salesOverview")}</NavLink>
-                <NavLink href="/sales/invoices" exact>{n("salesInvoices")}</NavLink>
-                {deliveries && <NavLink href="/sales/orders" exact>{n("salesOrders")}</NavLink>}
-                {wholesale && <NavLink href="/sales/consignment">{n("consignmentSale")}</NavLink>}
-                <NavLink href="/sales/returns" exact>{n("customerReturns")}</NavLink>
-                <NavLink href="/sales/credit-notes" exact>{n("creditNotes")}</NavLink>
-                <NavLink href="/sales/trade-in/new">{n("tradeIn")}</NavLink>
-                <NavLink href="/sales/discounts" exact>{n("volumeDiscounts")}</NavLink>
-                <NavLink href="/receivables" exact>{n("receivables")}</NavLink>
-                <NavLink href="/receivables/advances">{n("customerAdvances")}</NavLink>
-                <NavLink href="/receivables/receive">{n("receivePayment")}</NavLink>
-              </NavGroup>
-            )}
-
-            {may("items.manage") && (
-              <NavGroup label={n("products")} icon={<Smartphone size={15} />} match={["/products", "/items"]}
-                except={["/items/categories", "/items/subcategories", "/items/brands", "/items/attributes",
-                         "/items/units", "/items/purchasing", "/items/stock"]}>
-                <NavLink href="/products" exact>{n("allProducts")}</NavLink>
-                <NavLink href="/items/prices">{n("priceLevels")}</NavLink>
-              </NavGroup>
-            )}
-
-            {may("inventory.view") && hasModule(company, "inventory") && (
-              <NavGroup label={n("inventory")} icon={<Boxes size={15} />} match={["/inventory", "/items/stock"]}>
-                <NavLink href="/inventory" exact>{n("summary")}</NavLink>
-                <NavLink href="/items/stock">{n("stock")}</NavLink>
-                {serials && <NavLink href="/inventory/phones">{n("imeiTracking")}</NavLink>}
-                {may("inventory.manage") && (company?.warehouses ?? 0) > 1 && <NavLink href="/inventory/transfer">{n("stockTransfers")}</NavLink>}
-                {may("inventory.manage") && <NavLink href="/inventory/adjustments">{n("stockCount")}</NavLink>}
-                {serials && <NavLink href="/inventory/warranty">{n("warrantyLookup")}</NavLink>}
-                <NavLink href="/inventory/movements">{n("stockMovements")}</NavLink>
-                {company && planIncludes(company.plan, "replenishment") && <NavLink href="/inventory/replenishment">{n("replenishment")}</NavLink>}
-                <NavLink href="/inventory/negative-stock">{n("negativeStock")}</NavLink>
-                {wholesale && <NavLink href="/inventory/consignment" exact>{n("consignment")}</NavLink>}
-              </NavGroup>
-            )}
-
-            {may("purchase.view") && hasModule(company, "purchases") && (
-              <NavGroup label={n("purchases")} icon={<Package size={15} />} match={["/purchases", "/payables"]}
-                except={["/purchases/discounts-received", "/purchases/supplier-performance"]}>
-                <NavLink href="/purchases" exact>{n("purchasesOverview")}</NavLink>
-                <NavLink href="/purchases/orders" exact>{n("purchaseOrders")}</NavLink>
-                <NavLink href="/purchases/receive" exact>{n("goodsReceipts")}</NavLink>
-                <NavLink href="/purchases/received-not-invoiced">{n("receivedNotInvoiced")}</NavLink>
-                <NavLink href="/purchases/invoices" exact>{n("purchaseInvoices")}</NavLink>
-                <NavLink href="/purchases/returns" exact>{n("supplierReturns")}</NavLink>
-                <NavLink href="/purchases/debit-notes" exact>{n("debitNotes")}</NavLink>
-                <NavLink href="/purchases/secondhand/new">{n("buySecondhand")}</NavLink>
-                {may("cost.view") && hasModule(company, "landed_cost") && <NavLink href="/purchases/landed-costs">{n("landedCosts")}</NavLink>}
-                {may("cost.view") && hasModule(company, "landed_cost") && <NavLink href="/purchases/landed-cost-clearing">{n("landedCostClearing")}</NavLink>}
-                {may("accounting.view") && <NavLink href="/payables" exact>{n("payables")}</NavLink>}
-                {may("accounting.view") && <NavLink href="/payables/advances">{n("supplierAdvances")}</NavLink>}
-                {may("accounting.post") && <NavLink href="/payables/pay">{n("paySupplier")}</NavLink>}
-              </NavGroup>
-            )}
-
-            <NavGroup label={n("partners")} icon={<Users size={15} />} match={["/partners"]}>
-              <NavLink href="/partners?role=customer">{n("customers")}</NavLink>
-              <NavLink href="/partners?role=supplier">{n("suppliers")}</NavLink>
-              <NavLink href="/partners/categories" exact>{n("partnerCategories")}</NavLink>
-            </NavGroup>
-
-            {may("accounting.view") && hasModule(company, "accounting") && (
-              <NavGroup label={n("accounting")} icon={<BookOpen size={15} />} match={["/finance", "/ledger"]} except={["/finance/aging"]}>
-                <NavSubGroup label={n("cashBank")} match={[
-                  "/finance/cash-detail", "/finance/bank-detail", "/finance/cash-receipt",
-                  "/finance/cash-payment", "/finance/bank-receipt", "/finance/bank-payment",
-                  "/finance/transfer", "/finance/bank-reconciliation", "/finance/payments",
-                ]}>
-                  <NavLink href="/finance/cash-detail" sub>{n("cashBook")}</NavLink>
-                  <NavLink href="/finance/bank-detail" sub>{n("bankBook")}</NavLink>
-                  <NavLink href="/finance/cash-receipt" sub>{n("cashReceipt")}</NavLink>
-                  <NavLink href="/finance/cash-payment" sub>{n("cashPayment")}</NavLink>
-                  <NavLink href="/finance/bank-receipt" sub>{n("bankReceipt")}</NavLink>
-                  <NavLink href="/finance/bank-payment" sub>{n("bankPayment")}</NavLink>
-                  <NavLink href="/finance/bank-reconciliation" sub>{n("bankReconciliation")}</NavLink>
-                  <NavLink href="/finance/payments" sub>{n("paymentsReceived")}</NavLink>
-                  <NavLink href="/finance/transfer" sub>{n("interbranchTransfer")}</NavLink>
-                </NavSubGroup>
-                <NavSubGroup label={n("transactions")} match={["/finance/journal", "/finance/opening", "/finance/year-end", "/finance/fx-revaluation"]}>
-                  <NavLink href="/finance/journal" sub>{n("journalVoucher")}</NavLink>
-                  <NavLink href="/finance/fx-revaluation" sub>{n("fxRevaluation")}</NavLink>
-                  <NavLink href="/finance/year-end" sub>{n("yearEnd")}</NavLink>
-                  <NavLink href="/finance/opening" sub>{n("openingBalances")}</NavLink>
-                </NavSubGroup>
-                <NavSubGroup label={n("ledgers")} match={["/finance/general-ledger", "/ledger"]}>
-                  <NavLink href="/finance/general-ledger" sub>{n("generalLedger")}</NavLink>
-                  <NavLink href="/ledger" sub>{n("trialBalance")}</NavLink>
-                </NavSubGroup>
-                {company && planIncludes(company.plan, "financial_statements") && (
-                <NavSubGroup label={n("financialReports")} match={[
-                  "/finance/income-statement", "/finance/balance-sheet", "/finance/cash-flow",
-                  "/finance/inventory-cogs",
-                ]}>
-                  <NavLink href="/finance/income-statement" sub>{n("incomeStatement")}</NavLink>
-                  <NavLink href="/finance/balance-sheet" sub>{n("balanceSheet")}</NavLink>
-                  <NavLink href="/finance/cash-flow" sub>{n("cashFlow")}</NavLink>
-                  {hasModule(company, "equity") && <NavLink href="/equity/statement" sub>{n("changesInEquity")}</NavLink>}
-                  <NavLink href="/finance/inventory-cogs" sub>{n("inventoryCogs")}</NavLink>
-                </NavSubGroup>
-                )}
-                {deliveries && <NavLink href="/finance/shipped-not-invoiced">{n("shippedNotInvoiced")}</NavLink>}
-              </NavGroup>
-            )}
-
-            {/* Who owns the company: its own group, not a corner of the ledger. */}
-            {may("accounting.view") && hasModule(company, "equity") && (
-              // One entry: the page's four tabs are its navigation.
-              <NavLink href="/equity/shareholders" match="/equity"><PieChart size={15} /> <span className="navlink-text">{n("equity")}</span></NavLink>
-            )}
-
-            {/* The asset subledger: it feeds the ledger above, through its journals. */}
-            {may("accounting.view") && hasModule(company, "fixed_assets") && (
-              <NavGroup label={n("fixedAssets")} icon={<Landmark size={15} />} match={["/fixed-assets"]}>
-                <NavLink href="/fixed-assets" exact>{n("faOverview")}</NavLink>
-                <NavLink href="/fixed-assets/register">{n("assetRegister")}</NavLink>
-                <NavLink href="/fixed-assets/calendar">{n("depCalendar")}</NavLink>
-                <NavLink href="/fixed-assets/moves">{n("faMoves")}</NavLink>
-                <NavLink href="/fixed-assets/reconcile">{n("faReconcile")}</NavLink>
-                <NavLink href="/fixed-assets/reports">{n("faReports")}</NavLink>
-                <NavLink href="/fixed-assets/settings">{n("faSettings")}</NavLink>
-              </NavGroup>
-            )}
-
-            {(linked || may("hr.employees.view") || may("hr.advances") || may("hr.salary.view") || may("hr.payroll.accounting") || may("hr.attendance.view")) && hasModule(company, "hr") && (
-              // HR opens as its own space with its own menu (lib/hr-nav.ts).
-              <NavLink href="/hr" match="/hr">
-                <Briefcase size={15} /> <span className="navlink-text">{n("hrPayroll")}</span>
-              </NavLink>
-            )}
-
-            {/* Reports are views: everything read rather than done, grouped by area.
-                The statutory statements stay with Accounting, beside the books. */}
-            {may("reports.view") && (hasModule(company, "sales") || hasModule(company, "inventory") || hasModule(company, "purchases") || hasModule(company, "accounting")) && (
-              <NavGroup label={n("reports")} icon={<BarChart3 size={15} />}
-                match={["/reports", "/sales/reports", "/sales/discounts-given", "/purchases/discounts-received",
-                        "/purchases/supplier-performance", "/finance/aging"]}>
-                {may("accounting.view") && hasModule(company, "management") && (
-                  <NavSubGroup label={n("dashboards")} match={["/reports/executive"]}>
-                    <NavLink href="/reports/executive" sub>{n("executiveDashboard")}</NavLink>
-                  </NavSubGroup>
-                )}
-                {hasModule(company, "sales") && (
-                  <NavSubGroup label={n("salesReports")} match={["/reports/phone-sales", "/sales/reports", "/sales/discounts-given", "/reports/price-history"]}>
-                    <NavLink href="/reports/phone-sales" sub>{n("salesMargin")}</NavLink>
-                    {company && planIncludes(company.plan, "sales_report") && <NavLink href="/sales/reports" sub>{n("salesReportDetailed")}</NavLink>}
-                    {may("sales.view") && <NavLink href="/sales/discounts-given" sub>{n("discountsGiven")}</NavLink>}
-                    {company && planIncludes(company.plan, "price_history") && <NavLink href="/reports/price-history" sub>{n("priceHistory")}</NavLink>}
-                  </NavSubGroup>
-                )}
-                {hasModule(company, "purchases") && may("purchase.view") && (
-                  <NavSubGroup label={n("purchasingReports")} match={["/purchases/discounts-received", "/purchases/supplier-performance", "/reports/supply-chain"]}>
-                    <NavLink href="/purchases/discounts-received" sub>{n("discountsReceived")}</NavLink>
-                    {company && planIncludes(company.plan, "supplier_performance") && <NavLink href="/purchases/supplier-performance" sub>{n("supplierPerformance")}</NavLink>}
-                    {company && planIncludes(company.plan, "supply_chain") && <NavLink href="/reports/supply-chain" sub>{n("supplyChain")}</NavLink>}
-                  </NavSubGroup>
-                )}
-                {hasModule(company, "inventory") && company && planIncludes(company.plan, "inventory_aging") && (
-                  <NavSubGroup label={n("inventoryReports")} match={["/reports/phone-stock"]}>
-                    <NavLink href="/reports/phone-stock" sub>{n("stockAging")}</NavLink>
-                  </NavSubGroup>
-                )}
-                {may("accounting.view") && hasModule(company, "accounting") && company
-                  && (planIncludes(company.plan, "ar_ap_aging") || planIncludes(company.plan, "financial_ratios")) && (
-                  <NavSubGroup label={n("financeReports")} match={["/finance/aging", "/reports/financial-ratios"]}>
-                    {planIncludes(company.plan, "ar_ap_aging") && <NavLink href="/finance/aging" sub>{n("arApAging")}</NavLink>}
-                    {planIncludes(company.plan, "financial_ratios") && <NavLink href="/reports/financial-ratios" sub>{n("financialRatios")}</NavLink>}
-                  </NavSubGroup>
-                )}
-                {(may("accounting.view") || may("users.manage")) && (
-                  <NavSubGroup label={n("auditReports")} match={["/reports/voids", "/reports/audit"]}>
-                    {may("users.manage") && <NavLink href="/reports/audit" sub>{n("auditTrail")}</NavLink>}
-                    {may("accounting.view") && <NavLink href="/reports/voids" sub>{n("voidsCorrections")}</NavLink>}
-                  </NavSubGroup>
-                )}
-                {hasModule(company, "ai_assistant") && (
-                  <NavSubGroup label={n("aiReports")} match={["/reports/assistant"]}>
-                    <NavLink href="/reports/assistant" sub>{n("questionLog")}</NavLink>
-                  </NavSubGroup>
-                )}
-              </NavGroup>
-            )}
-
-            {/* Everything about goods going out to customers, in one place (2026-11-24):
-                what is out and what to collect, recording deliveries, the money
-                drivers and couriers hold, and who drives. Shown wherever the
-                shop delivers (the per-shop orders & deliveries switch); trips,
-                routes and vehicles come with the Logistics add-on. */}
-            {deliveries && may("sales.view") && hasModule(company, "sales") && (
-              <NavGroup label={n("delivery")} icon={<Truck size={15} />}
-                match={["/sales/deliver", "/receivables/drivers", "/receivables/couriers"]}>
-                <NavLink href="/sales/deliver/parcels">{n("parcelsOut")}</NavLink>
-                <NavLink href="/sales/deliver" exact>{n("deliveries")}</NavLink>
-                <NavLink href="/receivables/drivers">{n("driverCash")}</NavLink>
-                <NavLink href="/receivables/couriers">{n("codCouriers")}</NavLink>
-              </NavGroup>
-            )}
-
-            {/* Logistics opens as its own space with its own menu (2026-12-01,
-                lib/logistics-nav.ts): trips, the route planner, the live map and
-                drivers. With the Logistics module, or wherever the shop delivers. */}
-            {may("settings.manage") && (hasModule(company, "logistics") || deliveries) && (
-              <NavLink href="/logistics" match="/logistics">
-                <Truck size={15} /> <span className="navlink-text">{n("logistics")}</span>
-              </NavLink>
-            )}
-
-            {(may("settings.manage") || may("receipts.manage")) && (
-              <NavGroup label={n("settings")} icon={<Settings size={15} />} match={[
-                "/warehouses", "/salespersons", "/settings", "/items/categories", "/items/subcategories",
-                "/items/brands", "/items/attributes", "/items/units", "/items/purchasing",
-              ]}>
-                {/* Set once, read everywhere: the lists the rest of the app
-                    is built from, grouped the way the iPhone's Settings is. */}
-                {may("items.manage") && (
-                  <NavSubGroup label={n("catalogue")} match={["/items/categories", "/items/subcategories", "/items/brands",
-                    "/items/attributes", "/items/units", "/items/purchasing", "/items/import"]}>
-                    <NavLink href="/items/categories" sub>{n("categories")}</NavLink>
-                    <NavLink href="/items/subcategories" sub>{n("subCategories")}</NavLink>
-                    <NavLink href="/items/brands" sub>{n("brands")}</NavLink>
-                    <NavLink href="/items/attributes" sub>{n("variants")}</NavLink>
-                    <NavLink href="/items/units" sub>{n("units")}</NavLink>
-                    {/* Purchasing terms live on each supplier now (Partners → Suppliers → panel). */}
-                    <NavLink href="/items/import" sub>{n("importItems")}</NavLink>
-                  </NavSubGroup>
-                )}
-                <NavSubGroup label={n("posSettings")} match={["/settings/receipt-templates"]}>
-                  <NavLink href="/settings/receipt-templates" sub>{n("receiptTemplates")}</NavLink>
-                </NavSubGroup>
-                {may("settings.manage") && (<>
-                <NavSubGroup label={n("company")} match={["/warehouses", "/salespersons"]}>
-                  <NavLink href="/warehouses" sub>{n("branchesWarehouses")}</NavLink>
-                  <NavLink href="/salespersons" sub>{n("salespersons")}</NavLink>
-                </NavSubGroup>
-                <NavSubGroup label={n("purchasing")} match={["/settings/landed-cost-types", "/settings/landed-cost-templates", "/settings/supplier-discounts"]}>
-                  {hasModule(company, "landed_cost") && <NavLink href="/settings/landed-cost-types" sub>{n("landedCostTypes")}</NavLink>}
-                  {hasModule(company, "landed_cost") && <NavLink href="/settings/landed-cost-templates" sub>{n("landedCostTemplates")}</NavLink>}
-                  <NavLink href="/settings/supplier-discounts" sub>{n("supplierDiscounts")}</NavLink>
-                </NavSubGroup>
-                <NavSubGroup label={n("accounting")} match={["/settings/accounts", "/settings/tax-codes", "/settings/currencies", "/settings/payment-methods"]}>
-                  <NavLink href="/settings/accounts" sub>{n("chartOfAccounts")}</NavLink>
-                  <NavLink href="/settings/tax-codes" sub>{n("taxCodes")}</NavLink>
-                  <NavLink href="/settings/currencies" sub>{n("currencies")}</NavLink>
-                  <NavLink href="/settings/payment-methods" sub>{n("paymentMethods")}</NavLink>
-                </NavSubGroup>
-                <NavSubGroup label={n("account")} match={["/settings/plan", "/settings/users"]}>
-                  <NavLink href="/settings/plan" sub>{n("package")}</NavLink>
-                  {may("users.manage") && <NavLink href="/settings/users" sub>{n("users")}</NavLink>}
-                </NavSubGroup>
-                </>)}
-              </NavGroup>
-            )}
-
-            {/* Every document type at once: package seats only; a module seat stays in its module. */}
-            {(!company?.seat || company.seat === "package") && <NavLink href="/documents" exact><FileText size={15} /> <span className="navlink-text">{n("allDocuments")}</span></NavLink>}
+            <SideNav sections={nav.sections} />
 
           </nav>
 
           <main className="main">
             {user && (
               <header className="topbar noprint">
-                <TopSearch placeholder={sh(serials ? "searchPlaceholder" : "searchPlaceholderNoSerial")} label={sh("searchLabel")} />
-                <ShellUser />
+                <TopCrumb sections={nav.sections} home={n("dashboard")} />
+                <TopSearch>
+                  <CommandBox sections={nav.sections} actions={nav.actions} labels={{
+                    placeholder: sh("jumpPlaceholder"), records: sh("jumpRecords"), pages: sh("jumpPages"), actions: sh("jumpActions"),
+                    recent: sh("jumpRecent"), none: sh("jumpNone"), searchAll: sh("jumpSearchAll"),
+                  }} />
+                </TopSearch>
+                <span className="topbar-end"><ShellUser /></span>
               </header>
             )}
             {user && <DeniedDialog />}

@@ -26,7 +26,7 @@ export default async function SupplierSummaryPage({ searchParams }: { searchPara
       {/* Title and the tabs on one row, as on the ledgers (2026-12-05). */}
       <div className="pl-top">
         <div className="page-head">
-          <span className="eyebrow">Purchases · {rows.length.toLocaleString("en-US")} suppliers · {short(rows.reduce((t, r) => t + r.balance, 0))} outstanding</span>
+          <span className="eyebrow">{rows.length.toLocaleString("en-US")} suppliers · {short(rows.reduce((t, r) => t + r.balance, 0))} outstanding</span>
           <h1>Supplier outstanding summary</h1>
           <HelpHint>
             One line a supplier: opening, purchases, returns, discounts and payments in the period, then what is paid

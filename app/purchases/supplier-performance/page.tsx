@@ -451,7 +451,6 @@ function Header({ from, to }: { from: string; to: string }) {
   return (
     <>
       <div className="page-head">
-        <span className="eyebrow">Purchases</span>
         <h1>Supplier performance</h1>
         <HelpHint>
           Who is worth keeping, argued from the purchase ledger. Every

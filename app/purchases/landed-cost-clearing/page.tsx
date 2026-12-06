@@ -36,7 +36,6 @@ export default async function LandedCostClearing() {
   return (
     <>
       <div className="page-head hero">
-        <span className="eyebrow">Purchases</span>
         <h1>Left in landed cost clearing</h1>
         <BranchScope />
         <HelpHint label="What this lists">

@@ -21,7 +21,6 @@ export default async function NewLandedCost({ searchParams }: { searchParams: Pr
     <>
       <ErpCrumbs steps={[{ label: "Landed costs", href: "/purchases/landed-costs" }, { label: "New" }]} />
       <div className="page-head">
-        <span className="eyebrow">Purchases</span>
         <h1>New landed cost</h1>
       </div>
 

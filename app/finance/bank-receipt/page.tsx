@@ -16,7 +16,6 @@ export default async function BankReceipt() {
     return (
       <>
         <div className="page-head">
-          <span className="eyebrow">Cash &amp; Bank</span>
           <h1>Bank receipt</h1>
         </div>
         <div className="alert">No bank account is set up in the chart of accounts.</div>
@@ -27,7 +26,6 @@ export default async function BankReceipt() {
   return (
     <>
       <div className="page-head">
-        <span className="eyebrow">Cash &amp; Bank</span>
         <h1>Bank receipt</h1>
         <HelpHint>
           Money received into a bank account that isn&rsquo;t against a customer invoice — use{" "}

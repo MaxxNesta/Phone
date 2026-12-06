@@ -28,7 +28,7 @@ export default async function SupplierAdvances({
     <>
       <div className="pl-top">
         <div className="page-head">
-          <span className="eyebrow">Purchases · {holders} {holders === 1 ? "supplier" : "suppliers"} with money on account</span>
+          <span className="eyebrow">{holders} {holders === 1 ? "supplier" : "suppliers"} with money on account</span>
           <h1>Supplier advances</h1>
           <BranchScope />
           <HelpHint>

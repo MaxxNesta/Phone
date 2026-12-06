@@ -46,7 +46,6 @@ export default async function PartnerCategories() {
   return (
     <>
       <div className="page-head">
-        <span className="eyebrow">{it("masterData")}</span>
         <h1>{t("title")}</h1>
         <HelpHint>{t("help")}</HelpHint>
       </div>

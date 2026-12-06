@@ -58,7 +58,6 @@ export default async function StockAdjustments() {
   return (
     <>
       <div className="page-head">
-        <span className="eyebrow">{n("inventory")}</span>
         <h1>{n("stockCount")}</h1>
         <BranchScope />
         <HelpHint>{t("adj.help")}</HelpHint>

@@ -1,3 +1,4 @@
+import { TrailEnd } from "@/components/top-crumb";
 import { seenLocations } from "@/lib/branch-scope";
 import { serialTrackingOn } from "@/lib/features";
 import { getCompany } from "@/lib/queries";
@@ -59,7 +60,7 @@ export default async function Partner({ params, searchParams }: {
   return (
     <>
       <div className="page-head">
-        <span className="eyebrow"><Link href="/partners">{pt("partners")}</Link></span>
+        <TrailEnd parent={p.is_customer ? "/partners?role=customer" : "/partners?role=supplier"} steps={[{ label: p.name }]} />
         <h1>{p.name}</h1>
         <p className="page-sub">
           {[p.code, p.is_customer && t("customer"), p.is_supplier && t("supplier"), p.phone, p.address]

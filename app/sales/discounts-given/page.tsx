@@ -23,7 +23,6 @@ export default async function DiscountsGiven({ searchParams }: { searchParams: P
   return (
     <>
       <div className="page-head">
-        <span className="eyebrow">Sales</span>
         <h1>Discounts &amp; free goods</h1>
         <BranchScope />
         <HelpHint>

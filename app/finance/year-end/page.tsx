@@ -22,7 +22,6 @@ export default async function YearEndPage() {
   return (
     <>
       <div className="page-head">
-        <span className="eyebrow">Accounting</span>
         <h1>Year end</h1>
         <HelpHint>
           A revenue account records one year&rsquo;s selling. Carried into the

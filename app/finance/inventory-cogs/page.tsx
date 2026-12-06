@@ -25,7 +25,6 @@ export default async function InventoryCogs({
   return (
     <>
       <div className="page-head">
-        <span className="eyebrow">Accounting · Financial Reports</span>
         <h1>Inventory movement &amp; cost of sales</h1>
         <p className="page-sub ic-sub">
           Inventory movements, carriage inward and general ledger reconciliation
