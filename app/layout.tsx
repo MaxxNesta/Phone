@@ -343,9 +343,10 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                     {planIncludes(company.plan, "financial_ratios") && <NavLink href="/reports/financial-ratios" sub>{n("financialRatios")}</NavLink>}
                   </NavSubGroup>
                 )}
-                {may("accounting.view") && (
-                  <NavSubGroup label={n("auditReports")} match={["/reports/voids"]}>
-                    <NavLink href="/reports/voids" sub>{n("voidsCorrections")}</NavLink>
+                {(may("accounting.view") || may("users.manage")) && (
+                  <NavSubGroup label={n("auditReports")} match={["/reports/voids", "/reports/audit"]}>
+                    {may("users.manage") && <NavLink href="/reports/audit" sub>{n("auditTrail")}</NavLink>}
+                    {may("accounting.view") && <NavLink href="/reports/voids" sub>{n("voidsCorrections")}</NavLink>}
                   </NavSubGroup>
                 )}
                 {hasModule(company, "ai_assistant") && (

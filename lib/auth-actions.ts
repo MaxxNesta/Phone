@@ -9,7 +9,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { savedLocale } from "./locale";
 import { LOCALE_COOKIE } from "@/i18n/config";
 import { sql } from "./db";
-import { tooManyFailures, recordFailure, clearFailures, LOGIN_LIMITS } from "./login-throttle";
+import { tooManyFailures, recordFailure, clearFailures, logSignInProblem, deviceOf, LOGIN_LIMITS } from "./login-throttle";
 import {
   createSession, endSession, hashPassword, verifyPassword, requirePermission,
   ROLES, ROLE_LABEL, ALL_BRANCH_ROLES, type Role,
@@ -41,10 +41,13 @@ export async function signIn(_prev: Result, fd: FormData): Promise<Result> {
   const password = String(fd.get("password") ?? "");
   // The caller's address as Vercel's edge saw it: the first hop, which the
   // platform sets itself rather than passing on what the client sent.
-  const ip = (await headers()).get("x-forwarded-for")?.split(",")[0]?.trim() || null;
+  const h = await headers();
+  const ip = h.get("x-forwarded-for")?.split(",")[0]?.trim() || null;
+  const device = deviceOf(h.get("user-agent"));
   // Refused before the password is checked, and the same for an email that
   // does not exist, so the limit says nothing about which accounts there are.
   if (await tooManyFailures(sql, email, ip)) {
+    await logSignInProblem(sql, email, "LOCKED", ip, device);
     return { error: `Too many failed sign-ins. Wait ${LOGIN_LIMITS.windowMinutes} minutes and try again.` };
   }
   const [u] = await sql`
@@ -55,6 +58,7 @@ export async function signIn(_prev: Result, fd: FormData): Promise<Result> {
   const ok = u ? verifyPassword(password, u.password_hash) : (verifyPassword(password, DUMMY_HASH()), false);
   if (!u || !u.is_active || !ok) {
     await recordFailure(sql, email, ip);
+    await logSignInProblem(sql, email, "FAILED", ip, device);
     return { error: "That email and password do not match an active account." };
   }
   await clearFailures(sql, email);

@@ -10931,7 +10931,7 @@ async function voidDocumentIn(
 
     await tx`
       insert into document_history (company_id, document_id, action, acted_by, reason, related_id, detail)
-      values (${doc.company_id}, ${doc.id}, 'VOID', (select id from app_user where id = ${currentActor()}::uuid), ${input.reason ?? null}, ${reversal.id},
+      values (${doc.company_id}, ${doc.id}, 'VOID', coalesce((select id from app_user where id = ${currentActor()}::uuid), fn_audit_actor()), ${input.reason ?? null}, ${reversal.id},
               ${tx.json({
                 doc_no: doc.doc_no,
                 doc_type: doc.doc_type,
@@ -11097,7 +11097,7 @@ export async function amendDocumentIn<T>(tx: TransactionSql, input: AmendInput<T
 
     await tx`
       insert into document_history (company_id, document_id, action, acted_by, reason, related_id, detail)
-      values (${input.companyId}, ${orig.id}, 'AMEND', (select id from app_user where id = ${currentActor()}::uuid), ${input.reason.trim()},
+      values (${input.companyId}, ${orig.id}, 'AMEND', coalesce((select id from app_user where id = ${currentActor()}::uuid), fn_audit_actor()), ${input.reason.trim()},
               ${replacement.id},
               ${tx.json({
                 doc_no: orig.doc_no,
@@ -12179,7 +12179,7 @@ export async function linkAmendment(input: {
 
     await tx`
       insert into document_history (company_id, document_id, action, acted_by, reason, related_id, detail)
-      values (${input.companyId}, ${orig.id}, 'AMEND', (select id from app_user where id = ${currentActor()}::uuid), ${input.reason ?? null}, ${repl.id},
+      values (${input.companyId}, ${orig.id}, 'AMEND', coalesce((select id from app_user where id = ${currentActor()}::uuid), fn_audit_actor()), ${input.reason ?? null}, ${repl.id},
               ${tx.json({
                 replaced_by: repl.doc_no,
                 total_before: Number(orig.gross_total),

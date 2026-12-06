@@ -251,6 +251,8 @@ export const PATH_PERMISSIONS: Array<[string, Permission]> = [
   // The ratios read the balance sheet, so they open with the books, not with sales reports.
   ["/reports/financial-ratios", "accounting.view"],
   ["/reports/executive", "accounting.view"],
+  // Every person, branch and sign-in address: administrators only (0253).
+  ["/reports/audit", "users.manage"],
   ["/reports", "reports.view"],
   ["/sales/reports", "reports.view"],
   ["/sales", "sales.view"],

@@ -756,7 +756,7 @@ export async function postLandedCost(input: Actor & { id: string }, outer?: Tran
       update document set status = 'POSTED', posted_at = now(), posted_by_id = ${input.userId},
              journal_entry_id = ${entryId}
        where id = ${doc.id}`;
-    await history(tx, input.companyId, doc.id, "POST", input.userId);
+    // The POST line of its trail is written by trg_document_trail (0253).
     return { id: doc.id, docNo: doc.doc_no, journalEntryId: entryId };
   });
 }

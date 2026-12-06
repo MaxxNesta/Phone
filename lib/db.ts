@@ -50,8 +50,46 @@ function connect() {
   });
 }
 
+/**
+ * Who is acting, told to the database (0253, the audit trail). Every
+ * transaction starts with set_config('app.actor', <user>, true), so the
+ * triggers that fill posted_by and write record_change know the person
+ * without any action passing them along. A write to a master-data table made
+ * outside a transaction is put in one for the same reason. Scripts and imports
+ * have nobody, and are recorded as nobody.
+ */
+const AUDITED = /\b(?:insert\s+into|update|delete\s+from)\s+(?:business_partner|item|item_price|price_level|account|system_account|account_determination|app_user|company|payment_channel|location|tax_code)\b/i;
+
+async function actor(): Promise<string | null> {
+  try { return await (await import("./auth")).auditActorId(); } catch { return null; }
+}
+
+type Sql = ReturnType<typeof postgres>;
+function withActor(raw: Sql): Sql {
+  const begin = raw.begin.bind(raw) as (...a: unknown[]) => Promise<unknown>;
+  (raw as unknown as { begin: unknown }).begin = (...args: unknown[]) => {
+    const fn = args.pop() as (tx: Sql) => unknown;
+    return begin(...args, async (tx: Sql) => {
+      const who = await actor();
+      // Not awaited: it goes down the same connection ahead of the first statement.
+      if (who) tx`select set_config('app.actor', ${who}, true)`.catch(() => {});
+      return fn(tx);
+    });
+  };
+  return new Proxy(raw, {
+    apply(target, self, args: unknown[]) {
+      const strings = args[0] as TemplateStringsArray | undefined;
+      if (!Array.isArray(strings) || !("raw" in strings) || !AUDITED.test(strings.join(" "))) return Reflect.apply(target, self, args);
+      return (async () => {
+        if (!(await actor())) return Reflect.apply(target, self, args);
+        return target.begin((tx) => (tx as unknown as (...a: unknown[]) => unknown)(...args));
+      })();
+    },
+  });
+}
+
 // Reuse across hot reloads in development.
-export const sql = global.__sql ?? connect();
+export const sql = global.__sql ?? withActor(connect());
 if (process.env.NODE_ENV !== "production") global.__sql = sql;
 
 // Re-exported so the many pages importing these from "@/lib/db" keep working.

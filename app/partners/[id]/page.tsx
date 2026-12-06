@@ -3,6 +3,7 @@ import { serialTrackingOn } from "@/lib/features";
 import { getCompany } from "@/lib/queries";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { RecordHistory } from "@/components/record-history";
 import { requirePermission } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { money, shortDate } from "@/lib/format";
@@ -110,6 +111,8 @@ export default async function Partner({ params, searchParams }: {
           <Pager p={pgDocs} params={sp} name="docs" />
         </div>
       </div>
+
+      <RecordHistory tables={["business_partner"]} id={p.id} />
     </>
   );
 }

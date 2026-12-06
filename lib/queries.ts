@@ -3107,16 +3107,38 @@ export async function getDocumentPeople(documentId: string) {
      where t.document_id in (${versionsOf(documentId)})
      order by t.due_date nulls last, t.created_at`;
 
+  // Across versions too: this panel says "who did what, and when" about
+  // this document, and a correction does not start the story over. Shown on
+  // v2, the posting of v1 is exactly the history somebody is looking for; the
+  // version trail above says which version each belongs to. Posted, voided
+  // and corrected come from document_history, with the person (0253); a
+  // document posted before that has its posting read off the document.
   const activity = await sql`
-    select a.kind, a.note, a.happened_at, u.name as actor, u.initials
-      from document_activity a
-      left join app_user u on u.id = a.actor_id
-     -- Across versions too: this panel says "who did what, and when" about
-     -- this document, and a correction does not start the story over. Shown
-     -- on v2, the posting of v1 is exactly the history somebody is looking
-     -- for; the version trail above says which version each belongs to.
-     where a.document_id in (${versionsOf(documentId)})
-     order by a.happened_at desc, a.created_at desc
+    select * from (
+      select a.kind, a.note, a.happened_at, u.name as actor, u.initials
+        from document_activity a
+        left join app_user u on u.id = a.actor_id
+       where a.document_id in (${versionsOf(documentId)})
+      union all
+      select case when h.action in ('VOID', 'REVERSE') then 'VOIDED' when h.action = 'AMEND' then 'CORRECTED'
+                  when h.action = 'POST' then 'POSTED' else h.action end,
+             case when h.action in ('VOID', 'REVERSE') then 'voided it' || coalesce(': ' || nullif(h.reason, ''), '')
+                  when h.action = 'AMEND' then 'corrected it' || coalesce(': ' || nullif(h.reason, ''), '') end,
+             h.acted_at, u.name, u.initials
+        from document_history h
+        left join app_user u on u.id = h.acted_by
+       where h.document_id in (${versionsOf(documentId)})
+      union all
+      select 'POSTED', null, d.posted_at, u.name, u.initials
+        from document d left join app_user u on u.id = d.posted_by_id
+       where d.id = ${documentId} and d.posted_at is not null
+         and not exists (select 1 from document_history x where x.document_id = d.id and x.action = 'POST')
+      union all
+      select 'CREATED', null, d.created_at, u.name, u.initials
+        from document d left join app_user u on u.id = d.created_by_id
+       where d.id = ${documentId}
+    ) e
+     order by e.happened_at desc
      limit 20`;
 
   return { doc: doc ?? null, tasks, activity };

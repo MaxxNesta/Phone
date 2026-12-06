@@ -1,7 +1,9 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomBytes } from "node:crypto";
 import { cache } from "react";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
+import { currentActor } from "./actor";
+import { deviceOf } from "./login-throttle";
 import { sql } from "./db";
 import { hasModule, type Module, type Plan } from "./plans";
 import {
@@ -28,11 +30,12 @@ export async function createSession(userId: string) {
     update user_sign_in l set signed_out_at = g.last_seen_at, ended_by = 'TIMEOUT'
       from gone g where l.id = g.sign_in_id and l.signed_out_at is null`;
   const token = randomBytes(32).toString("base64url");
+  const where = await requestFrom();
   const expires = new Date(Date.now() + SESSION_HOURS * 3600_000);
   await sql`
     with log as (
-      insert into user_sign_in (company_id, user_id)
-      select company_id, id from app_user where id = ${userId}
+      insert into user_sign_in (company_id, user_id, ip, device)
+      select company_id, id, ${where.ip}, ${where.device} from app_user where id = ${userId}
       returning id)
     insert into user_session (user_id, token_hash, expires_at, sign_in_id)
     values (${userId}, ${tokenHash(token)}, ${expires}, (select id from log))`;
@@ -41,6 +44,14 @@ export async function createSession(userId: string) {
     httpOnly: true, sameSite: "lax", path: "/", expires,
     secure: process.env.NODE_ENV === "production",
   });
+}
+
+/** The address and device a request came from, for the sign-in record (0253). */
+export async function requestFrom(): Promise<{ ip: string | null; device: string | null }> {
+  try {
+    const h = await headers();
+    return { ip: h.get("x-forwarded-for")?.split(",")[0]?.trim() || null, device: deviceOf(h.get("user-agent")) };
+  } catch { return { ip: null, device: null }; }
 }
 
 export async function endSession() {
@@ -72,6 +83,18 @@ export function asUser<T>(user: SessionUser, fn: () => Promise<T>): Promise<T> {
 }
 
 export const currentUser = async (): Promise<SessionUser | null> => actingAs.getStore() ?? sessionUser();
+
+/**
+ * The person lib/db.ts names to the database for the audit trail (0253):
+ * whoever an action said is acting, else whoever this request belongs to.
+ * Outside a request (a script, an import) nobody — never a guess.
+ */
+export async function auditActorId(): Promise<string | null> {
+  const named = currentActor() ?? actingAs.getStore()?.id;
+  if (named) return named;
+  try { await cookies(); } catch { return null; }
+  return (await currentUser())?.id ?? null;
+}
 
 const sessionUser = cache(async (): Promise<SessionUser | null> => {
   // Sign-in off: everyone is the owner — or, on a test site, the role being previewed.

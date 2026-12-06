@@ -1,3 +1,4 @@
+import { RecordHistory } from "@/components/record-history";
 import { seenLocations } from "@/lib/branch-scope";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -339,6 +340,8 @@ export default async function ItemPage({
           </div>
         </section>
       )}
+
+      <RecordHistory tables={["item", "item_price"]} id={item.id} hide={seeCost ? undefined : /cost/i} />
     </>
   );
 }

@@ -38,3 +38,21 @@ export async function recordFailure(sql: Sql, email: string, ip: string | null) 
 export async function clearFailures(sql: Sql, email: string) {
   await sql`delete from login_failure where email = ${email}`;
 }
+
+/** "Chrome · Android" from a user agent: enough to tell a new device, not a fingerprint. */
+export function deviceOf(ua: string | null | undefined): string | null {
+  if (!ua) return null;
+  const browser = /Edg\//.test(ua) ? "Edge" : /OPR\/|Opera/.test(ua) ? "Opera" : /Chrome\//.test(ua) ? "Chrome"
+    : /Firefox\//.test(ua) ? "Firefox" : /Safari\//.test(ua) ? "Safari" : /okhttp|Expo|ReactNative/i.test(ua) ? "App" : "Browser";
+  const os = /Android/.test(ua) ? "Android" : /iPhone|iPad|iOS/.test(ua) ? "iOS" : /Mac OS X|Macintosh/.test(ua) ? "macOS"
+    : /Windows/.test(ua) ? "Windows" : /Linux/.test(ua) ? "Linux" : null;
+  return os ? `${browser} · ${os}` : browser;
+}
+
+/** A refused or failed sign-in, kept for good for the audit trail (0253). */
+export async function logSignInProblem(sql: Sql, email: string, kind: "FAILED" | "LOCKED", ip: string | null, device: string | null) {
+  await sql`
+    insert into login_event (company_id, user_id, email, kind, ip, device)
+    select coalesce(u.company_id, (select id from company order by created_at limit 1)), u.id, ${email}, ${kind}, ${ip}, ${device}
+      from (select 1) one left join app_user u on lower(u.email) = lower(${email})`;
+}

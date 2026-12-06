@@ -1180,7 +1180,7 @@ export default async function DocumentPage({
       : icon === "created" ? `created ${label(doc.doc_type)} ${doc.doc_no ?? ""}`
       : icon === "posted" ? `posted it${Number(doc.gross_total) > 0 ? ` for ${money(doc.gross_total)} ${base}` : ""}`
       : kind.toLowerCase().replace(/_/g, " ");
-    return { at: String(e.happened_at ?? ""), when: stamp(e.happened_at), who: String(e.actor ?? "Owner"), icon, text: text as React.ReactNode };
+    return { at: String(e.happened_at ?? ""), when: stamp(e.happened_at), who: String(e.actor ?? "Not recorded"), icon, text: text as React.ReactNode };
   });
   const loggedText = logged.map((e) => String(e.text)).join(" ");
   // Payments and returns are their own documents: on the timeline as what the partner did.
