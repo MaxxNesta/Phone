@@ -3,6 +3,7 @@ import { seenLocations } from "@/lib/branch-scope";
 import { serialTrackingOn } from "@/lib/features";
 import { getCompany, getPartners } from "@/lib/queries";
 import { payHabits } from "@/lib/pay-rhythm";
+import { hueFor, initials } from "@/lib/initials";
 import { updatePartner } from "@/lib/actions";
 import { HowTheyPay, RhythmChart } from "@/components/pay-rhythm";
 import { CustomerPageTabs } from "@/components/customer-page-tabs";
@@ -107,12 +108,11 @@ export default async function Partner({ params, searchParams }: {
     const cs = creditState(full);
     const owes = Number(full.outstanding);
     const today = new Date().toISOString().slice(0, 10);
-    const initials = String(p.name).split(/\s+/).map((w: string) => w[0]).join("").slice(0, 2).toUpperCase();
     return (
       <div className="cpage">
         <TrailEnd parent="/partners?role=customer" steps={[{ label: p.name }]} />
         <header className="cpage-head">
-          <span className="cpage-av">{initials}</span>
+          <span className="cpage-av" style={{ background: hueFor(id) }}>{initials(String(p.name))}</span>
           <div>
             <h1>{p.name}</h1>
             <p className="page-sub">{[full.code, bought.first ? `Customer since ${shortDate(bought.first)}` : "No sales yet",

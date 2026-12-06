@@ -6905,6 +6905,8 @@ table.ctable .subline { font-size: 0.72rem; }
 .crow.is-selected > td { background: color-mix(in srgb, var(--ink) 10%, transparent); }
 .crow.is-selected > td:first-child { box-shadow: inset 3px 0 0 var(--link); }
 .crow-who { overflow: hidden; }
+.crow-tile { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.crow-tile > div { min-width: 0; }
 .crow-code { all: unset; cursor: pointer; font-weight: 700; font-size: 0.8rem; color: var(--ink); }
 .crow-code:hover { color: var(--link); }
 .crow-code:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 3px; }
@@ -15438,3 +15440,13 @@ a.pc-miss:hover, a.pc-gap:hover { text-decoration: underline; }
 @media (max-width: 1100px) { .cpage-grid { grid-template-columns: minmax(0, 1fr); } .cpage-side { position: static; } .cpage-stats { grid-template-columns: 1fr 1fr; } .cpage-stats > div:nth-child(3) { border-left: 0; } }
 @media (max-width: 760px) { .cpage-head { grid-template-columns: auto minmax(0, 1fr); } .cpage-acts { grid-column: 1 / -1; } .py-chart { height: 190px; } }
 @media (max-width: 760px) { .cpage-stats b { font-size: clamp(20px, 6.4vw, 30px); overflow-wrap: anywhere; } .cpage-stats > div { padding: 14px; } .cpage-head h1 { font-size: 22px; } }
+
+/* Customer page invoices in the ledger's table (2026-12-06). */
+.cinv-totals { margin: 0 0 12px; }
+.cinv-bad { color: var(--red, #C4314B); }
+.cinv-no { display: inline-flex; align-items: center; gap: 6px; }
+.cinv-no svg { color: var(--muted); flex: none; }
+table.cinv-table tbody tr.pl-row { cursor: pointer; }
+table.cinv-table > thead th:nth-child(1), table.cinv-table > thead th:nth-child(3) { width: 120px; }
+table.cinv-table > thead th:nth-child(n+4):nth-child(-n+6) { width: 150px; }
+table.cinv-table > thead th:nth-child(7) { width: 120px; }

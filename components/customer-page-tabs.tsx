@@ -32,7 +32,7 @@ export function CustomerPageTabs({ partner, priceLevels, categories, updateActio
         ))}
       </nav>
       <div className="cpanel-body">
-        {tab === "invoices" && <Invoices partner={partner} />}
+        {tab === "invoices" && <Invoices partner={partner} wide />}
         {tab === "sales" && <Sales partner={partner} />}
         {tab === "phones" && phones}
         {tab === "details" && (editing

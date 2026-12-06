@@ -1,5 +1,6 @@
 "use client";
 
+import { HUE, initials } from "@/lib/initials";
 import { Fragment, useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowDownLeft, ArrowUpRight, ChevronRight, Download, Scale } from "lucide-react";
@@ -24,13 +25,11 @@ import { exportLedger, periodText } from "./ledger-workbook";
 type Entry = PartnerLedger[number];
 type SortKey = "most" | "least" | "name" | "recent";
 const SORT: Record<SortKey, string> = { most: "Largest balance", least: "Smallest balance", name: "Name A–Z", recent: "Last activity" };
-const HUE = ["#DCD7FA", "#F8D9C2", "#CDE7D8", "#F6DCE4", "#D6E2F4"];
 
 const short = (n: number) => {
   const a = Math.abs(n);
   return a >= 1e9 ? `${(n / 1e9).toFixed(2)}B` : a >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : a >= 1e3 ? `${Math.round(n / 1e3)}K` : String(Math.round(n));
 };
-const initials = (name: string) => name.replace(/\(.*?\)/g, " ").split(/\s+/).filter((w) => /\p{L}|\d/u.test(w[0] ?? "")).slice(0, 2).map((w) => w[0]).join("").toUpperCase() || "·";
 const lastOf = (g: Entry) => g.rows.reduce((d, r) => (r.date > d ? r.date : d), "");
 const sum = (list: Entry[]) => list.reduce((a, g) => ({ c: a.c + g.charges, s: a.s + g.settles, b: a.b + g.closing }), { c: 0, s: 0, b: 0 });
 const cmpOf = (k: SortKey) => ({

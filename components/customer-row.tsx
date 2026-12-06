@@ -9,6 +9,7 @@ import type { Partner } from "./partner-edit-form";
 import { creditState, useCustomerPanel } from "./customer-panel";
 import { useNotice } from "@/components/toast";
 import { PaySticks, payLine } from "./pay-rhythm";
+import { hueFor, initials } from "@/lib/initials";
 import type { PayHabit } from "@/lib/pay-rhythm";
 
 const money = (v: string | number | null | undefined) =>
@@ -51,10 +52,15 @@ export function CustomerRow({ partner, habit, last, deactivateAction, activateAc
       }}
     >
       <td className="crow-who" title={[partner.code, partner.name, partner.name_my].filter(Boolean).join(" · ")}>
-        <button type="button" className="crow-code" onClick={() => open(partner.id)}>{partner.code}</button>
-        <div className="crow-name">{partner.name}</div>
-        <div className="subline">
-          {partner.category_name ?? cp("uncategorised")} · {partner.price_level_name ?? t("default")}
+        <div className="crow-tile">
+          <span className="pl-av" style={{ background: hueFor(partner.id) }} aria-hidden="true">{initials(partner.name)}</span>
+          <div>
+            <button type="button" className="crow-code" onClick={() => open(partner.id)}>{partner.code}</button>
+            <div className="crow-name">{partner.name}</div>
+            <div className="subline">
+              {partner.category_name ?? cp("uncategorised")} · {partner.price_level_name ?? t("default")}
+            </div>
+          </div>
         </div>
       </td>
       <td className="crow-txt" title={[partner.township, partner.region].filter(Boolean).join(", ") || undefined}>

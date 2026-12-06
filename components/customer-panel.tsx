@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { createContext, Fragment, useCallback, useContext, useEffect, useState } from "react";
 import Link from "next/link";
 import { Pencil, X, Building2, MapPin, Tag, CreditCard, StickyNote, Clock, ChevronDown, ChevronRight } from "lucide-react";
 import { useTranslations } from "next-intl";
@@ -318,7 +318,8 @@ export function Sales({ partner }: { partner: Partner }) {
 
 const PAY_PILL: Record<string, string> = { PAID: "ok", PARTIAL: "warn", UNPAID: "draft", OVERDUE: "overdue" };
 
-export function Invoices({ partner }: { partner: Partner }) {
+/** `wide`: the customer page's ledger-style table (as the customer ledger draws its lines); otherwise the panel's compact one. */
+export function Invoices({ partner, wide }: { partner: Partner; wide?: boolean }) {
   const t = useTranslations("customerPanel");
   const [pages, setPages] = useState<Awaited<ReturnType<typeof customerInvoices>>[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -335,6 +336,59 @@ export function Invoices({ partner }: { partner: Partner }) {
   if (!pages.length) return <Loading />;
   const sum = pages[0].summary;
   const rows = pages.flatMap((p) => p.rows);
+  const moreBtn = pages[pages.length - 1].more && (
+    <button type="button" className="ghost tiny" disabled={busy} onClick={() => more(rows.length)}>
+      {busy ? t("loading") : t("loadMore")}
+    </button>
+  );
+  if (wide) {
+    return (
+      <>
+        <div className="pl-totals cinv-totals">
+          <div className="pl-tot"><span><small>{t("totalInvoiced")}</small><b>{money(sum.invoiced)}</b></span></div>
+          <div className="pl-tot"><span><small>{t("outstanding")}</small><b>{money(sum.outstanding)}</b></span></div>
+          <div className="pl-tot"><span><small>{t("overdue")}</small><b className={sum.overdue > 0 ? "cinv-bad" : undefined}>{money(sum.overdue)}</b></span></div>
+          <div className="pl-tot"><span><small>{t("unpaidInvoices")}</small><b>{sum.unpaid}</b></span></div>
+        </div>
+        {rows.length === 0 ? <div className="cpanel-state">{t("noInvoices")}</div> : (
+          <table className="pl-table cinv-table">
+            <thead><tr><th>Date</th><th>{t("invoice")}</th><th>Due</th><th className="r">{t("total")}</th><th className="r">Paid</th><th className="r">{t("balance")}</th><th>{t("status")}</th></tr></thead>
+            <tbody>
+              {rows.map((r) => {
+                const isOpen = openInv === r.id;
+                return (
+                  <Fragment key={r.id}>
+                    <tr className={`pl-row${isOpen ? " on" : ""}`} onClick={(e) => {
+                      if ((e.target as HTMLElement).closest("a")) return;
+                      setOpenInv((o) => (o === r.id ? null : r.id));
+                    }} aria-expanded={isOpen}>
+                      <td className="pl-muted">{day(r.date)}</td>
+                      <td>
+                        <span className="cinv-no">
+                          {isOpen ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
+                          <Link href={`/documents/${r.id}`}>{r.docNo}</Link>
+                          {r.pos && <span className="pill ok">{t("src.POS")}</span>}
+                        </span>
+                      </td>
+                      <td className="pl-muted">{day(r.due)}</td>
+                      <td className="r">{money(r.total)}</td>
+                      <td className="r">{r.total - r.outstanding > 0 ? money(r.total - r.outstanding) : "—"}</td>
+                      <td className="r"><b>{r.outstanding > 0 ? money(r.outstanding) : "—"}</b></td>
+                      <td><span className={`pill ${PAY_PILL[r.status]}`}>{t(`pay.${r.status}`)}</span></td>
+                    </tr>
+                    {isOpen && (
+                      <tr className="pl-docs"><td colSpan={7}><WideSettlements partnerId={partner.id} invoiceId={r.id} total={r.total} /></td></tr>
+                    )}
+                  </Fragment>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+        <div className="cpanel-foot">{moreBtn}</div>
+      </>
+    );
+  }
   return (
     <>
       <div className="cpanel-cards four">
@@ -394,6 +448,35 @@ function InvoiceRow({ partnerId, r, open, onToggle }: {
         </tr>
       )}
     </>
+  );
+}
+
+/** What settled one invoice, as the ledger folds its lines open: date, kind, document, how, amount, what is left. */
+function WideSettlements({ partnerId, invoiceId, total }: { partnerId: string; invoiceId: string; total: number }) {
+  const t = useTranslations("customerPanel");
+  const s = useLoad(() => invoiceSettlements(partnerId, invoiceId));
+  if (s.loading) return <Loading />;
+  if (s.error) return <Failed error={s.error} />;
+  if (!s.data!.length) return <div className="cpanel-state">{t("noPayments")}</div>;
+  let left = total;
+  return (
+    <table>
+      <thead><tr><th>Date</th><th>Type</th><th>Document</th><th>How</th><th className="r">Amount</th><th className="r">Left to pay</th></tr></thead>
+      <tbody>
+        {s.data!.map((p) => {
+          left -= p.amount;
+          return (
+            <tr key={p.id + p.docType}>
+              <td>{day(p.date)}</td><td>{docLabel(t, p.docType)}</td>
+              <td><Link href={`/documents/${p.id}`}>{p.docNo}</Link></td>
+              <td className="pl-muted">{p.channel ?? "—"}</td>
+              <td className="r">{money(p.amount)}</td>
+              <td className="r">{money(Math.max(0, left))}</td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
   );
 }
 
