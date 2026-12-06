@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { AccessBanner } from "@/components/access-banner";
-import { TopSearch } from "@/components/top-search";
+import { TopBar } from "@/components/top-bar";
 import { PlanMark } from "@/components/plan-mark";
 import { DeniedDialog } from "@/components/denied-dialog";
 import { Assistant } from "@/components/assistant";
@@ -167,16 +167,14 @@ export default async function RootLayout({ children }: { children: React.ReactNo
 
           <main className="main">
             {user && (
-              <header className="topbar noprint">
+              <TopBar>
                 <TopCrumb sections={nav.sections} home={n("dashboard")} />
-                <TopSearch>
-                  <CommandBox sections={nav.sections} actions={nav.actions} labels={{
-                    placeholder: sh("jumpPlaceholder"), records: sh("jumpRecords"), pages: sh("jumpPages"), actions: sh("jumpActions"),
-                    recent: sh("jumpRecent"), none: sh("jumpNone"), searchAll: sh("jumpSearchAll"),
-                  }} />
-                </TopSearch>
+                <CommandBox sections={nav.sections} actions={nav.actions} labels={{
+                  placeholder: sh("jumpPlaceholder"), records: sh("jumpRecords"), pages: sh("jumpPages"), actions: sh("jumpActions"),
+                  recent: sh("jumpRecent"), none: sh("jumpNone"), searchAll: sh("jumpSearchAll"),
+                }} />
                 <span className="topbar-end"><ShellUser /></span>
-              </header>
+              </TopBar>
             )}
             {user && <DeniedDialog />}
             {user && hasModule(company, "ai_assistant") && <Assistant letter={String(company?.name ?? "").trim().charAt(0).toUpperCase() || "A"} />}

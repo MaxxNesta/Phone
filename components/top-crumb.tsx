@@ -36,14 +36,10 @@ export function TrailEnd({ parent, steps }: { parent?: string; steps: Step[] }) 
   return null;
 }
 
-/** The spaces with their own menus (HR, Logistics) and the till say where they are themselves. */
-const OWN_FRAME = ["/hr", "/logistics", "/pos", "/driver"];
-
 export function TopCrumb({ sections, home }: { sections: NavSection[]; home: string }) {
   const path = usePathname() ?? "/";
   const query = useSearchParams();
   const stored = useSyncExternalStore(subscribe, () => end, () => null);
-  if (OWN_FRAME.some((p) => path === p || path.startsWith(p + "/"))) return <span />;
 
   // A page that is itself in the menu is named by the menu, whatever trail it hands over.
   const self = placeOf(sections, path, query);
