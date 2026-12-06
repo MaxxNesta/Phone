@@ -2231,7 +2231,8 @@ export async function getStockByLocation(companyId: string) {
      where company_id = ${companyId}`;
 }
 
-export async function getPartners(companyId: string) {
+/** Every partner of the company, or just one (`id`): the same fields either way. */
+export async function getPartners(companyId: string, id?: string) {
   return sql`
     select bp.id, bp.code, bp.name, bp.name_my, bp.company_name, bp.member_card_id,
            bp.contact_person, bp.email, bp.notes, bp.created_at,
@@ -2252,10 +2253,10 @@ export async function getPartners(companyId: string) {
       from business_partner bp
       left join (
             select partner_id, sum(outstanding) as outstanding
-              from v_open_item group by partner_id
+              from v_open_item ${id ? sql`where partner_id = ${id}` : sql``} group by partner_id
       ) oi on oi.partner_id = bp.id
       left join v_customer_credit cc on cc.partner_id = bp.id
-     where bp.company_id = ${companyId}
+     where bp.company_id = ${companyId} ${id ? sql`and bp.id = ${id}` : sql``}
      order by bp.code`;
 }
 

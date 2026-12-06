@@ -10,6 +10,8 @@ import {
 } from "@/lib/customer-panel";
 import type { Activity } from "@/lib/customer-panel-data";
 import { PartnerEditForm, type Partner } from "./partner-edit-form";
+import { HowTheyPay } from "./pay-rhythm";
+import type { PayHabit } from "@/lib/pay-rhythm";
 
 // lib/db.ts opens a connection at import, so formatting stays local here.
 const money = (v: number | string | null | undefined) =>
@@ -17,22 +19,8 @@ const money = (v: number | string | null | undefined) =>
 const day = (v: string | null | undefined) => (v ? v.slice(0, 10) : "—");
 const stamp = (v: string | null | undefined) => (v ? v.slice(0, 16).replace("T", " ") : "—");
 
-/**
- * A customer's credit, read the way the till enforces it: no limit set is
- * unlimited, a limit of nought is no credit at all, and a limit already
- * exceeded says by how much.
- */
-export function creditState(p: Pick<Partner, "credit_limit" | "available">) {
-  if (p.credit_limit === null) return { kind: "UNLIMITED" as const };
-  const limit = Number(p.credit_limit);
-  if (limit === 0) return { kind: "NONE" as const };
-  const left = Number(p.available ?? limit);
-  const used = limit - left;
-  return {
-    kind: left < 0 ? ("OVER" as const) : ("LIMIT" as const),
-    limit, left, used, pct: Math.min(100, Math.max(0, (used / limit) * 100)),
-  };
-}
+export { creditState } from "@/lib/credit-state";
+import { creditState } from "@/lib/credit-state";
 
 type Ctx = { selected: string | null; open: (id: string) => void };
 const PanelCtx = createContext<Ctx>({ selected: null, open: () => {} });
@@ -44,9 +32,11 @@ export const useCustomerPanel = () => useContext(PanelCtx);
  * state and nothing here touches them.
  */
 export function CustomerPanelProvider({
-  customers, priceLevels, categories, updateAction, children,
+  customers, priceLevels, categories, updateAction, children, habits = {},
 }: {
   customers: Partner[];
+  /** How each customer pays (lib/pay-rhythm.ts), by id. */
+  habits?: Record<string, PayHabit>;
   priceLevels: { id: string; name: string }[];
   categories: { id: string; name: string }[];
   updateAction: (prev: unknown, fd: FormData) => Promise<ActionResult>;
@@ -70,7 +60,7 @@ export function CustomerPanelProvider({
       <div className={`cpanel-layout${partner ? " has-panel" : ""}`}>
         <div className="cpanel-main">{children}</div>
         {partner && (
-          <CustomerPanel key={partner.id} partner={partner} priceLevels={priceLevels}
+          <CustomerPanel key={partner.id} partner={partner} habit={habits[partner.id]} priceLevels={priceLevels}
             categories={categories} updateAction={updateAction} onClose={() => setSelected(null)} />
         )}
       </div>
@@ -81,8 +71,9 @@ export function CustomerPanelProvider({
 const TABS = ["overview", "sales", "invoices", "activity"] as const;
 type Tab = (typeof TABS)[number];
 
-function CustomerPanel({ partner, priceLevels, categories, updateAction, onClose }: {
+function CustomerPanel({ partner, habit, priceLevels, categories, updateAction, onClose }: {
   partner: Partner;
+  habit?: PayHabit;
   priceLevels: { id: string; name: string }[];
   categories: { id: string; name: string }[];
   updateAction: (prev: unknown, fd: FormData) => Promise<ActionResult>;
@@ -119,6 +110,11 @@ function CustomerPanel({ partner, priceLevels, categories, updateAction, onClose
         </div>
       ) : (
         <>
+          {/* How they pay, then what they owe against their limit (2026-12-06). */}
+          <div className="cpanel-pay">
+            <HowTheyPay habit={habit} terms={Number(partner.payment_terms_days)} compact />
+            <Link href={`/partners/${partner.id}`} className="cpanel-open">Open customer page →</Link>
+          </div>
           <nav className="cpanel-tabs" role="tablist">
             {TABS.map((k) => (
               <button key={k} type="button" role="tab" aria-selected={tab === k}
@@ -213,7 +209,7 @@ function CreditBlock({ partner, outstanding }: { partner: Partner; outstanding?:
   );
 }
 
-function Overview({ partner, onActivity, onEdit }: { partner: Partner; onActivity: () => void; onEdit: () => void }) {
+export function Overview({ partner, onActivity, onEdit }: { partner: Partner; onActivity: () => void; onEdit: () => void }) {
   const t = useTranslations("customerPanel");
   const s = useLoad(() => customerOverview(partner.id));
   const editLink = <button type="button" className="cpanel-link" onClick={onEdit}>{t("edit")}</button>;
@@ -260,7 +256,7 @@ function Overview({ partner, onActivity, onEdit }: { partner: Partner; onActivit
 
 const SOURCE_PILL: Record<string, string> = { SO: "draft", DO: "draft", SO_SI: "posted", DIRECT: "posted", POS: "ok" };
 
-function Sales({ partner }: { partner: Partner }) {
+export function Sales({ partner }: { partner: Partner }) {
   const t = useTranslations("customerPanel");
   const [pages, setPages] = useState<Awaited<ReturnType<typeof customerSales>>[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -322,7 +318,7 @@ function Sales({ partner }: { partner: Partner }) {
 
 const PAY_PILL: Record<string, string> = { PAID: "ok", PARTIAL: "warn", UNPAID: "draft", OVERDUE: "overdue" };
 
-function Invoices({ partner }: { partner: Partner }) {
+export function Invoices({ partner }: { partner: Partner }) {
   const t = useTranslations("customerPanel");
   const [pages, setPages] = useState<Awaited<ReturnType<typeof customerInvoices>>[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -450,7 +446,7 @@ export function Timeline({ rows, created }: { rows: Activity[]; created?: string
   );
 }
 
-function ActivityTab({ partner }: { partner: Partner }) {
+export function ActivityTab({ partner }: { partner: Partner }) {
   const t = useTranslations("customerPanel");
   const [rows, setRows] = useState<Activity[]>([]);
   const [more, setMore] = useState(false);

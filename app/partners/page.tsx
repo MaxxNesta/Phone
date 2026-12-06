@@ -10,6 +10,8 @@ import { SupplierPanelProvider } from "@/components/supplier-panel";
 import { DataTable, type DataRow } from "@/components/data-table";
 import { HelpHint } from "@/components/help-hint";
 import { getTranslations } from "next-intl/server";
+import { payHabits, lastBought } from "@/lib/pay-rhythm";
+import { todayLocal } from "@/lib/format";
 
 export default async function Partners({
   searchParams,
@@ -61,6 +63,14 @@ export default async function Partners({
   if (role === "customer") {
     const cp = await getTranslations("customerPanel");
     const customers = byRole;
+    // How each customer pays and when they last bought: one query each, for all of them (lib/pay-rhythm.ts).
+    const [habitMap, boughtMap] = await Promise.all([payHabits(company.id), lastBought(company.id)]);
+    const habits = Object.fromEntries(habitMap);
+    const since90 = new Date(Date.parse(`${todayLocal()}T00:00:00Z`) - 90 * 86_400_000).toISOString().slice(0, 10);
+    const active = customers.filter((p) => p.is_active);
+    const owing = active.filter((p) => Number(p.outstanding) > 0.005);
+    const late = active.filter((p) => (habitMap.get(p.id)?.onTimePct ?? 100) < 70).length;
+    const pays = (id: string) => { const h = habitMap.get(id); return !h ? "none" : h.onTimePct! < 70 ? "late" : "ontime"; };
     const creditKind = (p: any) =>
       p.credit_limit === null ? "UNLIMITED"
       : Number(p.credit_limit) === 0 ? "NONE"
@@ -82,6 +92,8 @@ export default async function Partners({
         place: !p.place_code ? "NONE" : p.place_code.startsWith("R-") ? "REGION" : p.place_code.startsWith("C-") ? "CITY" : "TOWNSHIP",
         price_level: p.price_level_id ?? "default",
         terms: String(Number(p.payment_terms_days)),
+        pays: pays(p.id),
+        owes: Number(p.outstanding) > 0.005 ? "yes" : "no",
       },
       sort: {
         customer: p.code,
@@ -93,9 +105,11 @@ export default async function Partners({
         credit: p.credit_limit === null ? Number.MAX_SAFE_INTEGER : Number(p.available ?? p.credit_limit),
         status: p.is_active ? 1 : 0,
         allowed: creditKind(p) === "NONE" ? 0 : 1,
+        pays: habitMap.get(p.id)?.avgDays ?? 9999,
+        last: boughtMap.get(p.id) ?? "",
       },
       node: (
-        <CustomerRow partner={p} deactivateAction={deactivatePartner}
+        <CustomerRow partner={p} habit={habitMap.get(p.id)} last={boughtMap.get(p.id) ?? null} deactivateAction={deactivatePartner}
           activateAction={activatePartner} deleteAction={deletePartner} />
       ),
     }));
@@ -105,40 +119,48 @@ export default async function Partners({
         <datalist id="currency-codes">
           {currencies.map((c: any) => <option key={c.code} value={c.code}>{c.name}</option>)}
         </datalist>
-        <CustomerPanelProvider customers={customers} priceLevels={priceLevels}
+        <CustomerPanelProvider customers={customers} priceLevels={priceLevels} habits={habits}
           categories={categories} updateAction={updatePartner}>
-          <div className="page-head">
-            <h1>{t("customers")}</h1>
-            <HelpHint>{t("filteredHelp")}</HelpHint>
+          <div className="page-head pc-head">
+            <div>
+              <h1>{t("customers")}</h1>
+              <p className="page-sub">Who buys from you, how to reach them, and how they pay.</p>
+            </div>
+            <div className="head-actions"><HelpHint>{t("filteredHelp")}</HelpHint><Link href="/partners/new" className="btn">{t("newPartner")}</Link></div>
+          </div>
+          {/* One quiet line of counts (2026-12-06): who there is, who buys, who owes, who pays late. */}
+          <div className="pc-line cu-line">
+            <span><b>{active.length.toLocaleString("en-US")}</b> customers</span><i />
+            <span><b>{active.filter((p) => (boughtMap.get(p.id) ?? "") >= since90).length.toLocaleString("en-US")}</b> bought in the last 90 days</span><i />
+            <span><b>{owing.length.toLocaleString("en-US")}</b> owe now · {owing.reduce((s, p) => s + Number(p.outstanding), 0).toLocaleString("en-US", { maximumFractionDigits: 0 })}</span><i />
+            <span><b>{late.toLocaleString("en-US")}</b> pay late</span>
           </div>
           <section>
             <div className="card">
-              <div className="card-head">
-                <span className="page-sub">{t("records", { n: customers.length })}</span>
-                <span className="actions">
-                  <Link href="/partners/new" className="btn">{t("newPartner")}</Link>
-                </span>
-              </div>
               <DataTable
                 rows={crows}
                 emptyLabel={t("noPartners")}
                 searchPlaceholder={cp("searchCustomers")}
                 defaultSort={{ key: "customer", dir: "asc" }}
                 tableClassName="dt-compact ctable"
-                storageKey="partners:customers:v2"
+                storageKey="partners:customers:v3"
                 initialFilters={category ? { category } : {}}
                 filters={[
+                  { key: "owes", label: "Owes", allLabel: "Owes or not",
+                    options: [{ value: "yes", label: "Owe now" }, { value: "no", label: "Owe nothing" }] },
+                  { key: "pays", label: "How they pay", allLabel: "Any payer",
+                    options: [{ value: "ontime", label: "On time" }, { value: "late", label: "Pay late" }, { value: "none", label: "No credit history" }] },
                   { key: "status", label: c("status"), allLabel: cp("allStatuses"),
                     options: [{ value: "active", label: t("activeLower") }, { value: "inactive", label: t("inactiveLower") }] },
                   { key: "category", label: t("customerCategory"), allLabel: t("allGroups"),
                     options: [...categories.map((x) => ({ value: x.id, label: x.name })),
                               { value: "none", label: t("notCategorised") }] },
-                  { key: "allowed", label: t("creditAllowed"), allLabel: t("allCreditAllowed"),
+                  { key: "allowed", label: t("creditAllowed"), allLabel: t("allCreditAllowed"), more: true,
                     options: [{ value: "yes", label: t("yes") }, { value: "no", label: t("no") }] },
                   { key: "credit", label: cp("creditStatus"), allLabel: cp("allCredit"), more: true,
                     options: [{ value: "LIMIT", label: cp("withinLimit") }, { value: "OVER", label: cp("overLimit") },
                               { value: "NONE", label: cp("noCredit") }, { value: "UNLIMITED", label: cp("unlimited") }] },
-                  { key: "place", label: "Location", allLabel: "Any location",
+                  { key: "place", label: "Location", allLabel: "Any location", more: true,
                     options: [{ value: "TOWNSHIP", label: "Township known" }, { value: "CITY", label: "City only" },
                               { value: "REGION", label: "Region only" }, { value: "NONE", label: "Not sure yet" }] },
                   { key: "region", label: t("region"), allLabel: cp("allRegions"), more: true,
@@ -153,12 +175,10 @@ export default async function Partners({
                 ]}
                 columns={[
                   { key: "customer", label: cp("customer"), sortable: true },
-                  { key: "company", label: cp("company"), sortable: true },
-                  { key: "location", label: cp("location"), sortable: true },
-                  { key: "price_level", label: t("priceLevel"), sortable: true },
-                  { key: "allowed", label: t("creditAllowed"), sortable: true },
-                  { key: "outstanding", label: t("outstanding"), sortable: true, align: "r" },
-                  { key: "credit", label: cp("credit"), sortable: true, align: "r" },
+                  { key: "location", label: "Where", sortable: true },
+                  { key: "pays", label: "How they pay", sortable: true },
+                  { key: "outstanding", label: "Owes now", sortable: true, align: "r" },
+                  { key: "last", label: "Last bought", sortable: true },
                   { key: "status", label: c("status"), sortable: true },
                   { key: "actions", label: "" },
                 ]}

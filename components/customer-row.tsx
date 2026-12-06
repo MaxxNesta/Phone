@@ -8,6 +8,8 @@ import { RowMenu } from "./row-menu";
 import type { Partner } from "./partner-edit-form";
 import { creditState, useCustomerPanel } from "./customer-panel";
 import { useNotice } from "@/components/toast";
+import { PaySticks, payLine } from "./pay-rhythm";
+import type { PayHabit } from "@/lib/pay-rhythm";
 
 const money = (v: string | number | null | undefined) =>
   Number(v ?? 0).toLocaleString("en-US", { maximumFractionDigits: 0 });
@@ -17,8 +19,12 @@ const money = (v: string | number | null | undefined) =>
  * where in another, and money in two. Clicking anywhere that is not a control
  * opens the customer panel.
  */
-export function CustomerRow({ partner, deactivateAction, activateAction, deleteAction }: {
+export function CustomerRow({ partner, habit, last, deactivateAction, activateAction, deleteAction }: {
   partner: Partner;
+  /** How they pay (lib/pay-rhythm.ts); undefined when no credit invoice is settled yet. */
+  habit?: PayHabit;
+  /** When they last bought, or null. */
+  last: string | null;
   deactivateAction: (prev: unknown, fd: FormData) => Promise<ActionResult>;
   activateAction: (prev: unknown, fd: FormData) => Promise<ActionResult>;
   deleteAction: (prev: unknown, fd: FormData) => Promise<ActionResult>;
@@ -48,36 +54,29 @@ export function CustomerRow({ partner, deactivateAction, activateAction, deleteA
         <button type="button" className="crow-code" onClick={() => open(partner.id)}>{partner.code}</button>
         <div className="crow-name">{partner.name}</div>
         <div className="subline">
-          {partner.category_name ?? cp("uncategorised")} · {cp("idShort")}: {partner.member_card_id ?? "—"}
+          {partner.category_name ?? cp("uncategorised")} · {partner.price_level_name ?? t("default")}
         </div>
-      </td>
-      <td className="crow-txt" title={partner.company_name ?? undefined}>
-        {partner.company_name ? <div className="clamp2">{partner.company_name}</div> : dash}
       </td>
       <td className="crow-txt" title={[partner.township, partner.region].filter(Boolean).join(", ") || undefined}>
         <div className="clamp1">{partner.township ?? "—"}</div>
         <div className="subline clamp1">{partner.region ?? "—"}</div>
       </td>
-      <td>{partner.price_level_name ?? <span className="muted">{t("default")}</span>}</td>
-      <td>{allowed ? t("yes") : <span className="muted">{t("no")}</span>}</td>
-      <td className="r">
-        <div>{Number(partner.outstanding) ? money(partner.outstanding) : "0"}</div>
-        {allowed && <div className="subline">{terms}</div>}
+      <td className="crow-pay">
+        <PaySticks habit={habit} terms={Number(partner.payment_terms_days)} />
+        {payLine(habit) && <div className="subline">{payLine(habit)}</div>}
       </td>
       <td className="r">
-        {cs.kind === "UNLIMITED" ? <span className="muted">{cp("unlimited")}</span>
-          : cs.kind === "NONE" ? dash
-          : (
-            <>
-              <div>{money(cs.limit)}</div>
-              <div className="subline">
-                {cs.kind === "OVER"
-                  ? <span className="pill overdue">{cp("overBy", { amount: money(-cs.left) })}</span>
-                  : cp("left", { amount: money(cs.left) })}
-              </div>
-            </>
-          )}
+        {Number(partner.outstanding) > 0.005
+          ? <div className={cs.kind === "OVER" || (cs.kind === "LIMIT" && cs.pct >= 80) ? "crow-hot" : "crow-owes"}>{money(partner.outstanding)}</div>
+          : dash}
+        <div className="subline">
+          {cs.kind === "UNLIMITED" ? (allowed ? terms : "")
+            : cs.kind === "NONE" ? cp("noCredit")
+            : cs.kind === "OVER" ? <span className="pill overdue">{cp("overBy", { amount: money(-cs.left) })}</span>
+            : `of ${money(cs.limit)}`}
+        </div>
       </td>
+      <td className="crow-txt">{last ? <span>{last}</span> : dash}</td>
       <td>{partner.is_active ? <span className="pill ok">{t("activeLower")}</span> : <span className="pill warn">{t("inactiveLower")}</span>}</td>
       <td className="r">
         <RowMenu label={c("actionsFor", { name: partner.name })}>
