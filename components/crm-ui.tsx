@@ -5,10 +5,11 @@ import { useRouter } from "next/navigation";
 import { Phone, MessageCircle, MessageSquare, MapPin, NotebookPen, Banknote, X, Check, CalendarDays, Plus, Image as ImageIcon, Share2, Trash2 } from "lucide-react";
 import { notify, useNotice } from "@/components/toast";
 import {
-  logContact, recordPayment, snoozeFollowUp, giveFollowUp, setPaused, setPin, setOwner, followUpMany, checkPayment,
+  snoozeFollowUp, giveFollowUp, setPaused, setPin, setOwner, followUpMany, checkPayment,
   issueCrmPhoneCode, revokeCrmPhone, saveCrmSettings, addFollowUp, saveHolidays, type CrmCode,
 } from "@/lib/crm-actions";
 import type { Holiday } from "@/lib/crm-days";
+import { sendOrKeep } from "@/lib/crm-queue";
 
 /**
  * The follow-up space's interactive parts (0254), drawn from the approved
@@ -65,6 +66,28 @@ export function Av({ name, big }: { name: string; big?: boolean }) {
   return <span className={`crx-av${big ? " big" : ""}`} style={{ background: HUE[Math.abs(h) % HUE.length] }} aria-hidden="true">{ini}</span>;
 }
 
+/**
+ * Submits a sheet's form: sent now when there is a line, kept on the phone
+ * when there is none (lib/crm-queue.ts). Either way the sheet closes; only a
+ * refusal from the server keeps it open with the message.
+ */
+function useSendOrKeep(kind: "contact" | "payment", label: string, sent: string, onClose: () => void) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const submit = async (e: React.FormEvent<HTMLFormElement>, sub: string) => {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    const r = await sendOrKeep(kind, new FormData(e.currentTarget), label, sub);
+    setBusy(false);
+    if (typeof r === "object") { notify("error", r.error); return; }
+    notify(r === "sent" ? "success" : "info", r === "sent" ? sent : "No internet · saved on this phone. It goes up by itself when the line is back.");
+    onClose();
+    if (r === "sent") router.refresh();
+  };
+  return { busy, submit };
+}
+
 // ------------------------------------------------------------ log contact --
 
 const CHANNELS = [["CALL", "Call", Phone], ["VIBER", "Viber", MessageCircle], ["MESSENGER", "Messenger", MessageSquare], ["VISIT", "Visit", MapPin], ["NOTE", "Note", NotebookPen]] as const;
@@ -74,15 +97,12 @@ const OUTCOMES = [["ANSWERED", "Answered", 7], ["NO_ANSWER", "No answer", 1], ["
 export function LogSheet({ c, today, followUpId, reason, channel: ch0 = "CALL", onClose }: {
   c: CrmCustomer; today: string; followUpId?: string; reason?: string; channel?: string; onClose: () => void;
 }) {
-  const router = useRouter();
-  const [state, act, busy] = useActionState(logContact, null);
   const [channel, setChannel] = useState<string>(ch0);
   const [outcome, setOutcome] = useState<string>("");
   const [next, setNext] = useState<string>("");
   const [amount, setAmount] = useState(c.overdue > 0 ? String(Math.round(c.overdue)) : "");
   const [pDay, setPDay] = useState(addDays(today, 3));
-  useNotice(state, { ok: "Saved" });
-  useEffect(() => { if (state && "ok" in state) { onClose(); router.refresh(); } }, [state, onClose, router]);
+  const { busy, submit } = useSendOrKeep("contact", c.name, "Saved", onClose);
   const pick = (o: string) => {
     setOutcome(o);
     const d = OUTCOMES.find((x) => x[0] === o)?.[2];
@@ -93,7 +113,7 @@ export function LogSheet({ c, today, followUpId, reason, channel: ch0 = "CALL", 
   const chips = [1, 3, 7].map((d) => addDays(today, d));
   return (
     <Sheet onClose={onClose} label="Log a contact">
-      <form action={act} className="crx-form">
+      <form onSubmit={(e) => submit(e, `${CHANNELS.find((x) => x[0] === channel)?.[1] ?? "Log"}${outcome ? ` · ${OUTCOMES.find((x) => x[0] === outcome)?.[1]}` : ""}`)} className="crx-form">
         <SheetHead c={c} sub={reason ?? c.sub} onClose={onClose} />
         <input type="hidden" name="partner_id" value={c.id} />
         {followUpId && <input type="hidden" name="followup_id" value={followUpId} />}
@@ -135,15 +155,12 @@ export function LogSheet({ c, today, followUpId, reason, channel: ch0 = "CALL", 
 const METHODS = [["CASH", "Cash"], ["KBZPAY", "KBZPay"], ["WAVEPAY", "WavePay"], ["AYAPAY", "AYA Pay"], ["CBPAY", "CB Pay"], ["BANK", "Bank"]] as const;
 
 export function PaySheet({ c, onClose }: { c: CrmCustomer; onClose: () => void }) {
-  const router = useRouter();
-  const [state, act, busy] = useActionState(recordPayment, null);
   const [method, setMethod] = useState("KBZPAY");
   const [amount, setAmount] = useState(c.overdue > 0 ? String(Math.round(c.overdue)) : "");
-  useNotice(state, { ok: "Saved · waiting for a check" });
-  useEffect(() => { if (state && "ok" in state) { onClose(); router.refresh(); } }, [state, onClose, router]);
+  const { busy, submit } = useSendOrKeep("payment", c.name, "Saved · waiting for a check", onClose);
   return (
     <Sheet onClose={onClose} label="Money received">
-      <form action={act} className="crx-form">
+      <form onSubmit={(e) => submit(e, `Money received · ${fmt(Number(amount || 0))} ${METHODS.find((x) => x[0] === method)?.[1] ?? ""}`)} className="crx-form">
         <SheetHead c={c} sub={`Money received · owes ${fmt(c.owes)}`} onClose={onClose} />
         <input type="hidden" name="partner_id" value={c.id} />
         <input type="hidden" name="method" value={method} />

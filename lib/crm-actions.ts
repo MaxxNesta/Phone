@@ -34,6 +34,20 @@ async function working(co: string, d: string) {
 const plusDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 async function shopToday() { const [{ d }] = await sql`select fn_shop_today()::text as d`; return d as string; }
 
+/**
+ * A contact or payment saved on a phone without internet (0258) carries its
+ * own id and the time it happened. The id makes a resend harmless; the time is
+ * kept when it is believable (the last 7 days, not ahead of now).
+ */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function offlineStamp(fd: FormData) {
+  const clientId = str(fd, "client_id");
+  const at = Date.parse(str(fd, "at"));
+  const ok = Number.isFinite(at) && at <= Date.now() + 5 * 60_000 && at >= Date.now() - 7 * 86_400_000;
+  return { clientId: UUID.test(clientId) ? clientId : null, at: ok ? new Date(at) : null };
+}
+const isDuplicate = (e: unknown) => (e as { code?: string })?.code === "23505";
+
 const fail = (e: unknown): ActionResult => ({ error: e instanceof Error ? e.message : String(e) });
 const touch = (partnerId?: string) => { revalidatePath("/crm", "layout"); if (partnerId) revalidatePath(`/crm/c/${partnerId}`); };
 
@@ -78,11 +92,20 @@ export async function logContact(_prev: unknown, fd: FormData): Promise<ActionRe
       if (!DATE.test(due)) return { error: "Pick the day they promised to pay by." };
       promise = { amount, due };
     }
-    if (followUpId) await followUpOf(u, followUpId);
+    const { clientId, at } = offlineStamp(fd);
+    if (clientId) {
+      const [seen] = await sql`select 1 from crm_contact where company_id = ${u.companyId} and client_id = ${clientId}`;
+      if (seen) return { ok: true };
+    }
+    // Sent late from a phone: the follow-up may have been done by someone else meanwhile.
+    let closeId = followUpId;
+    if (followUpId) {
+      try { await followUpOf(u, followUpId); } catch (e) { if (!clientId) throw e; closeId = null; }
+    }
     const nextDay = next === "none" ? null : await working(u.companyId, next);
     await sql.begin(async (tx) => {
-      const [c] = await tx`insert into crm_contact (company_id, partner_id, channel, outcome, note, user_id)
-                           values (${u.companyId}, ${p.id}, ${channel}, ${outcome}, ${note}, ${u.id}) returning id`;
+      const [c] = await tx`insert into crm_contact (company_id, partner_id, channel, outcome, note, user_id, client_id, happened_at)
+                           values (${u.companyId}, ${p.id}, ${channel}, ${outcome}, ${note}, ${u.id}, ${clientId}, ${at ?? sql`now()`}) returning id`;
       let promiseId: string | null = null;
       if (promise) {
         // A new promise replaces any still open: the customer's latest word counts.
@@ -91,7 +114,7 @@ export async function logContact(_prev: unknown, fd: FormData): Promise<ActionRe
                               values (${u.companyId}, ${p.id}, ${promise.amount}, ${promise.due}, ${c.id}, ${u.id}) returning id`;
         promiseId = pr.id;
       }
-      if (followUpId) await tx`update crm_followup set done_at = now(), done_by = ${u.id}, contact_id = ${c.id} where id = ${followUpId}`;
+      if (closeId) await tx`update crm_followup set done_at = now(), done_by = ${u.id}, contact_id = ${c.id} where id = ${closeId} and done_at is null`;
       if (nextDay) {
         await tx`insert into crm_followup (company_id, partner_id, kind, due_date, reason, owner_user_id, promise_id, created_by)
                  values (${u.companyId}, ${p.id}, ${promise ? "PROMISE" : "CALLBACK"}, ${nextDay},
@@ -102,7 +125,7 @@ export async function logContact(_prev: unknown, fd: FormData): Promise<ActionRe
     });
     touch(p.id);
     return { ok: true };
-  } catch (e) { return fail(e); }
+  } catch (e) { return isDuplicate(e) ? { ok: true } : fail(e); }
 }
 
 /** Move a follow-up to another day. */
@@ -215,11 +238,13 @@ export async function recordPayment(_prev: unknown, fd: FormData): Promise<Actio
     if (!METHODS.includes(method)) return { error: "Pick how it was paid." };
     const ref = str(fd, "reference", 80) || null;
     if (method !== "CASH" && !ref) return { error: "Enter the transaction ID from the slip, so the accountant can find it." };
-    await sql`insert into crm_payment (company_id, partner_id, amount, method, reference, note, received_by)
-              values (${u.companyId}, ${p.id}, ${amount}, ${method}, ${ref}, ${str(fd, "note", 500) || null}, ${u.id})`;
+    const { clientId, at } = offlineStamp(fd);
+    await sql`insert into crm_payment (company_id, partner_id, amount, method, reference, note, received_by, client_id, received_at)
+              values (${u.companyId}, ${p.id}, ${amount}, ${method}, ${ref}, ${str(fd, "note", 500) || null}, ${u.id}, ${clientId}, ${at ?? sql`now()`})
+              on conflict (company_id, client_id) where client_id is not null do nothing`;
     touch(p.id);
     return { ok: true };
-  } catch (e) { return fail(e); }
+  } catch (e) { return isDuplicate(e) ? { ok: true } : fail(e); }
 }
 
 /** The accountant's tick: seen in the account (then make the receipt), or not found. */

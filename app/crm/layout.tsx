@@ -6,6 +6,7 @@ import { getCompany } from "@/lib/queries";
 import { hasModule } from "@/lib/plans";
 import { HrTopNav } from "@/components/hr-topnav";
 import { ShellUser } from "@/components/shell-user";
+import { CrmOffline } from "@/components/crm-offline";
 
 const outfit = Outfit({ subsets: ["latin"], weight: ["300", "400", "500", "600"], variable: "--font-outfit", display: "swap" });
 
@@ -34,6 +35,7 @@ export default async function CrmLayout({ children }: { children: React.ReactNod
         </Link>
         <HrTopNav items={items} label="Customer follow-up" />
         <div className="hrx-right">
+          <CrmOffline />
           <Link href={homeFor(user)} className="hrx-back">ERP</Link>
           <ShellUser compact />
         </div>
