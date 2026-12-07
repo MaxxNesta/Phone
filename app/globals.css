@@ -15079,7 +15079,7 @@ a.od-tile-link:hover { box-shadow: 0 4px 14px rgba(0,0,0,.06); }
 .topcrumb li > span { padding: 2px 4px; }
 .topcrumb-sep { flex: none; opacity: .55; }
 
-.jump-btn { display: flex; align-items: center; gap: 8px; width: 100%; height: 36px; padding: 0 6px 0 12px; border: 1px solid var(--line);
+.jump-btn { display: flex; align-items: center; gap: 8px; width: 100%; height: 40px; padding: 0 6px 0 12px; border: 1px solid var(--line);
   border-radius: 10px; background: var(--surface); color: color-mix(in srgb, var(--ink) 52%, transparent); font: inherit; font-size: var(--t-sm);
   cursor: text; min-height: 0; justify-content: flex-start; text-align: left; }
 .jump-btn:hover { border-color: color-mix(in srgb, var(--ink) 30%, transparent); }
