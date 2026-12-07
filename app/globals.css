@@ -15743,3 +15743,6 @@ tr.ph-pick-row { cursor: pointer; } tr.ph-pick-row:hover td { background: color-
 .cscope-clear { background: var(--surface); color: var(--ink); border: 1px solid var(--line); } .cscope-clear:hover { border-color: var(--ink); }
 /* Layout switch: no global button padding or height */
 .cd-lay button { min-height: 0; padding: 0; border: 0; } .cd-views > button { min-height: 0; border: 0; }
+.cd .cd-sort { height: 32px; min-height: 0; line-height: 30px; font-size: 13px; border-radius: 99px; padding: 0 28px 0 12px; border: 1px solid var(--line); background-color: var(--surface); width: auto; }
+/* Without the reports card the rhythm chart takes the row. */
+.cd-pgrid:has(> :only-child) { grid-template-columns: minmax(0, 1fr); }

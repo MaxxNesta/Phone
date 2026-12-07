@@ -9,6 +9,7 @@ import { CustomerDetails, CustomerMenu } from "@/components/customer-details";
 import { CustomerTile, TagPill } from "@/components/customer-directory";
 import { customerTag, agoText } from "@/lib/customer-tag";
 import { opensPath } from "@/lib/nav-tree";
+import { planIncludes, type Plan } from "@/lib/plans";
 import { creditState } from "@/lib/credit-state";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -68,6 +69,9 @@ export default async function Partner({ params, searchParams }: {
       ...(serialTrackingOn(company) ? [{ href: `/inventory/phones?customer=${id}&status=ALL&view=list`, title: "Phones bought", sub: "Every IMEI sold to them", where: "IMEI inventory" }] : []),
     ].filter((r) => opensPath(r.href, user, company));
     const canEdit = can(user, "partners.manage");
+    /* The reports card is a Standard-package feature (owner, 2026-12-07): it is the way from a customer into
+       the detailed sales report, which Essential does not have. Same switch as the report itself. */
+    const showReports = Boolean(company && planIncludes(company.plan as Plan, "sales_report")) && reports.length > 0;
     return (
       <div className="cd cd-page">
         <TrailEnd parent="/partners?role=customer" steps={[{ label: p.name }]} />
@@ -109,13 +113,13 @@ export default async function Partner({ params, searchParams }: {
             </div>
             <RhythmChart habit={habit} terms={terms} />
           </section>
-          <section className="cd-box">
+          {showReports && <section className="cd-box">
             <h2>Reports for this customer</h2>
             <p className="cd-sub">Transactions live in the reports, opened already filtered to {full.name}.</p>
             {reports.map((r) => (
               <Link key={r.title} href={r.href} className="cd-rep"><span><b>{r.title}</b><small>{r.sub}</small></span><em>{r.where} →</em></Link>
             ))}
-          </section>
+          </section>}
         </div>
 
         <h2 className="cd-h">Details</h2>

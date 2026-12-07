@@ -70,6 +70,28 @@ const VIEWS: [string, string, (p: Partner, h: PayHabit | undefined, d: number | 
 ];
 const PAGE = 60;
 
+/** How the list can be ordered; the choice is remembered on this device. */
+const SORTS: [string, string][] = [
+  ["code", "Code"], ["name", "Name A–Z"], ["name-desc", "Name Z–A"], ["newest", "Newest first"], ["oldest", "Oldest first"],
+  ["owes", "Owes most"], ["bought", "Bought most"], ["recent", "Bought most recently"],
+];
+
+const at = (v: unknown) => (v ? Date.parse(String(v)) || 0 : 0);
+/** The order for a sort key; the code breaks ties so the order is stable. */
+function cmp(sort: string, bought: Record<string, Bought>) {
+  const by: Record<string, (a: Partner, b: Partner) => number> = {
+    name: (a, b) => a.name.localeCompare(b.name),
+    "name-desc": (a, b) => b.name.localeCompare(a.name),
+    newest: (a, b) => at(b.created_at) - at(a.created_at),
+    oldest: (a, b) => at(a.created_at) - at(b.created_at),
+    owes: (a, b) => Number(b.outstanding) - Number(a.outstanding),
+    bought: (a, b) => (bought[b.id]?.total ?? 0) - (bought[a.id]?.total ?? 0),
+    recent: (a, b) => (bought[b.id]?.last ?? "").localeCompare(bought[a.id]?.last ?? ""),
+  };
+  const f = by[sort];
+  return (a: Partner, b: Partner) => (f ? f(a, b) : 0) || a.code.localeCompare(b.code);
+}
+
 export function CustomerDirectory({ customers, habits, bought, groups, levels, today, can, initialGroup }: Props) {
   const router = useRouter();
   const [view, setView] = useState("all");
@@ -78,12 +100,16 @@ export function CustomerDirectory({ customers, habits, bought, groups, levels, t
   const [region, setRegion] = useState("");
   const [level, setLevel] = useState("");
   const [layout, setLayout] = useState<"rows" | "cards">("rows");
+  const [sort, setSort] = useState("code");
   const [sel, setSel] = useState<string | null>(null);
   const [shown, setShown] = useState(PAGE);
   const search = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    try { if (localStorage.getItem("customers:layout") === "cards") setLayout("cards"); } catch { /* private mode */ }
+    try {
+      if (localStorage.getItem("customers:layout") === "cards") setLayout("cards");
+      const s = localStorage.getItem("customers:sort"); if (s && SORTS.some(([k]) => k === s)) setSort(s);
+    } catch { /* private mode */ }
     // "/" jumps to the search, as on the catalogue.
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement;
@@ -94,6 +120,7 @@ export function CustomerDirectory({ customers, habits, bought, groups, levels, t
     return () => window.removeEventListener("keydown", onKey);
   }, []);
   const pickLayout = (l: "rows" | "cards") => { setLayout(l); try { localStorage.setItem("customers:layout", l); } catch { /* ignore */ } };
+  const pickSort = (s: string) => { setSort(s); try { localStorage.setItem("customers:sort", s); } catch { /* ignore */ } };
 
   const dayMs = Date.parse(`${today}T00:00:00Z`);
   const since = (id: string) => { const b = bought[id]; return b ? Math.round((dayMs - Date.parse(`${b.last}T00:00:00Z`)) / 86_400_000) : null; };
@@ -111,10 +138,10 @@ export function CustomerDirectory({ customers, habits, bought, groups, levels, t
       && (!level || (level === "default" ? !p.price_level_id : p.price_level_id === level))
       && (!s || [p.code, p.name, p.name_my, p.company_name, p.member_card_id, p.phone, p.township, p.region, p.contact_person]
         .some((v) => v && String(v).toLowerCase().includes(s))))
-      .sort((a, b) => a.code.localeCompare(b.code));
+      .sort(cmp(sort, bought));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [customers, habits, bought, view, q, group, region, level]);
-  useEffect(() => setShown(PAGE), [view, q, group, region, level]);
+  }, [customers, habits, bought, view, q, group, region, level, sort]);
+  useEffect(() => setShown(PAGE), [view, q, group, region, level, sort]);
   const cur = sel ? customers.find((p) => p.id === sel) ?? null : null;
   const owing = customers.filter((p) => p.is_active && Number(p.outstanding) > 0.005);
   const filtersOn = Boolean(group || region || level);
@@ -163,6 +190,9 @@ export function CustomerDirectory({ customers, habits, bought, groups, levels, t
               {levels.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
             </select>
           )}
+          <select value={sort} onChange={(e) => pickSort(e.target.value)} aria-label="Sort by" className="cd-sort">
+            {SORTS.map(([k, l]) => <option key={k} value={k}>{k === "code" ? "Sort: Code" : l}</option>)}
+          </select>
           {filtersOn && <button type="button" className="cd-clear" onClick={() => { setGroup(""); setRegion(""); setLevel(""); }}>Clear</button>}
         </span>
         <span className="cd-lay" role="group" aria-label="Layout">

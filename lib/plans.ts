@@ -242,6 +242,7 @@ export const PLAN_COMPARISON: { group: string; lines: { label: string; note?: st
   { group: "Reports", lines: [
     { label: "Financial statements (P&L, balance sheet, cash flow, inventory & COGS)", in: FEATURES.financial_statements },
     { label: "Detailed sales report", in: FEATURES.sales_report },
+    { label: "Reports for each customer: statement, invoices, what they bought, phones", note: "On the customer's page", in: FEATURES.sales_report },
     { label: "AR / AP aging", in: FEATURES.ar_ap_aging },
     { label: "Inventory aging", in: FEATURES.inventory_aging },
     { label: "Inventory turnover, days of stock and stock cover", in: FEATURES.inventory_analysis },
