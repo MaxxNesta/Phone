@@ -13,7 +13,7 @@
  *                     Off: every invoice hands the goods over itself. Both post
  *                     correctly (0178; scripts/check-delivery-entries.mjs).
  */
-export type CompanyFeatures = { serial_tracking?: boolean; orders_deliveries?: boolean; unit_packs?: boolean; hr_only?: boolean };
+export type CompanyFeatures = { serial_tracking?: boolean; orders_deliveries?: boolean; unit_packs?: boolean; hr_only?: boolean; crm_only?: boolean };
 type HasFeatures = { retail_mode?: boolean | null; features?: CompanyFeatures | null } | null | undefined;
 
 export function serialTrackingOn(company: HasFeatures) {
@@ -39,6 +39,18 @@ export function unitPacksOn(company: HasFeatures) {
 export function hrOnly(company: HasFeatures) {
   return company?.features?.hr_only === true;
 }
+
+/**
+ * Customer follow-up sold on its own (2026-12-07, owner): the shop keeps its
+ * sales elsewhere and pastes its invoices and payments in. No products, stock,
+ * till or purchases: only the follow-up space, customers and the documents the
+ * pastes made. Set per company by the provider, like hr_only.
+ */
+export function crmOnly(company: HasFeatures) {
+  return company?.features?.crm_only === true;
+}
+/** What a CRM-only shop may open; anything else goes to /crm. */
+const CRM_ONLY_OPEN = ["/crm", "/partners", "/documents", "/settings/users", "/reports/audit", "/login", "/setup", "/api"];
 
 export function ordersAndDeliveriesOn(company: HasFeatures) {
   return company?.features?.orders_deliveries ?? !company?.retail_mode;
@@ -87,6 +99,7 @@ const SWITCHED: { prefix: string; on: (c: HasFeatures) => boolean; home: string 
   { prefix: "/inventory/consignment", on: (c) => !c?.retail_mode, home: "/inventory" },
 ];
 export function switchRefusal(path: string, company: HasFeatures): string | null {
+  if (crmOnly(company) && !CRM_ONLY_OPEN.some((p) => path === p || path.startsWith(p + "/"))) return "/crm";
   const gate = SWITCHED.find((s) => path === s.prefix || path.startsWith(s.prefix + "/"));
   return gate && !gate.on(company) ? gate.home : null;
 }

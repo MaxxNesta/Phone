@@ -8,6 +8,10 @@ import { requirePermission, can } from "./auth";
 import { str } from "./input";
 import { issueCrmCode } from "./crm-phone";
 import { crmSettings } from "./crm";
+import { getCompany } from "./queries";
+import { crmOnly } from "./features";
+import { asActor } from "./actor";
+import { postOutsideReceipt } from "./posting";
 import { nextWorkingDay, cleanHolidays } from "./crm-days";
 import type { ActionResult } from "./actions";
 import type { SessionUser } from "./auth-core";
@@ -251,6 +255,25 @@ export async function recordPayment(_prev: unknown, fd: FormData): Promise<Actio
 export async function checkPayment(id: string, seen: boolean): Promise<ActionResult> {
   try {
     const u = await requirePermission("crm.payments.check");
+    const company = await getCompany();
+    // A CRM-only shop has no receipt screen: seen means it goes into the books
+    // now, as a payment received outside (posting engine, oldest invoice first).
+    if (seen && company && crmOnly(company)) {
+      const done = await asActor(u.id, () => sql.begin(async (tx) => {
+        const [m] = await tx`select partner_id, amount::float as amount, method, reference, received_at from crm_payment
+                              where id = ${id} and company_id = ${u.companyId} and status = 'WAITING' for update`;
+        if (!m) return null;
+        const [loc] = await tx`select id from location where company_id = ${u.companyId} and (${u.branchId}::uuid is null or id = ${u.branchId}) order by created_at limit 1`;
+        const [{ d }] = await tx`select (${m.received_at}::timestamptz at time zone 'Asia/Yangon')::date::text as d`;
+        const r = await postOutsideReceipt({ companyId: u.companyId, partnerId: m.partner_id, locationId: loc.id, docDate: d, amount: m.amount,
+          reference: m.reference, memo: `Payment received · ${String(m.method).toLowerCase()}` }, tx);
+        await tx`update crm_payment set status = 'SEEN', checked_by = ${u.id}, checked_at = now(), receipt_document_id = ${r.id} where id = ${id}`;
+        return m.partner_id as string;
+      }));
+      if (!done) return { error: "That payment was already checked." };
+      touch(done);
+      return { ok: true };
+    }
     const [m] = await sql`update crm_payment set status = ${seen ? "SEEN" : "REJECTED"}, checked_by = ${u.id}, checked_at = now()
                            where id = ${id} and company_id = ${u.companyId} and status = 'WAITING' returning partner_id`;
     if (!m) return { error: "That payment was already checked." };

@@ -428,18 +428,19 @@ export function PinEdit({ partnerId, pin }: { partnerId: string; pin: string | n
 
 // ----------------------------------------------------- payments to check --
 
-export function CheckButtons({ id, partnerId }: { id: string; partnerId: string }) {
+export function CheckButtons({ id, partnerId, standalone }: { id: string; partnerId: string; standalone?: boolean }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const run = (seen: boolean) => start(async () => {
     const r = await checkPayment(id, seen);
     if ("error" in r) { notify("error", r.error); return; }
-    if (seen) router.push(`/receivables/receive?partner=${partnerId}`);
+    if (seen && !standalone) router.push(`/receivables/receive?partner=${partnerId}`);
+    else if (seen) { notify("success", "Payment in the books"); router.refresh(); }
     else { notify("info", "Marked not found"); router.refresh(); }
   });
   return (
     <span className="crx-chk-b">
-      <button type="button" className="crx-btn sm" disabled={pending} onClick={() => run(true)}><Check size={14} />Seen · make receipt</button>
+      <button type="button" className="crx-btn sm" disabled={pending} onClick={() => run(true)}><Check size={14} />{standalone ? "Seen" : "Seen · make receipt"}</button>
       <button type="button" className="crx-link" disabled={pending} onClick={() => run(false)}>Not found</button>
     </span>
   );

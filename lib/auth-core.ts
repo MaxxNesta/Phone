@@ -282,6 +282,7 @@ export const PATH_PERMISSIONS: Array<[string, Permission]> = [
   // Customer follow-up: the team, owners, steps and phones are managers'.
   ["/crm/team", "crm.manage"],
   ["/crm/settings", "crm.manage"],
+  ["/crm/import", "crm.manage"],
   ["/crm", "crm.use"],
   // HR & Payroll. Payroll runs open with salaries or with payroll accounting;
   // the pages check which, and show per-person figures only with salaries.

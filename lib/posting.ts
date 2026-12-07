@@ -12611,6 +12611,107 @@ export async function postOpeningBatch(input: OpeningBatchInput, outer?: Transac
 }
 
 /**
+ * Customer follow-up sold on its own (2026-12-07, owner): a shop that keeps
+ * its sales elsewhere pastes its invoices and the payments it received. Each
+ * becomes a real open item here, so overdue days, ageing, promises and
+ * statements work, and switching on the full ERP later converts nothing.
+ *
+ * Amount-only, like an opening receivable (postOpeningBatch): no products, no
+ * stock, no revenue — the sale happened in the shop's own books. The journal
+ * is Receivables against Opening Balance Equity, and a payment the reverse,
+ * applied to the customer's oldest invoices first (or the one it names).
+ * Both are ordinary documents: they age, settle and void like any other.
+ */
+export async function postOutsideInvoice(input: {
+  companyId: string; partnerId: string; locationId: string; docDate: string; dueDate: string | null;
+  amount: number; reference: string; memo?: string | null;
+}, outer?: TransactionSql) {
+  const amount = round4(Number(input.amount));
+  assertAmount(amount, "Invoice amount");
+  return inTransaction(outer, async (tx) => {
+    const { companyId } = input;
+    const [fy] = await tx`select fn_fiscal_year_for(${companyId}, ${input.docDate}::date) as fy`;
+    if (!fy?.fy) throw new Error(`No fiscal year covers ${input.docDate}. Add the year under Settings before importing it.`);
+    const [eq] = await tx`select fn_system_account(${companyId}, 'OPENING_BALANCE_EQUITY') as a`;
+    if (!eq?.a) throw new Error("No Opening Balance Equity account is set");
+    const { docNo } = await documentNumberFor(tx, companyId, "SALES_INVOICE", input.docDate, null);
+    const [doc] = await tx`
+      insert into document
+        (company_id, doc_type, doc_no, fiscal_year_id, doc_date, posting_date, due_date, partner_id, location_id,
+         currency, exchange_rate, status, net_total, tax_total, gross_total, memo, reference, posted_at)
+      values
+        (${companyId}, 'SALES_INVOICE', ${docNo}, ${fy.fy}, ${input.docDate}::date, ${input.docDate}::date,
+         ${input.dueDate}, ${input.partnerId}, ${input.locationId}, 'MMK', 1, 'POSTED',
+         ${amount}, 0, ${amount}, ${input.memo ?? `Outside invoice ${input.reference}`}, ${input.reference}, now())
+      returning id`;
+    const [ctrl] = await tx`select fn_resolve_control_account(${companyId}, 'AR_CONTROL', ${input.partnerId}) as a`;
+    const entryId = await writeJournal(tx, companyId, input.docDate, "SALES_INVOICE", doc.id,
+      `${docNo} outside invoice ${input.reference}`, [
+        { accountId: ctrl.a, amount, partnerId: input.partnerId, locationId: input.locationId },
+        { accountId: eq.a, amount: -amount, locationId: input.locationId },
+      ], input.locationId);
+    await tx`update document set journal_entry_id = ${entryId} where id = ${doc.id}`;
+    return { id: doc.id as string, docNo: docNo as string };
+  });
+}
+
+export async function postOutsideReceipt(input: {
+  companyId: string; partnerId: string; locationId: string; docDate: string; amount: number;
+  reference?: string | null; invoiceReference?: string | null; memo?: string | null;
+}, outer?: TransactionSql) {
+  const amount = round4(Number(input.amount));
+  assertAmount(amount, "Payment amount");
+  return inTransaction(outer, async (tx) => {
+    const { companyId } = input;
+    const [fy] = await tx`select fn_fiscal_year_for(${companyId}, ${input.docDate}::date) as fy`;
+    if (!fy?.fy) throw new Error(`No fiscal year covers ${input.docDate}. Add the year under Settings before importing it.`);
+    const [eq] = await tx`select fn_system_account(${companyId}, 'OPENING_BALANCE_EQUITY') as a`;
+    if (!eq?.a) throw new Error("No Opening Balance Equity account is set");
+    // The invoices it pays: the one it names first, then the oldest. Locked so
+    // two pastes at once cannot both spend the same balance.
+    const open = await tx`
+      select v.document_id, v.outstanding::float as left, d.location_id
+        from v_open_item v join document d on d.id = v.document_id
+       where v.company_id = ${companyId} and v.partner_id = ${input.partnerId} and v.doc_type = 'SALES_INVOICE' and v.outstanding > 0
+       order by (d.reference is not distinct from ${input.invoiceReference ?? null} and ${input.invoiceReference ?? null}::text is not null) desc,
+                coalesce(v.due_date, v.posting_date), v.posting_date, d.doc_no`;
+    if (open.length) await tx`select id from document where id = any(${open.map((o) => o.document_id)}) for update`;
+    const owed = round4(open.reduce((a, o) => a + Number(o.left), 0));
+    if (amount > owed + 0.005) {
+      throw new Error(owed > 0
+        ? `This customer owes ${owed.toLocaleString("en-US")}; the payment is ${amount.toLocaleString("en-US")}. Paste the missing invoice first.`
+        : "This customer owes nothing here. Paste the invoice it pays first.");
+    }
+    const { docNo } = await documentNumberFor(tx, companyId, "CUSTOMER_RECEIPT", input.docDate, null);
+    const [doc] = await tx`
+      insert into document
+        (company_id, doc_type, doc_no, fiscal_year_id, doc_date, posting_date, partner_id, location_id,
+         currency, exchange_rate, status, net_total, tax_total, gross_total, memo, reference, posted_at)
+      values
+        (${companyId}, 'CUSTOMER_RECEIPT', ${docNo}, ${fy.fy}, ${input.docDate}::date, ${input.docDate}::date,
+         ${input.partnerId}, ${input.locationId}, 'MMK', 1, 'POSTED',
+         ${amount}, 0, ${amount}, ${input.memo ?? "Payment received outside"}, ${input.reference ?? null}, now())
+      returning id`;
+    let left = amount;
+    for (const o of open) {
+      if (left <= 0) break;
+      const take = round4(Math.min(left, Number(o.left)));
+      await tx`insert into payment_allocation (company_id, payment_id, invoice_id, amount, base_amount)
+               values (${companyId}, ${doc.id}, ${o.document_id}, ${take}, ${take})`;
+      left = round4(left - take);
+    }
+    const [ctrl] = await tx`select fn_resolve_control_account(${companyId}, 'AR_CONTROL', ${input.partnerId}) as a`;
+    const entryId = await writeJournal(tx, companyId, input.docDate, "CUSTOMER_RECEIPT", doc.id,
+      `${docNo} payment received outside`, [
+        { accountId: eq.a, amount, locationId: input.locationId },
+        { accountId: ctrl.a, amount: -amount, partnerId: input.partnerId, locationId: input.locationId },
+      ], input.locationId);
+    await tx`update document set journal_entry_id = ${entryId} where id = ${doc.id}`;
+    return { id: doc.id as string, docNo: docNo as string };
+  });
+}
+
+/**
  * Raise a replacement settlement for a sale whose settlement was voided.
  *
  * Settlement normally happens once, when the sale is invoiced. Voiding it

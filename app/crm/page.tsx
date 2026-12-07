@@ -7,6 +7,7 @@ import { getCompany } from "@/lib/queries";
 import { todayLocal } from "@/lib/format";
 import { refreshCrm, crmSettings, customerFacts, openFollowUps, paymentsToCheck, weekOutcomes, holidayToday, type Facts } from "@/lib/crm";
 import { nextWorkingDay } from "@/lib/crm-days";
+import { crmOnly } from "@/lib/features";
 import { Av, LogButton, CheckButtons } from "@/components/crm-ui";
 import { KIND_LABEL, short, money, dayLabel, METHOD_LABEL } from "./shared";
 
@@ -144,7 +145,7 @@ export default async function CrmJourney() {
                 <div key={w.id} className="crx-chk">
                   <span className="crx-chk-t"><b>{w.name}</b><small>{METHOD_LABEL[w.method] ?? w.method}{w.reference ? ` · ${w.reference}` : ""} · {w.by ?? ""}</small></span>
                   <em>{money(w.amount)}</em>
-                  {can(user, "crm.payments.check") && <CheckButtons id={w.id} partnerId={w.partner_id} />}
+                  {can(user, "crm.payments.check") && <CheckButtons id={w.id} partnerId={w.partner_id} standalone={crmOnly(company)} />}
                 </div>
               ))}
             </section>

@@ -4,6 +4,7 @@ import { currentUser } from "@/lib/auth";
 import { can, homeFor } from "@/lib/auth-core";
 import { getCompany } from "@/lib/queries";
 import { hasModule } from "@/lib/plans";
+import { crmOnly } from "@/lib/features";
 import { HrTopNav } from "@/components/hr-topnav";
 import { ShellUser } from "@/components/shell-user";
 import { CrmOffline } from "@/components/crm-offline";
@@ -24,6 +25,8 @@ export default async function CrmLayout({ children }: { children: React.ReactNod
     { href: "/crm/today", label: "My follow-ups" },
     { href: "/crm/lists", label: "Lists" },
     { href: "/crm/visits", label: "Visits" },
+    ...(can(user, "crm.manage") && crmOnly(company) ? [{ href: "/crm/import", label: "Import" }] : []),
+    ...(crmOnly(company) ? [{ href: "/partners?role=customer", label: "Customers" }] : []),
     ...(can(user, "crm.manage") ? [{ href: "/crm/team", label: "Team" }, { href: "/crm/settings", label: "Settings" }] : []),
   ];
   return (
@@ -36,7 +39,7 @@ export default async function CrmLayout({ children }: { children: React.ReactNod
         <HrTopNav items={items} label="Customer follow-up" />
         <div className="hrx-right">
           <CrmOffline />
-          <Link href={homeFor(user)} className="hrx-back">ERP</Link>
+          {!crmOnly(company) && <Link href={homeFor(user)} className="hrx-back">ERP</Link>}
           <ShellUser compact />
         </div>
       </header>

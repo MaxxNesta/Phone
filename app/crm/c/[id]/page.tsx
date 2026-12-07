@@ -5,6 +5,7 @@ import { can } from "@/lib/auth-core";
 import { getCompany } from "@/lib/queries";
 import { todayLocal } from "@/lib/format";
 import { isUuid } from "@/lib/input";
+import { crmOnly } from "@/lib/features";
 import { sql } from "@/lib/db";
 import { crmSettings, customerFacts, timeline, openInvoices } from "@/lib/crm";
 import { Av, CustomerActions, PauseToggle, PinEdit, NewFollowUp, StatementButton } from "@/components/crm-ui";
@@ -84,10 +85,10 @@ export default async function CrmCustomer({ params, searchParams }: { params: Pr
             <StatementButton c={cc} st={statement} />
           </div>
           <div className="crx-box">
-            <span className="crx-lab">In the ERP</span>
+            <span className="crx-lab">{crmOnly(company) ? "Records" : "In the ERP"}</span>
             <Link className="crx-row-l" href={`/partners/${c.id}`}>Customer record <span>→</span></Link>
-            {can(user, "sales.view") && <Link className="crx-row-l" href={`/receivables?partner=${c.id}`}>Open invoices <span>→</span></Link>}
-            {can(user, "sales.post") && <Link className="crx-row-l" href={`/receivables/receive?partner=${c.id}`}>Receive a payment <span>→</span></Link>}
+            {!crmOnly(company) && can(user, "sales.view") && <Link className="crx-row-l" href={`/receivables?partner=${c.id}`}>Open invoices <span>→</span></Link>}
+            {!crmOnly(company) && can(user, "sales.post") && <Link className="crx-row-l" href={`/receivables/receive?partner=${c.id}`}>Receive a payment <span>→</span></Link>}
           </div>
         </aside>
       </div>
