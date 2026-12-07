@@ -1,4 +1,5 @@
 import { sql } from "./db";
+import { holidayOn, cleanHolidays, type Holiday } from "./crm-days";
 
 /**
  * Customer follow-up (0254): the reads behind /crm, and the space's own
@@ -7,12 +8,23 @@ import { sql } from "./db";
  * ERP reads, so a payment posted anywhere shows at once.
  */
 
-export type CrmSetting = { steps: number[]; default_terms: number; usd_rate: number | null; holidays: { date: string; name: string }[] };
+export type CrmSetting = {
+  steps: number[]; default_terms: number; usd_rate: number | null; holidays: Holiday[]; sunday_off: boolean;
+  statement_name: string | null; pay_to: string | null;
+};
 
 export async function crmSettings(co: string): Promise<CrmSetting> {
-  const [s] = await sql`select steps, default_terms, usd_rate::float as usd_rate, holidays from crm_setting where company_id = ${co}`;
-  return s ? { steps: (s.steps as number[]).slice().sort((a, b) => a - b), default_terms: s.default_terms, usd_rate: s.usd_rate, holidays: s.holidays ?? [] }
-    : { steps: [1, 15, 30], default_terms: 30, usd_rate: null, holidays: [] };
+  const [s] = await sql`select steps, default_terms, usd_rate::float as usd_rate, holidays, sunday_off, statement_name, pay_to from crm_setting where company_id = ${co}`;
+  return s ? { steps: (s.steps as number[]).slice().sort((a, b) => a - b), default_terms: s.default_terms, usd_rate: s.usd_rate,
+               holidays: cleanHolidays(s.holidays), sunday_off: s.sunday_off, statement_name: s.statement_name, pay_to: s.pay_to }
+    : { steps: [1, 15, 30], default_terms: 30, usd_rate: null, holidays: [], sunday_off: false, statement_name: null, pay_to: null };
+}
+
+/** Today's holiday name, or null on a working day. */
+export async function holidayToday(co: string, s?: CrmSetting) {
+  const set = s ?? await crmSettings(co);
+  const [{ d }] = await sql`select fn_shop_today()::text as d`;
+  return { today: d as string, holiday: holidayOn(d, set.holidays, set.sunday_off) };
 }
 
 /**
@@ -44,9 +56,13 @@ export async function refreshCrm(co: string, force = false) {
   if (!force && now - (lastRun.get(co) ?? 0) < 5 * 60_000) return;
   lastRun.set(co, now);
   const s = await crmSettings(co);
+  // Holidays (0257): nothing is made or settled; it all happens on the next
+  // working day, with the days between counted for promises.
+  if ((await holidayToday(co, s)).holiday) return;
   await sql.begin(async (tx) => {
-    // 1. Promises whose day has passed: what came in from the day it was made
-    // to the end of the promised day decides kept or broken.
+    // 1. Promises whose day has passed, checked on the first working day after:
+    // what came in from the day it was made until yesterday decides kept or
+    // broken (a payment made over a holiday still counts).
     const settled = await tx`
       with due as (
         select p.id, p.partner_id, p.amount, p.created_at::date as from_d, p.due_date
@@ -56,7 +72,7 @@ export async function refreshCrm(co: string, force = false) {
         select d.id, coalesce(sum(doc.gross_total), 0) as paid
           from due d left join document doc on doc.partner_id = d.partner_id and doc.company_id = ${co}
            and doc.doc_type = 'CUSTOMER_RECEIPT' and doc.status = 'POSTED' and doc.reverses_document_id is null and doc.reversed_by_document_id is null
-           and doc.posting_date between d.from_d and d.due_date
+           and doc.posting_date between d.from_d and fn_shop_today() - 1
          group by d.id)
       update crm_promise p set status = case when g.paid >= p.amount then 'KEPT' else 'BROKEN' end, paid = g.paid, settled_at = now()
         from got g where g.id = p.id
@@ -162,6 +178,16 @@ export async function customerFacts(co: string, ids?: string[], defaultTerms = 3
       left join ct on ct.partner_id = bp.id left join pr on pr.partner_id = bp.id
      where bp.company_id = ${co} and bp.is_customer
        ${ids ? sql`and bp.id = any(${ids})` : sql`and (oi.owes is not null or ct.last_contact is not null or buy.last_bought is not null)`}`) as unknown as Facts[];
+}
+
+export type OpenInvoice = { doc_no: string; posting_date: string; due: string; outstanding: number; days_late: number };
+
+/** A customer's unpaid invoices, oldest first, for the statement picture. */
+export async function openInvoices(co: string, partnerId: string, defaultTerms: number): Promise<OpenInvoice[]> {
+  return (await sql`
+    select d.doc_no, d.posting_date::text, l.due::text, l.outstanding::float, l.days_late
+      from (${lateItems(co, defaultTerms)}) l join document d on d.id = l.document_id
+     where l.partner_id = ${partnerId} order by l.due, d.doc_no limit 30`) as unknown as OpenInvoice[];
 }
 
 export type FollowUp = {

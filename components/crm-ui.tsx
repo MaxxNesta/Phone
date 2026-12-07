@@ -1,13 +1,14 @@
 "use client";
 
-import { useActionState, useEffect, useState, useTransition } from "react";
+import { useActionState, useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Phone, MessageCircle, MessageSquare, MapPin, NotebookPen, Banknote, X, Check, CalendarDays, Plus } from "lucide-react";
+import { Phone, MessageCircle, MessageSquare, MapPin, NotebookPen, Banknote, X, Check, CalendarDays, Plus, Image as ImageIcon, Share2, Trash2 } from "lucide-react";
 import { notify, useNotice } from "@/components/toast";
 import {
   logContact, recordPayment, snoozeFollowUp, giveFollowUp, setPaused, setPin, setOwner, followUpMany, checkPayment,
-  issueCrmPhoneCode, revokeCrmPhone, saveCrmSettings, addFollowUp, type CrmCode,
+  issueCrmPhoneCode, revokeCrmPhone, saveCrmSettings, addFollowUp, saveHolidays, type CrmCode,
 } from "@/lib/crm-actions";
+import type { Holiday } from "@/lib/crm-days";
 
 /**
  * The follow-up space's interactive parts (0254), drawn from the approved
@@ -26,6 +27,12 @@ const dayLabel = (today: string, d: string) => {
 };
 
 export type CrmCustomer = { id: string; name: string; phone: string | null; owes: number; overdue: number; oldest: number | null; sub?: string };
+
+/** What the statement picture shows (0257): the customer's open invoices, the shop and where to pay. */
+export type StatementData = {
+  town: string | null; shop: string; payTo: string | null; today: string;
+  invoices: { doc_no: string; posting_date: string; due: string; outstanding: number; days_late: number }[];
+};
 
 function Sheet({ onClose, children, label }: { onClose: () => void; children: React.ReactNode; label: string }) {
   useEffect(() => {
@@ -137,7 +144,7 @@ export function PaySheet({ c, onClose }: { c: CrmCustomer; onClose: () => void }
   return (
     <Sheet onClose={onClose} label="Money received">
       <form action={act} className="crx-form">
-        <SheetHead c={{ name: "Money received" }} sub={`${c.name} · owes ${fmt(c.owes)}`} onClose={onClose} />
+        <SheetHead c={c} sub={`Money received · owes ${fmt(c.owes)}`} onClose={onClose} />
         <input type="hidden" name="partner_id" value={c.id} />
         <input type="hidden" name="method" value={method} />
         <div className="crx-promise">
@@ -154,6 +161,107 @@ export function PaySheet({ c, onClose }: { c: CrmCustomer; onClose: () => void }
   );
 }
 
+// ------------------------------------------------------ statement picture --
+
+const MYD = "၀၁၂၃၄၅၆၇၈၉";
+const toMy = (s: string) => s.replace(/\d/g, (d) => MYD[Number(d)]);
+const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const MON_MY = ["ဇန်နဝါရီ", "ဖေဖော်ဝါရီ", "မတ်", "ဧပြီ", "မေ", "ဇွန်", "ဇူလိုင်", "ဩဂုတ်", "စက်တင်ဘာ", "အောက်တိုဘာ", "နိုဝင်ဘာ", "ဒီဇင်ဘာ"];
+const dm = (d: string) => `${Number(d.slice(8, 10))} ${MON[Number(d.slice(5, 7)) - 1]}`;
+
+/**
+ * Draws the statement on a canvas, in the phone: the letters are part of the
+ * picture, so it reads right on Zawgyi phones too. Nothing goes to the server.
+ */
+function drawStatement(cv: HTMLCanvasElement, c: CrmCustomer, st: StatementData, o: { invoices: boolean; my: boolean }) {
+  const list = o.invoices ? st.invoices.slice(0, 12) : [];
+  const W = 720, H = 330 + (list.length ? 34 + list.length * 64 : 6) + 170 + (o.invoices && st.invoices.length > 12 ? 24 : 0);
+  const dpr = 2; cv.width = W * dpr; cv.height = H * dpr;
+  const g = cv.getContext("2d")!; g.scale(dpr, dpr);
+  const L = o.my;
+  const n = (v: number) => { const t = Math.round(v).toLocaleString("en-US"); return L ? toMy(t) : t; };
+  const F = (w: number, sz: number) => `${w} ${sz}px "Noto Sans Myanmar", "Myanmar Text", Padauk, Outfit, system-ui, sans-serif`;
+  const R = (x: number, y: number, w: number, h: number, r: number | number[]) => { g.beginPath(); g.roundRect(x, y, w, h, r); g.fill(); };
+  const right = (t: string, x: number, y: number) => { g.textAlign = "right"; g.fillText(t, x, y); g.textAlign = "left"; };
+  const [yy, mm, dd] = st.today.split("-");
+  g.fillStyle = "#F3F5F8"; g.fillRect(0, 0, W, H);
+  g.fillStyle = "#FFFFFF"; R(24, 24, W - 48, H - 48, 28);
+  g.fillStyle = "#10141A"; R(24, 24, W - 48, 104, [28, 28, 0, 0]);
+  g.fillStyle = "#FFFFFF"; g.font = F(600, 28); g.fillText(st.shop, 56, 74);
+  g.fillStyle = "rgba(255,255,255,.65)"; g.font = F(400, 17);
+  g.fillText(L ? `ကျန်ငွေစာရင်း · ${toMy(String(Number(dd)))} ${MON_MY[Number(mm) - 1]} ${toMy(yy)}` : `Statement · ${Number(dd)} ${MON[Number(mm) - 1]} ${yy}`, 56, 104);
+  g.fillStyle = "#10141A"; g.font = F(600, 26); g.fillText(c.name.slice(0, 40), 56, 176);
+  g.fillStyle = "#6B7280"; g.font = F(400, 16); g.fillText(st.town ?? "", 56, 202);
+  const fig = (label: string, val: string, y: number, red?: boolean) => {
+    g.fillStyle = "#6B7280"; g.font = F(400, 18); g.fillText(label, 56, y);
+    g.fillStyle = red ? "#C24F4F" : "#10141A"; g.font = F(500, 26); right(val, W - 56, y);
+  };
+  fig(L ? "ကျန်ငွေ စုစုပေါင်း" : "Total owed", `${n(c.owes)} ${L ? "ကျပ်" : "MMK"}`, 252);
+  if (c.overdue > 0.5) fig(L ? `ရက်ကျော်ငွေ (${toMy(String(c.oldest ?? 0))} ရက်)` : `Overdue (${c.oldest} days)`, `${n(c.overdue)} ${L ? "ကျပ်" : "MMK"}`, 294, true);
+  let y = 330;
+  if (list.length) {
+    g.strokeStyle = "#E6E9EF"; g.beginPath(); g.moveTo(56, y); g.lineTo(W - 56, y); g.stroke(); y += 34;
+    for (const i of list) {
+      g.fillStyle = "#10141A"; g.font = F(500, 18); g.fillText(i.doc_no, 56, y);
+      g.fillStyle = "#6B7280"; g.font = F(400, 15); g.fillText(L ? `${dm(i.posting_date)} · ပေးရမည့်ရက် ${dm(i.due)}` : `${dm(i.posting_date)} · due ${dm(i.due)}`, 56, y + 22);
+      g.fillStyle = i.days_late > 0 ? "#C24F4F" : "#10141A"; g.font = F(500, 18); right(n(i.outstanding), W - 56, y);
+      if (i.days_late > 0) { g.font = F(400, 14); right(L ? `${toMy(String(i.days_late))} ရက်ကျော်` : `${i.days_late} days late`, W - 56, y + 22); }
+      y += 64;
+    }
+    if (st.invoices.length > list.length) { g.fillStyle = "#9AA1AE"; g.font = F(400, 14); g.fillText(L ? `နောက်ထပ် ${toMy(String(st.invoices.length - list.length))} စောင်` : `and ${st.invoices.length - list.length} more`, 56, y - 6); y += 24; }
+  } else y += 6;
+  if (st.payTo) {
+    g.fillStyle = "#E7EDF9"; R(56, y - 4, W - 112, 60, 16);
+    g.fillStyle = "#3F63B8"; g.font = F(500, 18); g.fillText(L ? "ငွေလွှဲရန်" : "Pay to", 76, y + 32);
+    g.fillStyle = "#10141A"; right(st.payTo.slice(0, 48), W - 76, y + 32);
+  }
+  g.fillStyle = "#9AA1AE"; g.font = F(400, 14);
+  g.fillText(L ? "ငွေလွှဲပြီးပါက ငွေလွှဲပြေစာ ပုံကို ပို့ပေးပါ။" : "Please send the transfer slip after paying.", 56, y + 92);
+}
+
+export function StatementSheet({ c, st, onClose, onSent }: { c: CrmCustomer; st: StatementData; onClose: () => void; onSent?: () => void }) {
+  const cv = useRef<HTMLCanvasElement>(null);
+  const [inv, setInv] = useState(st.invoices.length > 0);
+  const [my, setMy] = useState(true);
+  useEffect(() => { if (cv.current) drawStatement(cv.current, c, st, { invoices: inv, my }); }, [c, st, inv, my]);
+  const file = () => new Promise<File>((res) => cv.current!.toBlob((b) => res(new File([b!], `statement-${c.name.replace(/[^\p{L}\d]+/gu, "-")}-${st.today}.png`, { type: "image/png" })), "image/png"));
+  const share = async () => {
+    const f = await file();
+    if (navigator.canShare?.({ files: [f] })) {
+      try { await navigator.share({ files: [f], title: st.shop }); onSent?.(); } catch { /* closed the share sheet */ }
+      return;
+    }
+    const a = document.createElement("a"); a.download = f.name; a.href = URL.createObjectURL(f); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    notify("info", "Picture saved. Attach it in Viber.");
+    onSent?.();
+  };
+  return (
+    <Sheet onClose={onClose} label="Statement picture">
+      <div className="crx-form">
+        <SheetHead c={c} sub="Statement picture" onClose={onClose} />
+        <div className="crx-stmt-opts">
+          <div className="crx-seg"><button type="button" className={!inv ? "on" : ""} onClick={() => setInv(false)}>Totals</button><button type="button" className={inv ? "on" : ""} disabled={!st.invoices.length} onClick={() => setInv(true)}>With invoices</button></div>
+          <div className="crx-seg"><button type="button" className={my ? "on" : ""} onClick={() => setMy(true)}>မြန်မာ</button><button type="button" className={!my ? "on" : ""} onClick={() => setMy(false)}>English</button></div>
+        </div>
+        <canvas ref={cv} className="crx-stmt" aria-label={`Statement for ${c.name}`} />
+        {!st.payTo && <p className="crx-fine">Add where to pay (KBZPay, bank) in Settings so it shows on every statement.</p>}
+        <footer className="crx-sh-f"><span>Drawn on this device from today’s figures; nothing is stored.</span>
+          <button type="button" className="crx-btn" onClick={share}><Share2 size={15} />Share</button></footer>
+      </div>
+    </Sheet>
+  );
+}
+
+export function StatementButton({ c, st }: { c: CrmCustomer; st: StatementData }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" className="crx-row-l crx-rowbtn" onClick={() => setOpen(true)}>Statement picture <span><ImageIcon size={14} /></span></button>
+      {open && <StatementSheet c={c} st={st} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
 // ------------------------------------------------------- message templates --
 
 const TEMPLATES = [
@@ -167,7 +275,7 @@ const TEMPLATES = [
 /** Burmese-first: 09… for Viber's own link, which wants +959…. */
 const viberNumber = (p: string | null) => { const d = (p ?? "").replace(/\D/g, ""); return d.startsWith("09") ? `959${d.slice(2)}` : d.startsWith("959") ? d : d; };
 
-export function ChatSheet({ c, via, onClose, onSent }: { c: CrmCustomer; via: "VIBER" | "MESSENGER"; onClose: () => void; onSent: () => void }) {
+export function ChatSheet({ c, via, onClose, onSent, onStatement }: { c: CrmCustomer; via: "VIBER" | "MESSENGER"; onClose: () => void; onSent: () => void; onStatement?: () => void }) {
   const [t, setT] = useState<string>("bal");
   const [firm, setFirm] = useState(false);
   const tp = TEMPLATES.find((x) => x.k === t)!;
@@ -181,8 +289,9 @@ export function ChatSheet({ c, via, onClose, onSent }: { c: CrmCustomer; via: "V
   return (
     <Sheet onClose={onClose} label={`Message on ${via === "VIBER" ? "Viber" : "Messenger"}`}>
       <div className="crx-form">
-        <SheetHead c={{ name: via === "VIBER" ? "Viber" : "Messenger" }} sub={`${c.name}${c.phone ? ` · ${c.phone}` : ""}`} onClose={onClose} />
-        <div className="crx-chips">{TEMPLATES.map((x) => <button key={x.k} type="button" className={t === x.k ? "on" : ""} onClick={() => setT(x.k)}>{x.name}</button>)}</div>
+        <SheetHead c={c} sub={`${via === "VIBER" ? "Viber" : "Messenger"}${c.phone ? ` · ${c.phone}` : ""}`} onClose={onClose} />
+        <div className="crx-chips">{TEMPLATES.map((x) => <button key={x.k} type="button" className={t === x.k ? "on" : ""} onClick={() => setT(x.k)}>{x.name}</button>)}
+          {onStatement && <button type="button" onClick={onStatement}><ImageIcon size={14} />Statement picture</button>}</div>
         {"firm" in tp && <div className="crx-seg"><button type="button" className={!firm ? "on" : ""} onClick={() => setFirm(false)}>Soft</button><button type="button" className={firm ? "on" : ""} onClick={() => setFirm(true)}>Firm</button></div>}
         <div className="crx-msg" lang="my">{text}</div>
         <footer className="crx-sh-f"><span>Copies the text{via === "VIBER" ? ", opens Viber" : ""}, then asks what happened.</span><button type="button" className="crx-btn" onClick={send}>Copy{via === "VIBER" ? " & open Viber" : ""}</button></footer>
@@ -193,8 +302,8 @@ export function ChatSheet({ c, via, onClose, onSent }: { c: CrmCustomer; via: "V
 
 // ------------------------------------------------ customer action buttons --
 
-export function CustomerActions({ c, today, followUp, compact }: { c: CrmCustomer; today: string; followUp?: { id: string; reason: string | null }; compact?: boolean }) {
-  const [open, setOpen] = useState<null | "log" | "pay" | "VIBER" | "MESSENGER">(null);
+export function CustomerActions({ c, today, followUp, compact, statement }: { c: CrmCustomer; today: string; followUp?: { id: string; reason: string | null }; compact?: boolean; statement?: StatementData }) {
+  const [open, setOpen] = useState<null | "log" | "pay" | "VIBER" | "MESSENGER" | "stmt">(null);
   const [ch, setCh] = useState("CALL");
   const close = () => setOpen(null);
   const tel = c.phone ? `tel:${c.phone.replace(/[^\d+]/g, "")}` : undefined;
@@ -209,7 +318,8 @@ export function CustomerActions({ c, today, followUp, compact }: { c: CrmCustome
       </div>
       {open === "log" && <LogSheet c={c} today={today} followUpId={followUp?.id} reason={followUp?.reason ?? undefined} channel={ch} onClose={close} />}
       {open === "pay" && <PaySheet c={c} onClose={close} />}
-      {(open === "VIBER" || open === "MESSENGER") && <ChatSheet c={c} via={open} onClose={close} onSent={() => { setCh(open); setOpen("log"); }} />}
+      {(open === "VIBER" || open === "MESSENGER") && <ChatSheet c={c} via={open} onClose={close} onSent={() => { setCh(open); setOpen("log"); }} onStatement={statement ? () => setOpen("stmt") : undefined} />}
+      {open === "stmt" && statement && <StatementSheet c={c} st={statement} onClose={close} onSent={() => { setCh("VIBER"); setOpen("log"); }} />}
     </>
   );
 }
@@ -352,6 +462,50 @@ export function ListPicker({ ids, people, canManage, children }: { ids: string[]
   );
 }
 
+// --------------------------------------------------------------- holidays --
+
+/** Fixed-date public holidays; the moon days and Thingyan are typed in each year from the government's notice. */
+const FIXED: [string, string][] = [["01-01", "New Year’s Day"], ["01-04", "Independence Day"], ["02-12", "Union Day"], ["03-02", "Peasants’ Day"],
+  ["03-27", "Armed Forces Day"], ["05-01", "Labour Day"], ["12-25", "Christmas Day"]];
+
+export function HolidayEditor({ holidays, today }: { holidays: Holiday[]; today: string }) {
+  const router = useRouter();
+  const [rows, setRows] = useState<Holiday[]>(holidays);
+  const [pending, start] = useTransition();
+  const year = Number(today.slice(0, 4));
+  const set = (i: number, k: keyof Holiday, v: string) => setRows(rows.map((r, j) => (j === i ? { ...r, [k]: v, ...(k === "from" && (!r.to || r.to < v) ? { to: v } : {}) } : r)));
+  const fill = (y: number) => {
+    const have = new Set(rows.map((r) => r.from));
+    setRows([...rows, ...FIXED.filter(([d]) => !have.has(`${y}-${d}`)).map(([d, name]) => ({ from: `${y}-${d}`, to: `${y}-${d}`, name }))].sort((a, b) => (a.from < b.from ? -1 : 1)));
+  };
+  const save = () => start(async () => {
+    const r = await saveHolidays(rows);
+    if ("error" in r) notify("error", r.error); else { notify("success", "Holidays saved"); router.refresh(); }
+  });
+  const upcoming = rows.filter((r) => (r.to || r.from) >= today);
+  const past = rows.length - upcoming.length;
+  return (
+    <div className="crx-hols">
+      <div className="crx-hol-tools">
+        <button type="button" className="crx-btn ghost sm" onClick={() => fill(year)}>Add {year} fixed holidays</button>
+        <button type="button" className="crx-btn ghost sm" onClick={() => fill(year + 1)}>Add {year + 1} fixed holidays</button>
+        <button type="button" className="crx-btn ghost sm" onClick={() => setRows([...rows, { from: today, to: today, name: "" }])}><Plus size={14} />Add a holiday</button>
+      </div>
+      {rows.length === 0 && <p className="crx-empty">No holidays yet. Add the fixed ones, then Thingyan and the full-moon days from this year’s government notice.</p>}
+      {rows.map((r, i) => (r.to || r.from) < today ? null : (
+        <div key={i} className="crx-hol">
+          <input type="date" value={r.from} onChange={(e) => set(i, "from", e.target.value)} aria-label="From" />
+          <input type="date" value={r.to} min={r.from} onChange={(e) => set(i, "to", e.target.value)} aria-label="To" />
+          <input value={r.name} onChange={(e) => set(i, "name", e.target.value)} placeholder="e.g. Thingyan" maxLength={80} aria-label="Name" />
+          <button type="button" className="crx-x" onClick={() => setRows(rows.filter((_, j) => j !== i))} aria-label="Remove"><Trash2 size={14} /></button>
+        </div>
+      ))}
+      {past > 0 && <p className="crx-fine">{past} past holiday{past === 1 ? "" : "s"} kept for the record.</p>}
+      <button type="button" className="crx-btn" disabled={pending} onClick={save}>{pending ? "Saving…" : "Save holidays"}</button>
+    </div>
+  );
+}
+
 // ------------------------------------------------------------------ phones --
 
 export function PhoneConnect({ userId, name }: { userId: string; name: string }) {
@@ -383,7 +537,9 @@ export function RevokePhone({ id }: { id: string }) {
   })}>Disconnect</button>;
 }
 
-export function SettingsForm({ steps, terms, rate }: { steps: number[]; terms: number; rate: number | null }) {
+export function SettingsForm({ steps, terms, rate, statementName, payTo, sundayOff, shop }: {
+  steps: number[]; terms: number; rate: number | null; statementName: string | null; payTo: string | null; sundayOff: boolean; shop: string;
+}) {
   const router = useRouter();
   const [state, act, busy] = useActionState(saveCrmSettings, null);
   useNotice(state, { ok: "Settings saved" });
@@ -393,6 +549,9 @@ export function SettingsForm({ steps, terms, rate }: { steps: number[]; terms: n
       <label><span>Collection steps <small>days overdue that make a follow-up for the owner</small></span><input name="steps" defaultValue={steps.join(", ")} placeholder="1, 15, 30" /></label>
       <label><span>Default credit term <small>days, when a customer has none of their own</small></span><input name="default_terms" type="number" min={0} max={365} defaultValue={terms} /></label>
       <label><span>Dollar reference <small>kyat per dollar today, typed by the owner; balances show “≈ $”</small></span><input name="usd_rate" inputMode="decimal" defaultValue={rate ?? ""} placeholder="e.g. 4245" /></label>
+      <label><span>Name on statements <small>the shop name at the top of the statement picture</small></span><input name="statement_name" maxLength={80} defaultValue={statementName ?? ""} placeholder={shop} /></label>
+      <label><span>Pay to <small>shown on every statement, e.g. “KBZPay 09 4500 1180 · AYA 0123456789”</small></span><input name="pay_to" maxLength={160} defaultValue={payTo ?? ""} /></label>
+      <label className="crx-check"><input type="checkbox" name="sunday_off" defaultChecked={sundayOff} /><span>Sundays are a day off <small>no reminders or follow-ups on Sundays</small></span></label>
       <button type="submit" className="crx-btn" disabled={busy}>{busy ? "Saving…" : "Save"}</button>
     </form>
   );

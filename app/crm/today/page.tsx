@@ -4,7 +4,7 @@ import { currentUser } from "@/lib/auth";
 import { can } from "@/lib/auth-core";
 import { getCompany } from "@/lib/queries";
 import { todayLocal } from "@/lib/format";
-import { refreshCrm, crmSettings, customerFacts, openFollowUps, timeline, crmPeople } from "@/lib/crm";
+import { refreshCrm, crmSettings, customerFacts, openFollowUps, timeline, crmPeople, openInvoices } from "@/lib/crm";
 import { Av, CustomerActions, FollowUpTools, PinEdit } from "@/components/crm-ui";
 import { KIND_LABEL, dayLabel } from "../shared";
 import { FactsRow, TimelineList } from "../parts";
@@ -30,7 +30,8 @@ export default async function CrmToday({ searchParams }: { searchParams: Promise
   const byId = new Map(facts.map((f) => [f.id, f]));
   const cur = fus.find((f) => f.id === p.f) ?? fus[0];
   const c = cur ? byId.get(cur.partner_id) : undefined;
-  const tl = c ? await timeline(co, c.id, 5) : [];
+  const [tl, invs] = c ? await Promise.all([timeline(co, c.id, 5), openInvoices(co, c.id, s.default_terms)]) : [[], []];
+  const statement = c ? { town: [c.township, c.region].filter(Boolean).join(", ") || null, shop: s.statement_name ?? company.name, payTo: s.pay_to, today, invoices: invs } : undefined;
   const groups: [string, typeof fus][] = [
     ["Overdue", fus.filter((f) => f.due_date < today)], ["Today", fus.filter((f) => f.due_date === today)], ["Coming up", fus.filter((f) => f.due_date > today)],
   ];
@@ -69,7 +70,7 @@ export default async function CrmToday({ searchParams }: { searchParams: Promise
           <div className={`crx-why ${KIND_LABEL[cur.kind]?.[1] ?? "gr"}`}><span className={`crx-pill ${KIND_LABEL[cur.kind]?.[1] ?? "gr"}`}>{KIND_LABEL[cur.kind]?.[0]}</span><span>{cur.reason ?? "Follow up"}</span></div>
           <PinEdit partnerId={c.id} pin={c.pin} />
           <FactsRow f={c} rate={s.usd_rate} />
-          <CustomerActions c={{ id: c.id, name: c.name, phone: c.phone, owes: c.owes, overdue: c.overdue, oldest: c.oldest }} today={today} followUp={{ id: cur.id, reason: cur.reason }} />
+          <CustomerActions c={{ id: c.id, name: c.name, phone: c.phone, owes: c.owes, overdue: c.overdue, oldest: c.oldest }} today={today} followUp={{ id: cur.id, reason: cur.reason }} statement={statement} />
           <FollowUpTools id={cur.id} people={people} canGive={manage} />
           <TimelineList rows={tl} title="Recent" compact />
         </section>

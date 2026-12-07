@@ -6,8 +6,8 @@ import { getCompany } from "@/lib/queries";
 import { todayLocal } from "@/lib/format";
 import { isUuid } from "@/lib/input";
 import { sql } from "@/lib/db";
-import { crmSettings, customerFacts, timeline } from "@/lib/crm";
-import { Av, CustomerActions, PauseToggle, PinEdit, NewFollowUp } from "@/components/crm-ui";
+import { crmSettings, customerFacts, timeline, openInvoices } from "@/lib/crm";
+import { Av, CustomerActions, PauseToggle, PinEdit, NewFollowUp, StatementButton } from "@/components/crm-ui";
 import { KIND_LABEL, dayLabel, money, METHOD_LABEL } from "../../shared";
 import { FactsRow, TimelineList } from "../../parts";
 
@@ -22,13 +22,14 @@ export default async function CrmCustomer({ params, searchParams }: { params: Pr
   if (!company || !user || !isUuid(id)) notFound();
   const co = company.id;
   const s = await crmSettings(co);
-  const [[c], rows, fus, promise, money_] = await Promise.all([
+  const [[c], rows, fus, promise, money_, invs] = await Promise.all([
     customerFacts(co, [id], s.default_terms),
     timeline(co, id, 80),
     sql`select f.id, f.kind, f.due_date::text, f.reason, u.name as owner from crm_followup f left join app_user u on u.id = f.owner_user_id
          where f.company_id = ${co} and f.partner_id = ${id} and f.done_at is null order by f.due_date`,
     sql`select amount::float, due_date::text from crm_promise where company_id = ${co} and partner_id = ${id} and status = 'OPEN' order by created_at desc limit 1`,
     sql`select amount::float, method, reference, received_at from crm_payment where company_id = ${co} and partner_id = ${id} and status = 'WAITING' order by received_at`,
+    openInvoices(co, id, s.default_terms),
   ]);
   if (!c) notFound();
   const today = todayLocal();
@@ -38,6 +39,8 @@ export default async function CrmCustomer({ params, searchParams }: { params: Pr
   ];
   const filter = F.find((x) => x[0] === show) ?? F[0];
   const first = fus[0] as { id: string; reason: string | null } | undefined;
+  const statement = { town: [c.township, c.region].filter(Boolean).join(", ") || null, shop: s.statement_name ?? company.name, payTo: s.pay_to, today, invoices: invs };
+  const cc = { id: c.id, name: c.name, phone: c.phone, owes: c.owes, overdue: c.overdue, oldest: c.oldest };
 
   return (
     <div className="crx-page">
@@ -59,7 +62,7 @@ export default async function CrmCustomer({ params, searchParams }: { params: Pr
           <TimelineList rows={rows.filter((r) => filter[2](r.kind))} title="Timeline" />
         </div>
         <aside className="crx-side">
-          <CustomerActions c={{ id: c.id, name: c.name, phone: c.phone, owes: c.owes, overdue: c.overdue, oldest: c.oldest }} today={today} followUp={first} compact />
+          <CustomerActions c={cc} today={today} followUp={first} compact statement={statement} />
           <div className="crx-box">
             <span className="crx-lab">Next follow-up</span>
             {(fus as any[]).length === 0 && <div className="crx-nf"><b>None set</b><small>This customer shows in “No next follow-up”.</small></div>}
@@ -76,6 +79,10 @@ export default async function CrmCustomer({ params, searchParams }: { params: Pr
               {(money_ as any[]).map((m, i) => <div key={i} className="crx-nf"><b>{money(m.amount)}</b><small>{METHOD_LABEL[m.method]}{m.reference ? ` · ${m.reference}` : ""}</small></div>)}
             </div>
           )}
+          <div className="crx-box">
+            <span className="crx-lab">Send</span>
+            <StatementButton c={cc} st={statement} />
+          </div>
           <div className="crx-box">
             <span className="crx-lab">In the ERP</span>
             <Link className="crx-row-l" href={`/partners/${c.id}`}>Customer record <span>→</span></Link>

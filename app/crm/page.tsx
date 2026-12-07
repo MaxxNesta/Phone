@@ -5,7 +5,8 @@ import { currentUser } from "@/lib/auth";
 import { can } from "@/lib/auth-core";
 import { getCompany } from "@/lib/queries";
 import { todayLocal } from "@/lib/format";
-import { refreshCrm, crmSettings, customerFacts, openFollowUps, paymentsToCheck, weekOutcomes, type Facts } from "@/lib/crm";
+import { refreshCrm, crmSettings, customerFacts, openFollowUps, paymentsToCheck, weekOutcomes, holidayToday, type Facts } from "@/lib/crm";
+import { nextWorkingDay } from "@/lib/crm-days";
 import { Av, LogButton, CheckButtons } from "@/components/crm-ui";
 import { KIND_LABEL, short, money, dayLabel, METHOD_LABEL } from "./shared";
 
@@ -22,7 +23,8 @@ export default async function CrmJourney() {
   after(() => refreshCrm(co));
   const today = todayLocal();
   const s = await crmSettings(co);
-  const [facts, fus, waiting, out] = await Promise.all([customerFacts(co, undefined, s.default_terms), openFollowUps(co, null), paymentsToCheck(co), weekOutcomes(co)]);
+  const [facts, fus, waiting, out, hol] = await Promise.all([customerFacts(co, undefined, s.default_terms), openFollowUps(co, null), paymentsToCheck(co), weekOutcomes(co), holidayToday(co, s)]);
+  const resume = hol.holiday ? nextWorkingDay(today, s.holidays, s.sunday_off) : null;
   const live = facts.filter((f) => !f.paused_at);
   const paused = facts.filter((f) => f.paused_at && f.owes > 0).length;
   const in7 = new Date(Date.parse(`${today}T00:00:00Z`) + 7 * 86_400_000).toISOString().slice(0, 10);
@@ -60,6 +62,8 @@ export default async function CrmJourney() {
         <h1>Collection journey</h1>
         <p>Everyone who owes you, from due this week to {s3}+ days late. Customers move along by themselves as days pass and payments come in.</p>
       </header>
+
+      {hol.holiday && resume && <div className="crx-why gr crx-holbar"><span className="crx-pill gr">{hol.holiday}</span><span>No reminders or new follow-ups today. They resume {dayLabel(today, resume) === "Tomorrow" ? "tomorrow" : `on ${dayLabel(today, resume)}`}; promises due over the holiday are checked then, counting anything paid in between.</span></div>}
 
       <section className="crx-board">
         <div className="crx-bar">

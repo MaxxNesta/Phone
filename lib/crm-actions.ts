@@ -7,6 +7,8 @@ import { sql } from "./db";
 import { requirePermission, can } from "./auth";
 import { str } from "./input";
 import { issueCrmCode } from "./crm-phone";
+import { crmSettings } from "./crm";
+import { nextWorkingDay, cleanHolidays } from "./crm-days";
 import type { ActionResult } from "./actions";
 import type { SessionUser } from "./auth-core";
 
@@ -23,6 +25,14 @@ const MONEY = /^\d{1,14}(\.\d{1,2})?$/;
 const CHANNELS = ["CALL", "VIBER", "MESSENGER", "VISIT", "NOTE"];
 const OUTCOMES = ["ANSWERED", "NO_ANSWER", "BUSY", "PROMISED", "WILL_ORDER", "NOT_INTERESTED", "WRONG_NUMBER"];
 const METHODS = ["CASH", "KBZPAY", "WAVEPAY", "AYAPAY", "CBPAY", "BANK", "OTHER"];
+
+/** A day for a follow-up, moved off holidays and (if chosen) Sundays to the next working day. */
+async function working(co: string, d: string) {
+  const s = await crmSettings(co);
+  return nextWorkingDay(d, s.holidays, s.sunday_off);
+}
+const plusDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+async function shopToday() { const [{ d }] = await sql`select fn_shop_today()::text as d`; return d as string; }
 
 const fail = (e: unknown): ActionResult => ({ error: e instanceof Error ? e.message : String(e) });
 const touch = (partnerId?: string) => { revalidatePath("/crm", "layout"); if (partnerId) revalidatePath(`/crm/c/${partnerId}`); };
@@ -69,6 +79,7 @@ export async function logContact(_prev: unknown, fd: FormData): Promise<ActionRe
       promise = { amount, due };
     }
     if (followUpId) await followUpOf(u, followUpId);
+    const nextDay = next === "none" ? null : await working(u.companyId, next);
     await sql.begin(async (tx) => {
       const [c] = await tx`insert into crm_contact (company_id, partner_id, channel, outcome, note, user_id)
                            values (${u.companyId}, ${p.id}, ${channel}, ${outcome}, ${note}, ${u.id}) returning id`;
@@ -81,9 +92,9 @@ export async function logContact(_prev: unknown, fd: FormData): Promise<ActionRe
         promiseId = pr.id;
       }
       if (followUpId) await tx`update crm_followup set done_at = now(), done_by = ${u.id}, contact_id = ${c.id} where id = ${followUpId}`;
-      if (next !== "none") {
+      if (nextDay) {
         await tx`insert into crm_followup (company_id, partner_id, kind, due_date, reason, owner_user_id, promise_id, created_by)
-                 values (${u.companyId}, ${p.id}, ${promise ? "PROMISE" : "CALLBACK"}, ${next},
+                 values (${u.companyId}, ${p.id}, ${promise ? "PROMISE" : "CALLBACK"}, ${nextDay},
                          ${promise ? `Promised ${Number(promise.amount).toLocaleString("en-US")} by this day` : note?.slice(0, 200) ?? null},
                          ${p.owner_user_id ?? u.id}, ${promiseId}, ${u.id})
                  on conflict do nothing`;
@@ -100,7 +111,8 @@ export async function snoozeFollowUp(id: string, days: number): Promise<ActionRe
     const u = await requirePermission("crm.use");
     const f = await followUpOf(u, id);
     const d = Math.max(1, Math.min(60, Math.round(days)));
-    await sql`update crm_followup set due_date = greatest(due_date, fn_shop_today()) + ${d}::int where id = ${f.id}`;
+    const [{ base }] = await sql`select greatest(due_date, fn_shop_today())::text as base from crm_followup where id = ${f.id}`;
+    await sql`update crm_followup set due_date = ${await working(u.companyId, plusDays(base, d))} where id = ${f.id}`;
     touch(f.partner_id);
     return { ok: true };
   } catch (e) { return fail(e); }
@@ -128,7 +140,7 @@ export async function addFollowUp(_prev: unknown, fd: FormData): Promise<ActionR
     const due = str(fd, "due");
     if (!DATE.test(due)) return { error: "Pick a day." };
     await sql`insert into crm_followup (company_id, partner_id, kind, due_date, reason, owner_user_id, created_by)
-              values (${u.companyId}, ${p.id}, 'CALLBACK', ${due}, ${str(fd, "reason", 500) || null}, ${p.owner_user_id ?? u.id}, ${u.id})`;
+              values (${u.companyId}, ${p.id}, 'CALLBACK', ${await working(u.companyId, due)}, ${str(fd, "reason", 500) || null}, ${p.owner_user_id ?? u.id}, ${u.id})`;
     touch(p.id);
     return { ok: true };
   } catch (e) { return fail(e); }
@@ -179,9 +191,13 @@ export async function followUpMany(partnerIds: string[], reason: string): Promis
   try {
     const u = await requirePermission("crm.manage");
     if (!partnerIds.length || partnerIds.length > 500) return { error: "Pick up to 500 customers." };
+    // Spread over the next five working days.
+    const s = await crmSettings(u.companyId);
+    const days: string[] = [];
+    for (let d = nextWorkingDay(await shopToday(), s.holidays, s.sunday_off); days.length < 5; d = nextWorkingDay(plusDays(d, 1), s.holidays, s.sunday_off)) days.push(d);
     await sql`
       insert into crm_followup (company_id, partner_id, kind, due_date, reason, owner_user_id, created_by)
-      select ${u.companyId}, bp.id, 'CALLBACK', fn_shop_today() + ((row_number() over (order by bp.name) - 1) % 5)::int, ${reason.slice(0, 200) || null}, bp.owner_user_id, ${u.id}
+      select ${u.companyId}, bp.id, 'CALLBACK', (${days}::date[])[((row_number() over (order by bp.name) - 1) % 5) + 1], ${reason.slice(0, 200) || null}, bp.owner_user_id, ${u.id}
         from business_partner bp where bp.company_id = ${u.companyId} and bp.id = any(${partnerIds}) and bp.is_customer`;
     touch();
     return { ok: true };
@@ -227,9 +243,25 @@ export async function saveCrmSettings(_prev: unknown, fd: FormData): Promise<Act
     const rateS = str(fd, "usd_rate").replace(/,/g, "");
     if (!Number.isInteger(terms) || terms < 0 || terms > 365) return { error: "Credit term is a number of days, 0 to 365." };
     if (rateS && !MONEY.test(rateS)) return { error: "The dollar rate is a number, like 4245." };
-    await sql`insert into crm_setting (company_id, steps, default_terms, usd_rate, updated_at)
-              values (${u.companyId}, ${steps}, ${terms}, ${rateS || null}, now())
-              on conflict (company_id) do update set steps = excluded.steps, default_terms = excluded.default_terms, usd_rate = excluded.usd_rate, updated_at = now()`;
+    const name = str(fd, "statement_name", 80) || null;
+    const payTo = str(fd, "pay_to", 160) || null;
+    const sunday = str(fd, "sunday_off") === "on";
+    await sql`insert into crm_setting (company_id, steps, default_terms, usd_rate, statement_name, pay_to, sunday_off, updated_at)
+              values (${u.companyId}, ${steps}, ${terms}, ${rateS || null}, ${name}, ${payTo}, ${sunday}, now())
+              on conflict (company_id) do update set steps = excluded.steps, default_terms = excluded.default_terms, usd_rate = excluded.usd_rate,
+                statement_name = excluded.statement_name, pay_to = excluded.pay_to, sunday_off = excluded.sunday_off, updated_at = now()`;
+    touch();
+    return { ok: true };
+  } catch (e) { return fail(e); }
+}
+
+/** The holiday list: [{from, to, name}], replaced whole. */
+export async function saveHolidays(list: unknown): Promise<ActionResult> {
+  try {
+    const u = await requirePermission("crm.manage");
+    const clean = cleanHolidays(list);
+    await sql`insert into crm_setting (company_id, holidays, updated_at) values (${u.companyId}, ${sql.json(clean as never)}, now())
+              on conflict (company_id) do update set holidays = excluded.holidays, updated_at = now()`;
     touch();
     return { ok: true };
   } catch (e) { return fail(e); }

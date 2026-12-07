@@ -243,3 +243,15 @@ body:has(.hrx-shell.crx) { background: #E9ECF1; }
 .crx-bulk select { width: auto; }
 @media (max-width: 1180px) { .crx-today.has-f .crx-focus { order: -1; } }
 @media (max-width: 640px) { .crx-team-l:not(.crx-link) { display: none; } .crx-focus { padding: 16px 12px; } .crx-focus-h h2 { font-size: 19px; } }
+/* statement picture + holidays (0257) */
+.crx-stmt { width: 100%; height: auto; border-radius: 18px; box-shadow: 0 8px 24px rgba(16,20,26,.1); display: block; }
+.crx-stmt-opts { display: flex; gap: 8px; flex-wrap: wrap; justify-content: space-between; }
+.crx-rowbtn { width: 100%; border: 0; background: none; cursor: pointer; font: inherit; text-align: left; padding: 7px 0; min-height: 0; }
+.crx-rowbtn span { display: inline-flex; }
+.crx-check { flex-direction: row !important; align-items: flex-start; gap: 10px !important; } .crx-check input { width: 18px; height: 18px; min-height: 0 !important; margin-top: 2px; } .crx-check span { display: flex; flex-direction: column; }
+.crx-hols { display: flex; flex-direction: column; gap: 8px; }
+.crx-hol-tools { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; }
+.crx-hol { display: grid; grid-template-columns: 160px 160px minmax(0, 1fr) 36px; gap: 8px; align-items: center; }
+.crx-hol input { min-height: 38px !important; height: 38px; font-size: 13.5px; }
+.crx-hols > .crx-btn { align-self: flex-start; margin-top: 6px; }
+@media (max-width: 640px) { .crx-hol { grid-template-columns: 1fr 1fr 36px; } .crx-hol input:nth-child(3) { grid-column: 1 / 3; grid-row: 2; } }
