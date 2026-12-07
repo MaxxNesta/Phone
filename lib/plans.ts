@@ -84,7 +84,7 @@ export const MODULE_SEATS = ["sales", "purchases", "inventory", "accounting"] as
 /** Add-ons a module seat still sees: they live inside its module's menu. */
 // Product photos show wherever products do, so every seat that handles products sees them.
 // The assistant only answers what the person may already see, so every seat may have it.
-const SEAT_ADDONS: Record<string, Module[]> = { sales: ["product_photos", "ai_assistant"], purchases: ["landed_cost", "product_photos", "ai_assistant"], inventory: ["product_photos", "ai_assistant"], accounting: ["equity", "fixed_assets", "management", "ai_assistant"] };
+const SEAT_ADDONS: Record<string, Module[]> = { sales: ["product_photos", "ai_assistant", "crm"], purchases: ["landed_cost", "product_photos", "ai_assistant"], inventory: ["product_photos", "ai_assistant"], accounting: ["equity", "fixed_assets", "management", "ai_assistant"] };
 export const seatAllows = (seat: Seat, role: string) => {
   const s = SEATS.find((x) => x.key === seat);
   return !!s && (s.roles === null || s.roles.includes(role));
@@ -179,7 +179,7 @@ const FEATURES: Record<Feature, Plan[]> = {
  * package. Dashboard, products, partners, documents and settings come with
  * every purchase. Counter Sale is part of Sales.
  */
-export type Module = "sales" | "purchases" | "inventory" | "landed_cost" | "accounting" | "fixed_assets" | "hr" | "equity" | "logistics" | "management" | "product_photos" | "ai_assistant";
+export type Module = "sales" | "purchases" | "inventory" | "landed_cost" | "accounting" | "fixed_assets" | "hr" | "equity" | "logistics" | "management" | "product_photos" | "ai_assistant" | "crm";
 
 /**
  * Every package includes the core: selling, buying, stock and the books.
@@ -200,6 +200,7 @@ export const MODULES: { key: Module; name: string; covers: string }[] = [
   { key: "logistics", name: "Logistics", covers: "Routes, delivery trips, vehicles, drivers" },
   { key: "management", name: "Management Reports", covers: "Executive dashboard: profit, cash, working capital and branches at a glance" },
   { key: "product_photos", name: "Product photos", covers: "Pictures on products and variants: the till, search, products and stock pages" },
+  { key: "crm", name: "Customer follow-up", covers: "Who to chase today, calls and promises, payments to check, visits by township; standalone or inside the ERP" },
   { key: "ai_assistant", name: "AI assistant", covers: "Ask about stock, IMEIs, sales and balances in English or Myanmar; reads only what the person may see" },
 ];
 
@@ -299,6 +300,7 @@ const PATH_GATES: Array<[string, { feature: Feature } | { module: Module }]> = [
   ["/settings/landed-cost-types", { module: "landed_cost" }],
   ["/settings/landed-cost-templates", { module: "landed_cost" }],
   ["/reports/assistant", { module: "ai_assistant" }],
+  ["/crm", { module: "crm" }],
   ["/api/assistant", { module: "ai_assistant" }],
 ];
 

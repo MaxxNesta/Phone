@@ -49,7 +49,13 @@ export type Permission =
   | "hr.payroll.accounting" // a run's totals and journal, without per-person figures
   | "hr.attendance.view"   // the team's attendance boards and sheets
   | "hr.attendance.manage" // shifts, holidays, branch pins; fix days and approve corrections
-  | "hr.leave.manage";     // leave types and days, HR's approval, leave recorded for someone
+  | "hr.leave.manage"      // leave types and days, HR's approval, leave recorded for someone
+  // Customer follow-up (0254). Use: your own customers' follow-ups, calls,
+  // promises and money received. Manage: everyone's, owners, steps and phones.
+  // Check payments: tick money received as seen in the account.
+  | "crm.use"
+  | "crm.manage"
+  | "crm.payments.check";
 
 const ALL: Permission[] = [
   "pos.sell", "sales.view", "sales.post", "sales.return", "documents.void",
@@ -60,6 +66,7 @@ const ALL: Permission[] = [
   "hr.employees.view", "hr.employees.edit", "hr.salary.view", "hr.salary.edit", "hr.advances",
   "hr.payroll.prepare", "hr.payroll.post", "hr.payroll.pay", "hr.payroll.accounting",
   "hr.attendance.view", "hr.attendance.manage", "hr.leave.manage",
+  "crm.use", "crm.manage", "crm.payments.check",
 ];
 
 /** Pay is the owner's to see: a manager keeps the staff list and advances, not salaries or payroll. */
@@ -69,8 +76,8 @@ const HR_OWNER_ONLY: Permission[] = ["hr.salary.view", "hr.salary.edit", "hr.pay
 export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
   ADMIN: ALL,
   MANAGER: ALL.filter((p) => p !== "users.manage" && p !== "settings.manage" && !HR_OWNER_ONLY.includes(p)),
-  CASHIER: ["pos.sell", "sales.view", "sales.post", "inventory.view", "partners.manage"],
-  SALESPERSON: ["pos.sell", "sales.view", "inventory.view", "partners.manage"],
+  CASHIER: ["pos.sell", "sales.view", "sales.post", "inventory.view", "partners.manage", "crm.use"],
+  SALESPERSON: ["pos.sell", "sales.view", "inventory.view", "partners.manage", "crm.use"],
   // Stock is valued at cost, so whoever runs inventory sees it (2026-11-14).
   INVENTORY: ["inventory.view", "inventory.manage", "purchase.view", "items.manage", "cost.view"],
   // Buys: orders, goods receipts, bills and supplier returns, and the
@@ -79,7 +86,9 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
   ACCOUNTANT: ["sales.view", "purchase.view", "inventory.view", "cost.view",
     "accounting.view", "accounting.post", "reports.view", "partners.manage",
     // A run's totals and journal, and paying it as a batch; no one's salary.
-    "hr.payroll.accounting", "hr.payroll.pay"],
+    "hr.payroll.accounting", "hr.payroll.pay",
+    // Sees the follow-ups and ticks collectors' money as seen in the account.
+    "crm.use", "crm.payments.check"],
 };
 
 /** The largest line discount a role may give without discount.unlimited. */
@@ -270,6 +279,10 @@ export const PATH_PERMISSIONS: Array<[string, Permission]> = [
   ["/items", "inventory.view"],
   ["/products", "items.manage"],
   ["/logistics", "settings.manage"],
+  // Customer follow-up: the team, owners, steps and phones are managers'.
+  ["/crm/team", "crm.manage"],
+  ["/crm/settings", "crm.manage"],
+  ["/crm", "crm.use"],
   // HR & Payroll. Payroll runs open with salaries or with payroll accounting;
   // the pages check which, and show per-person figures only with salaries.
   ["/hr/settings", "settings.manage"],

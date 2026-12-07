@@ -14,7 +14,8 @@ import { pathRefusal, type Plan } from "@/lib/plans";
 // own key (lib/staff-api.ts) and carries no session cookie.
 // /driver and /api/driver are the driver phone's, signed the same way (lib/driver-api.ts).
 // /api/health answers an outside uptime monitor: up or down, nothing else.
-const PUBLIC = ["/login", "/setup", "/api/staff", "/driver", "/api/driver", "/api/health"];
+// /crm/pair signs a phone in by QR (lib/crm-phone.ts): the code, or the phone's own key, is its credential.
+const PUBLIC = ["/login", "/setup", "/api/staff", "/driver", "/api/driver", "/api/health", "/crm/pair"];
 
 /**
  * The page may run only the scripts this response vouches for: Next's own,
@@ -171,6 +172,12 @@ export async function middleware(req: NextRequest) {
   const user = await userForToken(req.cookies.get(SESSION_COOKIE)?.value);
   if (!user) {
     const to = req.nextUrl.clone();
+    // A phone signed in by QR signs itself in again with its own key.
+    if (path.startsWith("/crm") && req.cookies.get("crm_phone")?.value) {
+      to.pathname = "/crm/pair/resume";
+      to.search = `?next=${encodeURIComponent(path)}`;
+      return withCsp(NextResponse.redirect(to));
+    }
     to.pathname = "/login";
     to.search = path === "/" ? "" : `?next=${encodeURIComponent(path)}`;
     return withCsp(NextResponse.redirect(to));

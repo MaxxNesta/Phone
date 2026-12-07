@@ -158,6 +158,9 @@ export function buildNav({ company, user, linked, t, en }: {
       groups: [group(null, [it("parcelsOut", "/sales/deliver/parcels"), it("deliveries", "/sales/deliver", true), it("driverCash", "/receivables/drivers"), it("codCouriers", "/receivables/couriers")])],
     } : null,
 
+    may("crm.use") && mod("crm")
+      ? { key: "crm", label: t("crm"), en: en("crm"), icon: "crm", href: "/crm", matchPrefix: "/crm", match: [], groups: [] } : null,
+
     may("settings.manage") && (mod("logistics") || deliveries)
       ? { key: "logistics", label: t("logistics"), en: en("logistics"), icon: "delivery", href: "/logistics", matchPrefix: "/logistics", match: [], groups: [] } : null,
 

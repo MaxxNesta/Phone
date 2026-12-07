@@ -19,7 +19,8 @@ export * from "./auth-core";
 
 // ------------------------------------------------------------- sessions --
 
-export async function createSession(userId: string) {
+/** Signs this browser in; returns the new session's token hash, for whoever keeps track of it (a QR phone, 0255). */
+export async function createSession(userId: string): Promise<string> {
   // Ended sessions are deleted rather than left to pile up; their sign-in
   // rows are stamped first, at the last activity, as timed out (0202).
   await sql`
@@ -44,6 +45,7 @@ export async function createSession(userId: string) {
     httpOnly: true, sameSite: "lax", path: "/", expires,
     secure: process.env.NODE_ENV === "production",
   });
+  return tokenHash(token);
 }
 
 /** The address and device a request came from, for the sign-in record (0253). */
@@ -160,6 +162,7 @@ export async function requirePermission(p: Permission): Promise<SessionUser> {
   }
   // Every HR permission is the HR add-on's: one check here covers its actions.
   if (p.startsWith("hr.")) await requireAddon("hr");
+  if (p.startsWith("crm.")) await requireAddon("crm");
   // A shop the provider has set to read-only or suspended may still look
   // but not change anything (assertShopWritable).
   if (!p.endsWith(".view")) await assertShopWritable();

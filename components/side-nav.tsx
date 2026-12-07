@@ -4,7 +4,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
   LayoutDashboard, ShoppingCart, Package, BookOpen, Landmark, Boxes, Truck, ScanLine, Users, BarChart3, Settings,
-  Smartphone, FileText, PieChart, Briefcase,
+  Smartphone, FileText, PieChart, Briefcase, Handshake,
 } from "lucide-react";
 import { NavLink } from "@/app/nav";
 import { setSidebarCollapsed, useSidebarCollapsed } from "@/components/sidebar-collapse";
@@ -13,7 +13,7 @@ import { placeOf, sectionHolds } from "@/lib/nav-match";
 
 const ICON: Record<string, React.ComponentType<{ size?: number }>> = {
   dashboard: LayoutDashboard, till: ScanLine, sales: ShoppingCart, products: Smartphone, inventory: Boxes, purchases: Package,
-  partners: Users, accounting: BookOpen, equity: PieChart, assets: Landmark, hr: Briefcase, reports: BarChart3, delivery: Truck,
+  partners: Users, accounting: BookOpen, equity: PieChart, assets: Landmark, hr: Briefcase, reports: BarChart3, delivery: Truck, crm: Handshake,
   settings: Settings, documents: FileText,
 };
 
