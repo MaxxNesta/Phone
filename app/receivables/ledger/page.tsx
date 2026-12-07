@@ -1,3 +1,4 @@
+import { CustomerScope } from "@/components/customer-scope";
 import { PartnerTabs } from "@/components/partner-tabs";
 import { getCompany, getBranches } from "@/lib/queries";
 import { scopedBranch, seenBranches } from "@/lib/branch-scope";
@@ -41,6 +42,12 @@ export default async function CustomerLedgerPage({ searchParams }: { searchParam
         </div>
         <PartnerTabs side="CUSTOMER" active="ledger" />
       </div>
+      {/* Opened for one customer (their Statement link): say so, with a way back and a way out. */}
+      {(() => {
+        const ids = partnerIdsOf(sp.partner);
+        const one = ids && ids.length === 1 ? (customers as unknown as { id: string; name: string }[]).find((c) => c.id === ids[0]) : null;
+        return one ? <CustomerScope id={one.id} name={one.name} what="Statement for" clearHref="/receivables/ledger" /> : null;
+      })()}
       <PartnerLedgerView side="CUSTOMER" branches={branches} ledger={ledger} partners={customers as never}
         townships={towns.map((t) => t.township as string)} sp={{ ...sp, branch: branch ?? "" }} base="/receivables/ledger" />
     </>

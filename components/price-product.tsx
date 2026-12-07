@@ -79,11 +79,11 @@ export function PriceProduct({ sales, bills, levels, changes: listChanges, seeCo
     <section className="pp-card">
       <div className="pp-toggles" role="group" aria-label="Lines on the chart">
         {([["sold", "Sold at", "sold"], ...(seeCost ? [["bought", "Bought at", "cost"]] : [])] as [keyof typeof show, string, string][]).map(([k, l, c]) => (
-          <button key={k} type="button" className={show[k] ? "on" : undefined} aria-pressed={show[k]} onClick={() => setShow({ ...show, [k]: !show[k] })}
+          <button key={k} type="button" className={show[k] ? "on" : "off"} aria-pressed={show[k]} onClick={() => setShow({ ...show, [k]: !show[k] })}
             onMouseEnter={() => setHl(k)} onMouseLeave={() => setHl(null)} onFocus={() => setHl(k)} onBlur={() => setHl(null)}><i className={c} />{l}</button>
         ))}
         {priced.map((l) => (
-          <button key={l.name} type="button" className={on.includes(l.name) ? "on" : undefined} aria-pressed={on.includes(l.name)}
+          <button key={l.name} type="button" className={on.includes(l.name) ? "on" : "off"} aria-pressed={on.includes(l.name)}
             onClick={() => setOn((o) => (o.includes(l.name) ? o.filter((x) => x !== l.name) : [...o, l.name]))}
             onMouseEnter={() => setHl(l.name)} onMouseLeave={() => setHl(null)} onFocus={() => setHl(l.name)} onBlur={() => setHl(null)}>
             <i style={{ background: ink(l.name) }} />{l.name}</button>
@@ -103,7 +103,7 @@ export function PriceProduct({ sales, bills, levels, changes: listChanges, seeCo
 
       <div className="pp-by">
         <div className="pp-subhead"><h3>Average price by</h3>
-          <span className="pp-chips">{groupings.map(([k, l]) => <button key={k} type="button" className={by === k ? "on" : undefined} onClick={() => setBy(k)}>{l}</button>)}</span></div>
+          <span className="pp-chips">{groupings.map(([k, l]) => <button key={k} type="button" className={by === k ? "on" : "off"} onClick={() => setBy(k)}>{l}</button>)}</span></div>
         {slices.length === 0 ? <p className="pp-none">Nothing to compare here in this period.</p> : slices.map((x) => (
           <div key={x.label} className="pp-bar">
             <span title={x.label}>{x.label}<small>{x.qty.toLocaleString("en-US")} {uom} · {x.lines} {x.lines === 1 ? "line" : "lines"}</small></span>
@@ -117,7 +117,7 @@ export function PriceProduct({ sales, bills, levels, changes: listChanges, seeCo
       <div className="pp-changes">
         <div className="pp-subhead"><h3>Every change <small>{shownChanges.length}</small></h3>
           <span className="pp-chips">{([["all", "All"], ["sale", "Sales"], ...(seeCost ? [["buy", "Purchases"]] : []), ["list", "Price list"]] as [typeof only, string][]).map(([k, l]) =>
-            <button key={k} type="button" className={only === k ? "on" : undefined} onClick={() => { setOnly(k); setCpage(1); }}>{l}</button>)}</span></div>
+            <button key={k} type="button" className={only === k ? "on" : "off"} onClick={() => { setOnly(k); setCpage(1); }}>{l}</button>)}</span></div>
         {shownChanges.length === 0 ? <p className="pp-none">No price moved in this period.</p> : shownChanges.slice((cpage - 1) * PER, cpage * PER).map((c, i) => (
           <div key={`${c.kind}${c.date}${c.what}${i}`} className={`pp-change${hover === t(c.date) ? " on" : ""}`} onMouseEnter={() => setHover(t(c.date))} onMouseLeave={() => setHover(null)}>
             <span className="pp-cd">{dayName(t(c.date))}</span>
@@ -129,9 +129,9 @@ export function PriceProduct({ sales, bills, levels, changes: listChanges, seeCo
         ))}
         {shownChanges.length > PER && (
           <div className="pp-pager">
-            <button type="button" disabled={cpage === 1} onClick={() => setCpage(cpage - 1)}>← Newer</button>
+            <button type="button" className="pp-pg" disabled={cpage === 1} onClick={() => setCpage(cpage - 1)}>← Newer</button>
             <span>{(cpage - 1) * PER + 1}–{Math.min(shownChanges.length, cpage * PER)} of {shownChanges.length}</span>
-            <button type="button" disabled={cpage * PER >= shownChanges.length} onClick={() => setCpage(cpage + 1)}>Older →</button>
+            <button type="button" className="pp-pg" disabled={cpage * PER >= shownChanges.length} onClick={() => setCpage(cpage + 1)}>Older →</button>
           </div>
         )}
       </div>

@@ -13,6 +13,7 @@ import { AutoApply } from "@/components/auto-apply";
 import { ImeiTable, type ImeiRow } from "@/components/imei-inventory";
 import { getTranslations } from "next-intl/server";
 import { sql } from "@/lib/db";
+import { CustomerScope } from "@/components/customer-scope";
 
 export async function generateMetadata() {
   return { title: "IMEI Inventory" };
@@ -97,13 +98,16 @@ export default async function PhoneStock({ searchParams }: { searchParams: Promi
       <div className="page-head">
         <h1>IMEI Inventory <HelpHint label="About IMEI Inventory">All serialized items with cost and status.</HelpHint></h1>
         <BranchScope />
-        {soldTo && <p className="page-sub">Phones sold to <strong>{soldTo.name}</strong>. <Link href="/inventory/phones">Show every phone</Link></p>}
         {can(user, "inventory.manage") && (
           <div className="head-actions"><Link className="btn" href="/purchases/receive/new">{t("ph.receive")}</Link></div>
         )}
       </div>
 
+      {soldTo && f.customerId && <CustomerScope id={f.customerId} name={soldTo.name} what="Phones sold to" clearHref="/inventory/phones" />}
+
       {/* One card for the headline figures, with the status as tiles that filter (2026-12-04). */}
+      {/* The shop-wide stock figures say nothing about one customer, so they step aside when the list is theirs. */}
+      {!f.customerId && (
       <section className="card ax-top">
         <div className="ax-sum">
           <div className="ax-sum-main">
@@ -133,6 +137,7 @@ export default async function PhoneStock({ searchParams }: { searchParams: Promi
           })}
         </nav>
       </section>
+      )}
 
       <div className="card imei-card">
         <form method="get" className="imei-bar">

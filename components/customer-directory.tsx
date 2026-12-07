@@ -138,26 +138,26 @@ export function CustomerDirectory({ customers, habits, bought, groups, levels, t
 
       <nav className="cd-views" aria-label="Views">
         {VIEWS.map(([k, l]) => (
-          <button key={k} type="button" className={view === k ? "on" : undefined} aria-pressed={view === k} onClick={() => setView(k)}>
+          <button key={k} type="button" className={view === k ? "on" : "off"} aria-pressed={view === k} onClick={() => setView(k)}>
             {l}<span>{counts[k].toLocaleString("en-US")}</span>
           </button>
         ))}
         <span className="cd-filters">
           {groups.length > 0 && (
-            <select value={group} onChange={(e) => setGroup(e.target.value)} aria-label="Group" className={group ? "on" : undefined}>
+            <select value={group} onChange={(e) => setGroup(e.target.value)} aria-label="Group" className={group ? "on" : "off"}>
               <option value="">Any group</option>
               {groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
               <option value="none">No group</option>
             </select>
           )}
           {regions.length > 1 && (
-            <select value={region} onChange={(e) => setRegion(e.target.value)} aria-label="Region" className={region ? "on" : undefined}>
+            <select value={region} onChange={(e) => setRegion(e.target.value)} aria-label="Region" className={region ? "on" : "off"}>
               <option value="">Any region</option>
               {regions.map((r) => <option key={r} value={r}>{r}</option>)}
             </select>
           )}
           {levels.length > 1 && (
-            <select value={level} onChange={(e) => setLevel(e.target.value)} aria-label="Price level" className={level ? "on" : undefined}>
+            <select value={level} onChange={(e) => setLevel(e.target.value)} aria-label="Price level" className={level ? "on" : "off"}>
               <option value="">Any price level</option>
               <option value="default">Default price</option>
               {levels.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
@@ -166,9 +166,9 @@ export function CustomerDirectory({ customers, habits, bought, groups, levels, t
           {filtersOn && <button type="button" className="cd-clear" onClick={() => { setGroup(""); setRegion(""); setLevel(""); }}>Clear</button>}
         </span>
         <span className="cd-lay" role="group" aria-label="Layout">
-          <button type="button" className={layout === "rows" ? "on" : undefined} aria-pressed={layout === "rows"} onClick={() => pickLayout("rows")} aria-label="Rows" title="Rows">
+          <button type="button" className={layout === "rows" ? "on" : "off"} aria-pressed={layout === "rows"} onClick={() => pickLayout("rows")} aria-label="Rows" title="Rows">
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12" /></svg></button>
-          <button type="button" className={layout === "cards" ? "on" : undefined} aria-pressed={layout === "cards"} onClick={() => pickLayout("cards")} aria-label="Cards" title="Cards">
+          <button type="button" className={layout === "cards" ? "on" : "off"} aria-pressed={layout === "cards"} onClick={() => pickLayout("cards")} aria-label="Cards" title="Cards">
             <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="5" height="5" rx="1" /><rect x="9" y="2" width="5" height="5" rx="1" /><rect x="2" y="9" width="5" height="5" rx="1" /><rect x="9" y="9" width="5" height="5" rx="1" /></svg></button>
         </span>
       </nav>
@@ -184,7 +184,7 @@ export function CustomerDirectory({ customers, habits, bought, groups, levels, t
                   const owes = Number(p.outstanding);
                   return (
                     <li key={p.id}>
-                      <button type="button" className={sel === p.id ? "on" : undefined} aria-current={sel === p.id || undefined}
+                      <button type="button" className={sel === p.id ? "on" : "off"} aria-current={sel === p.id || undefined}
                         onClick={() => setSel(p.id)} onDoubleClick={() => router.push(`/partners/${p.id}`)}>
                         <CustomerTile id={p.id} name={p.name} />
                         <span className="cd-who"><b>{p.name}</b><small>{[p.code, p.township ?? p.region].filter(Boolean).join(" · ")}</small></span>

@@ -1,3 +1,4 @@
+import { CustomerScope } from "@/components/customer-scope";
 import { seenLocations } from "@/lib/branch-scope";
 import Link from "next/link";
 import { money, shortDate } from "@/lib/db";
@@ -247,24 +248,17 @@ export default async function SalesInvoices({
           <span className="eyebrow">{lead}</span>
           <h1>Sales Invoices</h1>
           <HelpHint>
-            {customerName ? (
-              <>
-                Filtered to <strong>{customerName}</strong>.{" "}
-                <Link href="/sales/invoices" style={{ color: "var(--link)" }}>Clear</Link>
-              </>
-            ) : (
-              "Every sales invoice, from the counter, on account and cash on delivery. The cards, the bars and the panels add up what the list below matches: the period, the search and the filters."
-            )}
+            Every sales invoice, from the counter, on account and cash on delivery. The cards, the bars and the panels add up what the list below matches: the period, the search and the filters.
           </HelpHint>
         </div>
         <span className="iv-head-acts">
           <InvoicePeriod label="Invoice date" value={dates} />
-          {customerName && <span className="iv-chip">Customer: {customerName} <Link href={href({ customer: null })} aria-label="Clear">×</Link></span>}
           <Link href="/pos" className="pl-ghost ci-btn">Open POS</Link>
           <Link href="/sales/invoices/import" className="pl-ghost ci-btn">Import invoices</Link>
           <Link href="/sales/new" className="pl-export">+ New sales invoice</Link>
         </span>
       </div>
+      {customer && customerName && <CustomerScope id={customer} name={customerName} what="Invoices for" clearHref={href({ customer: null })} />}
 
 
       <InvoiceOverview sales ov={ov} prevPct={prevPct} prevName={previousWords(dates.preset)} received={totalPaid} adv={totalAdv}

@@ -2,6 +2,7 @@ import { todayLocal } from "@/lib/format";
 import { scopedBranch, seenBranches } from "@/lib/branch-scope";
 import Link from "next/link";
 import { money, sql } from "@/lib/db";
+import { CustomerScope } from "@/components/customer-scope";
 import { AutoApply } from "@/components/auto-apply";
 import { HelpHint } from "@/components/help-hint";
 import { DataTable, type DataRow } from "@/components/data-table";
@@ -253,10 +254,6 @@ export default async function SalesReports({
         </HelpHint>
       </div>
 
-      {customer && (
-        <p className="page-sub">What <strong>{customer.name}</strong> bought.{" "}
-          <Link href={link({ customer: undefined, by: "overview" })}>Show every customer</Link></p>
-      )}
       <div className="erp-tabs">
         {tabs.map(([k, t, hint]) => (
           <Link key={k} href={link({ by: k })} title={hint}
@@ -264,6 +261,9 @@ export default async function SalesReports({
         ))}
       </div>
       </div>
+
+      {customer && <CustomerScope id={customer.id} name={customer.name} what="What they bought"
+        clearHref={link({ customer: undefined, by: "overview" })} />}
 
       <form className="row" style={{ margin: 0, alignItems: "flex-end" }}>
         <input type="hidden" name="by" value={tab} />
