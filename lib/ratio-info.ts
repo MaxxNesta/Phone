@@ -51,3 +51,46 @@ export const RATIO: Record<RatioKey, {
     meaning: "How much a change in sales moves operating profit: the weight of fixed costs. Cost of sales is taken as the variable cost, expenses as the fixed.",
     parts: (w) => [w.grossProfit, w.operatingProfit] },
 };
+
+export type Health = "ok" | "watch" | "weak";
+
+/**
+ * Rule-of-thumb ranges, not targets: where a ratio reads healthy, worth
+ * watching, or weak. `good` and `watch` are the marks, on the ratio's own
+ * scale; lower-is-better ratios count down to them. Returns are a year's
+ * worth, so they are scaled to the period's length before comparing. The
+ * turnovers and operating leverage have no fair general mark and carry none.
+ */
+export const MARK: Partial<Record<RatioKey, { good: number; watch: number; perYear?: true }>> = {
+  current: { good: 1.5, watch: 1 },
+  quick: { good: 1, watch: 0.7 },
+  cash: { good: 0.5, watch: 0.2 },
+  absolute: { good: 0.5, watch: 0.2 },
+  grossMargin: { good: 5, watch: 2 },
+  operatingMargin: { good: 3, watch: 1 },
+  netMargin: { good: 3, watch: 1 },
+  roa: { good: 8, watch: 4, perYear: true },
+  roe: { good: 15, watch: 8, perYear: true },
+  roi: { good: 10, watch: 5, perYear: true },
+  debtToEquity: { good: 0.5, watch: 1 },
+  debtToAssets: { good: 0.4, watch: 0.6 },
+  liabilitiesToEquity: { good: 1, watch: 2 },
+  interestCover: { good: 3, watch: 1.5 },
+  financialLeverage: { good: 2, watch: 3 },
+};
+
+/** The marks for a window of `days` days: returns scaled from a year. */
+export function markFor(k: RatioKey, days: number) {
+  const m = MARK[k];
+  if (!m) return null;
+  const f = m.perYear ? Math.max(1, days) / 365 : 1;
+  return { good: m.good * f, watch: m.watch * f };
+}
+
+export function health(k: RatioKey, v: number | null, days: number): Health | null {
+  const m = markFor(k, days);
+  if (!m || v === null) return null;
+  const lower = !!RATIO[k].lowerIsBetter;
+  if (lower ? v <= m.good : v >= m.good) return "ok";
+  return (lower ? v <= m.watch : v >= m.watch) ? "watch" : "weak";
+}

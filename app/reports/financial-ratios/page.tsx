@@ -1,11 +1,19 @@
-import { todayLocal } from "@/lib/format";
+import { todayLocal, shortDate } from "@/lib/format";
 import Link from "next/link";
+import { Info } from "lucide-react";
 import { scopedBranch, seenBranches } from "@/lib/branch-scope";
 import { getCompany, getBranches, getCashConversionCycle } from "@/lib/queries";
 import { getFinancialRatios, type Compare } from "@/lib/financial-ratios";
 import { CashCycle } from "@/components/cash-cycle";
 import { FinancialRatios, type RatioTab } from "@/components/financial-ratios";
-import { AutoApply } from "@/components/auto-apply";
+import { DetailsCloser } from "@/components/details-closer";
+
+/*
+ * Financial ratios, redesigned 2026-12-07 from the owner-approved preview,
+ * in the Sales report's language: one header with When, a tools card (tabs,
+ * Compare, Branch), a picture per tab and the ledger tables with Export.
+ * What the open tab needs is read in one parallel round.
+ */
 
 type Tab = RatioTab | "ccc";
 
@@ -19,7 +27,7 @@ const TABS: [Tab, string][] = [
 ];
 
 const isDate = (d?: string) => !!d && /^\d{4}-\d{2}-\d{2}$/.test(d);
-const dayAfter = (d: string) => new Date(new Date(d).getTime() + 86_400_000).toISOString().slice(0, 10);
+const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
 export default async function FinancialRatiosPage({
   searchParams,
@@ -49,65 +57,89 @@ export default async function FinancialRatiosPage({
     return `/reports/financial-ratios?${q.toString()}`;
   };
 
-  // Only what the open tab needs: the cycle has its own page of figures, and
-  // the ratios tabs read the ledger once between them.
-  const end = dayAfter(to);
-  const cycle = tab === "ccc" || tab === "overview" || tab === "working-capital"
-    ? await getCashConversionCycle(company.id, from, end) : null;
-  const ratios = tab === "ccc" ? null : await getFinancialRatios(company.id, { from, to: end, compare, branchId });
+  // Only what the open tab needs, read together: the cycle and the ratios are one ledger pass each.
+  const end = addDays(to, 1);
+  const [cycle, ratios] = await Promise.all([
+    tab === "ccc" || tab === "overview" || tab === "working-capital" ? getCashConversionCycle(company.id, from, end) : null,
+    tab === "ccc" ? null : getFinancialRatios(company.id, { from, to: end, compare, branchId }),
+  ]);
+
+  // When: presets and a custom range, as on the Sales report.
+  const monthStart = (n: number) => { const d = new Date(`${today.slice(0, 7)}-01T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() + n); return d.toISOString().slice(0, 10); };
+  const year = Number(today.slice(0, 4));
+  const presets: [string, string, string][] = [
+    ["This month", monthStart(0), today], ["Last month", monthStart(-1), addDays(monthStart(0), -1)],
+    ["Last 3 months", monthStart(-2), today], ["This year", `${year}-01-01`, today], ["Last year", `${year - 1}-01-01`, `${year - 1}-12-31`],
+  ];
+  const preset = presets.find(([, f, t]) => f === from && t === to);
+  const rangeLabel = `${shortDate(from)} – ${shortDate(to)}`;
+  const hidden = Object.entries({ tab, compare, branch: branchId ?? undefined })
+    .filter(([, v]) => v).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />);
+  const prev = ratios?.previous;
+  const branch = branches.find((b) => b.id === branchId);
 
   return (
-    <div className="reportpage">
-      <div className="reporthead">
-        <div className="page-head">
+    <div className="ph sx">
+      <DetailsCloser selector="details.ph-pop" />
+      <header className="ph-head">
+        <div>
           <h1>Financial ratios</h1>
-          <p className="page-sub">How liquid, efficient, profitable and geared the business is, from the ledger.</p>
+          <p>How liquid, efficient, profitable and geared the business is, read straight off the ledger.
+            <span className="ph-info" tabIndex={0} aria-label="How these figures are worked out"><Info size={14} aria-hidden="true" />
+              <span role="tooltip">Balances are at the period&apos;s end, flows within it. Equity is assets less liabilities, so this year&apos;s unclosed profit counts. Year-end closing entries are left out of every flow. Healthy, Watch and Weak are common rules of thumb, not targets; returns are scaled to the period&apos;s length.</span></span>
+          </p>
         </div>
-        <div className="erp-tabs">
-          {TABS.map(([k, t]) => (
-            <Link key={k} href={link({ tab: k })} className={`erp-tab ${tab === k ? "here" : ""}`}>{t}</Link>
-          ))}
+        <div className="ph-acts">
+          <details className="ph-pop">
+            <summary className="ph-when"><small>When</small>{preset?.[0] ?? rangeLabel}</summary>
+            <div className="ph-menu right">
+              {presets.map(([l, f, t]) => <Link key={l} scroll={false} href={link({ from: f, to: t })} className={preset?.[0] === l ? "on" : undefined}>{l}</Link>)}
+              <form method="get" className="ph-range">
+                {hidden}
+                <label><span>From</span><input type="date" name="from" defaultValue={from} /></label>
+                <label><span>To</span><input type="date" name="to" defaultValue={to} /></label>
+                <button type="submit" className="btn">Show</button>
+              </form>
+            </div>
+          </details>
         </div>
-      </div>
+      </header>
 
-      <form className="row" style={{ margin: 0, alignItems: "flex-end" }}>
-        <input type="hidden" name="tab" value={tab} />
-        <div className="field">
-          <label htmlFor="from">From</label>
-          <input id="from" name="from" type="date" defaultValue={from} />
+      <section className="ph-tools">
+        <div className="ph-bar">
+          <nav className="ph-tabs" aria-label="Ratios">
+            {TABS.map(([k, t]) => <Link key={k} scroll={false} href={link({ tab: k })} className={tab === k ? "on" : undefined}>{t}</Link>)}
+          </nav>
         </div>
-        <div className="field">
-          <label htmlFor="to">To</label>
-          <input id="to" name="to" type="date" defaultValue={to} />
+        <div className="ph-filters">
+          {tab === "ccc" ? (
+            <span className="ph-pill on fq-static"><small>Compare</small>the {cycle?.current.days ?? ""} days before</span>
+          ) : (
+            <details className="ph-pop">
+              <summary className="ph-pill on"><small>Compare</small>{compare === "year" ? "same period last year" : "the period before"}{prev ? <span className="fq-cmpd"> · {shortDate(prev.from)} – {shortDate(addDays(prev.to, -1))}</span> : null}</summary>
+              <div className="ph-menu">
+                <Link scroll={false} href={link({ compare: "previous" })} className={compare === "previous" ? "on" : undefined}>The period before</Link>
+                <Link scroll={false} href={link({ compare: "year" })} className={compare === "year" ? "on" : undefined}>Same period last year</Link>
+              </div>
+            </details>
+          )}
+          {tab !== "ccc" && branches.length > 1 && (
+            <details className="ph-pop">
+              <summary className={`ph-pill${branchId ? " on" : ""}`}>{branch ? <><small>Branch</small>{branch.name}</> : "Branch"}</summary>
+              <div className="ph-menu">
+                <Link scroll={false} href={link({ branch: undefined })} className={!branchId ? "on" : undefined}>Every branch</Link>
+                {branches.map((b) => <Link key={b.id} scroll={false} href={link({ branch: b.id })} className={branchId === b.id ? "on" : undefined}>{b.code} · {b.name}</Link>)}
+              </div>
+            </details>
+          )}
         </div>
-        {tab !== "ccc" && (
-          <div className="field">
-            <label htmlFor="compare">Compare</label>
-            <select id="compare" name="compare" defaultValue={compare}>
-              <option value="previous">Previous period</option>
-              <option value="year">Same period last year</option>
-            </select>
-          </div>
-        )}
-        {tab !== "ccc" && branches.length > 1 && (
-          <div className="field">
-            <label htmlFor="branch">Branch</label>
-            <select id="branch" name="branch" defaultValue={branchId ?? ""}>
-              <option value="">All branches</option>
-              {branches.map((b) => <option key={b.id} value={b.id}>{b.code} · {b.name}</option>)}
-            </select>
-          </div>
-        )}
-        <div className="actions">
-          <AutoApply />
-          <button type="submit" data-apply>Update</button>
-        </div>
-      </form>
+      </section>
 
       {tab === "ccc" ? (
         <CashCycle current={cycle!.current} previous={cycle!.previous} trend={cycle!.trend} currency={company.base_currency} />
       ) : (
         <FinancialRatios
+          key={tab}
           tab={tab}
           current={ratios!.current}
           previous={ratios!.previous}
@@ -115,6 +147,8 @@ export default async function FinancialRatiosPage({
           cycle={cycle ? { now: cycle.current, before: cycle.previous } : null}
           currency={company.base_currency}
           cycleHref={link({ tab: "ccc" })}
+          profitHref={link({ tab: "profitability" })}
+          rangeLabel={rangeLabel}
         />
       )}
     </div>

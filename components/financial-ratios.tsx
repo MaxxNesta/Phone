@@ -1,210 +1,385 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
-import {
-  ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid, ReferenceLine,
-} from "recharts";
-import {
-  Scale, Layers, Banknote, Wallet, RefreshCw, Percent, TrendingUp, Landmark, ShieldCheck, Gauge, ArrowRight,
-} from "lucide-react";
 import { money } from "@/lib/format";
-import { HelpHint } from "@/components/help-hint";
-import { ExportCsvButton } from "@/components/export-csv";
+import { downloadCsv } from "@/components/export-csv";
 import type { RatioKey, RatioWindow } from "@/lib/financial-ratios";
-import { RATIO, type Kind } from "@/lib/ratio-info";
+import { RATIO, health, markFor, type Kind, type Health } from "@/lib/ratio-info";
+
+/*
+ * Financial ratios, redesigned 2026-12-07 from the owner-approved preview:
+ * a health score per ratio with a ring against its mark, a chart that
+ * explains each tab (profit walk, what you own against what you owe, working
+ * capital by month, gearing bars), calm month-end trends with the healthy
+ * band, and the ledger-style tables with Export. Every chart answers a hover;
+ * picking a score card, a gearing card or a table row puts that ratio on the
+ * trend. Figures are the ones lib/financial-ratios.ts always read.
+ */
 
 export type RatioTab = "overview" | "liquidity" | "working-capital" | "profitability" | "risk";
-
 type Point = { label: string; workingCapital: number } & Record<RatioKey, number | null>;
 type Cycle = { ccc: number | null; dio: number | null; dso: number | null; dpo: number | null };
 
-const fmt = (kind: Kind, v: number | null) =>
-  v === null ? "—" : kind === "pct" ? `${v.toFixed(1)}%` : kind === "times" ? `${v.toFixed(2)}×` : `${v.toFixed(2)}x`;
-const days = (v: number | null) => (v === null ? "—" : `${Math.round(v)} days`);
+export const fmt = (kind: Kind, v: number | null) =>
+  v === null ? "—" : kind === "pct" ? `${v.toFixed(1)}%` : `${v.toFixed(2)}×`;
+export const short = (v: number) => {
+  const a = Math.abs(v);
+  return (v < 0 ? "−" : "") + (a >= 1e9 ? `${(a / 1e9).toFixed(2)}B` : a >= 1e6 ? `${(a / 1e6).toFixed(1)}M` : a >= 1e3 ? `${Math.round(a / 1e3)}K` : String(Math.round(a)));
+};
+const WORD: Record<Health, string> = { ok: "Healthy", watch: "Watch", weak: "Weak" };
+const TONE: Record<Health, string> = { ok: "#2E9A5C", watch: "#E8973B", weak: "#C4314B" };
 
-/** Movement said the way it reads: percentages move in points, and "better" follows the ratio's sense. */
-function Change({ now, before, kind, lowerIsBetter = false }: {
+/** The change, said the way it reads: points for percentages, days for days, and green when it moved the right way. */
+export function Delta({ now, before, kind, lowerIsBetter = false }: {
   now: number | null; before: number | null; kind: Kind | "days" | "money"; lowerIsBetter?: boolean;
 }) {
-  if (now === null || before === null) return <span className="page-sub">—</span>;
-  const diff = now - before;
-  if (Math.abs(diff) < 1e-9) return <span className="page-sub">no change</span>;
-  const good = lowerIsBetter ? diff < 0 : diff > 0;
-  const text = kind === "pct" ? `${diff > 0 ? "+" : ""}${diff.toFixed(1)} pp`
-    : kind === "days" ? `${diff > 0 ? "+" : ""}${Math.round(diff)} days`
-    : before === 0 ? "new" : `${diff > 0 ? "+" : ""}${((diff / Math.abs(before)) * 100).toFixed(1)}%`;
+  if (now === null || before === null) return <span className="sx-d flat">—</span>;
+  const d = now - before;
+  if (Math.abs(d) < 1e-9) return <span className="sx-d flat">no change</span>;
+  const good = lowerIsBetter ? d < 0 : d > 0;
+  const text = kind === "pct" ? `${Math.abs(d).toFixed(1)} pp`
+    : kind === "days" ? `${Math.abs(d).toFixed(1)} days`
+    : kind === "money" ? (before === 0 ? "new" : `${Math.abs((d / Math.abs(before)) * 100).toFixed(1)}%`)
+    : Math.abs(d).toFixed(2);
+  return <span className={`sx-d ${good ? "up" : "down"}`}>{d > 0 ? "▲" : "▼"} {text}</span>;
+}
+
+/** A change for the CSV: signed, no arrows. */
+const csvDelta = (a: number | null, b: number | null, kind: Kind | "money") =>
+  a === null || b === null ? "" : kind === "money" ? (b === 0 ? "" : `${(((a - b) / Math.abs(b)) * 100).toFixed(1)}%`)
+    : kind === "pct" ? `${(a - b).toFixed(1)} pp` : (a - b).toFixed(2);
+
+function Word({ h, v }: { h: Health | null; v?: number | null }) {
+  return h ? <span className={`fq-word ${h}`}>● {WORD[h]}</span> : <span className="fq-word">{v === null ? "Does not apply" : "No general mark"}</span>;
+}
+
+function Ring({ value, max, label, tone }: { value: number; max: number; label: string; tone: string }) {
+  const r = 30, c = 2 * Math.PI * r, f = max > 0 ? Math.max(0, Math.min(1, value / max)) : 0;
   return (
-    <span className="delta" style={{ color: good ? "var(--chart-1)" : "var(--bad)" }}>
-      {diff > 0 ? "▲" : "▼"} {text}
-    </span>
+    <svg viewBox="0 0 80 80" className="fq-ring" aria-hidden="true">
+      <circle cx="40" cy="40" r={r} fill="none" className="fq-ringbg" strokeWidth="7" />
+      <circle cx="40" cy="40" r={r} fill="none" stroke={tone} strokeWidth="7" strokeLinecap="round" strokeDasharray={`${f * c} ${c}`} transform="rotate(-90 40 40)" />
+      <text x="40" y="44" textAnchor="middle">{label}</text>
+    </svg>
   );
 }
 
-function Tile({ icon, label, meaning, value, now, before, prevText, kind, lowerIsBetter }: {
-  icon: React.ReactNode; label: string; meaning: string; value: string; now: number | null; before: number | null;
-  prevText: string; kind: Kind | "days" | "money"; lowerIsBetter?: boolean;
-}) {
+/** A ratio as a card: value, a ring against its mark, the word, the change. Picking it shows it on the trend. */
+function ScoreCard({ k, c, p, on, pick }: { k: RatioKey; c: RatioWindow; p: RatioWindow; on?: boolean; pick?: (k: RatioKey) => void }) {
+  const r = RATIO[k], v = c.ratios[k], m = markFor(k, c.days), h = health(k, v, c.days);
+  const max = m ? (r.lowerIsBetter ? m.watch * 1.5 : m.good * 2) : Math.max(Math.abs(v ?? 0), 1);
+  const fill = v === null ? 0 : m && r.lowerIsBetter ? Math.max(0, max - v) : Math.abs(v);
   return (
-    <div className="kpi">
-      <span className="kpi-icon" style={{ color: "var(--ink)", background: "var(--line-soft)" }}>{icon}</span>
-      <span className="kpi-body">
-        <span className="kpi-label">{label} <HelpHint label={label}>{meaning}</HelpHint></span>
-        <span className="kpi-value">{value}</span>
-        <span className="kpi-note">
-          {now === null && before === null ? "No figures yet"
-            : <><Change now={now} before={before} kind={kind} lowerIsBetter={lowerIsBetter} /> vs {prevText}</>}
+    <button type="button" className={`fq-score${on ? " on" : " off"}`} onClick={() => pick?.(k)} title={`${r.meaning} Show it on the trend.`}>
+      <span className="fq-sc">
+        <small>{r.label}</small>
+        <b>{fmt(r.kind, v)}</b>
+        <Word h={h} v={v} />
+        <span className="fq-sub">
+          {m ? <>{r.lowerIsBetter ? "healthy under" : "healthy from"} {fmt(r.kind, m.good)} · </> : null}
+          <Delta now={v} before={p.ratios[k]} kind={r.kind} lowerIsBetter={r.lowerIsBetter} />
         </span>
       </span>
-    </div>
+      <Ring value={fill} max={max} label={fmt(r.kind, v)} tone={h ? TONE[h] : "var(--blue)"} />
+    </button>
   );
 }
 
-function RatioTile({ k, icon, now, before }: { k: RatioKey; icon: React.ReactNode; now: RatioWindow; before: RatioWindow }) {
-  const r = RATIO[k];
-  return <Tile icon={icon} label={r.label} meaning={r.meaning} value={fmt(r.kind, now.ratios[k])}
-    now={now.ratios[k]} before={before.ratios[k]} prevText={fmt(r.kind, before.ratios[k])} kind={r.kind} lowerIsBetter={r.lowerIsBetter} />;
-}
-
-/** Short axis figures, so the axis keeps one width whatever the amounts: 1.2M, 350K. */
-const compact = (v: number) => {
-  const a = Math.abs(v);
-  return a >= 1e9 ? `${+(v / 1e9).toFixed(1)}B` : a >= 1e6 ? `${+(v / 1e6).toFixed(1)}M` : a >= 1e3 ? `${+(v / 1e3).toFixed(1)}K` : `${+v.toFixed(2)}`;
+/** Mouse position over an SVG drawn `W` wide, as the nearest of `n` points spread from `l` to `W - r`. */
+const nearest = (e: React.MouseEvent<SVGSVGElement>, W: number, l: number, r: number, n: number) => {
+  const b = e.currentTarget.getBoundingClientRect();
+  const at = ((e.clientX - b.left) / b.width) * W;
+  const i = n <= 1 ? 0 : Math.round(((at - l) / (W - l - r)) * (n - 1));
+  return i >= 0 && i < n ? i : null;
 };
 
-// Four hues apart, so no two lines read as the same in either theme: blue, orange, pink, teal.
-const COLOURS = ["var(--chart-1)", "var(--chart-2)", "var(--chart-5)", "var(--chart-4)"];
-
-function Trend({ title, sub, data, keys, kind }: {
-  title: string; sub: string; data: Point[]; keys: (RatioKey | "workingCapital")[]; kind: Kind | "money";
+/** A calm month-end line for one ratio at a time, the healthy band behind it; hover a month for its figure. */
+function Trend({ title, keys, data, sel, setSel, days }: {
+  title: string; keys: RatioKey[]; data: Point[]; sel: RatioKey; setSel: (k: RatioKey) => void; days: number;
 }) {
-  const tick = (v: number) => (kind === "pct" ? `${compact(v)}%` : compact(v));
-  const name = (k: string) => (k === "workingCapital" ? "Working capital" : RATIO[k as RatioKey].label);
+  const [hv, setHv] = useState<number | null>(null);
+  const k = keys.includes(sel) ? sel : keys[0];
+  const r = RATIO[k];
+  const n = data.length;
+  const vals = data.map((d) => d[k]);
+  // Returns grow through the period, so a fixed band would mislead: only marks that hold at any length are drawn.
+  const m = RATIO[k] && !["roa", "roe", "roi"].includes(k) ? markFor(k, days) : null;
+  const W = 760, H = 220, P = { l: 52, r: 30, t: 16, b: 26 };
+  const nums = vals.filter((v): v is number => v !== null);
+  const hi = Math.max(...nums, m ? m.good * 1.3 : 0, 0.0001) * 1.1;
+  const lo = Math.min(...nums, 0);
+  const x = (i: number) => (n <= 1 ? (P.l + W - P.r) / 2 : P.l + (i / (n - 1)) * (W - P.l - P.r));
+  const y = (v: number) => P.t + (1 - (v - lo) / (hi - lo || 1)) * (H - P.t - P.b);
+  const path = (close: boolean) => {
+    const pts = vals.map((v, i) => (v === null ? null : [x(i), y(v)] as const)).filter(Boolean) as (readonly [number, number])[];
+    if (!pts.length) return "";
+    const d = pts.map(([a, b], i) => `${i ? "L" : "M"}${a},${b}`).join(" ");
+    return close ? `${d} L${pts[pts.length - 1][0]},${y(Math.max(lo, 0))} L${pts[0][0]},${y(Math.max(lo, 0))} Z` : d;
+  };
+  const every = Math.max(1, Math.ceil(n / 12));
   return (
-    <div className="dash-card dash-card-pad">
-      <div className="dash-section-head">
-        <div><h2>{title}</h2><span className="dash-sub">{sub}</span></div>
+    <section className="sx-card fq-calm">
+      <div className="sx-cardhead">
+        <div><h2>{title}</h2><p>From the start of the period to each month end{m ? " · the band is healthy" : ""} · hover a month</p></div>
+        {keys.length > 1 && (
+          <span className="sx-chips">{keys.map((q) => <button key={q} type="button" className={k === q ? "on" : "off"} onClick={() => setSel(q)}>{RATIO[q].label}</button>)}</span>
+        )}
       </div>
-      <ResponsiveContainer width="100%" height={250}>
-        <LineChart data={data} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
-          <CartesianGrid stroke="var(--line-soft)" vertical={false} />
-          <XAxis dataKey="label" tick={{ fontSize: 11 }} stroke="var(--muted)" />
-          <YAxis width={56} tick={{ fontSize: 11 }} stroke="var(--muted)" tickFormatter={tick} />
-          <ReferenceLine y={0} stroke="var(--line)" />
-          <Tooltip formatter={(v, n) => [kind === "money" ? money(Number(v)) : fmt(kind as Kind, Number(v)), name(String(n))]}
-                   contentStyle={{ borderRadius: 10, border: "1px solid var(--line)", background: "var(--surface)", fontSize: 12 }} />
-          {keys.map((k, i) => (
-            <Line key={k} type="monotone" dataKey={k} name={k} stroke={COLOURS[i % COLOURS.length]}
-                  strokeWidth={i === 0 ? 2.2 : 1.6} dot={{ r: 2.5 }} connectNulls />
-          ))}
-        </LineChart>
-      </ResponsiveContainer>
-      {/* Always there, so every chart is the same height with one line or four. */}
-      {(
-        <div className="chart-legend fr-legend">
-          {keys.map((k, i) => (
-            <span key={k}><span className="chart-legend-swatch" style={{ borderColor: COLOURS[i], background: COLOURS[i] }} />{name(k)}</span>
-          ))}
+      {nums.length === 0 ? <p className="sx-none">No figures for {r.label.toLowerCase()} in this period.</p> : (
+        <div className="fq-chart">
+          <svg viewBox={`0 0 ${W} ${H}`} onMouseLeave={() => setHv(null)} onMouseMove={(e) => setHv(nearest(e, W, P.l, P.r, n))} role="img" aria-label={`${r.label} by month`}>
+            {m && <>
+              <rect x={P.l} width={W - P.l - P.r} y={r.lowerIsBetter ? y(Math.min(m.good, hi)) : P.t} height={Math.max(0, r.lowerIsBetter ? y(Math.max(lo, 0)) - y(Math.min(m.good, hi)) : y(Math.min(m.good, hi)) - P.t)} className="fq-band" />
+              <line x1={P.l} x2={W - P.r} y1={y(m.good)} y2={y(m.good)} className="fq-goodl" />
+              <text x={W - P.r} y={y(m.good) - 5} textAnchor="end" className="fq-goodt">healthy {r.lowerIsBetter ? "≤" : "≥"} {fmt(r.kind, m.good)}</text>
+            </>}
+            {[lo, (lo + hi) / 2, hi].map((t, i) => <text key={i} x={P.l - 8} y={y(t) + 4} textAnchor="end" className="fn-ax">{fmt(r.kind, t)}</text>)}
+            {data.map((d, i) => (i % every === 0 || i === n - 1) && <text key={d.label} x={x(i)} y={H - 6} textAnchor="middle" className="fn-ax">{d.label}</text>)}
+            {lo < 0 && <line x1={P.l} x2={W - P.r} y1={y(0)} y2={y(0)} className="fq-zero" />}
+            <path d={path(true)} className="fq-area" />
+            <path d={path(false)} className="fq-line" />
+            {hv !== null && <line x1={x(hv)} x2={x(hv)} y1={P.t} y2={H - P.b} className="fq-cross" />}
+            {vals.map((v, i) => v === null ? null : (
+              <circle key={i} cx={x(i)} cy={y(v)} r={hv === i ? 6 : 3.5} className={`fq-dot ${health(k, v, days) ?? "none"}`} />
+            ))}
+          </svg>
+          {hv !== null && (
+            <div className={`fn-tip fq-tip${x(hv) / W > 0.6 ? " left" : ""}`} style={{ left: `${(x(hv) / W) * 100}%` }}>
+              <b>{data[hv].label}</b>
+              <span>{r.label} <strong>{fmt(r.kind, vals[hv])}</strong></span>
+              {hv > 0 && <span>vs the month before <Delta now={vals[hv]} before={vals[hv - 1]} kind={r.kind} lowerIsBetter={r.lowerIsBetter} /></span>}
+              {m && <span><Word h={health(k, vals[hv], days)} /></span>}
+            </div>
+          )}
         </div>
       )}
-    </div>
+    </section>
   );
 }
 
-/** Each ratio with its formula and both its figures, for this period and the one before. */
-function RatioTable({ keys, now, before, currency }: { keys: RatioKey[]; now: RatioWindow; before: RatioWindow; currency: string }) {
-  const rows: (string | number)[][] = [["Ratio", "Formula", "This period", "Previous", "Numerator", "Denominator"]];
-  for (const k of keys) {
-    const r = RATIO[k], [a, b] = r.parts(now);
-    rows.push([r.label, r.formula, fmt(r.kind, now.ratios[k]), fmt(r.kind, before.ratios[k]), a, b]);
-  }
+/** Each ratio with its formula and both its figures; a row puts the ratio on the trend. */
+function RatioTable({ keys, c, p, currency, file, sel, pick }: {
+  keys: RatioKey[]; c: RatioWindow; p: RatioWindow; currency: string; file: string; sel?: RatioKey; pick?: (k: RatioKey) => void;
+}) {
+  const csv = () => downloadCsv(file, [
+    ["Ratio", "Formula", "This period", "Previous", "Change", "State", "Numerator", "Denominator", "Previous numerator", "Previous denominator"],
+    ...keys.map((k) => {
+      const r = RATIO[k], [a, b] = r.parts(c), [pa, pb] = r.parts(p), h = health(k, c.ratios[k], c.days);
+      return [r.label, r.formula, fmt(r.kind, c.ratios[k]), fmt(r.kind, p.ratios[k]), csvDelta(c.ratios[k], p.ratios[k], r.kind), h ? WORD[h] : "", a, b, pa, pb];
+    }),
+  ]);
   return (
-    <div className="card">
-      <div className="card-head">
-        <h2>Ratio, formula and figures</h2>
-        <ExportCsvButton name="financial-ratios" rows={rows} />
+    <section className="sx-card">
+      <div className="sx-cardhead">
+        <div><h2>Ratio, formula and figures</h2><p>This period against the one before · amounts in {currency}{pick ? " · a row shows the ratio on the trend" : ""}</p></div>
+        <button type="button" className="sx-export" onClick={csv}>Export</button>
       </div>
-      <div className="tablewrap">
-        <table>
-          <thead>
-            <tr><th>Ratio</th><th className="r">This period</th><th className="r">Previous</th><th>Change</th></tr>
-          </thead>
+      <div className="fq-wrap">
+        <table className="pl-table fq-table">
+          <thead><tr><th>Ratio</th><th className="r">This period</th><th className="r">Before</th><th className="r">Change</th><th>State</th></tr></thead>
           <tbody>
             {keys.map((k) => {
-              const r = RATIO[k], [a, b] = r.parts(now), [pa, pb] = r.parts(before);
+              const r = RATIO[k], [a, b] = r.parts(c), [pa, pb] = r.parts(p);
               return (
-                <tr key={k}>
-                  <td className="wrap"><strong>{r.label}</strong><div className="subline">{r.formula}</div></td>
-                  <td className="r"><strong>{fmt(r.kind, now.ratios[k])}</strong>
-                    <div className="subline">{money(a)} ÷ {money(b)}</div></td>
-                  <td className="r">{fmt(r.kind, before.ratios[k])}
-                    <div className="subline">{money(pa)} ÷ {money(pb)}</div></td>
-                  <td><Change now={now.ratios[k]} before={before.ratios[k]} kind={r.kind} lowerIsBetter={r.lowerIsBetter} /></td>
+                <tr key={k} className={`${pick ? "fq-pick" : ""}${sel === k ? " on" : ""}`} onClick={pick ? () => pick(k) : undefined}>
+                  <td><b>{r.label}</b><small>{r.formula}</small></td>
+                  <td className="r"><b>{fmt(r.kind, c.ratios[k])}</b><small>{money(a)} ÷ {money(b)}</small></td>
+                  <td className="r fq-mute">{fmt(r.kind, p.ratios[k])}<small>{money(pa)} ÷ {money(pb)}</small></td>
+                  <td className="r"><Delta now={c.ratios[k]} before={p.ratios[k]} kind={r.kind} lowerIsBetter={r.lowerIsBetter} /></td>
+                  <td><Word h={health(k, c.ratios[k], c.days)} v={c.ratios[k]} /></td>
                 </tr>
               );
             })}
           </tbody>
         </table>
       </div>
-      <div className="card-body"><span className="hint">Amounts in {currency}.</span></div>
-    </div>
+    </section>
   );
 }
 
-/** Lines of money, this period beside the one before. */
-/** A line's place in the statement: a total in bold under a rule, a part indented beneath what it adds up to. */
-type Line = [label: string, now: number, before: number, role?: "total" | "part"];
+/** A line's place in a statement: a subtotal shaded, the grand total under a rule. */
+type Line = [label: string, now: number, before: number, role?: "sub" | "total", lowerIsBetter?: boolean];
 
-function Figures({ title, rows }: { title: string; rows: Line[] }) {
+function FiguresTable({ title, sub, rows, file }: { title: string; sub: string; rows: Line[]; file: string }) {
+  const body = rows.filter(([, , , role]) => role !== "total"), foot = rows.filter(([, , , role]) => role === "total");
+  const csv = () => downloadCsv(file, [["Line", "This period", "Previous", "Change"], ...rows.map(([l, a, b]) => [l, a, b, csvDelta(a, b, "money")])]);
+  const row = ([l, a, b, role, low]: Line) => (
+    <tr key={l} className={role === "sub" ? "fq-subt" : undefined}>
+      <td>{role ? <b>{l}</b> : l}</td>
+      <td className="r">{money(a)}</td>
+      <td className="r fq-mute">{money(b)}</td>
+      <td className="r"><Delta now={a} before={b} kind="money" lowerIsBetter={low} /></td>
+    </tr>
+  );
   return (
-    <div className="card">
-      <div className="card-head"><h2>{title}</h2></div>
-      <div className="tablewrap">
-        <table>
-          <thead><tr><th></th><th className="r">This period</th><th className="r">Previous</th><th>Change</th></tr></thead>
+    <section className="sx-card">
+      <div className="sx-cardhead"><div><h2>{title}</h2><p>{sub}</p></div><button type="button" className="sx-export" onClick={csv}>Export</button></div>
+      <div className="fq-wrap">
+        <table className="pl-table fq-table">
+          <thead><tr><th>Line</th><th className="r">This period</th><th className="r">Before</th><th className="r">Change</th></tr></thead>
+          <tbody>{body.map(row)}</tbody>
+          {foot.length > 0 && <tfoot>{foot.map(row)}</tfoot>}
+        </table>
+      </div>
+    </section>
+  );
+}
+
+/** From net sales down to net profit: each step a bar on a square-root scale, costs hatched; hover a step for its share. */
+function ProfitWalk({ c, p, currency, file }: { c: RatioWindow; p: RatioWindow; currency: string; file: string }) {
+  const [hv, setHv] = useState<number | null>(null);
+  const steps: [string, number, number, "total" | "minus" | "plus"][] = [
+    ["Net sales", c.netSales, p.netSales, "total"],
+    ["Cost of sales", -c.cogs, -p.cogs, "minus"],
+    ["Gross profit", c.grossProfit, p.grossProfit, "total"],
+    ["Operating expenses", -c.operatingExpenses, -p.operatingExpenses, "minus"],
+    ["Operating profit", c.operatingProfit, p.operatingProfit, "total"],
+    ["Interest expense", -c.interest, -p.interest, "minus"],
+    ["Other income", c.otherIncome, p.otherIncome, "plus"],
+    ["Net profit", c.netProfit, p.netProfit, "total"],
+  ];
+  const top = Math.sqrt(Math.max(...steps.map(([, v]) => Math.abs(v)), 1));
+  const width = (v: number) => (v === 0 ? 0 : Math.max(1.5, (Math.sqrt(Math.abs(v)) / top) * 100));
+  const of = (v: number) => (c.netSales ? `${((v / c.netSales) * 100).toFixed(1)}%` : "—");
+  const sign = (v: number, kind: string) => (kind === "minus" && v ? "−" : kind === "plus" && v ? "+" : "") + money(Math.abs(v));
+  const csv = () => downloadCsv(file, [["Step", "This period", "Previous", "Change", "Of net sales"],
+    ...steps.map(([l, a, b]) => [l, a, b, csvDelta(a, b, "money"), of(Math.abs(a))])]);
+  const h = hv === null ? null : steps[hv];
+  return (
+    <section className="sx-card">
+      <div className="sx-cardhead">
+        <div><h2>From sales to profit</h2><p>Each step and what is left · bars on a square-root scale so the small steps show · amounts in {currency}</p></div>
+        <button type="button" className="sx-export" onClick={csv}>Export</button>
+      </div>
+      <div className="fq-wrap">
+        <table className="pl-table fq-table fq-walk" onMouseLeave={() => setHv(null)}>
+          <thead><tr><th>Step</th><th aria-label="Bar" /><th className="r">This period</th><th className="r">Before</th><th className="r fq-of">Of sales</th></tr></thead>
           <tbody>
-            {rows.map(([l, a, b, role]) => (
-              <tr key={l} className={role === "total" ? "fr-total" : role === "part" ? "fr-part" : undefined}>
-                <td>{l}</td>
-                <td className="r">{money(a)}</td>
-                <td className="r">{money(b)}</td>
-                <td><Change now={a} before={b} kind="money" /></td>
+            {steps.map(([l, v, b, kind], i) => (
+              <tr key={l} className={`${kind}${i === steps.length - 1 ? " last" : ""}${hv === i ? " on" : ""}`} onMouseEnter={() => setHv(i)}>
+                <td className="fq-wl">{l}</td>
+                <td className="fq-wb"><i style={{ width: `${width(v)}%` }} /></td>
+                <td className="r"><b>{sign(v, kind)}</b></td>
+                <td className="r fq-mute">{sign(b, kind)}</td>
+                <td className="r fq-of">{kind === "total" ? of(v) : ""}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
+      <p className="fq-read">{h ? <><b>{h[0]}</b> {h[1] === 0 ? "is nil this period" : <>{h[3] === "total" ? "is" : h[3] === "minus" ? "takes" : "adds"} {of(Math.abs(h[1]))} of net sales · <Delta now={Math.abs(h[1])} before={Math.abs(h[2])} kind="money" lowerIsBetter={h[3] === "minus"} /> against the period before</>}</>
+        : c.netSales ? <>Every 1,000 of sales leaves <b>{Math.round((c.netProfit / c.netSales) * 1000).toLocaleString("en-US")}</b> of net profit. Hover a step for its share.</> : "No sales in this period."}</p>
+    </section>
+  );
+}
+
+/** Current assets against current liabilities as two stacked bars; hover a piece for its amount and share. */
+function OwnOwe({ c, asOf }: { c: RatioWindow; asOf: string }) {
+  const [hv, setHv] = useState<string | null>(null);
+  const own: [string, number, string][] = [["Cash and bank", c.cash, "#2F6BD9"], ["Receivable", c.receivable, "#6E97E4"], ["Inventory", c.inventory, "#A9C2F0"], ["Other current assets", c.otherCurrentAssets, "#D3E0F8"]];
+  const owe: [string, number, string][] = [["Payable", c.payable, "#E8973B"], ["Other current liabilities", c.otherCurrentLiabilities, "#F6CFA0"]];
+  const max = Math.max(c.currentAssets, c.currentLiabilities, 1);
+  const all = [...own.map((x) => [...x, c.currentAssets, "current assets"] as const), ...owe.map((x) => [...x, c.currentLiabilities, "current liabilities"] as const)];
+  const h = all.find(([n]) => n === hv);
+  return (
+    <section className="sx-card">
+      <div className="sx-cardhead"><div><h2>What you own against what you owe soon</h2><p>Current assets and current liabilities at {asOf} · hover a piece</p></div></div>
+      {([["Current assets", own, c.currentAssets], ["Current liabilities", owe, c.currentLiabilities]] as const).map(([l, parts, total]) => (
+        <div key={l} className="fq-bal">
+          <span className="fq-wl"><b>{l}</b><small>{money(total)}</small></span>
+          <span className="fq-stack" style={{ width: `${(Math.max(total, 0) / max) * 100}%` }} onMouseLeave={() => setHv(null)}>
+            {parts.filter(([, v]) => v > 0).map(([n, v, col]) => (
+              <i key={n} style={{ flex: v, background: col }} className={hv && hv !== n ? "dim" : undefined} onMouseEnter={() => setHv(n)} aria-label={`${n} ${money(v)}`} />
+            ))}
+          </span>
+        </div>
+      ))}
+      <div className="fq-legend">{all.map(([n, v, col]) => <span key={n} onMouseEnter={() => setHv(n)} onMouseLeave={() => setHv(null)}><i style={{ background: col }} />{n} <b>{short(v)}</b></span>)}</div>
+      <p className="fq-read">{h ? <><b>{h[0]}</b> {money(h[1])} · {h[3] ? ((h[1] / h[3]) * 100).toFixed(1) : "—"}% of {h[4]}</>
+        : <>Take away the inventory and {short(c.currentAssets - c.inventory)} still covers {short(c.currentLiabilities)} owed: the quick ratio.</>}</p>
+    </section>
+  );
+}
+
+/** Working capital at each month end: past months hatched, the last in blue; hover a month for its figure. */
+function WcColumns({ data }: { data: Point[] }) {
+  const [hv, setHv] = useState<number | null>(null);
+  const max = Math.max(...data.map((d) => Math.abs(d.workingCapital)), 1);
+  const at = hv ?? data.length - 1;
+  return (
+    <div className="fq-cols" onMouseLeave={() => setHv(null)}>
+      {data.map((d, i) => (
+        <div key={d.label} className={`sx-col${i === data.length - 1 ? " on" : ""}${d.workingCapital < 0 ? " neg" : ""}`} onMouseEnter={() => setHv(i)}>
+          <span className="sx-colbar"><span style={{ height: `${(Math.abs(d.workingCapital) / max) * 100}%` }}>{i === at && <em>{short(d.workingCapital)}</em>}</span></span>
+          <small>{d.label}</small>
+        </div>
+      ))}
     </div>
   );
 }
 
-export function FinancialRatios({ tab, current: c, previous: p, trend, cycle, currency, cycleHref }: {
+/** A lower-is-safer ratio as a row of segments against its healthy band; picking it shows it on the trend. */
+function Gear({ k, c, on, pick }: { k: RatioKey; c: RatioWindow; on: boolean; pick: (k: RatioKey) => void }) {
+  const r = RATIO[k], v = c.ratios[k], m = markFor(k, c.days), h = health(k, v, c.days);
+  const max = Math.max(m ? m.watch * 1.6 : 0, (v ?? 0) * 1.15, 0.01);
+  return (
+    <button type="button" className={`fq-risk${on ? " on" : " off"}`} onClick={() => pick(k)} title={`${r.meaning} Show it on the trend.`}>
+      <span className="fq-riskh"><span><b>{r.label}</b><small>{r.formula}</small></span><Word h={h} v={v} /></span>
+      <b className="fq-riskv">{fmt(r.kind, v)}</b>
+      <span className="fq-seg">{Array.from({ length: 24 }, (_, i) => {
+        const x = (i / 24) * max;
+        return <i key={i} className={v !== null && x <= v ? h ?? "none" : m && x <= m.good ? "band" : undefined} />;
+      })}</span>
+      <span className="fq-segk"><span>0</span>{m && <span>healthy under {fmt(r.kind, m.good)}</span>}<span>{fmt(r.kind, max)}</span></span>
+    </button>
+  );
+}
+
+export function FinancialRatios({ tab, current: c, previous: p, trend, cycle, currency, cycleHref, profitHref, rangeLabel }: {
   tab: RatioTab; current: RatioWindow; previous: RatioWindow; trend: Point[];
-  cycle: { now: Cycle; before: Cycle } | null; currency: string; cycleHref: string;
+  cycle: { now: Cycle; before: Cycle } | null; currency: string; cycleHref: string; profitHref: string; rangeLabel: string;
 }) {
-  const sub = "from the start of the period to each month end";
+  const asOf = new Date(new Date(c.to).getTime() - 86_400_000).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+  const first: Record<RatioTab, RatioKey> = { overview: "current", liquidity: "current", "working-capital": "receivableTurnover", profitability: "grossMargin", risk: "liabilitiesToEquity" };
+  const [sel, setSel] = useState<RatioKey>(first[tab]);
+  const file = (s: string) => `financial-ratios-${s}`;
+  const T = (title: string, keys: RatioKey[]) => <Trend title={title} keys={keys} data={trend} sel={sel} setSel={setSel} days={c.days} />;
+  const card = (k: RatioKey) => <ScoreCard key={k} k={k} c={c} p={p} on={sel === k} pick={setSel} />;
+  const table = (keys: RatioKey[], name: string) => <RatioTable keys={keys} c={c} p={p} currency={currency} file={file(name)} sel={sel} pick={setSel} />;
 
   if (tab === "overview") {
-    const cc = cycle!;
+    const marked = (Object.keys(RATIO) as RatioKey[]).filter((k) => health(k, c.ratios[k], c.days) !== null);
+    const weak = marked.filter((k) => health(k, c.ratios[k], c.days) !== "ok");
+    const cc = cycle?.now;
+    const perK = c.netSales ? Math.round((c.netProfit / c.netSales) * 1000) : null;
     return (
       <>
-        <div className="kpis kpis-tiled">
-          <RatioTile k="current" icon={<Scale size={16} />} now={c} before={p} />
-          <RatioTile k="quick" icon={<Layers size={16} />} now={c} before={p} />
-          <Tile icon={<RefreshCw size={16} />} label="Cash conversion cycle" meaning="Days between paying for goods and being paid for them."
-            value={days(cc.now.ccc)} now={cc.now.ccc} before={cc.before.ccc} prevText={days(cc.before.ccc)} kind="days" lowerIsBetter />
-          <RatioTile k="netMargin" icon={<Percent size={16} />} now={c} before={p} />
+        <section className="fn fq-hero">
+          <div className="fn-body">
+            <div className="fn-left">
+              <span className="fn-k">HEALTH · {rangeLabel.toUpperCase()}</span>
+              <b className="fn-big">{marked.length - weak.length}<small>/{marked.length}</small></b>
+              <span className="fn-pill">ratios in the healthy range</span>
+              <p className="fn-sub">{weak.length ? <>Below their marks: {weak.slice(0, 4).map((k) => RATIO[k].label.toLowerCase()).join(", ")}{weak.length > 4 ? ` and ${weak.length - 4} more` : ""}.</> : "Every ratio with a general mark reads healthy."} Marks are common rules of thumb, not targets.</p>
+            </div>
+            <div className="fq-grid2">
+              {card("current")}{card("quick")}{card("netMargin")}{card("roe")}
+            </div>
+          </div>
+          <div className="fn-insight">
+            <span className="fn-ico" aria-hidden="true">✦</span>
+            <p>{perK !== null ? <>Every <b>1,000</b> of sales leaves <b>{perK.toLocaleString("en-US")}</b> of profit. </> : "No sales in this period. "}
+              {cc && cc.ccc !== null ? <>Stock sits <b>{Math.round(cc.dio ?? 0)} days</b>, customers pay in <b>{Math.round(cc.dso ?? 0)}</b> and suppliers are paid in <b>{Math.round(cc.dpo ?? 0)}</b>, so {cc.ccc > 0 ? <>the cycle needs <b>{Math.round(cc.ccc)} days</b> of funding.</> : <>suppliers fund the cycle.</>}</> : null}</p>
+            <Link href={cycleHref} className="fn-btn">See the cycle</Link>
+            <Link href={profitHref} className="fn-btn2">Profitability →</Link>
+          </div>
+        </section>
+        <div className="sx-two">
+          <ProfitWalk c={c} p={p} currency={currency} file={file("profit-walk")} />
+          {T("Month by month", ["current", "quick", "netMargin", "roe"])}
         </div>
-        <Trend title="Liquidity trend" sub="Current ratio and quick ratio" data={trend} keys={["current", "quick"]} kind="x" />
-        <Figures title="Performance comparison" rows={[
-          ["Net sales", c.netSales, p.netSales],
-          ["Cost of sales", c.cogs, p.cogs, "part"],
-          ["Gross profit", c.grossProfit, p.grossProfit, "total"],
-          ["Operating expenses", c.operatingExpenses, p.operatingExpenses, "part"],
-          ["Operating profit", c.operatingProfit, p.operatingProfit, "total"],
-          ["Interest and other income, net", c.otherIncome - c.interest, p.otherIncome - p.interest, "part"],
-          ["Net profit", c.netProfit, p.netProfit, "total"],
-        ]} />
-        <RatioTable keys={["netMargin", "current", "quick", "roe"]} now={c} before={p} currency={currency} />
+        {table(["netMargin", "current", "quick", "roe"], "overview")}
       </>
     );
   }
@@ -212,64 +387,59 @@ export function FinancialRatios({ tab, current: c, previous: p, trend, cycle, cu
   if (tab === "liquidity") {
     return (
       <>
-        <div className="kpis kpis-tiled">
-          <RatioTile k="cash" icon={<Banknote size={16} />} now={c} before={p} />
-          <RatioTile k="current" icon={<Scale size={16} />} now={c} before={p} />
-          <RatioTile k="quick" icon={<Layers size={16} />} now={c} before={p} />
-          <RatioTile k="absolute" icon={<Wallet size={16} />} now={c} before={p} />
+        <div className="fq-grid4">{card("current")}{card("quick")}{card("cash")}{card("absolute")}</div>
+        <div className="sx-two">
+          <OwnOwe c={c} asOf={asOf} />
+          {T("Liquidity ratios trend", ["current", "quick", "cash", "absolute"])}
         </div>
-        <Trend title="Liquidity ratios trend" sub={sub} data={trend} keys={["current", "quick", "cash", "absolute"]} kind="x" />
-        <RatioTable keys={["cash", "current", "quick", "absolute"]} now={c} before={p} currency={currency} />
+        {table(["current", "quick", "cash", "absolute"], "liquidity")}
       </>
     );
   }
 
   if (tab === "working-capital") {
-    const cc = cycle!.now;
-    const asOf = new Date(new Date(c.to).getTime() - 86_400_000).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+    const cc = cycle?.now;
+    const perDay = c.netSales / Math.max(1, c.days);
     return (
       <>
-        <div className="kpis kpis-tiled">
-          <Tile icon={<Wallet size={16} />} label="Working capital" meaning="Current assets less current liabilities."
-            value={money(c.workingCapital)} now={c.workingCapital} before={p.workingCapital} prevText={money(p.workingCapital)} kind="money" />
-          <Tile icon={<Layers size={16} />} label="Current assets" meaning="Everything under Current Assets (13)."
-            value={money(c.currentAssets)} now={c.currentAssets} before={p.currentAssets} prevText={money(p.currentAssets)} kind="money" />
-          <Tile icon={<Landmark size={16} />} label="Current liabilities" meaning="Everything under Current Liabilities (21)." lowerIsBetter
-            value={money(c.currentLiabilities)} now={c.currentLiabilities} before={p.currentLiabilities} prevText={money(p.currentLiabilities)} kind="money" />
-        </div>
-        <div className="card"><div className="card-body fr-equation">
-          <span className="page-sub">As of {asOf}</span>
-          <span>{money(c.currentAssets)} − {money(c.currentLiabilities)} = <strong>{money(c.workingCapital)} {currency}</strong></span>
-        </div></div>
-          <Trend title="Working capital monthly trend" sub={`${currency}, at each month end`} data={trend} keys={["workingCapital"]} kind="money" />
-          <div className="card">
-            <div className="card-head"><h2>Current assets and liabilities</h2></div>
-            <div className="tablewrap">
-              <table>
-                <tbody>
-                  <tr className="fr-group"><td>Current assets</td><td className="r">{currency}</td></tr>
-                  <tr className="fr-part"><td>Cash and bank</td><td className="r">{money(c.cash)}</td></tr>
-                  <tr className="fr-part"><td>Trade receivables</td><td className="r">{money(c.receivable)}</td></tr>
-                  <tr className="fr-part"><td>Inventory</td><td className="r">{money(c.inventory)}</td></tr>
-                  <tr className="fr-part"><td>Other current assets</td><td className="r">{money(c.otherCurrentAssets)}</td></tr>
-                  <tr className="fr-total"><td>Total current assets</td><td className="r">{money(c.currentAssets)}</td></tr>
-                  <tr className="fr-group"><td>Current liabilities</td><td className="r">{currency}</td></tr>
-                  <tr className="fr-part"><td>Trade payables</td><td className="r">{money(c.payable)}</td></tr>
-                  <tr className="fr-part"><td>Other current liabilities</td><td className="r">{money(c.otherCurrentLiabilities)}</td></tr>
-                  <tr className="fr-total"><td>Total current liabilities</td><td className="r">{money(c.currentLiabilities)}</td></tr>
-                  <tr className="fr-total fr-grand"><td>Working capital</td><td className="r">{money(c.workingCapital)}</td></tr>
-                </tbody>
-              </table>
+        <section className="fn">
+          <div className="fn-body">
+            <div className="fn-left">
+              <span className="fn-k">WORKING CAPITAL · {asOf.toUpperCase()}</span>
+              <b className="fn-big">{short(c.workingCapital)}</b>
+              {p.workingCapital !== 0 && <span className="fn-pill">{c.workingCapital >= p.workingCapital ? "↑" : "↓"} {Math.abs(((c.workingCapital - p.workingCapital) / Math.abs(p.workingCapital)) * 100).toFixed(1)}% <em>vs the period before</em></span>}
+              <dl className="fn-stats">
+                <dt>Current assets</dt><dd>{short(c.currentAssets)}</dd>
+                <dt>Current liabilities</dt><dd>{short(c.currentLiabilities)}</dd>
+                <dt>Days of sales it funds</dt><dd>{perDay > 0 ? `${(c.workingCapital / perDay).toFixed(1)} days` : "—"}</dd>
+              </dl>
             </div>
+            <div className="fn-chart"><WcColumns data={trend} /></div>
           </div>
-        <div className="card"><div className="card-body fr-equation">
-          <span><RefreshCw size={15} aria-hidden="true" /> <strong>Cash conversion cycle</strong></span>
-          <strong style={{ fontSize: "var(--t-lg)" }}>{days(cc.ccc)}</strong>
-          <span className="page-sub">Inventory {days(cc.dio)} + Receivable {days(cc.dso)} − Payable {days(cc.dpo)}</span>
-          <Link href={cycleHref} className="btn ghost" style={{ marginLeft: "auto" }}>View detailed CCC report <ArrowRight size={14} aria-hidden="true" /></Link>
-        </div></div>
-        <Trend title="Turnover trend" sub={sub} data={trend} keys={["receivableTurnover", "debtorsTurnover", "creditorsTurnover"]} kind="times" />
-        <RatioTable keys={["receivableTurnover", "debtorsTurnover", "creditorsTurnover"]} now={c} before={p} currency={currency} />
+        </section>
+        <FiguresTable title="Current assets and liabilities" sub={`At ${asOf} against the end of the period before · amounts in ${currency}`} file={file("working-capital")} rows={[
+          ["Cash and bank", c.cash, p.cash],
+          ["Trade receivables", c.receivable, p.receivable],
+          ["Inventory", c.inventory, p.inventory],
+          ["Other current assets", c.otherCurrentAssets, p.otherCurrentAssets],
+          ["Total current assets", c.currentAssets, p.currentAssets, "sub"],
+          ["Trade payables", c.payable, p.payable, undefined, true],
+          ["Other current liabilities", c.otherCurrentLiabilities, p.otherCurrentLiabilities, undefined, true],
+          ["Total current liabilities", c.currentLiabilities, p.currentLiabilities, "sub", true],
+          ["Working capital", c.workingCapital, p.workingCapital, "total"],
+        ]} />
+        {cc && (
+          <section className="sx-card fq-strip">
+            <span><small>Cash conversion cycle</small><b>{cc.ccc === null ? "—" : `${Math.round(cc.ccc)} days`}</b></span>
+            <span className="fq-mute">Inventory {cc.dio === null ? "—" : Math.round(cc.dio)} + receivable {cc.dso === null ? "—" : Math.round(cc.dso)} − payable {cc.dpo === null ? "—" : Math.round(cc.dpo)} days</span>
+            <Delta now={cc.ccc} before={cycle!.before.ccc} kind="days" lowerIsBetter />
+            <Link href={cycleHref} className="fn-btn2">The cycle in detail →</Link>
+          </section>
+        )}
+        <div className="sx-two">
+          {T("Turnover trend", ["receivableTurnover", "debtorsTurnover", "creditorsTurnover"])}
+          {table(["receivableTurnover", "debtorsTurnover", "creditorsTurnover"], "turnover")}
+        </div>
       </>
     );
   }
@@ -277,49 +447,39 @@ export function FinancialRatios({ tab, current: c, previous: p, trend, cycle, cu
   if (tab === "profitability") {
     return (
       <>
-        <div className="kpis kpis-tiled">
-          <RatioTile k="grossMargin" icon={<TrendingUp size={16} />} now={c} before={p} />
-          <RatioTile k="netMargin" icon={<Percent size={16} />} now={c} before={p} />
-          <RatioTile k="roa" icon={<Layers size={16} />} now={c} before={p} />
-          <RatioTile k="roe" icon={<Scale size={16} />} now={c} before={p} />
+        <div className="fq-grid4">{card("grossMargin")}{card("netMargin")}{card("roa")}{card("roe")}</div>
+        <div className="sx-two">
+          <ProfitWalk c={c} p={p} currency={currency} file={file("profit-and-loss")} />
+          {T("Margins and returns", ["grossMargin", "operatingMargin", "netMargin", "roa", "roe", "roi"])}
         </div>
-        <Trend title="Profit margins by month" sub={sub} data={trend} keys={["grossMargin", "operatingMargin", "netMargin"]} kind="pct" />
-        <Trend title="Returns" sub={sub} data={trend} keys={["roi", "roe", "roa"]} kind="pct" />
-        <RatioTable keys={["grossMargin", "operatingMargin", "netMargin", "roa", "roe", "roi"]} now={c} before={p} currency={currency} />
-        <Figures title="Profit and loss" rows={[
-          ["Net sales", c.netSales, p.netSales],
-          ["Cost of sales", c.cogs, p.cogs, "part"],
-          ["Gross profit", c.grossProfit, p.grossProfit, "total"],
-          ["Operating expenses", c.operatingExpenses, p.operatingExpenses, "part"],
-          ["Operating profit", c.operatingProfit, p.operatingProfit, "total"],
-          ["Interest expense", c.interest, p.interest, "part"],
-          ["Other income", c.otherIncome, p.otherIncome, "part"],
-          ["Net profit", c.netProfit, p.netProfit, "total"],
-        ]} />
+        {table(["grossMargin", "operatingMargin", "netMargin", "roa", "roe", "roi"], "profitability")}
       </>
     );
   }
 
+  const gear: RatioKey[] = ["debtToEquity", "debtToAssets", "liabilitiesToEquity", "financialLeverage"];
+  const ic = c.ratios.interestCover;
   return (
     <>
-      <div className="kpis kpis-tiled">
-        <RatioTile k="debtToEquity" icon={<Scale size={16} />} now={c} before={p} />
-        <RatioTile k="debtToAssets" icon={<Layers size={16} />} now={c} before={p} />
-        <RatioTile k="interestCover" icon={<ShieldCheck size={16} />} now={c} before={p} />
-        <RatioTile k="liabilitiesToEquity" icon={<Gauge size={16} />} now={c} before={p} />
-      </div>
-        <Trend title="Leverage and coverage trend" sub={sub} data={trend}
-               keys={["interestCover", "liabilitiesToEquity", "debtToEquity", "financialLeverage"]} kind="x" />
-        <Figures title="Key figures" rows={[
+      <section className="sx-card">
+        <div className="sx-cardhead"><div><h2>How geared the business is</h2><p>Lower is safer · the light band is the healthy range · pick one for its trend</p></div></div>
+        <div className="fq-risks">{gear.map((k) => <Gear key={k} k={k} c={c} on={sel === k} pick={setSel} />)}</div>
+        <p className="fq-read">{c.interest === 0
+          ? "No finance costs in this period, so interest cover does not apply."
+          : <>Operating profit covers the interest <b>{fmt("x", ic)}</b> · <Word h={health("interestCover", ic, c.days)} /> · <Delta now={ic} before={p.ratios.interestCover} kind="x" /></>}</p>
+      </section>
+      <div className="sx-two">
+        {T("Leverage and coverage trend", ["liabilitiesToEquity", "debtToEquity", "debtToAssets", "financialLeverage", "interestCover", "operatingLeverage"])}
+        <FiguresTable title="Key figures" sub={`At ${asOf} and for the period · amounts in ${currency}`} file={file("key-figures")} rows={[
           ["Total assets", c.totalAssets, p.totalAssets],
-          ["Total liabilities", c.totalLiabilities, p.totalLiabilities],
-          ["of which debt (loans under 23)", c.debt, p.debt, "part"],
-          ["Total equity", c.equity, p.equity, "total"],
+          ["Total liabilities", c.totalLiabilities, p.totalLiabilities, undefined, true],
+          ["of which debt (loans under 23)", c.debt, p.debt, undefined, true],
           ["Operating profit", c.operatingProfit, p.operatingProfit],
-          ["Interest expense", c.interest, p.interest, "part"],
+          ["Interest expense", c.interest, p.interest, undefined, true],
+          ["Total equity", c.equity, p.equity, "total"],
         ]} />
-      <RatioTable keys={["debtToEquity", "debtToAssets", "liabilitiesToEquity", "interestCover", "financialLeverage", "operatingLeverage"]}
-                  now={c} before={p} currency={currency} />
+      </div>
+      {table(["debtToEquity", "debtToAssets", "liabilitiesToEquity", "interestCover", "financialLeverage", "operatingLeverage"], "risk")}
     </>
   );
 }
