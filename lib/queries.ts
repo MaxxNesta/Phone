@@ -8193,6 +8193,53 @@ function salesDimension(by: SalesBreakdownBy) {
   };
 }
 
+/**
+ * Net sales per key, week by week, for the small trend lines in the sales
+ * report (2026-12-07): one grouped query for every row on the page.
+ */
+export async function getSalesTrend(
+  companyId: string, from: string, to: string, by: SalesBreakdownBy,
+  branchId?: string | null, partnerId?: string | null,
+): Promise<Map<string, number[]>> {
+  const { dim, joins } = salesDimension(by);
+  const rows = await sql`
+    select ${dim} as key, (date_trunc('week', d.posting_date)::date - date_trunc('week', ${from}::date)::date) / 7 as w,
+           sum(dl.net_amount)::float as v
+      from document_line dl
+      join document d on d.id = dl.document_id
+      ${joins}
+     where d.company_id = ${companyId} and d.doc_type = 'SALES_INVOICE' and d.status = 'POSTED'
+       and d.posting_date between ${from}::date and ${to}::date and dl.foc_reason_id is null
+       ${salesBranch(sql`d.location_id`, branchId)} ${partnerId ? sql`and d.partner_id = ${partnerId}` : sql``}
+     group by 1, 2` as unknown as { key: string; w: number; v: number }[];
+  const weeks = Math.max(1, Math.floor((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / (7 * 86_400_000)) + 1);
+  const out = new Map<string, number[]>();
+  for (const r of rows) {
+    const a = out.get(r.key) ?? out.set(r.key, Array(weeks).fill(0)).get(r.key)!;
+    if (r.w >= 0 && r.w < weeks) a[r.w] += r.v;
+  }
+  return out;
+}
+
+/** Each model's net sales split by its variants (the items under it), for the stacked bars. */
+export async function getModelVariants(
+  companyId: string, from: string, to: string, branchId?: string | null, partnerId?: string | null,
+): Promise<Map<string, { name: string; revenue: number }[]>> {
+  const { dim, joins } = salesDimension("model");
+  const rows = await sql`
+    select ${dim} as key, i.name, sum(dl.net_amount)::float as revenue
+      from document_line dl
+      join document d on d.id = dl.document_id
+      ${joins}
+     where d.company_id = ${companyId} and d.doc_type = 'SALES_INVOICE' and d.status = 'POSTED'
+       and d.posting_date between ${from}::date and ${to}::date and dl.foc_reason_id is null
+       ${salesBranch(sql`d.location_id`, branchId)} ${partnerId ? sql`and d.partner_id = ${partnerId}` : sql``}
+     group by 1, 2 order by 3 desc` as unknown as { key: string; name: string; revenue: number }[];
+  const out = new Map<string, { name: string; revenue: number }[]>();
+  for (const r of rows) (out.get(r.key) ?? out.set(r.key, []).get(r.key)!).push({ name: r.name, revenue: r.revenue });
+  return out;
+}
+
 /** A document is in a branch if it is that branch or a warehouse under it. */
 function salesBranch(col: ReturnType<typeof sql>, branchId?: string | null) {
   if (!branchId) return sql``;
@@ -9028,6 +9075,7 @@ export async function getSalesSeries(
       select date_trunc(${unit}, d.posting_date)::date as b,
              sum(coalesce(dl.revenue_amount, dl.net_amount)) as revenue,
              sum(coalesce(dl.revenue_amount, dl.net_amount) - coalesce(c.cost, 0)) as profit,
+             sum(case when dl.foc_reason_id is null then dl.base_qty else 0 end) as units,
              count(distinct case when bp.code = 'WALKIN' then d.id::text else d.partner_id::text end) as customers
         from document d
         join business_partner bp on bp.id = d.partner_id
@@ -9041,12 +9089,13 @@ export async function getSalesSeries(
     select to_char(buckets.b, 'YYYY-MM-DD') as day,
            coalesce(s.revenue, 0)::float as revenue,
            coalesce(s.profit, 0)::float as profit,
+           coalesce(s.units, 0)::float as units,
            coalesce(s.customers, 0)::int as customers
       from buckets left join s on s.b = buckets.b
      order by buckets.b`;
   return { unit: unit as "day" | "week", rows: rows as unknown as SalesPoint[] };
 }
-export type SalesPoint = { day: string; revenue: number; profit: number; customers: number };
+export type SalesPoint = { day: string; revenue: number; profit: number; customers: number; units?: number };
 
 /** The branch filter the sales report uses, for callers outside this file. */
 export const salesScope = (branchId?: string | null) => salesBranch(sql`d.location_id`, branchId);
