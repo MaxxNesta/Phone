@@ -17,7 +17,7 @@ import { quickFind, type QuickHit } from "@/lib/search-actions";
  */
 
 type Row = { id: string; label: string; sub?: string; href: string; icon: React.ReactNode; group: string };
-type Labels = { placeholder: string; records: string; pages: string; actions: string; recent: string; none: string; searchAll: string };
+type Labels = { placeholder: string; records: string; pages: string; actions: string; recent: string; none: string; searchAll: string; cancel?: string };
 
 const RECENT_KEY = "jumpRecent";
 const readRecent = (): { label: string; sub?: string; href: string }[] => {
@@ -96,7 +96,7 @@ export function CommandBox({ sections, actions, labels }: { sections: NavSection
 
   return (
     <>
-      <button type="button" className="jump-btn" onClick={() => setOpen(true)} aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K">
+      <button type="button" className="jump-btn" onClick={() => setOpen(true)} aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K" aria-label={labels.placeholder}>
         <Search size={15} aria-hidden="true" />
         <span className="jump-ph">{labels.placeholder}</span>
         <kbd>Ctrl K</kbd>
@@ -106,7 +106,7 @@ export function CommandBox({ sections, actions, labels }: { sections: NavSection
           <div className="jump" role="dialog" aria-modal="true" aria-label={labels.placeholder}>
             <div className="jump-in">
               <Search size={17} aria-hidden="true" />
-              <input ref={input} value={q} placeholder={labels.placeholder} aria-label={labels.placeholder}
+              <input ref={input} value={q} placeholder={labels.placeholder} aria-label={labels.placeholder} enterKeyHint="search"
                 role="combobox" aria-expanded="true" aria-controls="jump-list" aria-activedescendant={rows[sel] ? `jump-${rows[sel].id}` : undefined}
                 onChange={(e) => setQ(e.target.value)}
                 onKeyDown={(e) => {
@@ -116,6 +116,8 @@ export function CommandBox({ sections, actions, labels }: { sections: NavSection
                   else if (e.key === "Enter") { e.preventDefault(); if (rows[sel] && !e.shiftKey) go(rows[sel]); else searchAll(); }
                 }} />
               <kbd>Esc</kbd>
+              {/* Phone only (the stylesheet shows it there): full screen has no outside to tap. */}
+              <button type="button" className="jump-cancel" onClick={() => setOpen(false)}>{labels.cancel ?? "Cancel"}</button>
             </div>
             <div className="jump-list" id="jump-list" role="listbox" ref={list}>
               {rows.map((r, i) => (

@@ -171,7 +171,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                 <TopCrumb sections={nav.sections} home={n("dashboard")} />
                 <CommandBox sections={nav.sections} actions={nav.actions} labels={{
                   placeholder: sh("jumpPlaceholder"), records: sh("jumpRecords"), pages: sh("jumpPages"), actions: sh("jumpActions"),
-                  recent: sh("jumpRecent"), none: sh("jumpNone"), searchAll: sh("jumpSearchAll"),
+                  recent: sh("jumpRecent"), none: sh("jumpNone"), searchAll: sh("jumpSearchAll"), cancel: sh("jumpCancel"),
                 }} />
                 <span className="topbar-end"><ShellUser /></span>
               </TopBar>

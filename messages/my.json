@@ -172,6 +172,7 @@
     "questionLog": "မေးခွန်းမှတ်တမ်း"
   },
   "shell": {
+    "jumpCancel": "မလုပ်တော့ပါ",
     "jumpPlaceholder": "ရှာရန် သို့မဟုတ် သွားရန်…",
     "jumpRecords": "မှတ်တမ်းများ",
     "jumpPages": "စာမျက်နှာများ",

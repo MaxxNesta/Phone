@@ -4,7 +4,7 @@ import { currentUser, authRequired, previewAllowed, PREVIEW_ROLE_COOKIE } from "
 import { previewRole } from "@/lib/preview-actions";
 import { signOut } from "@/lib/auth-actions";
 import { branchName } from "@/lib/hr-shell";
-import { LanguageSwitcher } from "@/components/language-switcher";
+import { LanguageSwitcher, LanguageSegments } from "@/components/language-switcher";
 
 /**
  * The right end of a top bar: the role preview (test sites), the language,
@@ -31,6 +31,8 @@ export async function ShellUser({ compact }: { compact?: boolean }) {
         <div className="usermenu-pop">
           <strong>{user.name}</strong>
           <span>{roleT(user.role)}</span>
+          {/* Shown only in the phone sheet; the top bar's picker covers desktop. */}
+          <LanguageSegments />
           {authRequired()
             ? <form action={signOut}><button className="linkish">{sh("signOut")}</button></form>
             : <span>{sh("signInOff")}</span>}

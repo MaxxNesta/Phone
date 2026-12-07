@@ -148,7 +148,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     <div className="db">
       <header className="db-head">
         <div>
-          <span className="db-date">⚡ {date}</span>
+          <span className="db-date">{date}</span>
           <h1>{greeting()}{user.name ? `, ${user.name.split(/\s+/)[0]}` : ""}</h1>
         </div>
         <div className="db-tools">

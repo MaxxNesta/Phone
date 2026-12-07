@@ -172,6 +172,7 @@
     "questionLog": "Question log"
   },
   "shell": {
+    "jumpCancel": "Cancel",
     "jumpPlaceholder": "Search or jump to…",
     "jumpRecords": "Records",
     "jumpPages": "Pages",

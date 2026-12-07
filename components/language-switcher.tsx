@@ -80,3 +80,33 @@ export function LanguageSwitcher({ compact }: { compact?: boolean } = {}) {
     </div>
   );
 }
+
+/**
+ * Every language side by side, for the profile sheet on a phone (the top bar
+ * there has no room for the picker). Same save-and-refresh as the picker.
+ */
+export function LanguageSegments() {
+  const locale = useLocale() as Locale;
+  const t = useTranslations("language");
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  const [shown, setShown] = useState<Locale>(locale);
+  useEffect(() => setShown(locale), [locale]);
+  const pick = (l: Locale) => {
+    if (l === shown || pending) return;
+    setShown(l);
+    start(async () => { await setLocale(l); router.refresh(); });
+  };
+  return (
+    <div className="usermenu-lang" role="group" aria-label={t("label")} aria-busy={pending}>
+      <span>{t("label")}</span>
+      <div>
+        {LOCALES.map((l) => (
+          <button key={l} type="button" lang={l} aria-pressed={l === shown} className={l === shown ? "on" : "off"} onClick={() => pick(l)}>
+            <Flag code={l} />{LANGUAGES[l].name}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
