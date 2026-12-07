@@ -59,7 +59,7 @@ export default async function NewDebitNote({
           a short delivery billed in full, a price agreed differently, a
           deduction the supplier has accepted.
           <br /><br />
-          The bill is never edited. It keeps its number and the supplier's
+          The bill is never edited. It keeps its number and the supplier’s
           copy stays true; what you still owe is worked out with this note
           subtracted, the same way a supplier return is.
           <br /><br />

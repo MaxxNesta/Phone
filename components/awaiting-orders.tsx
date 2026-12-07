@@ -193,7 +193,7 @@ export function AwaitingOrders({
                   This {sales ? "invoice" : "bill"} becomes part of {asked.docNo}
                 </strong>{" "}
                 — not a {sales ? "direct invoice" : "direct bill"}. It shows in
-                that order's chain, and it is corrected at the order: a price
+                that order’s chain, and it is corrected at the order: a price
                 changed there carries into this one.
               </li>
               <li>

@@ -395,7 +395,7 @@ export function ItemForm({
 
                 <div className="field">
                   <label htmlFor="sale_price">Default retail price
-                    <HelpHint label="About the default price">Optional. With variants, they all start at this price; set each one's own price after saving.</HelpHint>
+                    <HelpHint label="About the default price">Optional. With variants, they all start at this price; set each one’s own price after saving.</HelpHint>
                   </label>
                   <span className="pf2-money">
                     <span>MMK</span>
@@ -491,7 +491,7 @@ export function ItemForm({
                     : <span className="hint">Kept exactly as typed.</span>}
                 </div>
               ) : (
-                <p className="hint pf2-note">Type each variant's code in the Variant preview.</p>
+                <p className="hint pf2-note">Type each variant’s code in the Variant preview.</p>
               )}
             </div>
           </section>

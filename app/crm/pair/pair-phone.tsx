@@ -21,7 +21,7 @@ export function PairPhone() {
   useEffect(() => {
     const m = /code=([A-Za-z0-9-]+)/.exec(location.hash);
     if (m) { setCode(m[1]); look(m[1]); history.replaceState(null, "", location.pathname); }
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, []); // runs once: reads the code from the address
   const go = () => start(async () => {
     const r = await connectPhone(code);
     if ("error" in r) setErr(r.error); else location.replace("/crm/today");

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState, useState, useTransition } from "react";
 import { previewItemImport, itemImportTemplate, createMissingMasterData } from "@/lib/actions";
 import { FileDrop, type Upload } from "./file-drop";
@@ -291,12 +292,12 @@ export function ItemImport({ action }: {
                       ? t("adding")
                       : t("addAll", { n: plan.missing.length })}
                   </button>
-                  <a href="/items/categories" className="btn ghost" style={{ marginLeft: "0.4rem" }}>
+                  <Link href="/items/categories" className="btn ghost" style={{ marginLeft: "0.4rem" }}>
                     {t("manageCategories")}
-                  </a>
-                  <a href="/items/brands" className="btn ghost" style={{ marginLeft: "0.4rem" }}>
+                  </Link>
+                  <Link href="/items/brands" className="btn ghost" style={{ marginLeft: "0.4rem" }}>
                     {t("manageBrands")}
-                  </a>
+                  </Link>
                 </div>
               </div>
             )}
