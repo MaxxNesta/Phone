@@ -298,6 +298,7 @@ export default async function SalesReports({ searchParams }: {
               tableClassName="pl-table sx-table"
               emptyLabel="Nothing was invoiced in this period."
               searchPlaceholder={`Search ${plural}…`}
+              suggest={rows.map((r) => ({ c: by === "region" ? "" : String(r.code ?? ""), n: String(r.name ?? "") }))}
               defaultSort={{ key: "revenue", dir: "desc" }}
               defaultPageSize={20}
               csvFilename={`${file(by)}.csv`}

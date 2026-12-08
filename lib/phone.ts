@@ -553,6 +553,8 @@ export async function phoneSales(companyId: string, from: string, to: string,
          and d.posting_date between ${from}::date and ${to}::date
     )
     select ${key} as key,
+           -- The code beside the name: the model's own code, or the variant's.
+           ${by === "model" ? sql`max(coalesce(p.code, i.code))` : by === "variant" ? sql`max(i.code)` : sql`null::text`} as code,
            sum(u.qty)::float as units,
            round(sum(u.revenue), 2)::float as revenue,
            round(sum(u.cost), 2)::float as cost,

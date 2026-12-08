@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { Columns3, ChevronDown, ChevronLeft, ChevronRight, Search, Download, SlidersHorizontal, X } from "lucide-react";
 import { DateFilter, dateWindow, ANY_DATE, type DateRange } from "./date-filter";
 import { useTranslations } from "next-intl";
+import { useSuggest, type Suggestion } from "./search-suggest";
 
 export type Column = {
   key: string;
@@ -82,6 +83,7 @@ export function DataTable({
   rows,
   columns,
   searchPlaceholder,
+  suggest,
   initialQuery,
   defaultSort,
   emptyLabel,
@@ -124,6 +126,8 @@ export function DataTable({
   rows: DataRow[];
   columns: Column[];
   searchPlaceholder?: string;
+  /** Codes and names offered while typing, as the product search does; picking one searches for it. */
+  suggest?: Suggestion[];
   /** Pre-fills the search box, for a link that means one row. */
   initialQuery?: string;
   /** Narrowing by a column's value, beside the search box. A filter whose
@@ -176,6 +180,12 @@ export function DataTable({
   // through again. Still an ordinary search afterwards: it can be cleared.
   const dt = useTranslations("dataTable");
   const [q, setQ] = useState(server?.q ?? initialQuery ?? "");
+  // Suggestions while typing (search-suggest.tsx); picking one searches for its code, or its name.
+  const sug = useSuggest(q, suggest ?? [], (x) => {
+    const v = x.c || x.n;
+    setQ(v);
+    if (server) nav({ q: v });
+  });
   const [sort, setSort] = useState<{ key: string; dir: "asc" | "desc" } | null>(server ? server.sort : defaultSort ?? null);
   const [picked, setPicked] = useState<Record<string, string>>(server?.filters ?? initialFilters);
   const router = useRouter();
@@ -382,13 +392,15 @@ export function DataTable({
       )}
 
       <div className="dt-bar">
-        <label className="dt-search">
+        <label className="dt-search dt-suggest">
           <Search size={15} aria-hidden="true" />
           <input
             type="search"
             value={q}
+            {...(suggest ? sug.inputProps : {})}
             onChange={(e) => {
               setQ(e.target.value);
+              if (suggest) sug.typed();
               if (server) {
                 // One request per pause in typing, not one per key.
                 const v = e.target.value;
@@ -399,6 +411,7 @@ export function DataTable({
             placeholder={searchPlaceholder ?? dt("search")}
             aria-label={dt("searchLabel")}
           />
+          {suggest && sug.listbox}
         </label>
         {toolbarStart}
         {offered.filter((f) => !f.more).map(filterSelect)}
