@@ -146,7 +146,7 @@ export default async function InventoryCogs({
                 "Cost of sales is recognised by the invoice that bills the "
                 + `goods, so every credit to ${data.heldCode} is a debit to ${data.cogsCode} in the `
                 + "same entry. Returns credit cost of sales and are netted "
-                + "off the posted side. Counter sales cost their goods directly "
+                + "off the posted side. Sales invoices that take the goods cost them directly "
                 + "and are in neither figure."
               }
               href={{ pathname: "/finance/general-ledger", query: q({}) }}
@@ -188,7 +188,7 @@ export default async function InventoryCogs({
                 "Both are the delivery's own doing — the stock ledger says "
                 + "what left and the journal says what it cost — so they tie "
                 + "unless a delivery moved stock without posting, or posted "
-                + "without moving it. Counter sales and giveaways are in "
+                + "without moving it. Sales invoices that take the goods, and giveaways, are in "
                 + "neither: their cost goes straight to its own account."
               }
               href={{ pathname: "/finance/general-ledger", query: q({}) }}

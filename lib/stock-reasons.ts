@@ -74,7 +74,7 @@ function rule(m: Movement, dir: "in" | "out", roles: { cogsId: string | null; he
       return { key: "landed", label: () => "Freight and import costs added", detail: "Carriage, duty and the like spread onto the goods they brought in." };
     case "SALES_INVOICE":
       return dir === "out"
-        ? { key: "counter", label: () => "Counter sales", detail: "Sold at the till: the invoice took the goods and their cost in one step.", isCogs: true }
+        ? { key: "counter", label: () => "Sales invoices", detail: "Sold on a sales invoice, at the till or on the invoice form: the invoice took the goods and their cost in one step.", isCogs: true }
         : { key: "sale-in", label: () => "Sales adjustments back to stock", detail: "Stock put back by a sales invoice." };
     case "DELIVERY":
       return dir === "out"
