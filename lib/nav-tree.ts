@@ -1,6 +1,6 @@
 import { can, permissionForPath, seesMainDashboard, type Permission, type SessionUser } from "./auth-core";
 import { hasModule, pathRefusal, planIncludes, type Plan } from "./plans";
-import { ordersAndDeliveriesOn, serialTrackingOn, switchRefusal } from "./features";
+import { consignmentOn, ordersAndDeliveriesOn, serialTrackingOn, switchRefusal } from "./features";
 import type { getCompany } from "./queries";
 
 /**
@@ -91,7 +91,7 @@ export function buildNav({ company, user, linked, t, en }: {
           when(may("inventory.manage"), it("stockCount", "/inventory/adjustments")),
           when(plan("replenishment"), it("replenishment", "/inventory/replenishment"))]),
         group("checks", [when(serials, it("warrantyLookup", "/inventory/warranty")), it("negativeStock", "/inventory/negative-stock"),
-          when(wholesale, it("consignment", "/inventory/consignment", true))]),
+          when(consignmentOn(company), it("consignment", "/inventory/consignment", true))]),
       ],
     } : null,
 

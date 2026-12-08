@@ -68,6 +68,8 @@ export type InvoiceLine = {
   source?: "OWNED" | "CONSIGNMENT";
   /** Whose consigned goods. Only read when source is CONSIGNMENT. */
   consignorId?: string | null;
+  /** Why this line took the other owner's units than the shop's rule (0262). */
+  sourceReason?: string | null;
 
   /**
    * The units being sold, where the item keeps an identity per unit.
@@ -4202,16 +4204,19 @@ async function _postSalesInvoice(
   assertLines(input.lines);
 
   // A retail sale is one document: it cannot also bill a delivery or promise
-  // one, and it draws only on owned stock — consignment settles through the
-  // delivery path, which is the trading flow.
+  // one. It may draw a consignor's units (0262): goods counted, not named; a
+  // consigned phone needs its IMEI recorded at receipt, which is not built yet.
   if (input.issueStock) {
     if (input.deliveryId || input.toDeliver) {
       throw new Error("A counter sale hands the goods over as it posts; it cannot bill or promise a delivery.");
     }
-    if (input.lines.some((l) => l.source === "CONSIGNMENT")) {
-      throw new Error("Consigned goods are sold through the delivery flow, not at the counter.");
+    const consigned = input.lines.filter((l) => l.source === "CONSIGNMENT");
+    if (consigned.length) {
+      const tracked = await tx`select code from item where id = any(${consigned.map((l) => l.itemId)}::uuid[]) and tracks_serial limit 1`;
+      if (tracked.length) throw new Error(`${tracked[0].code} is tracked by IMEI or serial; consigned phones cannot be sold at the counter yet.`);
+      if (consigned.some((l) => l.focReasonId)) throw new Error("A consignor's goods cannot be given away free; sell them or use your own.");
     }
-    assertSerials(input.lines, await serialTracking(tx, input.lines), "sell");
+    assertSerials(input.lines.filter((l) => l.source !== "CONSIGNMENT"), await serialTracking(tx, input.lines), "sell");
   }
 
   // An amendment is the sanctioned way to change an agreed price and carries
@@ -4451,6 +4456,7 @@ async function _postSalesInvoice(
   }
 
   const journal: JournalLine[] = [];
+  let consignedAtCounter = false;
   /** What this invoice bills, for the cost claim once every line exists. */
   const billedLines: Array<{ lineId: string; itemId: string; qty: number; serials?: string[] }> = [];
   /* A free item given with this sale earns its share of it (IFRS 15, 0205).
@@ -4516,7 +4522,7 @@ async function _postSalesInvoice(
          volume_discount_pct, volume_discount_amount, volume_discount_id,
          invoice_discount_pct, invoice_discount_amount, invoice_discount_id,
          net_amount, tax_code_id, tax_amount, gross_amount, foc_reason_id,
-         warranty_months, source_line_id, revenue_amount)
+         warranty_months, source_line_id, revenue_amount, is_consignment, source_reason)
       values
         (${companyId}, ${doc.id}, ${lineNo}, ${line.itemId}, ${locationId},
          ${line.qty}, ${pack.uomId}, ${pack.factor}, ${baseQty},
@@ -4539,7 +4545,8 @@ async function _postSalesInvoice(
          -- It records a relationship and nothing more. Fulfilment is counted
          -- from deliveries and receipts, never from invoices, so nothing that
          -- adds up quantities starts counting this.
-         ${line.sourceLineId ?? null}, ${revenueOf.get(line) ?? null})
+         ${line.sourceLineId ?? null}, ${revenueOf.get(line) ?? null},
+         ${!!input.issueStock && line.source === "CONSIGNMENT"}, ${line.sourceReason?.trim().slice(0, 300) || null})
       returning id`;
 
     /* Which units this line bills, for the cost claim after the loop. Free
@@ -4556,7 +4563,17 @@ async function _postSalesInvoice(
        the sales report and the cost reconciliation read retail and trading
        sales the same way. They never touch 1090: v_delivery_cost_unclaimed
        reads deliveries only. */
-    if (input.issueStock && item.is_stocked) {
+    if (input.issueStock && item.is_stocked && line.source === "CONSIGNMENT") {
+      // The consignor's units, never a fallback to the shop's own (0262). No
+      // stock value moves: they were never the shop's. What is owed to the
+      // consignor is settled below, at the price this customer paid.
+      const plan = await planConsignmentConsumption(tx, companyId, line.itemId, locationId, baseQty, line.consignorId ?? null);
+      for (const d of plan.draws) {
+        await tx`insert into consignment_lot_consumption (company_id, lot_id, delivery_document_id, qty)
+                 values (${companyId}, ${d.lotId}, ${doc.id}, ${d.qty})`;
+      }
+      consignedAtCounter = true;
+    } else if (input.issueStock && item.is_stocked) {
       const issued = await issueStockLine(tx, {
         companyId, documentId: doc.id as string, lineId: invLine.id as string,
         itemId: line.itemId, locationId, docDate, qty: baseQty,
@@ -4744,6 +4761,14 @@ async function _postSalesInvoice(
     await settleConsignmentSales(
       tx, companyId, docDate, doc.id, docNo, input.deliveryId,
       input.lines.map((l) => ({ itemId: l.itemId, unitPrice: l.unitPrice })),
+      locationId
+    );
+  }
+  // A counter sale is its own delivery: the consigned units it drew are settled now (0262).
+  if (consignedAtCounter) {
+    await settleConsignmentSales(
+      tx, companyId, docDate, doc.id, docNo, doc.id,
+      input.lines.filter((l) => l.source === "CONSIGNMENT").map((l) => ({ itemId: l.itemId, unitPrice: l.unitPrice })),
       locationId
     );
   }
