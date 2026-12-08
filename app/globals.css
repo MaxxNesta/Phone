@@ -12100,6 +12100,9 @@ td:has(> .line-unit) > input, td:has(> .line-unit) > .flagged { display: inline-
 .pl3-hist { list-style: none; margin: 0; padding: 0; }
 .pl3-hist li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 4px; border-bottom: 1px solid var(--pl3-rule); font-size: 15px; }
 .pl3-hist-r { display: inline-flex; align-items: center; gap: 8px; }
+/* A save another save of the same day replaced (0260): kept, quieter. */
+.pl3-badge.muted { background: transparent; border: 1px solid var(--pl3-rule); color: var(--pl3-sub); }
+.pl3-hist li.pl3-hist-old > span:first-child, .pl3-hist li.pl3-hist-old .pl3-hist-r > span:last-child { color: var(--pl3-sub); }
 .pl3-panel-foot { display: flex; align-items: center; gap: 8px; padding: 12px 16px 16px; }
 .pl3-panel-foot form { margin: 0; }
 

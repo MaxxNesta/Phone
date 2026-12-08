@@ -17,7 +17,7 @@ export default async function NewPartner() {
   if (!co) return <div className="empty">{c("noCompany")}</div>;
   const currencies = await sql`select code, name from currency order by code`;
   const levels = (await sql`
-    select id, name from price_level where company_id = ${co.id} order by sort_order`
+    select id, name from price_level where company_id = ${co.id} order by id = fn_default_price_level(${co.id}) desc, sort_order`
   ) as unknown as { id: string; name: string }[];
   const allCats = (await sql`
     select id, name, kind from partner_category
@@ -106,8 +106,7 @@ export default async function NewPartner() {
               </div>
               <div className="field">
                 <label htmlFor="price_level_id">{t("priceLevel")}</label>
-                <select id="price_level_id" name="price_level_id" defaultValue="">
-                  <option value="">{t("default")}</option>
+                <select id="price_level_id" name="price_level_id" defaultValue={levels[0]?.id ?? ""}>
                   {levels.map((l) => (
                     <option key={l.id} value={l.id}>{l.name}</option>
                   ))}

@@ -101,26 +101,32 @@ export default async function PriceHistory({ searchParams }: { searchParams: Pro
     sql`select id, name from location where company_id = ${co} and parent_id is null and is_active order by code`,
   ]);
 
+  // Every save of the price list (0260), a same-day replacement included,
+  // against the price before it: the one it replaced, else the save before.
   const listChanges = listTab ? await sql`
     select * from (
-      select to_char(ip.valid_from, 'YYYY-MM-DD') as date, ip.valid_from, i.id as item_id, i.code, i.name,
-             u.code as uom, (ip.uom_id = i.base_uom_id) as is_base, pl.name as level, pl.sort_order,
-             ip.price::float as price, ip.note,
-             lag(ip.price) over w ::float as prev,
-             lag(ip.valid_from) over w is not null as had_prev,
+      select to_char(c.valid_from, 'YYYY-MM-DD') as date, c.changed_at, i.id as item_id, i.code, i.name,
+             (c.changed_at at time zone coalesce(co.timezone, 'Asia/Yangon'))::date as saved_on,
+             u.code as uom, (c.uom_id = i.base_uom_id) as is_base, pl.name as level, pl.sort_order,
+             c.price::float as price, c.note, coalesce(us.name, us.email) as who,
+             (c.actor_id is null and c.changed_at = c.valid_from::timestamp at time zone coalesce(co.timezone, 'Asia/Yangon')) as time_unknown,
+             coalesce(c.old_price, lag(c.price) over w)::float as prev,
+             (c.old_price is not null or lag(c.changed_at) over w is not null) as had_prev,
              i.item_group_id, i.brand_id
-        from item_price ip
-        join item i on i.id = ip.item_id
-        join uom u on u.id = ip.uom_id
-        join price_level pl on pl.id = ip.price_level_id
-       where ip.company_id = ${co}
-      window w as (partition by ip.item_id, ip.price_level_id, ip.uom_id order by ip.valid_from)
+        from item_price_change c
+        join company co on co.id = c.company_id
+        join item i on i.id = c.item_id
+        join uom u on u.id = c.uom_id
+        join price_level pl on pl.id = c.price_level_id
+        left join app_user us on us.id = c.actor_id
+       where c.company_id = ${co}
+      window w as (partition by c.item_id, c.price_level_id, c.uom_id order by c.changed_at)
     ) x
-     where x.valid_from between ${range.from}::date and ${range.to}::date
+     where x.saved_on between ${range.from}::date and ${range.to}::date
        and (${filters.q ?? null}::text is null or x.code ilike ${"%" + (filters.q ?? "") + "%"} or x.name ilike ${"%" + (filters.q ?? "") + "%"})
        and (${filters.categoryId ?? null}::uuid is null or x.item_group_id = ${filters.categoryId ?? null}::uuid)
        and (${filters.brandId ?? null}::uuid is null or x.brand_id = ${filters.brandId ?? null}::uuid)
-     order by x.valid_from desc, x.code, x.is_base desc, x.uom, x.sort_order
+     order by x.changed_at desc, x.code, x.is_base desc, x.uom, x.sort_order
      limit 1000` as unknown as ListChange[] : [];
 
   const trends = productTrends(rows);
@@ -186,7 +192,7 @@ export default async function PriceHistory({ searchParams }: { searchParams: Pro
           <p>{listTab ? "Changes to the price list, as they were." : "What things actually sold and were bought for, and how the price list moved."}
             <span className="ph-info" tabIndex={0} aria-label="How prices are measured"><Info size={14} aria-hidden="true" />
               <span role="tooltip">{listTab
-                ? "Every change to the price list, by level and unit, against the price before it. A change is a new dated price; the old one is never rewritten."
+                ? "Every save to the price list, by level and unit, with who and when, against the price before it. A second save for the same day is listed too, against the price it replaced."
                 : variance
                 ? "Supplier bills against the purchase order behind them. A bill raised straight from an order is held to its price, so a difference comes from goods received first and billed later at another price."
                 : "Net unit price after line discounts, before tax. Converted at each document's own saved exchange rate, so a later rate change does not alter history."}</span></span>
@@ -267,7 +273,8 @@ export default async function PriceHistory({ searchParams }: { searchParams: Pro
 }
 
 type ListChange = { date: string; item_id: string; code: string; name: string; uom: string; is_base: boolean;
-  level: string; price: number | null; prev: number | null; had_prev: boolean; note?: string | null };
+  level: string; price: number | null; prev: number | null; had_prev: boolean; note?: string | null;
+  changed_at?: string | Date; who?: string | null; time_unknown?: boolean };
 
 /** The price list's changes: each dated price beside the one before it, at its level and unit. */
 function ListChanges({ rows }: { rows: ListChange[] }) {
@@ -278,17 +285,19 @@ function ListChanges({ rows }: { rows: ListChange[] }) {
       <div className="tablewrap">
         <table>
           <thead>
-            <tr><th>Date</th><th>Product</th><th>Unit</th><th>Level</th><th className="r">Before</th><th className="r">After</th><th className="r">Change</th><th>Note</th></tr>
+            <tr><th>Saved</th><th>Product</th><th>Unit</th><th>Level</th><th>From</th><th className="r">Before</th><th className="r">After</th><th className="r">Change</th><th>Note</th></tr>
           </thead>
           <tbody>
             {rows.map((r, i) => {
               const pct = r.price != null && r.prev != null && r.prev > 0 ? ((r.price - r.prev) / r.prev) * 100 : null;
               return (
                 <tr key={`${r.item_id}-${r.uom}-${r.level}-${r.date}-${i}`}>
-                  <td className="code">{r.date}</td>
+                  <td className="code">{r.changed_at && !r.time_unknown ? new Date(r.changed_at).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : r.date}
+                    {r.who && <div className="subline">{r.who}</div>}</td>
                   <td><Link href={`/items/${r.item_id}`}>{r.code}</Link><div className="subline">{r.name}</div></td>
                   <td>{r.uom}</td>
                   <td>{r.level}</td>
+                  <td className="code">{r.date}</td>
                   <td className="r">{!r.had_prev ? <span className="subline">new</span> : r.prev == null ? <span className="subline">no price</span> : money(r.prev)}</td>
                   <td className="r">{r.price == null ? <span className="subline">removed</span> : <strong>{money(r.price)}</strong>}</td>
                   <td className="r">{pct == null ? "—" : <span style={{ color: pct > 0 ? "var(--link)" : pct < 0 ? "var(--bad)" : undefined }}>{pct > 0 ? "+" : ""}{pct.toFixed(1)}%</span>}</td>

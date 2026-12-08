@@ -24,7 +24,7 @@ export default async function Prices({ searchParams }: { searchParams: Promise<R
       item_id: string; code: string; name: string; parent_item_id: string | null; model_name: string | null;
       uom_id: string; uom_code: string; factor: number; is_base: boolean; base_code: string;
       level_id: string; price: string | null; valid_from: string | null;
-      history: { price: number | null; from: string; note: string | null }[] | null;
+      history: { price: number | null; old?: number | null; from: string; note: string | null; at?: string; who?: string | null }[] | null;
     }>>,
     // Counted once each, grouped, rather than a count per level.
     sql`select pl.id, pl.code, pl.name, pl.sort_order, coalesce(p.n, 0)::int as prices, coalesce(b.n, 0)::int as partners

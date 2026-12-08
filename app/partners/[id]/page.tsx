@@ -49,7 +49,7 @@ export default async function Partner({ params, searchParams }: {
     const [[full], habits, levels, cats, boughtMap, currencies] = await Promise.all([
       getPartners(user.companyId, id) as Promise<any[]>,
       payHabits(user.companyId, [id]),
-      sql`select id, name from price_level where company_id = ${user.companyId} order by sort_order` as unknown as Promise<{ id: string; name: string }[]>,
+      sql`select id, name from price_level where company_id = ${user.companyId} order by id = fn_default_price_level(${user.companyId}) desc, sort_order` as unknown as Promise<{ id: string; name: string }[]>,
       sql`select id, name from partner_category where company_id = ${user.companyId} and is_active and kind = 'CUSTOMER' order by sort_order, name` as unknown as Promise<{ id: string; name: string }[]>,
       lastBought(user.companyId, id),
       sql`select code, name from currency order by code`,

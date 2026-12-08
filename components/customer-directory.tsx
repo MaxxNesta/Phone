@@ -135,7 +135,7 @@ export function CustomerDirectory({ customers, habits, bought, groups, levels, t
     return customers.filter((p) => f(p, habits[p.id], since(p.id))
       && (!group || (group === "none" ? !p.category_id : p.category_id === group))
       && (!region || p.region === region)
-      && (!level || (level === "default" ? !p.price_level_id : p.price_level_id === level))
+      && (!level || (p.price_level_id ?? levels[0]?.id) === level)
       && (!s || [p.code, p.name, p.name_my, p.company_name, p.member_card_id, p.phone, p.township, p.region, p.contact_person]
         .some((v) => v && String(v).toLowerCase().includes(s))))
       .sort(cmp(sort, bought));
@@ -186,7 +186,6 @@ export function CustomerDirectory({ customers, habits, bought, groups, levels, t
           {levels.length > 1 && (
             <select value={level} onChange={(e) => setLevel(e.target.value)} aria-label="Price level" className={level ? "on" : "off"}>
               <option value="">Any price level</option>
-              <option value="default">Default price</option>
               {levels.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
             </select>
           )}

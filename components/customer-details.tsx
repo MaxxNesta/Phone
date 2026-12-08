@@ -118,8 +118,7 @@ export function CustomerDetails({ partner: p, levels, groups, canEdit, updateAct
       {Card("selling", "Selling", dl([["Price level", p.price_level_name ?? "Default price"], ["Group", p.category_name], ["Currency", p.currency || "MMK"]]), <>
         {levels.length > 1 && (
           <label className="cd-f"><span>Price level</span>
-            <select name="price_level_id" defaultValue={p.price_level_id ?? ""}>
-              <option value="">Default ({levels[0]?.name})</option>
+            <select name="price_level_id" defaultValue={p.price_level_id ?? levels[0]?.id ?? ""}>
               {levels.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
             </select></label>
         )}

@@ -128,8 +128,7 @@ export function PartnerEditForm({
         {partner.is_customer && priceLevels.length > 1 && (
           <div className="field">
             <label>{t("priceLevel")}</label>
-            <select name="price_level_id" defaultValue={partner.price_level_id ?? ""}>
-              <option value="">{t("defaultLevel", { name: priceLevels[0]?.name ?? "" })}</option>
+            <select name="price_level_id" defaultValue={partner.price_level_id ?? priceLevels[0]?.id ?? ""}>
               {priceLevels.map((l) => (
                 <option key={l.id} value={l.id}>{l.name}</option>
               ))}

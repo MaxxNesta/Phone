@@ -25,33 +25,42 @@ const slim = (r: PriceRow): Slim => ({
 export async function productPrices(co: string, itemId: string, uom: string, range: { from: string; to: string },
   filters: { partnerId?: string; currency?: string; locationId?: string; branchId?: string }, seeCost: boolean) {
   const f = { ...filters, itemId, from: range.from, to: range.to };
-  const [sales, bills, levels, prices, lastSale, lastBill] = await Promise.all([
+  const [sales, bills, levels, prices, lastSale, lastBill, saves] = await Promise.all([
     getPriceHistory(co, "sale", f),
     seeCost ? getPriceHistory(co, "purchase", { ...f, partnerId: undefined }) : Promise.resolve([] as PriceRow[]),
     sql`select id, name from price_level where company_id = ${co} order by sort_order, name` as unknown as Promise<{ id: string; name: string }[]>,
-    // Every dated price of this product in this unit, oldest first, and who set it where the audit trail knows.
+    // Every dated price of this product in this unit, oldest first: the steps of the chart.
     sql`
-      select pl.name as level, ip.valid_from::text as date, ip.price::float as price, ip.note,
-             (select coalesce(u.name, u.email) from record_change rc left join app_user u on u.id = rc.actor_id
-               where rc.company_id = ip.company_id and rc.table_name = 'item_price' and rc.record_id = ip.item_id::text
-                 and rc.changes ? (pl.name || ' price') and rc.changed_at::date between ip.valid_from - 1 and ip.valid_from + 7
-               order by rc.changed_at limit 1) as who
+      select pl.name as level, ip.valid_from::text as date, ip.price::float as price
         from item_price ip
         join price_level pl on pl.id = ip.price_level_id
         join uom u on u.id = ip.uom_id
        where ip.company_id = ${co} and ip.item_id = ${itemId} and u.code = ${uom}
-       order by pl.sort_order, ip.valid_from` as unknown as Promise<{ level: string; date: string; price: number | null; note: string | null; who: string | null }[]>,
+       order by pl.sort_order, ip.valid_from` as unknown as Promise<{ level: string; date: string; price: number | null }[]>,
     getPriceHistory(co, "sale", { itemId, from: "1900-01-01", to: "2999-12-31" }).then((r) => r.find((x) => x.uom === uom) ?? null),
     seeCost ? getPriceHistory(co, "purchase", { itemId, from: "1900-01-01", to: "2999-12-31" }).then((r) => r.find((x) => x.uom === uom) ?? null) : Promise.resolve(null),
+    // Every save (0260), a same-day replacement included, oldest first.
+    sql`
+      select pl.name as level, c.valid_from::text as date, c.price::float as price, c.old_price::float as old, c.note,
+             (c.changed_at at time zone coalesce(co.timezone, 'Asia/Yangon'))::date::text as saved, coalesce(u.name, u.email) as who
+        from item_price_change c
+        join price_level pl on pl.id = c.price_level_id
+        join uom un on un.id = c.uom_id
+        join company co on co.id = c.company_id
+        left join app_user u on u.id = c.actor_id
+       where c.company_id = ${co} and c.item_id = ${itemId} and un.code = ${uom}
+       order by c.changed_at` as unknown as Promise<{ level: string; date: string; price: number | null; old: number | null; note: string | null; saved: string; who: string | null }[]>,
   ]);
 
   const steps: LevelSteps[] = levels.map((l) => ({ name: l.name, steps: prices.filter((p) => p.level === l.name).map((p) => ({ date: p.date, price: p.price })) }));
   const changes: ListChange[] = [];
   for (const l of levels) {
-    const mine = prices.filter((p) => p.level === l.name);
+    // Each save against the price before it: the one it replaced on the same
+    // day, else the save before it at this level.
+    const mine = saves.filter((p) => p.level === l.name);
     mine.forEach((p, i) => {
-      if (p.date < range.from || p.date > range.to) return;
-      changes.push({ date: p.date, level: l.name, before: i > 0 ? mine[i - 1].price : null, after: p.price, who: p.who, note: p.note });
+      if (p.saved < range.from || p.saved > range.to) return;
+      changes.push({ date: p.date, level: l.name, before: p.old ?? (i > 0 ? mine[i - 1].price : null), after: p.price, who: p.who, note: p.note });
     });
   }
   const today = todayLocal();

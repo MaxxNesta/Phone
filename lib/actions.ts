@@ -4755,8 +4755,10 @@ export async function getFormData() {
            order by ip.item_id, ip.price_level_id, ip.uom_id, ip.valid_from desc) cur
          where cur.price is not null`,
 
+    // The shop's default level first (Retail on a retail shop, 0236), so every
+    // form that falls back to the first level falls back to the same one.
     sql`select id, code, name, sort_order from price_level
-         where company_id = ${co} order by sort_order`,
+         where company_id = ${co} order by id = fn_default_price_level(${co}) desc, sort_order`,
 
     sql`select document_id, doc_no, partner_id, posting_date, due_date,
                 gross_total, outstanding, aging_bucket

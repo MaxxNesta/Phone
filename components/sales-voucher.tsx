@@ -1013,7 +1013,7 @@ export function SalesVoucher({
                   : "The customer's price level"}
                 onChange={(e) => chooseLevel(e.target.value)}>
                 {priceLevels.map((l) => (
-                  <option key={l.id} value={l.id}>{l.name}{l.id === customerLevelId ? " (default)" : ""}</option>
+                  <option key={l.id} value={l.id}>{l.name}</option>
                 ))}
               </select>
             ) : activeLevel && (

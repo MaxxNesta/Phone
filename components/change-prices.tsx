@@ -112,7 +112,7 @@ export function ChangePrices({ open, onClose, products, selected, matching, q, l
             <div className="cp-checks">
               {levels.map((l) => (
                 <label key={l.id} className="pl3-check"><input type="checkbox" checked={lv.has(l.id)} onChange={(e) => setLv(flip(lv, l.id, e.target.checked))} />
-                  <span>{l.name}{l.isDefault ? " (Default)" : ""}</span></label>
+                  <span>{l.name}</span></label>
               ))}
             </div>
           </fieldset>

@@ -2239,7 +2239,7 @@ export async function getPartners(companyId: string, id?: string) {
            bp.is_customer, bp.is_supplier, bp.is_courier, bp.cod_fee_mode, bp.is_active,
            bp.region, bp.township, bp.city, bp.place_code, bp.address, bp.phone,
            bp.payment_terms_days, bp.currency, bp.lead_time_days, bp.credit_limit, bp.price_level_id,
-           (select pl.name from price_level pl where pl.id = bp.price_level_id) as price_level_name,
+           (select pl.name from price_level pl where pl.id = coalesce(bp.price_level_id, fn_default_price_level(bp.company_id))) as price_level_name,
            bp.category_id,
            (select pc.name from partner_category pc where pc.id = bp.category_id) as category_name,
            bp.supplier_category_id,
@@ -4704,14 +4704,27 @@ export async function getPriceList(companyId: string) {
   return sql`
     with h as (
       select item_id, price_level_id, uom_id,
-             count(*)::int as prices,
-             json_agg(json_build_object('price', price::float, 'from', to_char(valid_from, 'YYYY-MM-DD'), 'note', note)
-                      order by valid_from desc) as history,
              (array_agg(price order by valid_from desc) filter (where valid_from <= fn_shop_today()))[1] as price,
              (array_agg(valid_from order by valid_from desc) filter (where valid_from <= fn_shop_today()))[1] as valid_from
         from item_price
        where company_id = ${companyId}
        group by item_id, price_level_id, uom_id
+    ), log as (
+      -- Every save (0260), a same-day replacement included: newest effective
+      -- date first, and within a day the latest save first.
+      select c.item_id, c.price_level_id, c.uom_id,
+             count(*)::int as prices,
+             json_agg(json_build_object('price', c.price::float, 'old', c.old_price::float, 'from', to_char(c.valid_from, 'YYYY-MM-DD'),
+                                        'note', c.note, 'who', coalesce(u.name, u.email),
+                                        -- Back-filled by 0260 (shop midnight, no one): the save time is not known.
+                                        'at', case when c.actor_id is null and c.changed_at = c.valid_from::timestamp at time zone coalesce(co.timezone, 'Asia/Yangon')
+                                                   then null else c.changed_at end)
+                      order by c.valid_from desc, c.changed_at desc) as history
+        from item_price_change c
+        join company co on co.id = c.company_id
+        left join app_user u on u.id = c.actor_id
+       where c.company_id = ${companyId}
+       group by c.item_id, c.price_level_id, c.uom_id
     ), un as (
       select i.id as item_id, i.base_uom_id as uom_id, 1::float as factor, true as is_base
         from item i where i.company_id = ${companyId} and i.is_active
@@ -4727,13 +4740,14 @@ export async function getPriceList(companyId: string) {
            un.uom_id, u.code as uom_code, un.factor, un.is_base, bu.code as base_code,
            pl.id as level_id, pl.name as level_name, pl.sort_order,
            h.price, to_char(h.valid_from, 'YYYY-MM-DD') as valid_from,
-           coalesce(h.prices, 0) as prices, h.history
+           coalesce(log.prices, 0) as prices, log.history
       from un
       join item i on i.id = un.item_id
       join uom u on u.id = un.uom_id
       join uom bu on bu.id = i.base_uom_id
       cross join price_level pl
       left join h on h.item_id = un.item_id and h.price_level_id = pl.id and h.uom_id = un.uom_id
+      left join log on log.item_id = un.item_id and log.price_level_id = pl.id and log.uom_id = un.uom_id
      where pl.company_id = ${companyId}
      order by i.code, un.factor, pl.sort_order`;
 }

@@ -30,7 +30,7 @@ export default async function Partners({
   const currencies = await sql`select code, name from currency order by code`;
   // The price columns this company keeps, so a customer can be put on one.
   const priceLevels = (await sql`
-    select id, name from price_level where company_id = ${company.id} order by sort_order`
+    select id, name from price_level where company_id = ${company.id} order by id = fn_default_price_level(${company.id}) desc, sort_order`
   ) as unknown as { id: string; name: string }[];
   const allCategories = (await sql`
     select id, name, kind from partner_category

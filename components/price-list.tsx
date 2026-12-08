@@ -6,7 +6,8 @@ import type { ActionResult } from "@/lib/actions";
 import { useNotice } from "@/components/toast";
 import { ChangePrices } from "@/components/change-prices";
 
-type Cell = { price: number | null; validFrom: string | null; history: { price: number | null; from: string; note?: string | null }[] };
+type Saved = { price: number | null; old?: number | null; from: string; note?: string | null; at?: string; who?: string | null };
+type Cell = { price: number | null; validFrom: string | null; history: Saved[] };
 export type PriceUnit = { uomId: string; code: string; isBase: boolean; per: string | null; cells: Record<string, Cell> };
 /** A variant carries its model (T-shirt) so a price can be set for all its colours and sizes at once. */
 export type PriceProduct = { itemId: string; code: string; name: string; modelId?: string | null; modelName?: string | null; units: PriceUnit[] };
@@ -15,6 +16,7 @@ type Act = (prev: unknown, fd: FormData) => Promise<ActionResult>;
 type Pick = { itemId: string; uomId: string; levelId: string };
 
 const mmk = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 2 });
+const when = (iso: string) => new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const nice = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 const PAGE = 40;
 
@@ -87,7 +89,7 @@ export function PriceList({ products, levels, today, openLevels, initialQ = "", 
                   onChange={(e) => setSel((s) => { const n = new Set(s); for (const p of list) if (e.target.checked) n.add(p.itemId); else n.delete(p.itemId); return n; })} />
               </th>
               <th>Product</th><th>Unit</th>
-              {levels.map((l) => <th key={l.id} className="r">{l.name}{l.isDefault ? " (Default)" : ""} <small>MMK</small></th>)}
+              {levels.map((l) => <th key={l.id} className="r">{l.name} <small>MMK</small></th>)}
             </tr>
           </thead>
           <tbody>
@@ -215,7 +217,7 @@ function SetPrice({ product, pick, levels, today, siblings, setAction, clearActi
         </label>
         <label className="pl3-field">Price level
           <select value={pick.levelId} onChange={(e) => onPick({ ...pick, levelId: e.target.value })}>
-            {levels.map((l) => <option key={l.id} value={l.id}>{l.name}{l.isDefault ? " (Default)" : ""}</option>)}
+            {levels.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
           </select>
         </label>
         <label className="pl3-field">Price (MMK)
@@ -243,17 +245,25 @@ function SetPrice({ product, pick, levels, today, siblings, setAction, clearActi
         </button>
         {open && (rows.length === 0 ? <p className="pl3-hint">Never priced at this level.</p> : (
           <ul className="pl3-hist">
-            {rows.map((r, i) => (
-              <li key={r.from}>
-                <span>{nice(r.from)}{r.note && <small className="cp-note">{r.note}</small>}</span>
-                <span className="pl3-hist-r">
-                  {r.from > today && <span className="pl3-badge info">Starts later</span>}
-                  {r === now && <span className="pl3-badge">Current</span>}
-                  {r.price == null ? <span className="pl3-none">Removed</span>
-                    : i === 0 ? <strong>MMK {mmk(r.price)}</strong> : <span>MMK {mmk(r.price)}</span>}
-                </span>
-              </li>
-            ))}
+            {rows.map((r, i) => {
+              // A later save for the same day replaced this one: it never applied.
+              const replaced = rows.slice(0, i).some((x) => x.from === r.from);
+              return (
+                <li key={`${r.from}-${r.at ?? i}`} className={replaced ? "pl3-hist-old" : undefined}>
+                  <span>{nice(r.from)}
+                    {(r.at || r.who) && <small className="cp-note">Saved {r.at ? when(r.at) : ""}{r.who ? ` · ${r.who}` : ""}</small>}
+                    {r.old != null && <small className="cp-note">Was MMK {mmk(r.old)} for this day</small>}
+                    {r.note && <small className="cp-note">{r.note}</small>}</span>
+                  <span className="pl3-hist-r">
+                    {r.from > today && <span className="pl3-badge info">Starts later</span>}
+                    {r === now && <span className="pl3-badge">Current</span>}
+                    {replaced && <span className="pl3-badge muted">Replaced</span>}
+                    {r.price == null ? <span className="pl3-none">Removed</span>
+                      : r === now ? <strong>MMK {mmk(r.price)}</strong> : <span>MMK {mmk(r.price)}</span>}
+                  </span>
+                </li>
+              );
+            })}
           </ul>
         ))}
       </form>
