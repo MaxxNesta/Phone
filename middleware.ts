@@ -38,7 +38,7 @@ function contentSecurityPolicy(nonce: string) {
     `img-src 'self' data: blob: https://tile.openstreetmap.org${photos ? " " + photos : ""}`,
     "font-src 'self'",
     `connect-src 'self'${dev ? " ws:" : ""}`,
-    // The follow-up space's offline worker (/crm/sw.js) is this site's own script;
+    // The follow-up space's offline worker (/crm/sw) is this site's own script;
     // 'strict-dynamic' above would otherwise ignore 'self' for workers.
     "worker-src 'self'",
     "object-src 'none'",

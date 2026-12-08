@@ -38,6 +38,6 @@ self.addEventListener("fetch", (e) => {
 
 export function GET() {
   return new Response(WORKER, {
-    headers: { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "no-cache", "Service-Worker-Allowed": "/crm/" },
+    headers: { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "no-cache", "Service-Worker-Allowed": "/crm" },
   });
 }

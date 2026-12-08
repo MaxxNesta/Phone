@@ -10,7 +10,7 @@ import { readQueue, flushQueue, dropQueued, QUEUE_EVENT, type Queued } from "@/l
  * cloud with what is saved on this phone while there is no internet; a cloud
  * with a spinning wheel while it syncs when the line is back; a cloud with a
  * tick when everything has gone. Tapping it lists what is waiting. Also
- * registers the space's offline worker (/crm/sw.js), so pages already opened
+ * registers the space's offline worker (/crm/sw), so pages already opened
  * still show without internet, marked with the time of that copy.
  */
 export function CrmOffline() {
@@ -43,7 +43,7 @@ export function CrmOffline() {
     addEventListener("online", up); addEventListener("offline", down);
     sync();
     const t = setInterval(sync, 30_000);
-    if ("serviceWorker" in navigator && process.env.NODE_ENV === "production") navigator.serviceWorker.register("/crm/sw.js", { scope: "/crm/" }).catch(() => {});
+    if ("serviceWorker" in navigator && process.env.NODE_ENV === "production") navigator.serviceWorker.register("/crm/sw", { scope: "/crm" }).catch(() => {});
     return () => {
       removeEventListener(QUEUE_EVENT, load); removeEventListener("storage", load);
       removeEventListener("online", up); removeEventListener("offline", down); clearInterval(t);
