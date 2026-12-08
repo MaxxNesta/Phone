@@ -26,7 +26,8 @@ const { scryptSync, randomBytes } = await import("node:crypto");
 const [co] = await sql`select id, name from company order by created_at limit 1`;
 if (co?.name !== "demo") { console.error(`Refused: the company here is "${co?.name}", not "demo".`); process.exit(2); }
 const [sold] = await sql`select 1 from document where company_id = ${co.id} and doc_type = 'SALES_INVOICE' limit 1`;
-if (sold) { console.log("Already seeded (sales exist). Nothing done."); process.exit(0); }
+// Trade is posted once; the package, sign-ins and follow-up steps after it can be re-run.
+if (sold) console.log("Trade already posted; finishing the package, sign-ins and follow-up only.");
 
 // A fixed-seed random, so a reseed of an empty database gives the same demo.
 let seed = 20261208;
@@ -130,6 +131,10 @@ const cash = await one(sql`select id from account where company_id = ${co.id} an
 const kbz = await one(sql`select id from account where company_id = ${co.id} and code = '1121'`);
 if (!loc || !cash || !kbz) { console.error("MAIN-WH or the 1110/1121 accounts are missing."); process.exit(1); }
 
+const TODAY = "2026-12-08";
+const day = (d: Date) => d.toISOString().slice(0, 10);
+const add = (s: string, n: number) => day(new Date(Date.parse(`${s}T00:00:00Z`) + n * 86_400_000));
+if (!sold) {
 /* ---------------- trade, Sep–Dec 2026 ---------------- */
 let imeiN = 0, serialN = 0;
 const imei = () => { // 15 digits with a valid Luhn check, prefix 35 like real handsets.
@@ -142,9 +147,7 @@ const imei = () => { // 15 digits with a valid Luhn check, prefix 35 like real h
 const serial = () => `DM${String(++serialN).padStart(6, "0")}${"ABCDEFGHJK"[serialN % 10]}`;
 const shelf = new Map<string, string[]>(); // item id → serials on hand, oldest first
 const qtyOnHand = new Map<string, number>();
-const day = (d: Date) => d.toISOString().slice(0, 10);
-const add = (s: string, n: number) => day(new Date(Date.parse(`${s}T00:00:00Z`) + n * 86_400_000));
-const TODAY = "2026-12-08";
+
 
 async function buy(date: string, lines: { it: any; qty: number }[]) {
   const sup: any = pick(suppliers);
@@ -206,9 +209,11 @@ for (const inv of openInv) {
 }
 console.log(`Payments: ${paid}.`);
 
+}
+
 /* ---------------- package, follow-up, sign-ins ---------------- */
 await sql`update company set plan = 'ENTERPRISE',
-  modules = ${["sales", "purchases", "inventory", "landed_cost", "accounting", "fixed_assets", "hr", "equity", "logistics", "management", "product_photos", "crm", "ai_assistant"]}
+  modules = ${["sales", "purchases", "inventory", "landed_cost", "accounting", "fixed_assets", "hr", "equity", "logistics", "management", "product_photos", "crm", "ai_assistant"]}::text[]
   where id = ${co.id}`;
 await sql`insert into crm_setting (company_id, statement_name, pay_to) values (${co.id}, 'Demo Mobile', 'KBZ 0000-0000-0000 · Demo Mobile')
           on conflict (company_id) do update set statement_name = excluded.statement_name, pay_to = excluded.pay_to`;
@@ -228,12 +233,14 @@ for (const [name, email, role] of USERS) {
             ${across ? null : branch?.id ?? null}, ${across}, 'package', null)
     on conflict (company_id, name) do update set email = excluded.email, password_hash = excluded.password_hash, role = excluded.role, is_active = true`;
 }
-await sql`update company set package_seats = coalesce(package_seats, '{}'::jsonb) || jsonb_build_object(plan, ${USERS.length}) where id = ${co.id}`;
+await sql`update company set package_seats = coalesce(package_seats, '{}'::jsonb) || jsonb_build_object(plan, ${USERS.length}::int) where id = ${co.id}`;
 
 // Owners for the follow-up space, a few calls and promises on overdue shops.
 const users = await sql`select id from app_user where company_id = ${co.id} and role in ('SALESPERSON','MANAGER','ADMIN')`;
 for (const c of customers) await sql`update business_partner set owner_user_id = ${pick(users).id} where id = ${c.id}`;
-for (const id of [...slow].slice(0, 8)) {
+const overdue = await sql`select distinct d.partner_id as id from document d where d.company_id = ${co.id} and d.doc_type = 'SALES_INVOICE'
+  and d.status = 'POSTED' and d.due_date < ${TODAY}::date - 7 and not exists (select 1 from crm_promise p where p.partner_id = d.partner_id) limit 8`;
+for (const { id } of overdue) {
   const [ct] = await sql`insert into crm_contact (company_id, partner_id, channel, outcome, note, user_id, happened_at)
     values (${co.id}, ${id}, ${pick(["CALL", "VIBER", "VISIT"])}, 'PROMISED', 'Said they will pay after the weekend.', ${pick(users).id}, ${`${add(TODAY, -int(1, 6))}T10:00:00+06:30`}) returning id`;
   await sql`insert into crm_promise (company_id, partner_id, amount, due_date, contact_id, created_by)
