@@ -14,7 +14,7 @@ const WHAT: Record<string, string> = {
   "sales.return": "returns and credit notes", "documents.void": "voiding and correcting documents",
   "discount.unlimited": "discounts above the limit", "cost.view": "costs and margins",
   "purchase.view": "purchases", "purchase.post": "posting purchases",
-  "inventory.view": "inventory", "inventory.manage": "receiving, transferring and adjusting stock",
+  "inventory.view": "inventory", "inventory.manage": "receiving, transferring and adjusting stock", "inventory.count": "counting stock",
   "partners.manage": "customers and suppliers", "items.manage": "products",
   "accounting.view": "accounting", "accounting.post": "posting to the books", "reports.view": "reports",
   "settings.manage": "settings", "users.manage": "users", "receipts.manage": "receipt templates",

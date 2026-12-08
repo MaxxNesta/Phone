@@ -25,6 +25,7 @@ export type Permission =
   | "purchase.post"
   | "inventory.view"
   | "inventory.manage"    // receive, transfer, adjust, holds
+  | "inventory.count"     // scan stock counts (0261); settling them needs inventory.manage
   | "partners.manage"
   | "items.manage"
   | "brands.manage"       // add a brand: owner only, the shop sells Apple
@@ -60,7 +61,7 @@ export type Permission =
 const ALL: Permission[] = [
   "pos.sell", "sales.view", "sales.post", "sales.return", "documents.void",
   "discount.unlimited", "cost.view", "purchase.view", "purchase.post",
-  "inventory.view", "inventory.manage", "partners.manage", "items.manage", "brands.manage", "items.duplicates",
+  "inventory.view", "inventory.manage", "inventory.count", "partners.manage", "items.manage", "brands.manage", "items.duplicates",
   "accounting.view", "accounting.post", "reports.view", "settings.manage", "users.manage",
   "receipts.manage",
   "hr.employees.view", "hr.employees.edit", "hr.salary.view", "hr.salary.edit", "hr.advances",
@@ -76,10 +77,10 @@ const HR_OWNER_ONLY: Permission[] = ["hr.salary.view", "hr.salary.edit", "hr.pay
 export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
   ADMIN: ALL,
   MANAGER: ALL.filter((p) => p !== "users.manage" && p !== "settings.manage" && !HR_OWNER_ONLY.includes(p)),
-  CASHIER: ["pos.sell", "sales.view", "sales.post", "inventory.view", "partners.manage", "crm.use"],
-  SALESPERSON: ["pos.sell", "sales.view", "inventory.view", "partners.manage", "crm.use"],
+  CASHIER: ["pos.sell", "sales.view", "sales.post", "inventory.view", "inventory.count", "partners.manage", "crm.use"],
+  SALESPERSON: ["pos.sell", "sales.view", "inventory.view", "inventory.count", "partners.manage", "crm.use"],
   // Stock is valued at cost, so whoever runs inventory sees it (2026-11-14).
-  INVENTORY: ["inventory.view", "inventory.manage", "purchase.view", "items.manage", "cost.view"],
+  INVENTORY: ["inventory.view", "inventory.manage", "inventory.count", "purchase.view", "items.manage", "cost.view"],
   // Buys: orders, goods receipts, bills and supplier returns, and the
   // suppliers behind them. Sees stock to know what to buy; pays nobody.
   PURCHASER: ["purchase.view", "purchase.post", "inventory.view", "partners.manage"],
@@ -274,6 +275,7 @@ export const PATH_PERMISSIONS: Array<[string, Permission]> = [
   ["/purchases", "purchase.view"],
   // Revenue against cost of sales and margin, and stock value by age.
   ["/inventory/intelligence", "cost.view"],
+  ["/inventory/counts", "inventory.count"],
   ["/inventory", "inventory.view"],
   ["/warehouses", "inventory.view"],
   ["/items", "inventory.view"],

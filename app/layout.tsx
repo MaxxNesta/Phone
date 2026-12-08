@@ -12,6 +12,7 @@ import "./globals.css";
 import "./logistics.css";
 import "./executive.css";
 import "./crm.css";
+import "./stock-count.css";
 import Link from "next/link";
 import { getCompany } from "@/lib/queries";
 import { hasModule } from "@/lib/plans";

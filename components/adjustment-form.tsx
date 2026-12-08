@@ -32,6 +32,8 @@ type Line = {
 };
 export type AdjustmentPrefill = {
   docNo: string; locationId: string; memo: string;
+  /** Opened from a stock count (0261): which kind, its number as reference, and the count to settle. */
+  reason?: "COUNT" | "DAMAGE"; reference?: string; countId?: string; countKind?: "count" | "damage";
   lines: { itemId: string; qty: string; sourceLineId: string; serials: ScannedSerial[]; origin: string; cost: number }[];
 };
 
@@ -91,7 +93,7 @@ export function AdjustmentForm({
   const [locationId, setLocationId] = useState(prefill?.locationId ?? locations[0]?.id ?? "");
   const [docDate, setDocDate] = useState(today);
   const [receivedTime, setReceivedTime] = useState("");
-  const [reason, setReason] = useState<"COUNT" | "DAMAGE">(prefill ? "DAMAGE" : "COUNT");
+  const [reason, setReason] = useState<"COUNT" | "DAMAGE">(prefill ? (prefill.reason ?? "DAMAGE") : "COUNT");
   const [adding, setAdding] = useState(!prefill);
   const [imeiOpen, setImeiOpen] = useState<number[]>([]);
   const toggleImei = (key: number) => setImeiOpen((ks) => (ks.includes(key) ? ks.filter((k) => k !== key) : [...ks, key]));
@@ -193,6 +195,7 @@ export function AdjustmentForm({
     <form action={formAction} className="form wide docsheet rtn">
       <input type="hidden" name="idempotency_key" value={attemptKey} />
       <input type="hidden" name="lines" value={payload} />
+      {prefill?.countId && <><input type="hidden" name="count_id" value={prefill.countId} /><input type="hidden" name="count_kind" value={prefill.countKind ?? "count"} /></>}
       <input type="hidden" name="reason" value={reason} />
 
       <div className="rtn-layout">
@@ -235,7 +238,7 @@ export function AdjustmentForm({
 
             <div className="field">
               <label htmlFor="reference"><Hash size={13} aria-hidden="true" />{t("reference")}</label>
-              <input id="reference" name="reference" type="text" placeholder={t("adj.referencePlaceholder")} />
+              <input id="reference" name="reference" type="text" placeholder={t("adj.referencePlaceholder")} defaultValue={prefill?.reference} />
             </div>
           </div>
         </div>

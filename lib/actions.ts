@@ -25,6 +25,7 @@ import { begin as beginHeavy, end as endHeavy } from "./heavy";
 import { courierBill } from "./courier-payables";
 import { codDispatch, notHome as codNotHome } from "./cod";
 import { assertMyBranch, onlyMyLocations, seenLocations } from "./branch-scope";
+import { settleCountLines } from "./stock-count";
 import { encodeItemPhoto } from "./item-photo";
 import { putObject, deleteObject, newKey } from "./r2";
 import { sniff, ATTACHMENT_SNIFF } from "./upload-limits";
@@ -7426,16 +7427,22 @@ export async function createStockAdjustment(_prev: unknown, fd: FormData): Promi
       }
     }
 
-    const result = await postOnce(co, attemptKey(fd), (tx) => postStockAdjustment({
-      writeOff,
-      companyId: co,
-      locationId: str(fd, "location_id"),
-      docDate: str(fd, "doc_date"),
-      receivedAt: dateTime(fd, "doc_date", "received_time"),
-      memo: str(fd, "memo") || null,
-      reference: str(fd, "reference") || null,
-      lines,
-    }, tx));
+    // Opened from a stock count (0261): the differences it covers are settled by it.
+    const countId = /^[0-9a-f-]{36}$/i.test(str(fd, "count_id")) ? str(fd, "count_id") : null;
+    const result = await postOnce(co, attemptKey(fd), async (tx) => {
+      const r = await postStockAdjustment({
+        writeOff,
+        companyId: co,
+        locationId: str(fd, "location_id"),
+        docDate: str(fd, "doc_date"),
+        receivedAt: dateTime(fd, "doc_date", "received_time"),
+        memo: str(fd, "memo") || null,
+        reference: str(fd, "reference") || null,
+        lines,
+      }, tx);
+      if (countId) await settleCountLines(tx, co, countId, writeOff, r.id, lines);
+      return r;
+    });
 
     docId = result.id;
     toastMsg = `Adjustment ${result.docNo} posted`;

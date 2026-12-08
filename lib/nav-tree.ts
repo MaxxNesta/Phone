@@ -87,6 +87,7 @@ export function buildNav({ company, user, linked, t, en }: {
         group(null, [it("summary", "/inventory", true), it("stock", "/items/stock"), when(serials, it("imeiTracking", "/inventory/phones")),
           it("stockMovements", "/inventory/movements")]),
         group("stockWork", [when(may("inventory.manage") && (company?.warehouses ?? 0) > 1, it("stockTransfers", "/inventory/transfer")),
+          when(may("inventory.count"), it("stockCounts", "/inventory/counts")),
           when(may("inventory.manage"), it("stockCount", "/inventory/adjustments")),
           when(plan("replenishment"), it("replenishment", "/inventory/replenishment"))]),
         group("checks", [when(serials, it("warrantyLookup", "/inventory/warranty")), it("negativeStock", "/inventory/negative-stock"),
@@ -211,7 +212,8 @@ export function buildNav({ company, user, linked, t, en }: {
     A(...k("bankPayment"), "/finance/bank-payment", "accounting"),
     A("New product", "New product", "/items/new", "products"),
     A("New customer or supplier", "New customer or supplier", "/partners/new", "partners"),
-    A("New stock count", "New stock count", "/inventory/adjustments/new", "inventory"),
+    A("New stock count", "New stock count", "/inventory/counts", "inventory"),
+    A("New stock adjustment", "New stock adjustment", "/inventory/adjustments/new", "inventory"),
   ].filter((a) => opens(a.href)
     // An action belongs to a section the person has; the door checks the rest.
     && (a.section === "partners" || sections.some((s) => s.key === a.section || (a.section === "sales" && s.key === "counterSale"))));

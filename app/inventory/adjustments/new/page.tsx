@@ -13,9 +13,9 @@ import { getTranslations } from "next-intl/server";
 export default async function NewStockAdjustment({
   searchParams,
 }: {
-  searchParams?: Promise<{ writeoff?: string }>;
+  searchParams?: Promise<{ writeoff?: string; count?: string; kind?: string }>;
 }) {
-  const { writeoff } = (await searchParams) ?? {};
+  const { writeoff, count, kind } = (await searchParams) ?? {};
   const t = await getTranslations("inventory");
   const c = await getTranslations("common");
   const n = await getTranslations("nav");
@@ -67,6 +67,43 @@ export default async function NewStockAdjustment({
     };
   })() : null;
 
+  /**
+   * Opened from a stock count (0261): its differences still to settle, for
+   * this kind. A count adjustment takes the lost and adds the found (Adjust
+   * Amount); a write-off takes the damaged (Inventory Damage). Phones go
+   * one line per product with their IMEIs; quantities as they were counted.
+   */
+  const fromCount = !prefill && count && /^[0-9a-f-]{36}$/i.test(count) ? await (async () => {
+    const [sc] = await sql`select id, count_no, location_id from stock_count where id = ${count} and company_id = ${co.id} and status = 'SENT'`;
+    if (!sc) return null;
+    const damage = kind === "damage";
+    const rows = await sql`
+      select x.item_id, x.serial, x.qty::float as qty, x.unit_cost::float as cost, x.reason
+        from stock_count_line x
+       where x.count_id = ${sc.id} and x.item_id is not null and x.resolved_document_id is null and x.handled_at is null
+         and ${damage ? sql`x.reason = 'DAMAGED'` : sql`(x.reason = 'LOST' or (x.reason = 'FOUND' and x.booked_at is null))`}
+       order by x.item_id, x.serial`;
+    if (rows.length === 0) return null;
+    type L = { itemId: string; qty: number; serials: { serial: string }[]; cost: number; n: number; origin: string };
+    const lines = new Map<string, L>();
+    for (const r of rows as any[]) {
+      const k = `${r.item_id}:${r.qty < 0 ? "-" : "+"}`;
+      const l: L = lines.get(k) ?? { itemId: r.item_id, qty: 0, serials: [], cost: 0, n: 0,
+        origin: `${sc.count_no} · ${r.reason === "LOST" ? "Lost or stolen" : r.reason === "DAMAGED" ? "Damaged" : "Found on the shelf"}` };
+      l.qty += Number(r.qty);
+      if (r.serial) l.serials.push({ serial: r.serial });
+      if (r.cost != null) { l.cost += Number(r.cost); l.n += 1; }
+      lines.set(k, l);
+    }
+    return {
+      docNo: String(sc.count_no), locationId: String(sc.location_id), countId: String(sc.id), countKind: (damage ? "damage" : "count") as "damage" | "count",
+      reason: (damage ? "DAMAGE" : "COUNT") as "DAMAGE" | "COUNT", reference: String(sc.count_no),
+      memo: damage ? `Damaged stock found at count ${sc.count_no}.` : `Differences found at count ${sc.count_no}.`,
+      lines: [...lines.values()].map((l) => ({ itemId: l.itemId, qty: String(l.qty), sourceLineId: "", serials: l.serials, origin: l.origin,
+        cost: l.n ? l.cost / l.n : 0 })),
+    };
+  })() : null;
+
   if (categories.length === 0 || d.locations.length === 0) {
     return (
       <>
@@ -90,10 +127,11 @@ export default async function NewStockAdjustment({
       <DocHeading
         back={writeoff && prefill
           ? { href: `/documents/${writeoff}`, label: `Back to ${prefill.docNo}` }
+          : fromCount ? { href: `/inventory/counts/${fromCount.countId}`, label: `Back to ${fromCount.docNo}` }
           : { href: "/inventory/adjustments", label: t("pastAdjustments") }}
         trail={[{ label: t("pastAdjustments"), href: "/inventory/adjustments" },
                 ...(writeoff && prefill ? [{ label: prefill.docNo, href: `/documents/${writeoff}` }] : [])]}
-        title={prefill ? t("adj.writeOffTitle") : t("adj.title")} status="New">
+        title={prefill || fromCount?.reason === "DAMAGE" ? t("adj.writeOffTitle") : t("adj.title")} status="New">
         <HelpHint>
           {t("adj.help")}{" "}
           <Link href="/inventory/adjustments" style={{ color: "var(--link)" }}>
@@ -114,7 +152,7 @@ export default async function NewStockAdjustment({
         categories={categories}
         uoms={d.uoms as never}
         today={today}
-        prefill={prefill}
+        prefill={prefill ?? fromCount}
       />
     </>
   );
