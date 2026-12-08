@@ -31,7 +31,7 @@ export function PairPhone() {
       <span className="crx-mark" style={{ margin: "0 auto" }} aria-hidden="true"><i /><i /><i /></span>
       {who ? (<>
         <h1>Sign in as {who.name}?</h1>
-        <p>{who.company} · Customer follow-up. This phone stays signed in until a manager disconnects it.</p>
+        <p>{who.company} · CRM. This phone stays signed in until a manager disconnects it.</p>
         <button type="button" className="crx-btn" disabled={pending} onClick={go}>{pending ? "Signing in…" : "Sign in"}</button>
       </>) : (<>
         <h1>Connect this phone</h1>

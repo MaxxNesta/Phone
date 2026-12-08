@@ -200,7 +200,7 @@ export const MODULES: { key: Module; name: string; covers: string }[] = [
   { key: "logistics", name: "Logistics", covers: "Routes, delivery trips, vehicles, drivers" },
   { key: "management", name: "Management Reports", covers: "Executive dashboard: profit, cash, working capital and branches at a glance" },
   { key: "product_photos", name: "Product photos", covers: "Pictures on products and variants: the till, search, products and stock pages" },
-  { key: "crm", name: "Customer follow-up", covers: "Who to chase today, calls and promises, payments to check, visits by township; standalone or inside the ERP" },
+  { key: "crm", name: "CRM", covers: "Who to chase today, calls and promises, payments to check, visits by township; standalone or inside the ERP" },
   { key: "ai_assistant", name: "AI assistant", covers: "Ask about stock, IMEIs, sales and balances in English or Myanmar; reads only what the person may see" },
 ];
 

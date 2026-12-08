@@ -34,9 +34,9 @@ export default async function CrmLayout({ children }: { children: React.ReactNod
       <header className="hrx-top noprint">
         <Link href="/crm" className="hrx-brand crx-brand" title={company.name}>
           <span className="crx-mark" aria-hidden="true"><i /><i /><i /></span>
-          <span className="crx-brand-t"><b>follow-up</b><small>{company.name}</small></span>
+          <span className="crx-brand-t"><b>CRM</b><small>{company.name}</small></span>
         </Link>
-        <HrTopNav items={items} label="Customer follow-up" />
+        <HrTopNav items={items} label="CRM" />
         <div className="hrx-right">
           <CrmOffline />
           {!crmOnly(company) && <Link href={homeFor(user)} className="hrx-back">ERP</Link>}
