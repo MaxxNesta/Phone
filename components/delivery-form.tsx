@@ -10,6 +10,7 @@ import { StockSourceDialog, poolsFor, type OwnershipSplit } from "./stock-source
 import { PartnerPicker } from "./partner-picker";
 import { LineRemove } from "./line-remove";
 import { useNotice } from "@/components/toast";
+import { useTranslations } from "next-intl";
 import { HelpHint } from "@/components/help-hint";
 import { User, Warehouse as WarehouseIcon, CalendarDays, ClipboardList, Hash, StickyNote, Package, Plus } from "lucide-react";
 
@@ -78,6 +79,7 @@ export function DeliveryForm({
     consignor_code: string; consignor_name: string; qty: string;
   }[];
 }) {
+  const t = useTranslations("deliveryForm");
   const [state, formAction, pending] = useActionState<ActionResult | null, FormData>(
     action as never, null
   );
@@ -285,38 +287,37 @@ export function DeliveryForm({
       {state && "error" in state && <div className="alert">{state.error}</div>}
 
       <div className="card doc-info">
-        <div className="card-head"><h2>Delivery details</h2></div>
+        <div className="card-head"><h2>{t("details")}</h2></div>
         <div className="card-body">
           <div className="doc-fields cols-4">
             <div className="field">
-              <label htmlFor="partner_id"><User size={13} aria-hidden="true" />Customer</label>
+              <label htmlFor="partner_id"><User size={13} aria-hidden="true" />{t("customer")}</label>
               <PartnerPicker
                 partners={customers as never}
                 value={partnerId}
-                placeholder="Type a customer…"
+                placeholder={t("typeCustomer")}
                 onPick={(id) => { setPartnerId(id); setOrderId(""); }}
               />
             </div>
             <div className="field">
-              <label htmlFor="location_id"><WarehouseIcon size={13} aria-hidden="true" />From warehouse</label>
+              <label htmlFor="location_id"><WarehouseIcon size={13} aria-hidden="true" />{t("fromWarehouse")}</label>
               <WarehouseSelect locations={locations} id="location_id" name="location_id" value={locationId} required
                       onChange={(e) => setLocationId(e.target.value)} />
             </div>
             <div className="field">
-              <label htmlFor="doc_date"><CalendarDays size={13} aria-hidden="true" />Date</label>
+              <label htmlFor="doc_date"><CalendarDays size={13} aria-hidden="true" />{t("date")}</label>
               <input id="doc_date" name="doc_date" type="date" defaultValue={today} required />
             </div>
             {/* Optional on purpose. Blank is the ordinary case for this screen:
                 goods leaving with nothing raised beforehand. */}
             <div className="field">
-              <label htmlFor="order"><ClipboardList size={13} aria-hidden="true" />Against a sales order
-                <HelpHint label="What choosing an order does">
-                  Choosing one fills in what it still owes and credits the delivery
-                  to it, so the order closes properly.
+              <label htmlFor="order"><ClipboardList size={13} aria-hidden="true" />{t("againstOrder")}
+                <HelpHint label={t("orderHelpLabel")}>
+                  {t("orderHelp")}
                 </HelpHint>
               </label>
               <select id="order" value={orderId} onChange={(e) => pickOrder(e.target.value)}>
-                <option value="">None, deliver without an order</option>
+                <option value="">{t("noneOrder")}</option>
                 {ordersFor.map(([id, o]) => (
                   <option key={id} value={id}>{o.no}</option>
                 ))}
@@ -325,15 +326,15 @@ export function DeliveryForm({
           </div>
           <div className="doc-info-foot">
           <details className="moredetails">
-            <summary>Additional details <span className="page-sub">(reference, note)</span></summary>
+            <summary>{t("additional")} <span className="page-sub">{t("refNote")}</span></summary>
             <div className="row">
               <div className="field">
-                <label htmlFor="reference"><Hash size={13} aria-hidden="true" />Reference</label>
-                <input id="reference" name="reference" type="text" placeholder="Delivery note no." />
+                <label htmlFor="reference"><Hash size={13} aria-hidden="true" />{t("reference")}</label>
+                <input id="reference" name="reference" type="text" placeholder={t("refPlaceholder")} />
               </div>
               <div className="field span-2">
-                <label htmlFor="memo"><StickyNote size={13} aria-hidden="true" />Note</label>
-                <input id="memo" name="memo" type="text" placeholder="Optional, English or Myanmar" />
+                <label htmlFor="memo"><StickyNote size={13} aria-hidden="true" />{t("note")}</label>
+                <input id="memo" name="memo" type="text" placeholder={t("notePlaceholder")} />
               </div>
             </div>
           </details>
@@ -343,12 +344,12 @@ export function DeliveryForm({
 
       <div className="card">
         <div className="card-head">
-          <h2><Package size={18} aria-hidden="true" /> Items</h2>
-          <button type="button" className="ghost tiny" onClick={addLine}><Plus size={15} aria-hidden="true" /> Add item</button>
+          <h2><Package size={18} aria-hidden="true" /> {t("items")}</h2>
+          <button type="button" className="ghost tiny" onClick={addLine}><Plus size={15} aria-hidden="true" /> {t("addItem")}</button>
         </div>
         <AddItemsBar items={items} categories={categories} onAdd={addPicks}
-          available={onHandHere} stockToggle title="Add products to the delivery"
-          sub="Search, scan a barcode, or browse the catalogue" />
+          available={onHandHere} stockToggle title={t("addTitle")}
+          sub={t("addSub")} />
         <div className="tablewrap">
           {/* linetable, like every other voucher's line table: this one was
               a bare <table>, so the column sizing the others get never
@@ -357,11 +358,11 @@ export function DeliveryForm({
           <table className="linetable">
             <thead>
               <tr>
-                <th>Item</th>
-                <th>Stock source</th>
-                <th className="r">On hand</th>
-                <th className="r">Deliver</th>
-                {focReasons.length > 0 && <th className="r">Free</th>}
+                <th>{t("colItem")}</th>
+                <th>{t("colSource")}</th>
+                <th className="r">{t("colOnHand")}</th>
+                <th className="r">{t("colDeliver")}</th>
+                {focReasons.length > 0 && <th className="r">{t("colFree")}</th>}
                 <th />
               </tr>
             </thead>
@@ -390,7 +391,7 @@ export function DeliveryForm({
                         if (split.consigned.length === 0) {
                           return (
                             <span className="sourcebtn" style={{ cursor: "default", border: 0 }}>
-                              <span className="pooldot owned" /> Company-owned
+                              <span className="pooldot owned" /> {t("companyOwned")}
                             </span>
                           );
                         }
@@ -401,7 +402,7 @@ export function DeliveryForm({
                                   onClick={() => setSourceFor(l.key)}>
                             <span className={`pooldot ${l.source === "OWNED" ? "owned" : "consigned"}`} />
                             <span>{chosen.label.replace("Consignment — ", "")}</span>
-                            <span className="avail">{chosen.qty} pcs</span>
+                            <span className="avail">{t("pcs", { n: String(chosen.qty) })}</span>
                           </button>
                         );
                       })()}
@@ -411,19 +412,19 @@ export function DeliveryForm({
                         ? fmt(l.source === "OWNED"
                             ? onHandHere(item.id)
                             : (splitFor(item.id).consigned.find((c) => c.consignorId === l.source)?.qty ?? 0))
-                        : "service"}
+                        : t("service")}
                     </td>
                     <td className="narrow">
-                      <input type="number" min="0" step="any" value={l.qty} aria-label="Deliver quantity"
+                      <input type="number" min="0" step="any" value={l.qty} aria-label={t("deliverQty")}
                              onChange={(e) => setLine(l.key, { qty: e.target.value })} />
                     </td>
                     {focReasons.length > 0 && (
                       <td className="focqty">
                         <input type="number" min="0" step="any" value={l.focQty} placeholder="0"
-                               aria-label="Free quantity"
+                               aria-label={t("freeQty")}
                                onChange={(e) => setLine(l.key, { focQty: e.target.value })} />
                         {Number(l.focQty) > 0 && (
-                          <select value={l.focReasonId} aria-label="Reason free"
+                          <select value={l.focReasonId} aria-label={t("reasonFree")}
                                   required
                                   style={{ marginTop: "0.2rem",
                                            borderColor: l.focReasonId ? undefined : "var(--bad)" }}
@@ -431,7 +432,7 @@ export function DeliveryForm({
                             {/* Empty and first, so the reason is chosen
                                 rather than inherited from whichever one
                                 happens to sort first. */}
-                            <option value="">Why is it free?</option>
+                            <option value="">{t("whyFree")}</option>
                             {focReasons.map((r) => (
                               <option key={r.id} value={r.id}>{r.name}</option>
                             ))}
@@ -455,21 +456,21 @@ export function DeliveryForm({
                 return (
                   <tr key={`draw-${l.key}`} className="batchrow">
                     <td colSpan={focReasons.length > 0 ? 6 : 5}>
-                      <span className="batchrow-label">{item.code} will take</span>
+                      <span className="batchrow-label">{t("willTake", { code: item.code })}</span>
                       {taken.length === 0 ? (
-                        <span className="hint">nothing on hand here</span>
+                        <span className="hint">{t("nothingHere")}</span>
                       ) : (
-                        taken.map((t, i) => (
+                        taken.map((x, i) => (
                           <span key={i} className="batchtrail-item">
-                            <span className="code">{t.batch ?? "no batch"}</span>{" "}
-                            {fmt(t.qty)}
-                            {t.expiry && <span className="batchtrail-exp"> · expires {t.expiry}</span>}
+                            <span className="code">{x.batch ?? t("noBatch")}</span>{" "}
+                            {fmt(x.qty)}
+                            {x.expiry && <span className="batchtrail-exp">{t("expires", { date: x.expiry })}</span>}
                           </span>
                         ))
                       )}
                       {short > 0 && (
                         <span className="hint" style={{ color: "var(--bad)" }}>
-                          {fmt(short)} short of what is on the shelf
+                          {t("shortOf", { n: fmt(short) })}
                         </span>
                       )}
                     </td>
@@ -483,25 +484,21 @@ export function DeliveryForm({
 
       {shortages.length > 0 && !negativeConfirmed && (
         <div className="alert">
-          <strong>Recorded stock is insufficient</strong> for{" "}
-          {shortages.map((l) => byId(l.itemId)?.code).join(", ")}. Reduce the
-          quantity, or confirm the goods physically exist &mdash; posting will
-          ask before recording negative stock.
+          {t.rich("insufficient", { codes: shortages.map((l) => byId(l.itemId)?.code).join(", "), b: (c) => <strong>{c}</strong> })}
         </div>
       )}
       {shortages.length > 0 && negativeConfirmed && (
         <div className="alert">
-          <strong>Confirmed:</strong> the goods physically exist though the
-          record shows fewer.{" "}
+          {t.rich("confirmed", { b: (c) => <strong>{c}</strong> })}{" "}
           <button type="button" className="ghost tiny"
-                  onClick={() => setNegativeConfirmed(false)}>Undo</button>
+                  onClick={() => setNegativeConfirmed(false)}>{t("undo")}</button>
           {/* Required by the engine, so it is asked here rather than refused
               after the fact. A confirmation without a reason records that
               somebody clicked, not what they knew. */}
           <div className="field" style={{ marginTop: "0.5rem" }}>
-            <label htmlFor="neg_reason">Why the books are short</label>
+            <label htmlFor="neg_reason">{t("whyShort")}</label>
             <input id="neg_reason" type="text" required
-                   placeholder="e.g. supplier delivery not yet entered"
+                   placeholder={t("whyPlaceholder")}
                    value={negativeReason}
                    onChange={(e) => setNegativeReason(e.target.value)} />
           </div>
@@ -514,7 +511,7 @@ export function DeliveryForm({
         return (
           <StockSourceDialog
             open
-            itemLabel={item ? `${item.code} · ${item.name}` : "item"}
+            itemLabel={item ? `${item.code} · ${item.name}` : t("item")}
             pools={poolsFor(line ? splitFor(line.itemId) : undefined)}
             value={line?.source ?? "OWNED"}
             onPick={(key) => setLine(sourceFor, { source: key })}
@@ -532,18 +529,13 @@ export function DeliveryForm({
 
       {unexplainedFree.length > 0 && (
         <div className="alert">
-          <strong>Say why the free units are free</strong> for{" "}
-          {unexplainedFree.map((l) => byId(l.itemId)?.code).join(", ")}. The
-          reason decides which expense carries their cost &mdash; a giveaway
-          goes to promotion, damage goes to the write-off account &mdash; and
-          they are not the same thing on the income statement.
+          {t.rich("sayWhyFree", { codes: unexplainedFree.map((l) => byId(l.itemId)?.code).join(", "), b: (c) => <strong>{c}</strong> })}
         </div>
       )}
 
       {overConsigned.length > 0 && (
         <div className="alert">
-          More consigned stock is being issued than the consignor has here.
-          Consigned goods cannot go negative — they are not yours to owe.
+          {t("overConsigned")}
         </div>
       )}
 
@@ -555,15 +547,12 @@ export function DeliveryForm({
           disabled={pending || !partnerId || nothingToPost || overConsigned.length > 0
             || unexplainedFree.length > 0
             || (shortages.length > 0 && negativeConfirmed && !negativeReason.trim())}>
-          {pending ? "Posting…" : "Post delivery"}
+          {pending ? t("posting") : t("post")}
         </button>
         <span className="page-sub">
           {lines.some((l) => l.source !== "OWNED")
-            ? "Owned stock leaves at its FIFO cost. Consigned stock is not yours, "
-              + "so your inventory does not move — what you owe the consignor is "
-              + "recognised when the sale is invoiced."
-            : "Stock leaves at its FIFO cost and the cost is recognised. No revenue "
-              + "and no receivable — those belong to the invoice, whenever it is raised."}
+            ? t("consignedNote")
+            : t("ownedNote")}
         </span>
       </div>
     </form>

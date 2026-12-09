@@ -9,6 +9,7 @@ import { PrintableDocument, type PrintableDoc } from "@/components/printable-doc
 import { PrintButton } from "@/components/print-button";
 import { requireUser, can, permissionForDocument } from "@/lib/auth";
 import { seenLocations } from "@/lib/branch-scope";
+import { getTranslations } from "next-intl/server";
 
 /**
  * A document as paper, for every type.
@@ -23,37 +24,25 @@ import { seenLocations } from "@/lib/branch-scope";
  * at before it comes out of the printer.
  */
 
-const TITLE: Record<string, string> = {
-  PURCHASE_ORDER: "Purchase order", GOODS_RECEIPT: "Goods received note",
-  PURCHASE_INVOICE: "Purchase invoice", PURCHASE_RETURN: "Purchase return",
-  SUPPLIER_PAYMENT: "Payment voucher", SALES_ORDER: "Sales order",
-  DELIVERY: "Delivery note", SALES_INVOICE: "Invoice",
-  SALES_RETURN: "Credit note", CUSTOMER_RECEIPT: "Receipt voucher", CUSTOMER_REFUND: "Refund voucher", SUPPLIER_REFUND: "Supplier refund voucher",
-  STOCK_ADJUSTMENT: "Stock adjustment", STOCK_TRANSFER: "Stock transfer note",
-  JOURNAL_VOUCHER: "Journal voucher", CASH_VOUCHER: "Cash voucher",
-  BANK_VOUCHER: "Bank voucher", CASH_TRANSFER: "Transfer voucher",
-  OPENING_BALANCE: "Opening balances", CONSIGNMENT_RECEIPT: "Consignment receipt", LANDED_COST: "Landed cost",
-};
-
 const SUPPLIER_SIDE = new Set([
   "PURCHASE_ORDER", "GOODS_RECEIPT", "PURCHASE_INVOICE", "PURCHASE_RETURN",
   "SUPPLIER_PAYMENT", "CONSIGNMENT_RECEIPT",
 ]);
 
-/** Which pieces of paper are signed for, and by whom. */
+/** Which pieces of paper are signed for, and by whom (message keys under sig). */
 const SIGNATURES: Record<string, string[]> = {
-  GOODS_RECEIPT: ["Received by", "Checked by", "Approved by"],
-  DELIVERY: ["Delivered by", "Received by", "Approved by"],
-  STOCK_TRANSFER: ["Sent by", "Received by", "Approved by"],
-  STOCK_ADJUSTMENT: ["Counted by", "Approved by"],
-  CUSTOMER_RECEIPT: ["Received by", "Approved by"],
-  CUSTOMER_REFUND: ["Paid by", "Received by customer"],
-  SUPPLIER_REFUND: ["Paid by supplier", "Received by"],
-  SUPPLIER_PAYMENT: ["Paid by", "Received by", "Approved by"],
-  CASH_VOUCHER: ["Prepared by", "Received by", "Approved by"],
-  BANK_VOUCHER: ["Prepared by", "Approved by"],
-  JOURNAL_VOUCHER: ["Prepared by", "Approved by"],
-  OPENING_BALANCE: ["Prepared by", "Approved by"],
+  GOODS_RECEIPT: ["receivedBy", "checkedBy", "approvedBy"],
+  DELIVERY: ["deliveredBy", "receivedBy", "approvedBy"],
+  STOCK_TRANSFER: ["sentBy", "receivedBy", "approvedBy"],
+  STOCK_ADJUSTMENT: ["countedBy", "approvedBy"],
+  CUSTOMER_RECEIPT: ["receivedBy", "approvedBy"],
+  CUSTOMER_REFUND: ["paidBy", "receivedByCustomer"],
+  SUPPLIER_REFUND: ["paidBySupplier", "receivedBy"],
+  SUPPLIER_PAYMENT: ["paidBy", "receivedBy", "approvedBy"],
+  CASH_VOUCHER: ["preparedBy", "receivedBy", "approvedBy"],
+  BANK_VOUCHER: ["preparedBy", "approvedBy"],
+  JOURNAL_VOUCHER: ["preparedBy", "approvedBy"],
+  OPENING_BALANCE: ["preparedBy", "approvedBy"],
 };
 
 const shortDate = (v: unknown) =>
@@ -66,6 +55,7 @@ export default async function DocumentPrint({
   params: Promise<{ id: string }>;
   searchParams?: Promise<{ slip?: string }>;
 }) {
+  const t = await getTranslations("documentsIdPrint");
   const { id } = await params;
   // A goods receipt's refused units on their own paper, to go back to the
   // supplier with them (docs/06 D-P7).
@@ -85,7 +75,7 @@ export default async function DocumentPrint({
     d.journal_entry_id ? getJournalForDocument(d.journal_entry_id) as Promise<any[]> : [],
   ]);
 
-  const title = TITLE[d.doc_type] ?? String(d.doc_type).replace(/_/g, " ").toLowerCase();
+  const title = t.has(`title.${d.doc_type}`) ? t(`title.${d.doc_type}`) : String(d.doc_type).replace(/_/g, " ").toLowerCase();
   const isSupplier = SUPPLIER_SIDE.has(d.doc_type);
 
   // A document with item lines is described by them. One without — a voucher,
@@ -102,29 +92,28 @@ export default async function DocumentPrint({
     const asks = new Set(refused.map((r) => r.reject_outcome));
     const slip: PrintableDoc = {
       company: { name: company.name, nameMy: company.name_my, currency: company.base_currency },
-      title: "Rejection note",
+      title: t("rejectionNote"),
       docNo: d.doc_no,
       date: shortDate(d.doc_date),
       reference: d.reference ?? null,
-      partnerLabel: "Supplier",
+      partnerLabel: t("supplier"),
       partner: d.partner_name ? {
         code: d.partner_code, name: d.partner_name,
         address: d.partner_address ?? null, township: d.partner_township ?? null,
         phone: d.partner_phone ?? null,
       } : null,
       location: d.location_name ?? null,
-      memo: `These goods arrived on ${d.doc_no} and ${refused.every((r) => r.source === "FOUND") ? "were found faulty after receipt"
-          : refused.some((r) => r.source === "FOUND") ? "were refused or found faulty after receipt" : "were refused"}. We ask you to `
-        + (asks.size > 1 ? "replace or credit them as marked on each line."
-          : asks.has("REPLACE") ? "replace them." : "credit them against your invoice."),
+      memo: t("slipMemo", { no: String(d.doc_no), what: refused.every((r) => r.source === "FOUND") ? t("whatFound")
+          : refused.some((r) => r.source === "FOUND") ? t("whatBoth") : t("whatRefused"),
+        ask: asks.size > 1 ? t("askBoth") : asks.has("REPLACE") ? t("askReplace") : t("askCredit") }),
       lines: refused.map((r, i) => ({
         no: i + 1,
         code: r.item_code,
         name: r.item_name,
         note: [
           (r.units as any[]).length ? `${r.item_identity === "IMEI" ? "IMEI" : "Serial"} ${(r.units as any[]).map((u) => u.imei).join(", ")}` : null,
-          `${r.source === "FOUND" ? "Found faulty" : "Fault"}: ${r.reject_reason}`,
-          asks.size > 1 ? (r.reject_outcome === "REPLACE" ? "Please replace" : "Please credit") : null,
+          `${r.source === "FOUND" ? t("foundFaulty") : t("fault")}: ${r.reject_reason}`,
+          asks.size > 1 ? (r.reject_outcome === "REPLACE" ? t("pleaseReplace") : t("pleaseCredit")) : null,
         ].filter(Boolean).join(" · "),
         qty: Number(r.entered_qty),
         uom: r.uom_code ?? null,
@@ -132,13 +121,13 @@ export default async function DocumentPrint({
         amount: can(user, "cost.view") ? Number(r.unit_cost) * Number(r.entered_qty) : null,
       })),
       totals: [],
-      signatures: ["Handed back by", "Received by (supplier)"],
+      signatures: [t("sig.handedBackBy"), t("sig.receivedBySupplier")],
     };
     return (
       <>
         <div className="actions noprint" style={{ marginBottom: "0.5rem" }}>
           <Link href={`/documents/${id}`} className="btn ghost tiny">
-            <ArrowLeft size={13} aria-hidden="true" /> Back to the document
+            <ArrowLeft size={13} aria-hidden="true" /> {t("backToDocument")}
           </Link>
           <PrintButton />
         </div>
@@ -152,12 +141,12 @@ export default async function DocumentPrint({
   const printable: PrintableDoc = {
     company: { name: company.name, nameMy: company.name_my, currency: company.base_currency },
     title,
-    docNo: d.doc_no ?? "Draft",
+    docNo: d.doc_no ?? t("draft"),
     status: d.status,
     date: shortDate(d.doc_date),
     dueDate: d.due_date ? shortDate(d.due_date) : null,
     reference: d.reference ?? null,
-    partnerLabel: isSupplier ? "Supplier" : "Customer",
+    partnerLabel: isSupplier ? t("supplier") : t("customer"),
     partner: d.partner_name ? {
       code: d.partner_code, name: d.partner_name,
       address: d.partner_address ?? null, township: d.partner_township ?? null,
@@ -183,20 +172,20 @@ export default async function DocumentPrint({
     totals: hideValue ? [] : hasLines
       ? [
           ...(Number(d.net_total) !== Number(d.gross_total)
-            ? [{ label: "Subtotal", value: Number(d.net_total) },
-               { label: "Tax", value: Number(d.tax_total) }]
+            ? [{ label: t("subtotal"), value: Number(d.net_total) },
+               { label: t("tax"), value: Number(d.tax_total) }]
             : []),
-          { label: "Total", value: Number(d.gross_total), strong: true },
+          { label: t("total"), value: Number(d.gross_total), strong: true },
         ]
-      : [{ label: "Total", value: journal.reduce((s, j) => s + Number(j.debit), 0), strong: true }],
-    signatures: SIGNATURES[d.doc_type],
+      : [{ label: t("total"), value: journal.reduce((s, j) => s + Number(j.debit), 0), strong: true }],
+    signatures: SIGNATURES[d.doc_type]?.map((k) => t(`sig.${k}`)),
   };
 
   return (
     <>
       <div className="actions noprint" style={{ marginBottom: "0.5rem" }}>
         <Link href={`/documents/${id}`} className="btn ghost tiny">
-          <ArrowLeft size={13} aria-hidden="true" /> Back to the document
+          <ArrowLeft size={13} aria-hidden="true" /> {t("backToDocument")}
         </Link>
         <PrintButton />
       </div>

@@ -16,6 +16,7 @@ import type { Channel } from "@/lib/payment-channels";
 import type { MoneyPreview } from "@/lib/refund";
 import { LineRemove } from "./line-remove";
 import { useNotice } from "@/components/toast";
+import { useTranslations } from "next-intl";
 import { Copy, Plus, Building2, User, Warehouse as WarehouseIcon, FileText, CalendarDays, Clock, Hash, ShieldAlert,
   PackageCheck, ClipboardList, XCircle, AlertTriangle, CheckCircle2 } from "lucide-react";
 import { HelpHint } from "@/components/help-hint";
@@ -112,6 +113,7 @@ export function ReturnForm({
     null
   );
   useNotice(state);
+  const tx = useTranslations("returnForm");
 
   /** See the hidden field below. */
   const [attemptKey] = useState(() => crypto.randomUUID());
@@ -301,11 +303,11 @@ export function ReturnForm({
       {reviewError && <div className="alert">{reviewError}</div>}
 
       <div className="card doc-info">
-        <div className="card-head"><h2>Return details</h2></div>
+        <div className="card-head"><h2>{tx("returnDetails")}</h2></div>
         <div className="card-body">
           <div className="doc-fields">
             <div className="field">
-              <label htmlFor="partner_id">{isSales ? <User size={13} aria-hidden="true" /> : <Building2 size={13} aria-hidden="true" />}{isSales ? "Customer" : "Supplier"}</label>
+              <label htmlFor="partner_id">{isSales ? <User size={13} aria-hidden="true" /> : <Building2 size={13} aria-hidden="true" />}{isSales ? tx("customer") : tx("supplier")}</label>
               <PartnerPicker
                 partners={partners as never}
                 value={partnerId}
@@ -314,7 +316,7 @@ export function ReturnForm({
             </div>
 
             <div className="field">
-              <label htmlFor="location_id"><WarehouseIcon size={13} aria-hidden="true" />Warehouse</label>
+              <label htmlFor="location_id"><WarehouseIcon size={13} aria-hidden="true" />{tx("warehouse")}</label>
               {/* The receipt's own warehouse where there is one: goods that
                   came into Mandalay go back from Mandalay, and asking again
                   invites picking the wrong shelf. */}
@@ -323,55 +325,53 @@ export function ReturnForm({
             </div>
 
             <div className="field">
-              <label htmlFor="source_document_id"><FileText size={13} aria-hidden="true" />Return against
-                <HelpHint label="What returning against a document does">
+              <label htmlFor="source_document_id"><FileText size={13} aria-hidden="true" />{tx("returnAgainst")}
+                <HelpHint label={tx("againstHelpLabel")}>
                   {/* What is returned against decides what the return gives
                       back, not only what it costs. A bill means the supplier
                       owes a credit; a receipt they never billed means the
                       accrual for goods we no longer have comes off instead. */}
                   {!sourceDocumentId
                     ? isSales
-                      ? "Leave blank to cost the return at current stock value."
-                      : "Leave blank to cost the return at current stock value. Choose the receipt these goods "
-                        + "came in on where you can, so the return takes back what that receipt put on."
+                      ? tx("helpBlankSales")
+                      : tx("helpBlankPurchase")
                     : isSales
-                      ? "Returned stock is costed at what it actually sold for on this document."
+                      ? tx("helpSales")
                       : sourceIsReceipt
-                        ? "Goods go back and the accrual this receipt raised comes off with them. Nothing is "
-                          + "charged to the supplier: they have not billed for these."
-                        : "The supplier is owed less by what goes back."}
+                        ? tx("helpReceipt")
+                        : tx("helpBill")}
                 </HelpHint>
               </label>
               <select id="source_document_id" name="source_document_id" value={sourceDocumentId}
                 onChange={(e) => setSourceDocumentId(e.target.value)} disabled={!partnerId}>
                 <option value="">
                   {!partnerId
-                    ? `Choose a ${isSales ? "customer" : "supplier"} first`
+                    ? (isSales ? tx("chooseCustomerFirst") : tx("chooseSupplierFirst"))
                     : isSales
-                      ? "Not on a specific invoice"
-                      : "Not against a specific receipt or bill"}
+                      ? tx("notOnInvoice")
+                      : tx("notAgainst")}
                 </option>
                 {returnableDocs.map((d) => (
                   <option key={d.id} value={d.id}>
                     {d.doc_no} ·{" "}
-                    {d.doc_type === "DELIVERY" ? "delivery"
-                      : d.doc_type === "GOODS_RECEIPT" ? "goods receipt"
-                      : "invoice"} · {fmtDate(d.doc_date)}
+                    {d.doc_type === "DELIVERY" ? tx("typeDelivery")
+                      : d.doc_type === "GOODS_RECEIPT" ? tx("typeReceipt")
+                      : tx("typeInvoice")} · {fmtDate(d.doc_date)}
                   </option>
                 ))}
               </select>
             </div>
 
             <div className="field">
-              <label htmlFor="doc_date"><CalendarDays size={13} aria-hidden="true" />Date</label>
+              <label htmlFor="doc_date"><CalendarDays size={13} aria-hidden="true" />{tx("date")}</label>
               <input id="doc_date" name="doc_date" type="date" value={docDate}
                 onChange={(e) => setDocDate(e.target.value)} required />
             </div>
 
             {isSales && (
               <div className="field">
-                <label htmlFor="received_time"><Clock size={13} aria-hidden="true" />Time
-                  <HelpHint label="Why the time">Orders same-day stock-ins correctly for FIFO.</HelpHint>
+                <label htmlFor="received_time"><Clock size={13} aria-hidden="true" />{tx("time")}
+                  <HelpHint label={tx("whyTime")}>{tx("whyTimeHint")}</HelpHint>
                 </label>
                 <input id="received_time" name="received_time" type="time" value={receivedTime}
                   onChange={(e) => setReceivedTime(e.target.value)} />
@@ -379,23 +379,23 @@ export function ReturnForm({
             )}
 
             <div className="field">
-              <label htmlFor="reference"><Hash size={13} aria-hidden="true" />Reference</label>
+              <label htmlFor="reference"><Hash size={13} aria-hidden="true" />{tx("reference")}</label>
               <input id="reference" name="reference" type="text"
-                placeholder={isSales ? "Their reason / RMA no." : "Debit note no."} />
+                placeholder={isSales ? tx("refPhSales") : tx("refPhPurchase")} />
             </div>
 
             {/* A faulty phone does not go back on the shelf (D-P7): it waits in
                 the branch's quarantine for the supplier or a write-off. */}
             {isSales && (
               <div className="field span-all">
-                <label htmlFor="faulty"><ShieldAlert size={13} aria-hidden="true" />Condition</label>
+                <label htmlFor="faulty"><ShieldAlert size={13} aria-hidden="true" />{tx("condition")}</label>
                 <label className="check" style={{ fontWeight: 400 }}>
                   <input id="faulty" type="checkbox" name="faulty" checked={faulty}
-                    onChange={(e) => setFaulty(e.target.checked)} /> Faulty: hold in quarantine, not for resale
+                    onChange={(e) => setFaulty(e.target.checked)} /> {tx("faulty")}
                 </label>
                 {faulty && (
-                  <input type="text" name="faulty_reason" required placeholder="What is wrong: no sound, battery swells…"
-                    aria-label="What is wrong" defaultValue={prefill?.faulty ?? undefined} />
+                  <input type="text" name="faulty_reason" required placeholder={tx("faultyPh")}
+                    aria-label={tx("whatWrong")} defaultValue={prefill?.faulty ?? undefined} />
                 )}
               </div>
             )}
@@ -404,16 +404,16 @@ export function ReturnForm({
       </div>
 
       <div className="card">
-        <div className="card-head"><h2>Lines</h2></div>
+        <div className="card-head"><h2>{tx("lines")}</h2></div>
 
         {adding ? (
           <AddItemsBar items={items} categories={categories} onAdd={addPicks}
-            stockToggle={!isSales} title={isSales ? "Add products to the customer return" : "Add products to the supplier return"}
-            sub="Search, scan a barcode, or browse the catalogue" />
+            stockToggle={!isSales} title={isSales ? tx("addBarSales") : tx("addBarPurchase")}
+            sub={tx("addBarSub")} />
         ) : (
           <div className="rtn-filled">
-            <span>Filled in from {prefill?.docNo || (prefill?.claimId ? "the warranty claim" : "the source document")}.</span>
-            <button type="button" className="linkish" onClick={() => setAdding(true)}><Plus size={14} aria-hidden="true" /> Add a product</button>
+            <span>{tx("filledFrom", { src: prefill?.docNo || (prefill?.claimId ? tx("theClaim") : tx("theSource")) })}</span>
+            <button type="button" className="linkish" onClick={() => setAdding(true)}><Plus size={14} aria-hidden="true" /> {tx("addProduct")}</button>
           </div>
         )}
 
@@ -421,17 +421,17 @@ export function ReturnForm({
           <table className="linetable">
             <thead>
               <tr>
-                <th>Item</th>
-                <th className="r">{isSales ? "Ref. cost" : "On hand"}</th>
-                <th className="r vc-qty">Qty</th>
-                <th className="r vc-price">Unit price{sourceFc ? ` (${sourceFc})` : ""}</th>
-                <th className="r">Amount</th>
+                <th>{tx("colItem")}</th>
+                <th className="r">{isSales ? tx("colRefCost") : tx("colOnHand")}</th>
+                <th className="r vc-qty">{tx("colQty")}</th>
+                <th className="r vc-price">{tx("colUnitPrice")}{sourceFc ? ` (${sourceFc})` : ""}</th>
+                <th className="r">{tx("colAmount")}</th>
                 <th />
               </tr>
             </thead>
             <tbody>
               {lines.length === 0 && (
-                <tr><td colSpan={6} className="page-sub line-empty">No items yet. Search above, scan a barcode, or Browse / Add multiple.</td></tr>
+                <tr><td colSpan={6} className="page-sub line-empty">{tx("noItems")}</td></tr>
               )}
               {lines.map((l) => {
                 const item = byId(l.itemId);
@@ -448,7 +448,7 @@ export function ReturnForm({
                             <div className="line-item-name">{item.name}</div>
                             <span className="subline">
                               {item.code}
-                              {named(l) && <> · <span className={n > 0 && n === (Number(l.qty) || 0) ? undefined : "low"}>{n} IMEI{n === 1 ? "" : "s"}</span></>}
+                              {named(l) && <> · <span className={n > 0 && n === (Number(l.qty) || 0) ? undefined : "low"}>{tx("imeiCount", { n })}</span></>}
                             </span>
                             {(item.packs ?? []).length > 0 && (() => {
                               const packs: Pack[] = (item.packs ?? []).map((p) => ({ uomId: p.uomId, code: p.code, factor: Number(p.factor),
@@ -456,7 +456,7 @@ export function ReturnForm({
                               return (
                                 <div style={{ marginTop: 4 }}>
                                   <UnitToggle base={{ uomId: item.base_uom_id ?? "", code: item.uom_code }} packs={packs}
-                                    value={l.uomId ?? ""} label={`Unit for ${item.code}`} qty={Number(l.qty) || 0}
+                                    value={l.uomId ?? ""} label={tx("unitFor", { code: item.code })} qty={Number(l.qty) || 0}
                                     onChange={(id) => setLine(l.key, { uomId: id,
                                       unitPrice: String(priceInUnit(packs, l.uomId, id, Number(l.unitPrice) || 0,
                                         isSales && receiptRate(l.itemId) === null ? Number(item.sale_price) || null : null)) })} />
@@ -476,32 +476,32 @@ export function ReturnForm({
                         return pack ? (
                           <>
                             {fmt(Number(item.next_cost) * pack.factor)}
-                            <span className="subline" style={{ display: "block" }}>{fmt(Number(item.next_cost))} per {item.uom_code}</span>
+                            <span className="subline" style={{ display: "block" }}>{tx("perUnit", { price: fmt(Number(item.next_cost)), unit: item.uom_code })}</span>
                           </>
                         ) : fmt(Number(item.next_cost));
                       })() : l.available != null ? (
                         // Sent back from a receipt: this line's own units, not the
                         // whole bin's stock repeated on every line.
-                        <span>{fmt(l.available)}<span className="subline" style={{ display: "block" }}>blocked</span></span>
+                        <span>{fmt(l.available)}<span className="subline" style={{ display: "block" }}>{tx("blocked")}</span></span>
                       ) : (
                         <span style={{ color: short ? "var(--bad)" : undefined }}>
-                          {item.is_stocked ? fmt(onHand(item)) : "service"}
+                          {item.is_stocked ? fmt(onHand(item)) : tx("service")}
                         </span>
                       )}
                     </td>
                     <td className="narrow">
                       <input type="number" min="0" step="any" value={l.qty}
                         onChange={(e) => setLine(l.key, { qty: e.target.value })}
-                        aria-label="Quantity" />
+                        aria-label={tx("quantity")} />
                     </td>
                     <td className="narrow">
                       <input type="number" min="0" step="any" value={l.unitPrice}
                         onChange={(e) => setLine(l.key, { unitPrice: e.target.value })}
                         readOnly={l.itemId ? receiptRate(l.itemId) !== null : false}
                         title={l.itemId && receiptRate(l.itemId) !== null
-                          ? "Priced by the receipt being returned, so the accrual clears exactly"
+                          ? tx("pricedByReceipt")
                           : undefined}
-                        aria-label="Unit price" />
+                        aria-label={tx("colUnitPrice")} />
                     </td>
                     <td className="r">{fmt(amount(l))}</td>
                     <td className="tight">
@@ -515,12 +515,12 @@ export function ReturnForm({
         </div>
 
         <div className="totalbar">
-          <span style={{ color: "var(--muted)" }}>Total</span>
+          <span style={{ color: "var(--muted)" }}>{tx("total")}</span>
           <span className="big">
             {fmt(total)} {sourceFc ?? "MMK"}
             {sourceFc && sourceDoc?.exchange_rate && (
               <span className="subline" style={{ display: "block" }}>
-                ≈ {fmt(total * sourceDoc.exchange_rate)} MMK at {sourceDoc.exchange_rate.toLocaleString("en-US")}
+                {tx("atRate", { amount: fmt(total * sourceDoc.exchange_rate), rate: sourceDoc.exchange_rate.toLocaleString("en-US") })}
               </span>
             )}
           </span>
@@ -531,7 +531,7 @@ export function ReturnForm({
           row each; the IMEI entry opens under its row. */}
       {unitLines.length > 0 && (
         <div className="card">
-          <div className="card-head"><h2>{isSales ? "Items coming back" : "Items going back"}</h2></div>
+          <div className="card-head"><h2>{isSales ? tx("comingBack") : tx("goingBack")}</h2></div>
           <div className="rtn-units">
             {unitLines.map((l) => {
               const item = byId(l.itemId)!;
@@ -552,11 +552,11 @@ export function ReturnForm({
                         {serials.map((x) => (
                           <span key={x.serial} className="vimei">
                             IMEI <span className="m">{x.serial}</span>
-                            <button type="button" className="vicon" aria-label={`Copy IMEI ${x.serial}`}
+                            <button type="button" className="vicon" aria-label={tx("copyImei", { imei: x.serial })}
                               onClick={() => navigator.clipboard?.writeText(x.serial)}><Copy size={14} /></button>
                           </span>
                         ))}
-                        <button type="button" className="linkish" onClick={() => toggleImei(l.key)}>Change</button>
+                        <button type="button" className="linkish" onClick={() => toggleImei(l.key)}>{tx("change")}</button>
                       </span>
                     )}
                   </div>
@@ -591,13 +591,13 @@ export function ReturnForm({
       {isSales && (
         <div className="card">
           <div className="card-head">
-            <h2>Money back</h2>
+            <h2>{tx("moneyBack")}</h2>
           </div>
           <div className="card-body pos-stack">
-            <div className="rtn-radios" role="radiogroup" aria-label="Money back">
+            <div className="rtn-radios" role="radiogroup" aria-label={tx("moneyBack")}>
               <label className="rtn-radio">
                 <input type="radio" name="refund_mode" checked={refundMode === "credit"} onChange={() => setRefundMode("credit")} />
-                <span><b>Keep as credit</b><small>The value stays on the customer&rsquo;s account.</small></span>
+                <span><b>{tx("keepCredit")}</b><small>{tx("keepCreditHint")}</small></span>
               </label>
               <label className={`rtn-radio${methods.every((c) => !c.accountId) ? " off" : ""}`}>
                 <input type="radio" name="refund_mode" checked={refundMode === "now"}
@@ -606,7 +606,7 @@ export function ReturnForm({
                     setRefundMode("now");
                     setRefund((r) => ({ ...r, channelId: r.channelId || cashMethod?.id || "", amount: r.amount || String(total || "") }));
                   }} />
-                <span><b>Refund now</b><small>Pay the money back from cash or a payment method.</small></span>
+                <span><b>{tx("refundNow")}</b><small>{tx("refundNowHint")}</small></span>
               </label>
             </div>
             <input type="hidden" name="refund" value={refundMode} />
@@ -615,7 +615,7 @@ export function ReturnForm({
               // there is more to say.
               sourceDocumentId ? (
                 <span className="hint">
-                  What the customer paid stays against the invoice; anything above what they owe can be refunded later from the return.
+                  {tx("creditHint")}
                 </span>
               ) : null
             ) : (
@@ -626,8 +626,8 @@ export function ReturnForm({
       )}
 
       <div className="card">
-        <div className="card-head"><h2><label htmlFor="memo">Note</label></h2></div>
-        <textarea id="memo" name="memo" rows={2} className="rtn-note" placeholder="Reason for the return, English or Myanmar"
+        <div className="card-head"><h2><label htmlFor="memo">{tx("note")}</label></h2></div>
+        <textarea id="memo" name="memo" rows={2} className="rtn-note" placeholder={tx("notePh")}
           defaultValue={prefill?.memo ?? undefined} />
         {prefill?.claimId && <input type="hidden" name="claim_id" value={prefill.claimId} />}
       </div>
@@ -638,69 +638,68 @@ export function ReturnForm({
       <aside className="rtn-side">
         {receipt && (
           <section className="rtn-sec">
-            <h2 className="rtn-side-title">Source document</h2>
+            <h2 className="rtn-side-title">{tx("sourceDoc")}</h2>
             <div className="rtn-docs">
               <span><FileText size={14} aria-hidden="true" />{receipt.docNo}</span>
               {receipt.orderNo && <span><ClipboardList size={14} aria-hidden="true" />{receipt.orderNo}</span>}
             </div>
             <ul className="rtn-counts">
-              {receipt.ordered > 0 && <li><ClipboardList size={15} aria-hidden="true" /><span>Ordered</span><b>{fmt(receipt.ordered)}</b></li>}
-              <li><PackageCheck size={15} aria-hidden="true" /><span>Received</span><b>{fmt(receipt.received)}</b></li>
-              <li className="bad"><XCircle size={15} aria-hidden="true" /><span>Rejected at receipt</span><b>{fmt(receipt.rejected)}</b></li>
-              <li className="bad"><AlertTriangle size={15} aria-hidden="true" /><span>Defective after receipt</span><b>{fmt(receipt.found)}</b></li>
-              <li className="good"><CheckCircle2 size={15} aria-hidden="true" /><span>Good, in stock</span><b>{fmt(Math.max(0, receipt.received - receipt.rejected - receipt.found))}</b></li>
+              {receipt.ordered > 0 && <li><ClipboardList size={15} aria-hidden="true" /><span>{tx("ordered")}</span><b>{fmt(receipt.ordered)}</b></li>}
+              <li><PackageCheck size={15} aria-hidden="true" /><span>{tx("received")}</span><b>{fmt(receipt.received)}</b></li>
+              <li className="bad"><XCircle size={15} aria-hidden="true" /><span>{tx("rejectedAtReceipt")}</span><b>{fmt(receipt.rejected)}</b></li>
+              <li className="bad"><AlertTriangle size={15} aria-hidden="true" /><span>{tx("defectiveAfter")}</span><b>{fmt(receipt.found)}</b></li>
+              <li className="good"><CheckCircle2 size={15} aria-hidden="true" /><span>{tx("goodInStock")}</span><b>{fmt(Math.max(0, receipt.received - receipt.rejected - receipt.found))}</b></li>
             </ul>
           </section>
         )}
 
         <section className="rtn-sec">
-          <h2 className="rtn-side-title">Return summary</h2>
+          <h2 className="rtn-side-title">{tx("returnSummary")}</h2>
           <div className="rtn-total">
-            <span>Return total</span>
+            <span>{tx("returnTotal")}</span>
             <strong>{fmt(total)} {sourceFc ?? "MMK"}</strong>
           </div>
           <dl className="rtn-facts">
-            <dt>Against</dt>
-            <dd>{sourceDoc ? sourceDoc.doc_no : "No document"}</dd>
-            <dt>{isSales ? "Units coming back" : "Units going back"}</dt>
-            <dd>{fmt(units)}{blocked > 0 ? ` (${fmt(blocked)} blocked)` : ""}</dd>
+            <dt>{tx("against")}</dt>
+            <dd>{sourceDoc ? sourceDoc.doc_no : tx("noDocument")}</dd>
+            <dt>{isSales ? tx("unitsComing") : tx("unitsGoing")}</dt>
+            <dd>{fmt(units)}{blocked > 0 ? tx("blockedN", { n: fmt(blocked) }) : ""}</dd>
             {isSales ? (
               <>
-                <dt>Stock in</dt><dd>{faulty ? "Quarantine, not for resale" : "Back on the shelf"}</dd>
-                <dt>Money back</dt><dd>{refundMode === "credit" ? "Kept as credit" : "Refunded now"}</dd>
+                <dt>{tx("stockIn")}</dt><dd>{faulty ? tx("quarantine") : tx("backOnShelf")}</dd>
+                <dt>{tx("moneyBack")}</dt><dd>{refundMode === "credit" ? tx("keptCredit") : tx("refundedNow")}</dd>
               </>
             ) : (
               <>
-                <dt>Stock out</dt><dd>{fmt(total)} at cost</dd>
+                <dt>{tx("stockOut")}</dt><dd>{tx("atCost", { amount: fmt(total) })}</dd>
                 {sourceIsReceipt
-                  ? <><dt>Accrual cleared</dt><dd>{fmt(total)} received not invoiced</dd></>
-                  : sourceDoc ? <><dt>Supplier owes</dt><dd>{fmt(total)} less</dd></> : null}
-                {receipt?.replace && receipt.orderNo && units > 0 && <><dt>Replacements</dt><dd>{receipt.orderNo} waits for {fmt(units)}</dd></>}
+                  ? <><dt>{tx("accrualCleared")}</dt><dd>{tx("rni", { amount: fmt(total) })}</dd></>
+                  : sourceDoc ? <><dt>{tx("supplierOwes")}</dt><dd>{tx("less", { amount: fmt(total) })}</dd></> : null}
+                {receipt?.replace && receipt.orderNo && units > 0 && <><dt>{tx("replacements")}</dt><dd>{tx("waitsFor", { order: receipt.orderNo, n: fmt(units) })}</dd></>}
               </>
             )}
           </dl>
           {shortages.length > 0 && (
             <div className="alert">
-              Not enough stock on hand to return{" "}
-              {shortages.map((l) => byId(l.itemId)?.code).join(", ")}. Reduce the quantity.
+              {tx("notEnough", { codes: shortages.map((l) => byId(l.itemId)?.code).join(", ") })}
             </div>
           )}
-          {serialShort && <span className="low" role="status">Name one IMEI per handset.</span>}
+          {serialShort && <span className="low" role="status">{tx("nameImei")}</span>}
           <button type="submit" className="rtn-post" disabled={pending || reviewing || total === 0 || shortages.length > 0 || serialShort}>
-            {pending ? "Posting…" : reviewing ? "Checking…" : isSales ? "Review return" : "Post purchase return"}
+            {pending ? tx("posting") : reviewing ? tx("checking") : isSales ? tx("reviewReturn") : tx("postPurchaseReturn")}
           </button>
           <span className="page-sub">
             {isSales
-              ? "Stock returns to inventory; revenue and what the customer owes both reverse."
-              : "Stock leaves inventory; what's owed to the supplier drops."}
+              ? tx("salesNote")
+              : tx("purchaseNote")}
           </span>
         </section>
       </aside>
       </div>
       {review && (
         <MoneyPreviewDialog preview={review} busy={pending}
-          title={review.refund ? "Review return and refund" : "Review return"}
-          confirmLabel={review.refund ? "Post return and refund" : "Post return"}
+          title={review.refund ? tx("reviewReturnRefund") : tx("reviewReturn")}
+          confirmLabel={review.refund ? tx("postReturnRefund") : tx("postReturn")}
           onClose={() => setReview(null)}
           onConfirm={() => { confirmed.current = true; formRef.current?.requestSubmit(); }} />
       )}

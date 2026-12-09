@@ -3,6 +3,7 @@
 import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { PickOption } from "./price-picker";
+import { useTranslations } from "next-intl";
 
 /**
  * The Price history search (2026-12-06): codes and names suggested as you
@@ -16,6 +17,7 @@ export function PriceSearch({ options, value, base, current }: {
   /** The product open now, shown in the box. */
   current?: { code: string; item: string } | null;
 }) {
+  const t = useTranslations("priceSearch");
   const router = useRouter();
   const [q, setQ] = useState(current ? `${current.code} · ${current.item}` : value);
   const [open, setOpen] = useState(false);
@@ -34,7 +36,7 @@ export function PriceSearch({ options, value, base, current }: {
   return (
     <form className="ph-search" role="search" onSubmit={(e) => { e.preventDefault(); if (open && hits[at]) pick(hits[at]); else { setOpen(false); go(q.trim() ? `q=${encodeURIComponent(q.trim())}` : ""); } }}>
       <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="6" /><path d="M14 14l4 4" /></svg>
-      <input value={q} placeholder="Product code, name or barcode…" aria-label="Search products" autoComplete="off"
+      <input value={q} placeholder={t("placeholder")} aria-label={t("label")} autoComplete="off"
         role="combobox" aria-expanded={open && hits.length > 0} aria-controls="ph-sug"
         onChange={(e) => { typed.current = true; setQ(e.target.value); setOpen(true); setAt(0); }}
         onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 120)}
@@ -43,7 +45,7 @@ export function PriceSearch({ options, value, base, current }: {
           if (e.key === "ArrowUp") { e.preventDefault(); setAt((i) => Math.max(i - 1, 0)); }
           if (e.key === "Escape") setOpen(false);
         }} />
-      {(q || current) && <button type="button" className="ph-sx" aria-label="Clear search" onClick={() => { setQ(""); typed.current = false; go(""); }}>×</button>}
+      {(q || current) && <button type="button" className="ph-sx" aria-label={t("clear")} onClick={() => { setQ(""); typed.current = false; go(""); }}>×</button>}
       {open && hits.length > 0 && (
         <ul id="ph-sug" className="ph-sug" role="listbox">
           {hits.map((o, i) => (

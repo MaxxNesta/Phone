@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ChevronDown, Search } from "lucide-react";
+import { useTranslations } from "next-intl";
 
 export type PickOption = { key: string; item: string; code: string; uom: string; lines: number; change: number | null };
 
@@ -18,6 +19,7 @@ export function PricePicker({ options, value, baseQuery }: {
   /** The page's query without the product, so picking keeps every other filter. */
   baseQuery: string;
 }) {
+  const t = useTranslations("pricePicker");
   const router = useRouter();
   const [loading, start] = useTransition();
   const [open, setOpen] = useState(false);
@@ -83,37 +85,37 @@ export function PricePicker({ options, value, baseQuery }: {
       <button ref={btn} type="button" className="pp-btn" aria-haspopup="listbox" aria-expanded={open} aria-busy={loading || undefined}
         onClick={() => (open ? close(false) : setOpen(true))}>
         <span className="pp-btn-text">
-          {loading ? <span className="pp-btn-name">Loading…</span>
+          {loading ? <span className="pp-btn-name">{t("loading")}</span>
             : current ? <><span className="pp-btn-name">{current.item}</span><small>{current.code} · {current.uom}</small></>
-            : <span className="pp-btn-name">Choose a product</span>}
+            : <span className="pp-btn-name">{t("choose")}</span>}
         </span>
         <ChevronDown size={15} aria-hidden="true" className={open ? "pp-chev up" : "pp-chev"} />
       </button>
       {open && (
-        <div className="pp-pop" role="dialog" aria-label="Choose a product">
+        <div className="pp-pop" role="dialog" aria-label={t("choose")}>
           <div className="pp-search">
             <Search size={15} aria-hidden="true" />
             <input ref={input} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onKey}
-              placeholder="Type a name or SKU…" aria-label="Find a product"
+              placeholder={t("typePh")} aria-label={t("find")}
               role="combobox" aria-expanded="true" aria-controls="pp-list" aria-autocomplete="list"
               aria-activedescendant={list[at] ? `pp-opt-${at}` : undefined} />
           </div>
-          <div className="segmented pp-seg" role="radiogroup" aria-label="Which products">
-            <button type="button" role="radio" aria-checked={!moved} className={`seg${!moved ? " on" : ""}`} onClick={() => { setMoved(false); input.current?.focus(); }}>All · {options.length}</button>
-            <button type="button" role="radio" aria-checked={moved} className={`seg${moved ? " on" : ""}`} onClick={() => { setMoved(true); input.current?.focus(); }}>Price changed · {changed}</button>
+          <div className="segmented pp-seg" role="radiogroup" aria-label={t("which")}>
+            <button type="button" role="radio" aria-checked={!moved} className={`seg${!moved ? " on" : ""}`} onClick={() => { setMoved(false); input.current?.focus(); }}>{t("all", { n: options.length })}</button>
+            <button type="button" role="radio" aria-checked={moved} className={`seg${moved ? " on" : ""}`} onClick={() => { setMoved(true); input.current?.focus(); }}>{t("changed", { n: changed })}</button>
           </div>
-          <ul ref={ul} id="pp-list" className="pp-list" role="listbox" aria-label="Products">
+          <ul ref={ul} id="pp-list" className="pp-list" role="listbox" aria-label={t("products")}>
             {list.map((o, i) => (
               <li key={o.key} id={`pp-opt-${i}`} data-i={i} role="option" aria-selected={o.key === value} data-at={i === at || undefined}
                 onMouseMove={() => at !== i && setAt(i)} onMouseDown={(e) => { e.preventDefault(); pick(o.key); }}>
-                <span className="pp-name">{o.item}<small>{o.code} · per {o.uom}</small></span>
+                <span className="pp-name">{o.item}<small>{o.code} · {t("perUom", { uom: o.uom })}</small></span>
                 <span className="pp-meta">
-                  <span>{o.lines} line{o.lines === 1 ? "" : "s"}</span>
+                  <span>{t("lines", { n: o.lines })}</span>
                   {pct(o.change) && <span className={o.change! > 0 ? "ph-up" : "ph-down"}>{pct(o.change)}</span>}
                 </span>
               </li>
             ))}
-            {list.length === 0 && <li className="pp-empty" aria-disabled="true">No product matches.</li>}
+            {list.length === 0 && <li className="pp-empty" aria-disabled="true">{t("noMatch")}</li>}
           </ul>
         </div>
       )}

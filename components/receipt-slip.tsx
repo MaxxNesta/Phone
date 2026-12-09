@@ -1,4 +1,5 @@
 import { Fragment } from "react";
+import { useTranslations } from "next-intl";
 import { money, shortDate } from "@/lib/format";
 import {
   maskImei, type Paper, type ReceiptConfig, type ReceiptData, type ReceiptIdentity,
@@ -17,6 +18,7 @@ export function ReceiptSlip({ data: r, config: c, identity: id, paper, logoUrl, 
   data: ReceiptData; config: ReceiptConfig; identity: ReceiptIdentity; paper: Paper;
   logoUrl?: string | null; sample?: boolean;
 }) {
+  const tr = useTranslations("receiptSlip");
   const imei = (s: string) => (c.product.imeiMode === "masked" ? maskImei(s) : s);
   const name = c.identity.displayName || id.companyName;
   const cls = [
@@ -34,19 +36,19 @@ export function ReceiptSlip({ data: r, config: c, identity: id, paper, logoUrl, 
       <div className="rc-name">{name}</div>
       {c.identity.showBranchName && id.branchName && <div>{id.branchName}</div>}
       {c.identity.showAddress && id.address && <div className="rc-pre">{id.address}</div>}
-      {c.identity.showPhone && id.phone && <div>Tel: {id.phone}</div>}
+      {c.identity.showPhone && id.phone && <div>{tr("tel", { phone: id.phone })}</div>}
       {c.identity.extraContact && <div className="rc-pre">{c.identity.extraContact}</div>}
       {c.custom.headerText && <div className="rc-pre rc-note">{c.custom.headerText}</div>}
     </header>
   );
 
   const meta: Array<[string, string]> = [
-    ["Receipt", `${r.docNo}${r.version > 1 ? ` v${r.version}` : ""}`],
-    ["Date", when],
-    ...(t.showCashier && r.cashier ? [["Cashier", r.cashier] as [string, string]] : []),
-    ...(t.showSalesman && r.salesman ? [["Sold by", r.salesman] as [string, string]] : []),
-    ...(t.showCustomer && r.customer ? [["Customer", r.customer] as [string, string]] : []),
-    ...(t.showPaymentMethod ? [["Payment", r.paymentMethod] as [string, string]] : []),
+    [tr("receipt"), `${r.docNo}${r.version > 1 ? ` v${r.version}` : ""}`],
+    [tr("date"), when],
+    ...(t.showCashier && r.cashier ? [[tr("cashier"), r.cashier] as [string, string]] : []),
+    ...(t.showSalesman && r.salesman ? [[tr("soldBy"), r.salesman] as [string, string]] : []),
+    ...(t.showCustomer && r.customer ? [[tr("customer"), r.customer] as [string, string]] : []),
+    ...(t.showPaymentMethod ? [[tr("payment"), r.paymentMethod] as [string, string]] : []),
   ];
 
   const lineDetails = (l: ReceiptData["lines"][number]) => (
@@ -55,30 +57,30 @@ export function ReceiptSlip({ data: r, config: c, identity: id, paper, logoUrl, 
       {p.showImei && l.imeis.map((s) => <div key={s} className="rc-sub rc-imei">IMEI {imei(s)}</div>)}
       {c.warranty.show && l.warrantyMonths ? (
         <div className="rc-sub">
-          {c.warranty.showPeriod && <>Warranty {l.warrantyMonths} month{l.warrantyMonths === 1 ? "" : "s"}</>}
-          {c.warranty.showDates && l.warrantyEnd && <>{c.warranty.showPeriod ? " · " : "Warranty "}{shortDate(r.date)} – {shortDate(l.warrantyEnd)}</>}
+          {c.warranty.showPeriod && <>{tr("warrantyMonths", { n: l.warrantyMonths })}</>}
+          {c.warranty.showDates && l.warrantyEnd && <>{c.warranty.showPeriod ? " · " : tr("warranty")}{shortDate(r.date)} – {shortDate(l.warrantyEnd)}</>}
         </div>
       ) : null}
-      {p.showDiscount && l.discountPct > 0 && !l.freeReason && <div className="rc-sub">Discount {l.discountPct}%</div>}
-      {l.freeReason && <div className="rc-sub">FREE · {l.freeReason}</div>}
+      {p.showDiscount && l.discountPct > 0 && !l.freeReason && <div className="rc-sub">{tr("discountPct", { pct: l.discountPct })}</div>}
+      {l.freeReason && <div className="rc-sub">{tr("freeReason", { reason: l.freeReason })}</div>}
     </>
   );
   const itemName = (l: ReceiptData["lines"][number]) => (p.showVariant && l.variant ? l.productName : l.itemName);
 
   const totals = (
     <dl className="rc-totals">
-      {t.showSubtotal && <><dt>Subtotal</dt><dd>{money(r.subtotal)}</dd></>}
-      {t.showDiscounts && r.discount > 0.005 && <><dt>Discount</dt><dd>-{money(r.discount)}</dd></>}
-      {t.showDiscounts && (r.voucher ?? 0) > 0.005 && <><dt>Voucher discount</dt><dd>-{money(r.voucher ?? 0)}</dd></>}
+      {t.showSubtotal && <><dt>{tr("subtotal")}</dt><dd>{money(r.subtotal)}</dd></>}
+      {t.showDiscounts && r.discount > 0.005 && <><dt>{tr("discount")}</dt><dd>-{money(r.discount)}</dd></>}
+      {t.showDiscounts && (r.voucher ?? 0) > 0.005 && <><dt>{tr("voucher")}</dt><dd>-{money(r.voucher ?? 0)}</dd></>}
       {r.freeCount > 0 && (
-        <><dt>Free items ({r.freeCount})</dt><dd>{r.freeValue > 0 ? `${money(r.freeValue)} not charged` : "not charged"}</dd></>
+        <><dt>{tr("freeItems", { n: r.freeCount })}</dt><dd>{r.freeValue > 0 ? tr("notChargedAmt", { amount: money(r.freeValue) }) : tr("notCharged")}</dd></>
       )}
-      {showTax && <><dt>Tax</dt><dd>{money(r.tax)}</dd></>}
-      <dt className="rc-grand">Total</dt><dd className="rc-grand">{money(r.total)}</dd>
+      {showTax && <><dt>{tr("tax")}</dt><dd>{money(r.tax)}</dd></>}
+      <dt className="rc-grand">{tr("total")}</dt><dd className="rc-grand">{money(r.total)}</dd>
       {t.showPaymentBreakdown && r.paid.map((x, i) => (
-        <Fragment key={i}><dt>Paid · {x.name}</dt><dd>{money(x.amount)}</dd></Fragment>
+        <Fragment key={i}><dt>{tr("paid", { name: x.name })}</dt><dd>{money(x.amount)}</dd></Fragment>
       ))}
-      {r.onAccount > 0.005 && <><dt>On account</dt><dd>{money(r.onAccount)}</dd></>}
+      {r.onAccount > 0.005 && <><dt>{tr("onAccount")}</dt><dd>{money(r.onAccount)}</dd></>}
     </dl>
   );
 
@@ -94,22 +96,22 @@ export function ReceiptSlip({ data: r, config: c, identity: id, paper, logoUrl, 
   if (paper === "A4") {
     return (
       <div className={cls}>
-        {sample && <div className="rc-sample">Sample data — not a sale</div>}
-        {r.status === "REVERSED" && <div className="rc-void">VOIDED</div>}
+        {sample && <div className="rc-sample">{tr("sample")}</div>}
+        {r.status === "REVERSED" && <div className="rc-void">{tr("voided")}</div>}
         <div className="rc-a4-top">
           {header}
           <div className="rc-a4-doc">
-            <div className="rc-a4-title">Receipt</div>
+            <div className="rc-a4-title">{tr("receipt")}</div>
             <dl className="rc-meta">{meta.map(([k, v]) => <Fragment key={k}><dt>{k}</dt><dd>{v}</dd></Fragment>)}</dl>
           </div>
         </div>
         <table className="rc-table">
           <thead>
             <tr>
-              <th>#</th><th>Item</th>
-              {p.showQuantity && <th className="rc-num">Qty</th>}
-              {p.showUnitPrice && <th className="rc-num">Unit price</th>}
-              {p.showLineTotal && <th className="rc-num">Amount</th>}
+              <th>#</th><th>{tr("colItem")}</th>
+              {p.showQuantity && <th className="rc-num">{tr("colQty")}</th>}
+              {p.showUnitPrice && <th className="rc-num">{tr("colUnitPrice")}</th>}
+              {p.showLineTotal && <th className="rc-num">{tr("colAmount")}</th>}
             </tr>
           </thead>
           <tbody>
@@ -119,7 +121,7 @@ export function ReceiptSlip({ data: r, config: c, identity: id, paper, logoUrl, 
                 <td><div className="rc-item">{itemName(l)}</div>{lineDetails(l)}</td>
                 {p.showQuantity && <td className="rc-num">{l.qty}</td>}
                 {p.showUnitPrice && <td className="rc-num">{l.freeReason ? "—" : money(l.unitPrice)}</td>}
-                {p.showLineTotal && <td className="rc-num">{l.freeReason ? "FREE" : money(l.amount)}</td>}
+                {p.showLineTotal && <td className="rc-num">{l.freeReason ? tr("free") : money(l.amount)}</td>}
               </tr>
             ))}
           </tbody>
@@ -132,10 +134,10 @@ export function ReceiptSlip({ data: r, config: c, identity: id, paper, logoUrl, 
 
   return (
     <div className={cls} style={style}>
-      {sample && <div className="rc-sample">Sample data — not a sale</div>}
+      {sample && <div className="rc-sample">{tr("sample")}</div>}
       {header}
       <hr className="rc-rule" />
-      {r.status === "REVERSED" && <div className="rc-void">VOIDED</div>}
+      {r.status === "REVERSED" && <div className="rc-void">{tr("voided")}</div>}
       <dl className="rc-meta">{meta.map(([k, v]) => <Fragment key={k}><dt>{k}</dt><dd>{v}</dd></Fragment>)}</dl>
       <hr className="rc-rule" />
       <div className="rc-lines">
@@ -147,7 +149,7 @@ export function ReceiptSlip({ data: r, config: c, identity: id, paper, logoUrl, 
               <span>
                 {p.showQuantity && <>{l.qty}{p.showUnitPrice && !l.freeReason ? ` × ${money(l.unitPrice)}` : ""}</>}
               </span>
-              {p.showLineTotal && <span className="rc-amt">{l.freeReason ? "FREE" : money(l.amount)}</span>}
+              {p.showLineTotal && <span className="rc-amt">{l.freeReason ? tr("free") : money(l.amount)}</span>}
             </div>
           </div>
         ))}

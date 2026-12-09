@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import type { ActionResult } from "@/lib/actions";
 import { useNotice } from "@/components/toast";
 import { ChangePrices } from "@/components/change-prices";
+import { useTranslations } from "next-intl";
 
 type Saved = { price: number | null; old?: number | null; from: string; note?: string | null; at?: string; who?: string | null };
 type Cell = { price: number | null; validFrom: string | null; history: Saved[] };
@@ -29,6 +30,7 @@ export function PriceList({ products, levels, today, openLevels, initialQ = "", 
   products: PriceProduct[]; levels: Level[]; today: string; openLevels: boolean; initialQ?: string;
   setAction: Act; clearAction: Act; changeAction: Act; manage: ReactNode;
 }) {
+  const t = useTranslations("priceList");
   const [q, setQ] = useState(initialQ);
   const [only, setOnly] = useState("all");
   const [shown, setShown] = useState(PAGE);
@@ -51,28 +53,28 @@ export function PriceList({ products, levels, today, openLevels, initialQ = "", 
     <div className="pl3-page">
       <div className="pl3-head">
         <div>
-          <span className="pl3-eyebrow">Master data</span>
-          <h1>Price levels</h1>
-          <p>Selling prices by product and unit, at every price level</p>
+          <span className="pl3-eyebrow">{t("eyebrow")}</span>
+          <h1>{t("title")}</h1>
+          <p>{t("sub")}</p>
         </div>
-        <button type="button" className="pl3-btn" onClick={() => dialog.current?.showModal()}>Manage price levels</button>
-        <button type="button" className="pl3-btn primary" onClick={() => { setPick(null); setBulk(true); }}><span aria-hidden="true">⇅</span> Change prices</button>
+        <button type="button" className="pl3-btn" onClick={() => dialog.current?.showModal()}>{t("manage")}</button>
+        <button type="button" className="pl3-btn primary" onClick={() => { setPick(null); setBulk(true); }}><span aria-hidden="true">⇅</span> {t("changePrices")}</button>
       </div>
 
       <div className="pl3-bar">
         {sel.size > 0 ? (
           <span className="pl3-count cp-selbar">
-            <span className="pl3-badge info">{sel.size} selected</span>
-            <button type="button" className="pl3-btn" onClick={() => { setPick(null); setBulk(true); }}><span aria-hidden="true">⇅</span> Change selected</button>
-            <button type="button" className="pl3-btn ghost" onClick={() => setSel(new Set())}>× Clear</button>
+            <span className="pl3-badge info">{t("selected", { n: sel.size })}</span>
+            <button type="button" className="pl3-btn" onClick={() => { setPick(null); setBulk(true); }}><span aria-hidden="true">⇅</span> {t("changeSelected")}</button>
+            <button type="button" className="pl3-btn ghost" onClick={() => setSel(new Set())}>{t("clear")}</button>
           </span>
-        ) : <span className="pl3-count">{levels.length} level{levels.length === 1 ? "" : "s"} · {priced} of {products.length} products priced</span>}
-        <input type="search" className="pl3-search" placeholder="Search name or code…" aria-label="Search products by name or code" value={q}
+        ) : <span className="pl3-count">{t("countLine", { levels: levels.length, priced, total: products.length })}</span>}
+        <input type="search" className="pl3-search" placeholder={t("searchPh")} aria-label={t("searchLabel")} value={q}
           onChange={(e) => { setQ(e.target.value); setShown(PAGE); }} />
-        <select className="pl3-select" aria-label="Show" value={only} onChange={(e) => { setOnly(e.target.value); setShown(PAGE); }}>
-          <option value="all">All products</option>
-          <option value="packs">Sold in packs</option>
-          <option value="single">One unit only</option>
+        <select className="pl3-select" aria-label={t("show")} value={only} onChange={(e) => { setOnly(e.target.value); setShown(PAGE); }}>
+          <option value="all">{t("allProducts")}</option>
+          <option value="packs">{t("soldInPacks")}</option>
+          <option value="single">{t("oneUnitOnly")}</option>
         </select>
       </div>
 
@@ -83,12 +85,12 @@ export function PriceList({ products, levels, today, openLevels, initialQ = "", 
           <thead>
             <tr>
               <th className="cp-tick">
-                <input type="checkbox" aria-label="Select every product shown"
+                <input type="checkbox" aria-label={t("selectAll")}
                   checked={list.length > 0 && list.every((p) => sel.has(p.itemId))}
                   ref={(el) => { if (el) el.indeterminate = list.some((p) => sel.has(p.itemId)) && !list.every((p) => sel.has(p.itemId)); }}
                   onChange={(e) => setSel((s) => { const n = new Set(s); for (const p of list) if (e.target.checked) n.add(p.itemId); else n.delete(p.itemId); return n; })} />
               </th>
-              <th>Product</th><th>Unit</th>
+              <th>{t("colProduct")}</th><th>{t("colUnit")}</th>
               {levels.map((l) => <th key={l.id} className="r">{l.name} <small>MMK</small></th>)}
             </tr>
           </thead>
@@ -97,7 +99,7 @@ export function PriceList({ products, levels, today, openLevels, initialQ = "", 
               <tr key={`${p.itemId}-${u.uomId}`} className={i === p.units.length - 1 ? "pl3-last" : undefined}>
                 {i === 0 && (
                   <td rowSpan={p.units.length} className="pl3-prod cp-tick">
-                    <input type="checkbox" aria-label={`Select ${p.name}`} checked={sel.has(p.itemId)}
+                    <input type="checkbox" aria-label={t("selectName", { name: p.name })} checked={sel.has(p.itemId)}
                       onChange={(e) => setSel((s) => { const n = new Set(s); if (e.target.checked) n.add(p.itemId); else n.delete(p.itemId); return n; })} />
                   </td>
                 )}
@@ -117,7 +119,7 @@ export function PriceList({ products, levels, today, openLevels, initialQ = "", 
                   return (
                     <td key={l.id} className="r">
                       <button type="button" className={`pl3-cell${on ? " on" : ""}`}
-                        aria-label={`${p.name}, ${u.code}, ${l.name}: ${c?.price != null ? mmk(c.price) : "no price"}`}
+                        aria-label={`${p.name}, ${u.code}, ${l.name}: ${c?.price != null ? mmk(c.price) : t("noPrice")}`}
                         onClick={() => setPick({ itemId: p.itemId, uomId: u.uomId, levelId: l.id })}>
                         {c?.price != null ? mmk(c.price) : <span className="pl3-none">—</span>}
                       </button>
@@ -128,11 +130,11 @@ export function PriceList({ products, levels, today, openLevels, initialQ = "", 
             )))}
           </tbody>
         </table>
-        {list.length === 0 && <div className="pl3-empty">No product matches.</div>}
+        {list.length === 0 && <div className="pl3-empty">{t("noMatch")}</div>}
         {list.length > shown && (
           <div className="pl3-more">
             <button type="button" className="pl3-btn" onClick={() => setShown((n) => n + PAGE)}>
-              Show more · {list.length - shown} left
+              {t("showMore", { n: list.length - shown })}
             </button>
           </div>
         )}
@@ -151,14 +153,14 @@ export function PriceList({ products, levels, today, openLevels, initialQ = "", 
         onClick={(e) => { if (e.target === e.currentTarget) e.currentTarget.close(); }}>
         <div className="pl3-dialog-head">
           <div>
-            <h2 id="pl3-dialog-title">Manage price levels</h2>
-            <p>The price levels customers are quoted at. Each is a column of the price list.</p>
+            <h2 id="pl3-dialog-title">{t("manage")}</h2>
+            <p>{t("manageSub")}</p>
           </div>
-          <button type="button" className="pl3-x" aria-label="Close" onClick={() => dialog.current?.close()}>×</button>
+          <button type="button" className="pl3-x" aria-label={t("close")} onClick={() => dialog.current?.close()}>×</button>
         </div>
         <div className="pl3-dialog-body">{manage}</div>
         <div className="pl3-dialog-foot">
-          <button type="button" className="pl3-btn" onClick={() => dialog.current?.close()}>Close</button>
+          <button type="button" className="pl3-btn" onClick={() => dialog.current?.close()}>{t("close")}</button>
         </div>
       </dialog>
     </div>
@@ -170,6 +172,7 @@ function SetPrice({ product, pick, levels, today, siblings, setAction, clearActi
   product: PriceProduct; pick: Pick; levels: Level[]; today: string; siblings: number;
   setAction: Act; clearAction: Act; onPick: (p: Pick) => void; onClose: () => void;
 }) {
+  const t = useTranslations("priceList");
   const router = useRouter();
   const unit = product.units.find((u) => u.uomId === pick.uomId) ?? product.units[0];
   const cell = unit.cells[pick.levelId];
@@ -178,8 +181,8 @@ function SetPrice({ product, pick, levels, today, siblings, setAction, clearActi
   const [open, setOpen] = useState(true);
   const [saveState, save, saving] = useActionState<ActionResult | null, FormData>(setAction as never, null);
   const [clearState, clear, clearing] = useActionState<ActionResult | null, FormData>(clearAction as never, null);
-  useNotice(saveState, { ok: "Price saved" });
-  useNotice(clearState, { ok: "Price removed" });
+  useNotice(saveState, { ok: t("priceSaved") });
+  useNotice(clearState, { ok: t("priceRemoved") });
   useEffect(() => {
     if ((saveState && "ok" in saveState) || (clearState && "ok" in clearState)) { router.refresh(); onClose(); }
   }, [saveState, clearState]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -199,51 +202,51 @@ function SetPrice({ product, pick, levels, today, siblings, setAction, clearActi
   );
 
   return (
-    <aside className="pl3-panel" role="dialog" aria-label="Set price">
+    <aside className="pl3-panel" role="dialog" aria-label={t("setPrice")}>
       <div className="pl3-panel-head">
         <div>
-          <h2>Set price</h2>
+          <h2>{t("setPrice")}</h2>
           <p>{product.name} · {product.code}</p>
         </div>
-        <button type="button" className="pl3-x" aria-label="Close" onClick={onClose}>×</button>
+        <button type="button" className="pl3-x" aria-label={t("close")} onClick={onClose}>×</button>
       </div>
       <form action={save} className="pl3-panel-body" id="pl3-set">
         {hidden}
         {error && <div className="alert">{error}</div>}
-        <label className="pl3-field">Unit
+        <label className="pl3-field">{t("unit")}
           <select value={pick.uomId} onChange={(e) => onPick({ ...pick, uomId: e.target.value })}>
             {product.units.map((u) => <option key={u.uomId} value={u.uomId}>{u.per ? `${u.code} · ${u.per}` : u.code}</option>)}
           </select>
         </label>
-        <label className="pl3-field">Price level
+        <label className="pl3-field">{t("priceLevel")}
           <select value={pick.levelId} onChange={(e) => onPick({ ...pick, levelId: e.target.value })}>
             {levels.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
           </select>
         </label>
-        <label className="pl3-field">Price (MMK)
+        <label className="pl3-field">{t("priceMmk")}
           <input name="price" type="number" min="0" step="any" inputMode="decimal" required autoFocus
-            defaultValue={now?.price ?? ""} placeholder={now?.price == null ? "No price" : undefined} />
+            defaultValue={now?.price ?? ""} placeholder={now?.price == null ? t("noPricePh") : undefined} />
         </label>
         {siblings > 1 && (
           <label className="pl3-check">
             <input type="checkbox" name="all_variants" value="1" />
-            <span>Same price for all {siblings} variants of {product.modelName}<small>Every colour and size sold in {unit.code}, at {levels.find((l) => l.id === pick.levelId)?.name}.</small></span>
+            <span>{t("samePrice", { n: siblings, model: product.modelName ?? "" })}<small>{t("samePriceHint", { unit: unit.code, level: levels.find((l) => l.id === pick.levelId)?.name ?? "" })}</small></span>
           </label>
         )}
-        <label className="pl3-field">Effective from
-          <span className="pl3-hint">Invoices before this date keep their price; the price before it stays in the history.</span>
+        <label className="pl3-field">{t("effectiveFrom")}
+          <span className="pl3-hint">{t("effectiveHint")}</span>
           <input name="valid_from" type="date" defaultValue={today} required />
         </label>
-        <label className="pl3-field">Note <span className="pl3-hint">Optional. Shown in the price history.</span>
-          <input name="note" maxLength={200} placeholder="Supplier cut" />
+        <label className="pl3-field">{t("note")} <span className="pl3-hint">{t("noteHint")}</span>
+          <input name="note" maxLength={200} placeholder={t("notePh")} />
         </label>
         <hr />
         <button type="button" className="pl3-hist-head" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
           <span className={`pl3-caret${open ? " open" : ""}`} aria-hidden="true">›</span>
-          <strong>Price history</strong>
+          <strong>{t("history")}</strong>
           <span className="pl3-badge">{rows.length}</span>
         </button>
-        {open && (rows.length === 0 ? <p className="pl3-hint">Never priced at this level.</p> : (
+        {open && (rows.length === 0 ? <p className="pl3-hint">{t("neverPriced")}</p> : (
           <ul className="pl3-hist">
             {rows.map((r, i) => {
               // A later save for the same day replaced this one: it never applied.
@@ -251,14 +254,14 @@ function SetPrice({ product, pick, levels, today, siblings, setAction, clearActi
               return (
                 <li key={`${r.from}-${r.at ?? i}`} className={replaced ? "pl3-hist-old" : undefined}>
                   <span>{nice(r.from)}
-                    {(r.at || r.who) && <small className="cp-note">Saved {r.at ? when(r.at) : ""}{r.who ? ` · ${r.who}` : ""}</small>}
-                    {r.old != null && <small className="cp-note">Was MMK {mmk(r.old)} for this day</small>}
+                    {(r.at || r.who) && <small className="cp-note">{t("savedAt", { when: r.at ? when(r.at) : "" })}{r.who ? ` · ${r.who}` : ""}</small>}
+                    {r.old != null && <small className="cp-note">{t("wasForDay", { price: mmk(r.old) })}</small>}
                     {r.note && <small className="cp-note">{r.note}</small>}</span>
                   <span className="pl3-hist-r">
-                    {r.from > today && <span className="pl3-badge info">Starts later</span>}
-                    {r === now && <span className="pl3-badge">Current</span>}
-                    {replaced && <span className="pl3-badge muted">Replaced</span>}
-                    {r.price == null ? <span className="pl3-none">Removed</span>
+                    {r.from > today && <span className="pl3-badge info">{t("startsLater")}</span>}
+                    {r === now && <span className="pl3-badge">{t("current")}</span>}
+                    {replaced && <span className="pl3-badge muted">{t("replaced")}</span>}
+                    {r.price == null ? <span className="pl3-none">{t("removed")}</span>
                       : r === now ? <strong>MMK {mmk(r.price)}</strong> : <span>MMK {mmk(r.price)}</span>}
                   </span>
                 </li>
@@ -271,12 +274,12 @@ function SetPrice({ product, pick, levels, today, siblings, setAction, clearActi
         {now?.price != null && (
           <form action={clear}>
             {hidden}
-            <button type="submit" className="pl3-btn ghost" disabled={clearing}>Remove from today</button>
+            <button type="submit" className="pl3-btn ghost" disabled={clearing}>{t("removeToday")}</button>
           </form>
         )}
         <span style={{ flex: 1 }} />
-        <button type="button" className="pl3-btn" onClick={onClose}>Cancel</button>
-        <button type="submit" form="pl3-set" className="pl3-btn primary" disabled={saving}>{saving ? "Saving…" : "Save price"}</button>
+        <button type="button" className="pl3-btn" onClick={onClose}>{t("cancel")}</button>
+        <button type="submit" form="pl3-set" className="pl3-btn primary" disabled={saving}>{saving ? t("saving") : t("savePrice")}</button>
       </div>
     </aside>
   );

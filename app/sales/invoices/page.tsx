@@ -16,6 +16,7 @@ import { overview, parsePick, periodWords, previousWords } from "@/lib/invoice-o
 import { InvoiceOverview, InvoicePeriod, InvoiceListLink, LIST_ID } from "@/components/invoice-overview";
 import { PartnerCell } from "@/components/balance-hero";
 import { withDayHeads } from "@/components/invoice-day-heads";
+import { getTranslations } from "next-intl/server";
 
 const toTime = (v: unknown) => (v ? new Date(v as string).getTime() : 0);
 const dayOf = (v: unknown) => (v ? new Date(v as string).toISOString().slice(0, 10) : "");
@@ -24,16 +25,6 @@ const short = (n: number) => {
   return a >= 1e9 ? `${(n / 1e9).toFixed(2)}B` : a >= 1e6 ? `${(n / 1e6).toFixed(a >= 1e8 ? 0 : 1)}M` : a >= 1e3 ? `${Math.round(n / 1e3)}K` : String(Math.round(n));
 };
 const DEFAULT_SORT = { key: "posting_date", dir: "desc" as const };
-const CHANNEL: Record<string, string> = { POS: "Counter sale", INVOICE: "Sales invoice", COD: "Cash on delivery" };
-
-const TABS: Array<["" | InvoiceDisplayStatus, string]> = [
-  ["", "All"],
-  ["DRAFT", "Draft"],
-  ["OPEN", "Posted"],
-  ["PARTIALLY_PAID", "Partially Paid"],
-  ["PAID", "Paid"],
-  ["OVERDUE", "Overdue"],
-];
 
 export default async function SalesInvoices({
   searchParams,
@@ -42,8 +33,19 @@ export default async function SalesInvoices({
 }) {
   const sp = await searchParams;
   const { status, customer } = sp;
+  const t = await getTranslations("salesInvoices");
+  const tc = await getTranslations("common");
+  const CHANNEL: Record<string, string> = { POS: t("chPos"), INVOICE: t("chInvoice"), COD: t("chCod") };
+  const TABS: Array<["" | InvoiceDisplayStatus, string]> = [
+    ["", t("tabAll")],
+    ["DRAFT", t("tabDraft")],
+    ["OPEN", t("tabPosted")],
+    ["PARTIALLY_PAID", t("tabPartial")],
+    ["PAID", t("tabPaid")],
+    ["OVERDUE", t("tabOverdue")],
+  ];
   const company = await getCompany();
-  if (!company) return <div className="empty">No company found.</div>;
+  if (!company) return <div className="empty">{tc("noCompany")}</div>;
 
   // Independent reads, so in parallel: one wait, not two.
   const [postedAll, draftsAll] = await Promise.all([
@@ -65,7 +67,7 @@ export default async function SalesInvoices({
     document_id: d.id, draft_id: d.id as string,
     doc_no: null, posting_date: d.doc_date, due_date: null,
     partner_id: null, partner_code: d.partner_code,
-    partner_name: d.partner_name ?? "No customer yet",
+    partner_name: d.partner_name ?? t("noCustomerYet"),
     gross_total: d.total, paid: 0, outstanding: 0,
     doc_status: "DRAFT", payment_status: null, days_overdue: null,
     line_count: Number(d.line_count ?? 0),
@@ -117,7 +119,7 @@ export default async function SalesInvoices({
               one. */}
           <Link href={i.draft_id ? `/sales/new?draft=${i.draft_id}` : `/documents/${i.document_id}`}
                 style={{ color: "var(--link)" }}>
-            {i.doc_no ?? "Resume"}
+            {i.doc_no ?? t("resume")}
           </Link>
           {!i.draft_id && <small className={`iv-ch ${ch}`}>{CHANNEL[ch]}</small>}
         </td>
@@ -127,14 +129,14 @@ export default async function SalesInvoices({
         </td>
         <td className="code">
           {i.due_date ? shortDate(i.due_date) : "—"}
-          {late > 0 && <small className="iv-late">{late} {late === 1 ? "day" : "days"} late</small>}
+          {late > 0 && <small className="iv-late">{t("daysLate", { n: late })}</small>}
         </td>
         <td className="wrap">
           {i.draft_id ? (
             <>
               {i.partner_name}
               <div className="subline">
-                {i.line_count === 1 ? "1 line" : `${i.line_count} lines`} · not posted
+                {t("draftLines", { n: Number(i.line_count) })}
               </div>
             </>
           ) : (
@@ -158,12 +160,12 @@ export default async function SalesInvoices({
         <td className="tight">
           {ch === "POS" && i.doc_status === "POSTED" && !i.draft_id && (
             <a href={`/pos/receipt/${i.document_id}?print=1`} target="_blank" rel="noopener" className="btn ghost tiny">
-              Receipt
+              {t("receipt")}
             </a>
           )}
           {i.doc_status === "POSTED" && Number(i.outstanding) > 0 && (
             <Link href={`/receivables/receive?partner=${i.partner_id}&invoice=${i.document_id}`} className="btn ghost tiny">
-              Receive
+              {t("receive")}
             </Link>
           )}
         </td>
@@ -213,19 +215,19 @@ export default async function SalesInvoices({
   }
   const byDate = !page.server.sort || page.server.sort.key === "posting_date";
   const COLUMNS = [
-    { key: "doc_no", label: "Invoice #", sortable: true },
-    { key: "posting_date", label: "Date", sortable: true },
-    { key: "channel", label: "Channel", sortable: true },
-    { key: "due_date", label: "Due Date", sortable: true },
-    { key: "partner_name", label: "Customer", sortable: true },
-    { key: "gross_total", label: "Total", sortable: true, align: "r" as const },
-    { key: "paid", label: "Paid", sortable: true, align: "r" as const },
-    { key: "adv_applied", label: "Adv. applied", sortable: true, align: "r" as const },
-    { key: "outstanding", label: "Balance", sortable: true, align: "r" as const },
-    { key: "display", label: "Status", sortable: true },
+    { key: "doc_no", label: t("colInvoiceNo"), sortable: true },
+    { key: "posting_date", label: t("colDate"), sortable: true },
+    { key: "channel", label: t("colChannel"), sortable: true },
+    { key: "due_date", label: t("colDue"), sortable: true },
+    { key: "partner_name", label: t("colCustomer"), sortable: true },
+    { key: "gross_total", label: t("colTotal"), sortable: true, align: "r" as const },
+    { key: "paid", label: t("colPaid"), sortable: true, align: "r" as const },
+    { key: "adv_applied", label: t("colAdv"), sortable: true, align: "r" as const },
+    { key: "outstanding", label: t("colBalance"), sortable: true, align: "r" as const },
+    { key: "display", label: t("colStatus"), sortable: true },
     { key: "actions", label: "" },
   ];
-  const shown = byDate ? withDayHeads(page.rows, dateOf, dayTotals, COLUMNS.length, ["invoice", "invoices"], "to collect") : page.rows;
+  const shown = byDate ? withDayHeads(page.rows, dateOf, dayTotals, COLUMNS.length, [t("dayInvoice"), t("dayInvoices")], t("toCollect")) : page.rows;
 
   const href = (patch: Record<string, string | null>) => {
     const p = new URLSearchParams();
@@ -237,28 +239,28 @@ export default async function SalesInvoices({
   const count = (s: string) => matched.filter((r) => (!s || r.display === s) && inPick(r.document_id)).length;
   const draftsHere = matched.filter((r) => r.doc_status === "DRAFT");
   const words = periodWords(dates.preset, dates.from, dates.to);
-  const lead = `${ov.count.toLocaleString("en-US")} ${ov.count === 1 ? "invoice" : "invoices"}${words ? ` ${words}` : ""} for ${short(ov.total)}`
-    + (prevPct !== null ? `, ${prevPct >= 0 ? "up" : "down"} ${Math.abs(prevPct)}% on ${previousWords(dates.preset)}` : "")
-    + ` · ${short(ov.owed)} still to collect`;
+  const lead = t(ov.count === 1 ? "leadOne" : "leadMany", { count: ov.count.toLocaleString("en-US"), words: words ? ` ${words}` : "", total: short(ov.total) })
+    + (prevPct !== null ? t(prevPct >= 0 ? "leadUp" : "leadDown", { pct: String(Math.abs(prevPct)), prev: previousWords(dates.preset) }) : "")
+    + t("leadOwed", { owed: short(ov.owed) });
 
   return (
     <>
       <div className="pl-top">
         <div className="page-head">
           <span className="eyebrow">{lead}</span>
-          <h1>Sales Invoices</h1>
+          <h1>{t("title")}</h1>
           <HelpHint>
-            Every sales invoice, from the counter, on account and cash on delivery. The cards, the bars and the panels add up what the list below matches: the period, the search and the filters.
+            {t("help")}
           </HelpHint>
         </div>
         <span className="iv-head-acts">
-          <InvoicePeriod label="Invoice date" value={dates} />
-          <Link href="/pos" className="pl-ghost ci-btn">Open POS</Link>
-          <Link href="/sales/invoices/import" className="pl-ghost ci-btn">Import invoices</Link>
-          <Link href="/sales/new" className="pl-export">+ New sales invoice</Link>
+          <InvoicePeriod label={t("invoiceDate")} value={dates} />
+          <Link href="/pos" className="pl-ghost ci-btn">{t("openPos")}</Link>
+          <Link href="/sales/invoices/import" className="pl-ghost ci-btn">{t("importInvoices")}</Link>
+          <Link href="/sales/new" className="pl-export">{t("newInvoice")}</Link>
         </span>
       </div>
-      {customer && customerName && <CustomerScope id={customer} name={customerName} what="Invoices for" clearHref={href({ customer: null })} />}
+      {customer && customerName && <CustomerScope id={customer} name={customerName} what={t("invoicesFor")} clearHref={href({ customer: null })} />}
 
 
       <InvoiceOverview sales ov={ov} prevPct={prevPct} prevName={previousWords(dates.preset)} received={totalPaid} adv={totalAdv}
@@ -271,10 +273,10 @@ export default async function SalesInvoices({
       <section className="pl-main bal2 iv-list" id={LIST_ID}>
         <div className="pl-head">
           <div>
-            <h2>{TABS.find(([v]) => v === (status ?? ""))?.[1] ?? "All"} invoices</h2>
-            <p>{page.matched.length.toLocaleString("en-US")} {page.matched.length === 1 ? "invoice" : "invoices"}{pick ? <> · {pick.from === pick.to ? shortDate(pick.from) : `${shortDate(pick.from)} – ${shortDate(pick.to)}`} · <Link href={href({ pick: null })} scroll={false}>show the whole period</Link></> : byDate ? " · newest first, by day" : ""}</p>
+            <h2>{t("listTitle", { status: TABS.find(([v]) => v === (status ?? ""))?.[1] ?? t("tabAll") })}</h2>
+            <p>{t(page.matched.length === 1 ? "countOne" : "countMany", { count: page.matched.length.toLocaleString("en-US") })}{pick ? <> · {pick.from === pick.to ? shortDate(pick.from) : `${shortDate(pick.from)} – ${shortDate(pick.to)}`} · <Link href={href({ pick: null })} scroll={false}>{t("showWholePeriod")}</Link></> : byDate ? t("newestFirst") : ""}</p>
           </div>
-          <nav className="bal2-chips iv-chips" aria-label="Status">
+          <nav className="bal2-chips iv-chips" aria-label={t("statusNav")}>
             {TABS.map(([value, label]) => (
               <InvoiceListLink key={value} href={href({ status: value || null })} className={(status ?? "") === value ? "on" : undefined}
                     active={(status ?? "") === value}>
@@ -285,8 +287,8 @@ export default async function SalesInvoices({
         </div>
         {draftsHere.length > 0 && status !== "DRAFT" && (
           <div className="iv-drafts"><span className="iv-dot" aria-hidden="true" />
-            {draftsHere.length} {draftsHere.length === 1 ? "invoice" : "invoices"} not posted yet · {money(draftsHere.reduce((t, r) => t + Number(r.gross_total ?? 0), 0))} MMK
-            <InvoiceListLink href={href({ status: "DRAFT" })}>Show drafts</InvoiceListLink>
+            {t("draftsNotPosted", { count: t(draftsHere.length === 1 ? "countOne" : "countMany", { count: String(draftsHere.length) }), amount: money(draftsHere.reduce((s, r) => s + Number(r.gross_total ?? 0), 0)) })}
+            <InvoiceListLink href={href({ status: "DRAFT" })}>{t("showDrafts")}</InvoiceListLink>
           </div>
         )}
         <DataTable
@@ -296,13 +298,13 @@ export default async function SalesInvoices({
           server={{ ...page.server, dates: undefined }}
           dateKey="__none"
           defaultHidden={["channel"]}
-          emptyLabel="No sales invoices"
-          searchPlaceholder="Search invoices…"
+          emptyLabel={t("noInvoices")}
+          searchPlaceholder={t("searchInvoices")}
           defaultSort={DEFAULT_SORT}
-          filters={[{ key: "channel", allLabel: "All channels",
-                      options: [{ value: "POS", label: "Counter sale" }, { value: "INVOICE", label: "Sales invoice" }, { value: "COD", label: "Cash on delivery" }] },
+          filters={[{ key: "channel", allLabel: t("allChannels"),
+                      options: [{ value: "POS", label: t("chPos") }, { value: "INVOICE", label: t("chInvoice") }, { value: "COD", label: t("chCod") }] },
                     // Some customers' invoices: what a statement or an export for a few shops starts from.
-                    { key: "customer", allLabel: "All customers", label: "Customers", multi: true,
+                    { key: "customer", allLabel: t("allCustomers"), label: t("customers"), multi: true,
                       options: [...new Map(forCustomer.filter((i) => i.partner_id && i.partner_name)
                         .map((i) => [i.partner_id as string, i.partner_name as string])).entries()]
                         .sort((a, b) => a[1].localeCompare(b[1])).map(([value, label]) => ({ value, label })) }]}

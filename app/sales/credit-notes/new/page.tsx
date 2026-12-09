@@ -6,6 +6,7 @@ import { createCreditNote } from "@/lib/actions";
 import { NoteForm } from "@/components/note-form";
 import { ErpCrumbs } from "@/components/erp-worklist";
 import { HelpHint } from "@/components/help-hint";
+import { getTranslations } from "next-intl/server";
 
 export default async function NewCreditNote({
   searchParams,
@@ -13,9 +14,11 @@ export default async function NewCreditNote({
   searchParams: Promise<{ invoice?: string }>;
 }) {
   const { invoice } = await searchParams;
+  const t = await getTranslations("salesCreditNotesNew");
+  const tc = await getTranslations("common");
   // The layout already read the company; this is that same cached read.
   const co = await getCompany();
-  if (!co) return <div className="empty">No company found.</div>;
+  if (!co) return <div className="empty">{tc("noCompany")}</div>;
 
   /* A note always names an invoice, so this page is only reachable with one.
      Without it there is nothing to reduce and no balance to check against. */
@@ -47,23 +50,18 @@ export default async function NewCreditNote({
   return (
     <>
       <ErpCrumbs steps={[
-        { label: "Sales invoices", href: "/sales/invoices" },
+        { label: t("salesInvoices"), href: "/sales/invoices" },
         { label: inv.doc_no as string, href: `/documents/${inv.id}` },
-        { label: "Credit note" },
+        { label: t("creditNote") },
       ]} />
       <div className="page-head">
-        <h1>Credit note</h1>
+        <h1>{t("creditNote")}</h1>
         <HelpHint>
-          Reduces what a customer owes without goods coming back &mdash; a
-          price agreed differently, a short delivery billed in full, a
-          discount settled after the fact.
+          {t("help1")}
           <br /><br />
-          The invoice is never edited. It keeps its number and its printed
-          copy stays true; what it still owes is worked out with this note
-          subtracted, the same way a return is.
+          {t("help2")}
           <br /><br />
-          If the goods are actually coming back, raise a customer return
-          instead &mdash; that puts the stock and its cost back too.
+          {t("help3")}
         </HelpHint>
       </div>
 

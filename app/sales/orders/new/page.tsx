@@ -7,6 +7,7 @@ import { OrderForm } from "@/components/order-form";
 import { ErpCrumbs } from "@/components/erp-worklist";
 import { DocHeading } from "@/components/doc-heading";
 import { HelpHint } from "@/components/help-hint";
+import { getTranslations } from "next-intl/server";
 
 export default async function NewSalesOrder({
   searchParams,
@@ -14,10 +15,13 @@ export default async function NewSalesOrder({
   searchParams: Promise<{ draft?: string }>;
 }) {
   const { draft: draftId } = await searchParams;
+  const t = await getTranslations("salesOrdersNew");
+  const tc = await getTranslations("common");
+  const ti = await getTranslations("inventory");
   const d = await getFormData();
   // The layout already read the company; this is that same cached read.
   const co = await getCompany();
-  if (!co) return <div className="empty">No company found.</div>;
+  if (!co) return <div className="empty">{tc("noCompany")}</div>;
   const categories = await allCategories(co.id);
   const awaiting = await getUntouchedOpenOrders(co.id, "SALES_ORDER");
   const today = todayLocal();
@@ -36,16 +40,16 @@ export default async function NewSalesOrder({
     return (
       <>
         <ErpCrumbs steps={[
-          { label: "Sales orders", href: "/sales/orders" },
-          { label: "New sales order" },
+          { label: t("salesOrders"), href: "/sales/orders" },
+          { label: t("newOrder") },
         ]} />
         <div className="page-head">
-          <h1>New sales order</h1>
+          <h1>{t("newOrder")}</h1>
         </div>
         <div className="alert">
-          {d.customers.length === 0 && <div>No customers yet — add one first.</div>}
-          {categories.length === 0 && <div>No categories yet — add one first.</div>}
-          {d.locations.length === 0 && <div>No stock location is set up.</div>}
+          {d.customers.length === 0 && <div>{t("noCustomers")}</div>}
+          {categories.length === 0 && <div>{ti("noCategoriesFirst")}</div>}
+          {d.locations.length === 0 && <div>{ti("noLocation")}</div>}
         </div>
       </>
     );
@@ -53,12 +57,11 @@ export default async function NewSalesOrder({
 
   return (
     <>
-      <DocHeading back={{ href: "/sales/orders", label: "Back to sales orders" }}
-        trail={[{ label: "Sales orders", href: "/sales/orders" }]}
-        title="New sales order" status={draft ? "Draft" : "New"}>
+      <DocHeading back={{ href: "/sales/orders", label: t("backToOrders") }}
+        trail={[{ label: t("salesOrders"), href: "/sales/orders" }]}
+        title={t("newOrder")} status={draft ? "Draft" : t("statusNew")}>
         <HelpHint>
-          A commitment from the customer. Deliver against it later — stock
-          leaves and cost posts only on delivery, never here.
+          {t("help")}
         </HelpHint>
       </DocHeading>
 

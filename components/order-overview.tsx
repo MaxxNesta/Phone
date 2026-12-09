@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { X } from "lucide-react";
 import { money } from "@/lib/format";
 import { InvoiceListLink as ToList, LIST_ID } from "@/components/invoice-overview";
+import { useTranslations } from "next-intl";
 
 /**
  * The top of the sales and purchase order lists (2026-12-05, after the
@@ -41,6 +42,7 @@ export function OrderOverview({ sales, slots, unit, count, value, done, prevPct,
   hrefs: Record<string, string>;
   pick: { from: string; to: string } | null;
 }) {
+  const t = useTranslations("orderOverview");
   const router = useRouter();
   const [busy, start] = useTransition();
   const [hover, setHover] = useState<number | null>(null);
@@ -54,7 +56,8 @@ export function OrderOverview({ sales, slots, unit, count, value, done, prevPct,
   const first = useRef(true);
   useEffect(() => { if (first.current) { first.current = false; return; } if (pick) showList(); }, [pick?.from, pick?.to]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const delivered = sales ? "delivered" : "received";
+  const delivered = sales ? t("deliveredLc") : t("receivedLc");
+  const unitWord = unit === "day" ? t("unitDay") : unit === "week" ? t("unitWeek") : t("unitMonth");
   const picked = pick ? slots.find((s) => s.from === pick.from && s.to === pick.to) ?? null : null;
   const focus = (hover !== null ? slots[hover] : null) ?? picked;
 
@@ -87,14 +90,14 @@ export function OrderOverview({ sales, slots, unit, count, value, done, prevPct,
   return (
     <div className="od-top" aria-busy={busy || undefined}>
       <section className="od-dark">
-        <div className="od-dark-head"><span>Ordered{focus ? ` · ${focus.label}` : ""}</span><span className="od-dark-leg"><i className="a" />Ordered<i className="l" />{sales ? "Delivered" : "Received"}</span></div>
+        <div className="od-dark-head"><span>{t("ordered")}{focus ? ` · ${focus.label}` : ""}</span><span className="od-dark-leg"><i className="a" />{t("ordered")}<i className="l" />{sales ? t("delivered") : t("received")}</span></div>
         <div className="od-dark-num">
           <b>{money(focus ? focus.value : value)}<small>MMK</small></b>
-          <span>{focus ? `${focus.n} ${focus.n === 1 ? "order" : "orders"} · ${short(focus.done)} ${delivered}` : `${count} ${count === 1 ? "order" : "orders"} · ${short(done)} ${delivered} so far`}</span>
+          <span>{focus ? t("focusLine", { orders: t("orders", { n: focus.n }), amount: short(focus.done), done: delivered }) : t("soFarLine", { orders: t("orders", { n: count }), amount: short(done), done: delivered })}</span>
         </div>
         {slots.length > 0 && count > 0 ? (
           <>
-            <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="od-chart" role="img" aria-label={`Ordered and ${delivered} by ${unit}`}
+            <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="od-chart" role="img" aria-label={t("chartLabel", { done: delivered, unit: unitWord })}
               onPointerLeave={() => setHover(null)} onPointerMove={(e) => setHover(at(e))}
               onClick={(e) => { const s = slots[at(e)]; if (!s?.n) return; nav({ pick: picked === s ? null : `${s.from}_${s.to}` }); }}>
               <defs><pattern id="od-stripe" width="6" height="6" patternUnits="userSpaceOnUse"><rect width="2.2" height="6" fill="rgba(201,194,240,.75)" /></pattern></defs>
@@ -104,28 +107,28 @@ export function OrderOverview({ sales, slots, unit, count, value, done, prevPct,
               {picked && <line x1={x(slots.indexOf(picked))} x2={x(slots.indexOf(picked))} y1="0" y2={H} stroke="#fff" strokeWidth="2" vectorEffect="non-scaling-stroke" />}
               {hover !== null && <line x1={x(hover)} x2={x(hover)} y1="0" y2={H} stroke="rgba(255,255,255,.4)" vectorEffect="non-scaling-stroke" />}
             </svg>
-            <div className="od-axis"><span>{slots[0].label}</span><span>click a point to list its orders</span><span>{slots[slots.length - 1].label}</span></div>
+            <div className="od-axis"><span>{slots[0].label}</span><span>{t("clickPoint")}</span><span>{slots[slots.length - 1].label}</span></div>
           </>
-        ) : <p className="od-empty">No orders in this period.</p>}
-        {pick && <button type="button" className="od-whole" onClick={() => nav({ pick: null })}><X size={13} aria-hidden="true" /> Show the whole period</button>}
+        ) : <p className="od-empty">{t("noOrders")}</p>}
+        {pick && <button type="button" className="od-whole" onClick={() => nav({ pick: null })}><X size={13} aria-hidden="true" /> {t("wholePeriod")}</button>}
       </section>
 
       <div className="od-tiles">
-        <div className="od-tile"><small>Orders</small><b>{count.toLocaleString("en-US")}</b>
-          {prevPct !== null && <em className={prevPct >= 0 ? "up" : "dn"}>{prevPct >= 0 ? "↑" : "↓"} {Math.abs(prevPct)}% on the period before</em>}
+        <div className="od-tile"><small>{t("ordersTile")}</small><b>{count.toLocaleString("en-US")}</b>
+          {prevPct !== null && <em className={prevPct >= 0 ? "up" : "dn"}>{prevPct >= 0 ? "↑" : "↓"} {t("onPrev", { pct: Math.abs(prevPct) })}</em>}
           <span className="od-dots" aria-hidden="true">{mini.map((s, i) => <span key={i}>{Array.from({ length: 5 }, (_, j) => <i key={j} className={j < Math.round((s.n / nmax) * 5) ? "on" : undefined} />)}</span>)}</span></div>
-        <div className="od-tile"><small>Order value</small><b>{short(value)}</b>
+        <div className="od-tile"><small>{t("orderValue")}</small><b>{short(value)}</b>
           <span className="od-bars" aria-hidden="true">{mini.map((s, i) => <i key={i} style={{ height: `${Math.max(6, (s.value / mvmax) * 100)}%` }} />)}</span></div>
-        <ToList href={hrefs.waiting} className="od-tile od-tile-link"><small>Waiting to be {delivered}</small><b>{short(waitValue)}</b><em className="mute">{waitPart + waitOpen} {waitPart + waitOpen === 1 ? "order" : "orders"}</em>
+        <ToList href={hrefs.waiting} className="od-tile od-tile-link"><small>{sales ? t("waitingDelivered") : t("waitingReceived")}</small><b>{short(waitValue)}</b><em className="mute">{t("orders", { n: waitPart + waitOpen })}</em>
           {waitPart + waitOpen > 0 && <span className="od-seg" aria-hidden="true"><i style={{ flexGrow: waitPart }} className="p" /><i style={{ flexGrow: waitOpen }} className="o" /></span>}
-          <span className="od-seg-leg">{waitPart} part · {waitOpen} not started</span></ToList>
-        <div className="od-tile"><small>{sales ? "Delivered" : "Received"}</small><b>{fill}<span className="od-of"> / 100</span></b><em className="mute">of units ordered</em>
+          <span className="od-seg-leg">{t("partNotStarted", { part: waitPart, open: waitOpen })}</span></ToList>
+        <div className="od-tile"><small>{sales ? t("delivered") : t("received")}</small><b>{fill}<span className="od-of"> / 100</span></b><em className="mute">{t("ofUnitsOrdered")}</em>
           <span className="od-meter" aria-hidden="true">{Array.from({ length: 20 }, (_, i) => <i key={i} className={i < Math.round(fill / 5) ? "on" : undefined} />)}</span></div>
       </div>
 
       <section className="pl-main od-donut">
-        <h2>Where they stand</h2>
-        <div className="od-ring" style={{ background: count ? `conic-gradient(${ring})` : undefined }} role="img" aria-label={`${Math.round((fulfilledN / total) * 100)}% ${delivered}`}>
+        <h2>{t("whereStand")}</h2>
+        <div className="od-ring" style={{ background: count ? `conic-gradient(${ring})` : undefined }} role="img" aria-label={t("pctDone", { pct: Math.round((fulfilledN / total) * 100), done: delivered })}>
           <span><b>{Math.round((fulfilledN / total) * 100)}%</b><small>{delivered}</small></span>
         </div>
         <div className="od-ring-leg">
@@ -142,20 +145,21 @@ export function OrderOverview({ sales, slots, unit, count, value, done, prevPct,
 export function OrdersUpNext({ sales, rows, lateN, action, allHref, lateHref }: {
   sales: boolean; rows: OrderNext[]; lateN: number; action: string; allHref: string | null; lateHref: string;
 }) {
+  const t = useTranslations("orderOverview");
   return (
     <aside className="od-next">
-      <div className="od-next-head"><h2>Up next</h2><span className="pl-muted">by needed-by date</span></div>
-      {rows.length === 0 && <p className="pl-muted od-none">Nothing waiting to be {sales ? "delivered" : "received"}.</p>}
+      <div className="od-next-head"><h2>{t("upNext")}</h2><span className="pl-muted">{t("byNeededBy")}</span></div>
+      {rows.length === 0 && <p className="pl-muted od-none">{sales ? t("nothingDelivered") : t("nothingReceived")}</p>}
       {rows.map((o) => (
         <div key={o.id} className="od-next-row">
           <span className="pl-av" style={{ background: hueOf(o.partnerId) }} aria-hidden="true">{initials(o.name)}</span>
-          <span className="od-next-who" title={o.no}><b>{o.name}</b><small>{o.left.toLocaleString("en-US")} of {o.qty.toLocaleString("en-US")} left</small></span>
+          <span className="od-next-who" title={o.no}><b>{o.name}</b><small>{t("leftOf", { left: o.left.toLocaleString("en-US"), qty: o.qty.toLocaleString("en-US") })}</small></span>
           <span className={`od-when${o.late ? " late" : ""}`}>{o.need ? dayLabel(o.need) : "—"}</span>
           <Link href={o.href} className="btn ghost tiny">{action}</Link>
         </div>
       ))}
-      {lateN > 0 && <ToList href={lateHref} className="od-note">{lateN} {lateN === 1 ? "order is" : "orders are"} past {lateN === 1 ? "its" : "their"} needed-by date</ToList>}
-      {allHref && <Link href={allHref} className="pl-export od-all">{sales ? "Open deliveries" : "Open goods receipts"}</Link>}
+      {lateN > 0 && <ToList href={lateHref} className="od-note">{t("lateNote", { n: lateN })}</ToList>}
+      {allHref && <Link href={allHref} className="pl-export od-all">{sales ? t("openDeliveries") : t("openReceipts")}</Link>}
     </aside>
   );
 }

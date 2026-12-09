@@ -10,6 +10,7 @@ import { sql } from "@/lib/db";
 import { createDelivery, deliverPendingInvoice } from "@/lib/actions";
 import { FulfillOrderForm } from "@/components/fulfill-order-form";
 import { DeliverNowButton } from "@/components/deliver-now-button";
+import { getTranslations } from "next-intl/server";
 import { DataTable, type DataRow } from "@/components/data-table";
 import {
   ErpBackCrumb, ErpPageHead, ErpSection, ErpSummary, type Summary,
@@ -30,6 +31,8 @@ export default async function Deliver({
   searchParams: Promise<{ order?: string; open?: string }>;
 }) {
   const { order, open } = await searchParams;
+  const t = await getTranslations("salesDeliver");
+  const tc = await getTranslations("common");
   /**
    * Only the deliveries that have gone out and never been billed.
    *
@@ -48,7 +51,7 @@ export default async function Deliver({
   const onlyUndelivered = open === "undelivered";
   const focused = onlyUnbilled || onlyUndelivered;
   const company = await getCompany();
-  if (!company) return <div className="empty">No company found.</div>;
+  if (!company) return <div className="empty">{tc("noCompany")}</div>;
 
   const [openLines, allPending, stockByLocation, history, stillToBill, focReasons] = await Promise.all([
     getOpenSalesOrders(company.id),
@@ -112,23 +115,22 @@ export default async function Deliver({
       <div className="erp-page">
         <ErpBackCrumb
           listHref="/sales/deliver"
-          listLabel="Deliveries"
+          listLabel={t("deliveries")}
           doc={chosen ? { id: chosen.orderId, docNo: chosen.orderNo } : null}
-          here="Deliver goods"
+          here={t("deliverGoods")}
         />
 
         {chosen ? (
           <>
             <ErpPageHead
-              eyebrow="Sales"
-              title={`Deliver against ${chosen.orderNo}`}
-              lead={`${chosen.partnerName} · ${chosen.lines.length} order line${
-                chosen.lines.length === 1 ? "" : "s"} awaiting delivery${
+              eyebrow={t("sales")}
+              title={t("deliverAgainst", { no: chosen.orderNo })}
+              lead={`${t("chosenLead", { partner: chosen.partnerName, n: chosen.lines.length })}${
                 chosen.locationName ? ` · ${chosen.locationName}` : ""}`}
               action={
                 orders.size > 1 ? (
                   <Link href="/sales/deliver" className="erp-hbtn">
-                    All {orders.size} open orders
+                    {t("allOpenOrders", { n: orders.size })}
                   </Link>
                 ) : null
               }
@@ -149,9 +151,9 @@ export default async function Deliver({
           </>
         ) : (
           <div className="empty">
-            That order has nothing left to deliver.{" "}
+            {t("nothingLeft")}{" "}
             <Link href="/sales/deliver" style={{ color: "var(--link)" }}>
-              See what is still open
+              {t("seeOpen")}
             </Link>
           </div>
         )}
@@ -179,7 +181,7 @@ export default async function Deliver({
             <Link href={`/documents/${o.orderId}`} className="code"
                   style={{ color: "var(--link)" }}>{o.orderNo}</Link>
             <span className="erp-row-sub">
-              {o.lines.length} order line{o.lines.length === 1 ? "" : "s"} awaiting delivery
+              {t("linesAwaiting", { n: o.lines.length })}
             </span>
           </td>
           <td className="wrap">{o.partnerName ?? "—"}</td>
@@ -188,11 +190,11 @@ export default async function Deliver({
           <td className="r">
             {/* The quantity itself. One number only when the lines share a
                 unit — 40 CTN + 12 PCS is not 52 of anything. */}
-            {oneUnit ? `${money(remaining)}${unit ? ` ${unit}` : ""}` : `${o.lines.length} lines`}
+            {oneUnit ? `${money(remaining)}${unit ? ` ${unit}` : ""}` : t("nLines", { n: o.lines.length })}
           </td>
           <td className="tight">
             <Link href={`/sales/deliver?order=${o.orderId}`} className="btn primary">
-              Deliver goods
+              {t("deliverGoods")}
             </Link>
           </td>
         </tr>
@@ -231,7 +233,7 @@ export default async function Deliver({
         <tr className="link">
           <td className="code">
             <Link href={`/documents/${d.id}`} style={{ color: "var(--link)" }}>
-              {d.doc_no ?? "draft"}
+              {d.doc_no ?? t("draft")}
             </Link>
           </td>
           <td className="code">{shortDate(d.doc_date)}</td>
@@ -243,17 +245,17 @@ export default async function Deliver({
                 {d.source_no}
               </Link>
             ) : (
-              <span style={{ color: "var(--muted)" }}>no order</span>
+              <span style={{ color: "var(--muted)" }}>{t("noOrder")}</span>
             )}
           </td>
           <td className="r">{money(d.gross_total)}</td>
           <td>
             {voided ? (
-              <span className="pill draft">Voided</span>
+              <span className="pill draft">{t("voided")}</span>
             ) : short ? (
-              <span className="pill warn">Awaiting invoice</span>
+              <span className="pill warn">{t("awaitingInvoice")}</span>
             ) : (
-              <span className="pill ok">Fully invoiced</span>
+              <span className="pill ok">{t("fullyInvoiced")}</span>
             )}
           </td>
         </tr>
@@ -264,22 +266,22 @@ export default async function Deliver({
   const summary: Summary[] = [
     {
       icon: Truck,
-      label: "Delivered value",
+      label: t("deliveredValue"),
       value: `${company.base_currency} ${money(deliveredValue)}`,
-      note: `${posted.length} posted deliver${posted.length === 1 ? "y" : "ies"}`,
+      note: t("nPosted", { n: posted.length }),
     },
     {
       icon: FileText,
-      label: "Awaiting sales invoice",
+      label: t("awaitingSalesInvoice"),
       value: String(notInvoiced),
-      note: `deliver${notInvoiced === 1 ? "y" : "ies"} the customer has not been billed for`,
+      note: t(notInvoiced === 1 ? "notBilledOne" : "notBilledMany"),
       tone: notInvoiced > 0 ? "warn" : undefined,
     },
     {
       icon: Clock,
-      label: "Invoiced, not delivered",
+      label: t("invoicedNotDelivered"),
       value: String(pending.length),
-      note: `invoice${pending.length === 1 ? "" : "s"} marked “to deliver”`,
+      note: t(pending.length === 1 ? "toDeliverOne" : "toDeliverMany"),
       tone: pending.length > 0 ? "warn" : undefined,
     },
   ];
@@ -287,54 +289,53 @@ export default async function Deliver({
   return (
     <div className="erp-page">
       <ErpPageHead
-        eyebrow="Delivery"
-        title="Deliveries"
+        eyebrow={t("delivery")}
+        title={t("deliveries")}
         lead={
-          onlyUnbilled ? "One thing only: goods that went out and were never billed."
-          : onlyUndelivered ? "One thing only: invoices whose goods never went out."
-          : "Record stock leaving your warehouse."}
-        action={<Link href="/sales/deliver/parcels" className="erp-hbtn"><Truck size={15} aria-hidden="true" /> Parcels out</Link>}
+          onlyUnbilled ? t("leadUnbilled")
+          : onlyUndelivered ? t("leadUndelivered")
+          : t("leadAll")}
+        action={<Link href="/sales/deliver/parcels" className="erp-hbtn"><Truck size={15} aria-hidden="true" /> {t("parcelsOut")}</Link>}
       />
 
       {!focused && (
         <ErpSection
-          title="Sales orders awaiting delivery"
+          title={t("ordersAwaiting")}
           count={orders.size}
-          lead="Choose an order to record the quantities sent."
+          lead={t("chooseOrder")}
           action={
             <Link href="/sales/deliver/new" className="erp-hbtn">
-              <Plus size={15} aria-hidden="true" /> Deliver without a sales order
+              <Plus size={15} aria-hidden="true" /> {t("deliverWithout")}
             </Link>
           }
           foot={
             orders.size > 0
-              ? <span>Check quantities against what is on hand before posting.</span>
+              ? <span>{t("checkQty")}</span>
               : undefined
           }
         >
           {orders.size === 0 ? (
             <div className="empty">
-              Nothing outstanding.{" "}
-              <Link href="/sales/orders/new" style={{ color: "var(--link)" }}>New sales order</Link>
-              {" "}to start one, or{" "}
-              <Link href="/sales/deliver/new" style={{ color: "var(--link)" }}>deliver without one</Link>
-              {" "}if the goods have already gone.
+              {t.rich("nothingOutstanding", {
+                new: (c) => <Link href="/sales/orders/new" style={{ color: "var(--link)" }}>{c}</Link>,
+                without: (c) => <Link href="/sales/deliver/new" style={{ color: "var(--link)" }}>{c}</Link>,
+              })}
             </div>
           ) : (
             <DataTable
               rows={awaiting}
               columns={[
-                { key: "order_no", label: "Sales order", sortable: true },
-                { key: "partner_name", label: "Customer", sortable: true },
-                { key: "due_date", label: "Promised by", sortable: true },
-                { key: "warehouse", label: "Warehouse" },
-                { key: "remaining", label: "Remaining", sortable: true, align: "r" as const },
-                { key: "action", label: "Action" },
+                { key: "order_no", label: t("colSalesOrder"), sortable: true },
+                { key: "partner_name", label: t("colCustomer"), sortable: true },
+                { key: "due_date", label: t("colPromisedBy"), sortable: true },
+                { key: "warehouse", label: t("colWarehouse") },
+                { key: "remaining", label: t("colRemaining"), sortable: true, align: "r" as const },
+                { key: "action", label: t("colAction") },
               ]}
-              filters={[{ key: "warehouse", allLabel: "All warehouses", options: warehouses }]}
-              searchPlaceholder="Search SO number or customer"
+              filters={[{ key: "warehouse", allLabel: t("allWarehouses"), options: warehouses }]}
+              searchPlaceholder={t("searchOrders")}
               defaultSort={{ key: "due_date", dir: "asc" }}
-              emptyLabel="No order matches that."
+              emptyLabel={t("noOrderMatch")}
             />
           )}
         </ErpSection>
@@ -345,19 +346,19 @@ export default async function Deliver({
           not a queue of things to do — so this card is sales-only. */}
       {pending.length > 0 && !onlyUnbilled && (
         <ErpSection
-          title={onlyUndelivered ? "Invoiced, not yet delivered" : "Invoiced, waiting on delivery"}
+          title={onlyUndelivered ? t("invoicedNotYet") : t("invoicedWaiting")}
           count={pending.length}
           lead={onlyUndelivered
-            ? "Billed and owed for, but the goods are still in the warehouse — the customer is paying for something they have not received."
-            : "These were billed as “to deliver”. The stock has not left yet."}
+            ? t("leadPendingFocused")
+            : t("leadPending")}
           foot={onlyUndelivered
-            ? <Link href="/sales/deliver">Show the whole deliveries page</Link>
+            ? <Link href="/sales/deliver">{t("showWhole")}</Link>
             : undefined}
         >
           <div className="tablewrap">
             <table>
               <thead>
-                <tr><th>Invoice</th><th>Customer</th><th>Date</th><th className="r">Lines</th><th /></tr>
+                <tr><th>{t("colInvoice")}</th><th>{t("colCustomer")}</th><th>{t("colDate")}</th><th className="r">{t("colLines")}</th><th /></tr>
               </thead>
               <tbody>
                 {(pending as any[]).map((p) => (
@@ -379,28 +380,28 @@ export default async function Deliver({
         </ErpSection>
       )}
 
-      <ErpSection title="Delivery summary">
+      <ErpSection title={t("deliverySummary")}>
         <ErpSummary stats={summary} />
       </ErpSection>
 
       {!onlyUndelivered && (
         <ErpSection
-          title={onlyUnbilled ? "Delivered, not yet invoiced" : "Delivery history"}
+          title={onlyUnbilled ? t("deliveredNotInvoiced") : t("deliveryHistory")}
           lead={onlyUnbilled
-            ? "Goods that have left the warehouse with no invoice raised against them — the customer has them and owes nothing."
-            : "Previously recorded deliveries."}
+            ? t("leadHistoryUnbilled")
+            : t("leadHistory")}
           foot={
             onlyUnbilled ? (
               <>
                 <span>
-                  {rows.length} deliver{rows.length === 1 ? "y" : "ies"} awaiting an invoice
+                  {t("awaitingAnInvoice", { n: rows.length })}
                 </span>
-                <Link href="/sales/deliver">Show every delivery</Link>
+                <Link href="/sales/deliver">{t("showEvery")}</Link>
               </>
             ) : posted.length > 0 ? (
               <>
-                <span>{posted.length} posted deliver{posted.length === 1 ? "y" : "ies"}</span>
-                <span>Total <strong>{company.base_currency} {money(deliveredValue)}</strong></span>
+                <span>{t("nPosted", { n: posted.length })}</span>
+                <span>{t.rich("totalAmount", { amount: `${company.base_currency} ${money(deliveredValue)}`, b: (c) => <strong>{c}</strong> })}</span>
               </>
             ) : undefined
           }
@@ -408,27 +409,27 @@ export default async function Deliver({
           <DataTable
             rows={rows}
             columns={[
-              { key: "doc_no", label: "Delivery", sortable: true },
-              { key: "doc_date", label: "Delivered date", sortable: true },
-              { key: "partner_name", label: "Customer", sortable: true },
-              { key: "location_code", label: "Warehouse", sortable: true },
-              { key: "source_no", label: "Source", sortable: true },
-              { key: "gross_total", label: `Value (${company.base_currency})`,
+              { key: "doc_no", label: t("colDelivery"), sortable: true },
+              { key: "doc_date", label: t("colDeliveredDate"), sortable: true },
+              { key: "partner_name", label: t("colCustomer"), sortable: true },
+              { key: "location_code", label: t("colWarehouse"), sortable: true },
+              { key: "source_no", label: t("colSource"), sortable: true },
+              { key: "gross_total", label: t("colValue", { currency: String(company.base_currency) }),
                 sortable: true, align: "r" as const },
-              { key: "invoiced", label: "Invoice status", sortable: true },
+              { key: "invoiced", label: t("colInvoiceStatus"), sortable: true },
             ]}
             filters={[{
               key: "status",
-              allLabel: "All statuses",
+              allLabel: t("allStatuses"),
               options: [
-                { value: "invoiced", label: "Fully invoiced" },
-                { value: "awaiting", label: "Awaiting invoice" },
-                { value: "voided", label: "Voided" },
+                { value: "invoiced", label: t("fullyInvoiced") },
+                { value: "awaiting", label: t("awaitingInvoice") },
+                { value: "voided", label: t("voided") },
               ],
             }]}
-            searchPlaceholder="Search delivery number, customer or SO"
+            searchPlaceholder={t("searchDeliveries")}
             defaultSort={{ key: "doc_date", dir: "desc" }}
-            emptyLabel="Nothing has been delivered yet."
+            emptyLabel={t("nothingDelivered")}
           />
         </ErpSection>
       )}

@@ -32,6 +32,7 @@ export function AddPriceLevelForm({
   const f = useTranslations("itemForm");
   const pt = useTranslations("partners");
   const pr = useTranslations("prices");
+  const tx = useTranslations("priceLevelForm");
   const [open, setOpen] = useState(false);
 
   if (!open) {
@@ -62,7 +63,7 @@ export function AddPriceLevelForm({
             </div>
             <div className="field">
               <label htmlFor="pl-name">{c("name")}</label>
-              <input id="pl-name" name="name" type="text" required placeholder="Staff price" />
+              <input id="pl-name" name="name" type="text" required placeholder={tx("namePh")} />
               <span className="hint">{pr("nameHint")}</span>
             </div>
           </div>

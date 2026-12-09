@@ -3,21 +3,13 @@ import { seenLocations } from "@/lib/branch-scope";
 import Link from "next/link";
 import { getCompany, getDocuments } from "@/lib/queries";
 import { ErpDocumentList, type DocRow } from "@/components/erp-document-list";
+import { getTranslations } from "next-intl/server";
 
-const TYPES: [string, string][] = [
-  ["", "All"],
-  ["PURCHASE_ORDER", "Purchase orders"],
-  ["GOODS_RECEIPT", "Goods receipts"],
-  ["PURCHASE_INVOICE", "Purchase invoices"],
-  ["PURCHASE_RETURN", "Purchase returns"],
-  ["SUPPLIER_PAYMENT", "Supplier payments"],
-  ["SALES_ORDER", "Sales orders"],
-  ["DELIVERY", "Deliveries"],
-  ["SALES_INVOICE", "Sales invoices"],
-  ["SALES_RETURN", "Sales returns"],
-  ["CUSTOMER_RECEIPT", "Customer receipts"],
-  ["STOCK_ADJUSTMENT", "Stock adjustments"],
-  ["STOCK_TRANSFER", "Stock transfers"],
+// The types listed as tabs; their names come from documentsId.plural.
+const TYPE_IDS = [
+  "PURCHASE_ORDER", "GOODS_RECEIPT", "PURCHASE_INVOICE", "PURCHASE_RETURN", "SUPPLIER_PAYMENT",
+  "SALES_ORDER", "DELIVERY", "SALES_INVOICE", "SALES_RETURN", "CUSTOMER_RECEIPT",
+  "STOCK_ADJUSTMENT", "STOCK_TRANSFER",
 ];
 
 export default async function DocumentsPage({
@@ -26,9 +18,13 @@ export default async function DocumentsPage({
   searchParams: Promise<{ type?: string; open?: string }>;
 }) {
   const { type, open } = await searchParams;
+  const t = await getTranslations("documents");
+  const td = await getTranslations("documentsId");
+  const tc = await getTranslations("common");
+  const TYPES: [string, string][] = [["", t("all")], ...TYPE_IDS.map((v): [string, string] => [v, td(`plural.${v}`)])];
   const openOnly = open === "grir";
   const company = await getCompany();
-  if (!company) return <div className="empty">No company found.</div>;
+  if (!company) return <div className="empty">{tc("noCompany")}</div>;
 
   // Only the document types this person may open: a cashier lists sales, not purchases or vouchers.
   const user = await requireUser();
@@ -49,7 +45,7 @@ export default async function DocumentsPage({
   }));
 
   const active = TYPES.find(([v]) => v === (type ?? ""));
-  const title = openOnly ? "Awaiting a matching document" : "Documents";
+  const title = openOnly ? t("awaitingMatch") : t("documents");
 
   return (
     <>

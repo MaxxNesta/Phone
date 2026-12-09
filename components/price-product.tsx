@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { breakdown } from "@/lib/price-trends";
 import type { Slim, LevelSteps, ListChange } from "@/lib/price-product";
+import { useTranslations } from "next-intl";
 
 /**
  * One product's prices on one interactive chart (2026-12-06, owner-approved
@@ -35,7 +36,7 @@ function dailyChanges(rows: Slim[], kind: "sale" | "buy"): Change[] {
     const v = wavg(days.get(d)!);
     if (prev !== null && Math.abs(v - prev) >= 0.5) {
       const docs = [...new Map(days.get(d)!.map((r) => [r.doc_id, r.doc_no])).entries()];
-      out.push({ date: d, kind, what: kind === "sale" ? "Sold at" : "Bought at", a: prev, b: v,
+      out.push({ date: d, kind, what: kind, a: prev, b: v,
         ref: <>{docs.slice(0, 3).map(([id, no], i) => <span key={id}>{i > 0 && ", "}<Link href={`/documents/${id}`}>{no}</Link></span>)}{docs.length > 3 && ` +${docs.length - 3}`}</> });
     }
     prev = v;
@@ -46,6 +47,7 @@ function dailyChanges(rows: Slim[], kind: "sale" | "buy"): Change[] {
 export function PriceProduct({ sales, bills, levels, changes: listChanges, seeCost, uom }: {
   sales: Slim[]; bills: Slim[]; levels: LevelSteps[]; changes: ListChange[]; seeCost: boolean; uom: string;
 }) {
+  const tx = useTranslations("priceProduct");
   const priced = levels.filter((l) => l.steps.some((s) => s.price !== null));
   const ink = (name: string) => INK[levels.findIndex((l) => l.name === name) % INK.length];
   const [show, setShow] = useState({ sold: true, bought: seeCost });
@@ -57,9 +59,9 @@ export function PriceProduct({ sales, bills, levels, changes: listChanges, seeCo
 
   const sold = wavg(sales), cost = wavg(bills);
   const groupings: [string, string, Slim[], (r: Slim) => string | null][] = [
-    ["pgroup", "Customer group", sales, (r) => r.pgroup], ["level", "Price level", sales, (r) => r.level ?? "No level"],
-    ["customer", "Customer", sales, (r) => r.partner], ["sbranch", "Branch", sales, (r) => r.branch], ["disc", "Discount", sales, (r) => r.disc_kind ?? "No discount"],
-    ...(seeCost ? [["supplier", "Supplier", bills, (r: Slim) => r.partner], ["bbranch", "Branch (bought)", bills, (r: Slim) => r.branch]] as [string, string, Slim[], (r: Slim) => string | null][] : []),
+    ["pgroup", tx("grpCustomerGroup"), sales, (r) => r.pgroup], ["level", tx("grpPriceLevel"), sales, (r) => r.level ?? tx("noLevel")],
+    ["customer", tx("grpCustomer"), sales, (r) => r.partner], ["sbranch", tx("grpBranch"), sales, (r) => r.branch], ["disc", tx("grpDiscount"), sales, (r) => r.disc_kind ?? tx("noDiscount")],
+    ...(seeCost ? [["supplier", tx("grpSupplier"), bills, (r: Slim) => r.partner], ["bbranch", tx("grpBranchBought"), bills, (r: Slim) => r.branch]] as [string, string, Slim[], (r: Slim) => string | null][] : []),
   ];
   const g = groupings.find((x) => x[0] === by) ?? groupings[0];
   const slices = breakdown(g[2].map((r) => ({ ...r, item_id: "", item: "", code: "", uom })), g[3] as never).slice(0, 10);
@@ -68,17 +70,18 @@ export function PriceProduct({ sales, bills, levels, changes: listChanges, seeCo
 
   const changes = useMemo(() => [
     ...dailyChanges(sales, "sale"), ...dailyChanges(bills, "buy"),
-    ...listChanges.map((c) => ({ date: c.date, kind: "list" as const, what: `${c.level} list`, a: c.before, b: c.after,
-      ref: <>{c.who ?? "Price levels"}{c.note ? ` · ${c.note}` : ""}</> })),
-  ].sort((a, b) => b.date.localeCompare(a.date)), [sales, bills, listChanges]);
+    ...listChanges.map((c) => ({ date: c.date, kind: "list" as const, what: c.level, a: c.before, b: c.after,
+      ref: <>{c.who ?? tx("priceLevels")}{c.note ? ` · ${c.note}` : ""}</> })),
+  ].sort((a, b) => b.date.localeCompare(a.date)), [sales, bills, listChanges, tx]);
+  const whatOf = (c: Change) => (c.kind === "sale" ? tx("soldAt") : c.kind === "buy" ? tx("boughtAt") : tx("levelList", { level: c.what }));
   const shownChanges = changes.filter((c) => only === "all" || c.kind === only);
   const [cpage, setCpage] = useState(1);
   const PER = 15;
 
   return (
     <section className="pp-card">
-      <div className="pp-toggles" role="group" aria-label="Lines on the chart">
-        {([["sold", "Sold at", "sold"], ...(seeCost ? [["bought", "Bought at", "cost"]] : [])] as [keyof typeof show, string, string][]).map(([k, l, c]) => (
+      <div className="pp-toggles" role="group" aria-label={tx("linesOnChart")}>
+        {([["sold", tx("soldAt"), "sold"], ...(seeCost ? [["bought", tx("boughtAt"), "cost"]] : [])] as [keyof typeof show, string, string][]).map(([k, l, c]) => (
           <button key={k} type="button" className={show[k] ? "on" : "off"} aria-pressed={show[k]} onClick={() => setShow({ ...show, [k]: !show[k] })}
             onMouseEnter={() => setHl(k)} onMouseLeave={() => setHl(null)} onFocus={() => setHl(k)} onBlur={() => setHl(null)}><i className={c} />{l}</button>
         ))}
@@ -95,18 +98,18 @@ export function PriceProduct({ sales, bills, levels, changes: listChanges, seeCo
         hl={hl} hover={hover} setHover={setHover} uom={uom} />
 
       <div className="pp-figs">
-        <div><small>Average sold at</small><b>{sales.length ? money(sold) : "—"}</b><span>{new Set(sales.map((r) => r.doc_id)).size} invoices · {sales.reduce((s, r) => s + r.qty, 0).toLocaleString("en-US")} sold</span></div>
-        {seeCost && <div><small>Average bought at</small><b>{bills.length ? money(cost) : "—"}</b><span>{new Set(bills.map((r) => r.doc_id)).size} bills · {bills.reduce((s, r) => s + r.qty, 0).toLocaleString("en-US")} bought</span></div>}
-        {seeCost && <div><small>Margin on average</small><b>{sales.length && bills.length ? `${(((sold - cost) / sold) * 100).toFixed(1)}%` : "—"}</b><span>{sales.length && bills.length ? `${money(sold - cost)} a unit` : "needs sales and bills"}</span></div>}
-        <div><small>Sold-at range</small><b>{sales.length ? `${short(Math.min(...sales.map((r) => r.unit_base)))} – ${short(Math.max(...sales.map((r) => r.unit_base)))}` : "—"}</b><span>lowest to highest</span></div>
+        <div><small>{tx("avgSold")}</small><b>{sales.length ? money(sold) : "—"}</b><span>{tx("avgSoldSub", { docs: new Set(sales.map((r) => r.doc_id)).size, qty: sales.reduce((s, r) => s + r.qty, 0).toLocaleString("en-US") })}</span></div>
+        {seeCost && <div><small>{tx("avgBought")}</small><b>{bills.length ? money(cost) : "—"}</b><span>{tx("avgBoughtSub", { docs: new Set(bills.map((r) => r.doc_id)).size, qty: bills.reduce((s, r) => s + r.qty, 0).toLocaleString("en-US") })}</span></div>}
+        {seeCost && <div><small>{tx("marginAvg")}</small><b>{sales.length && bills.length ? `${(((sold - cost) / sold) * 100).toFixed(1)}%` : "—"}</b><span>{sales.length && bills.length ? tx("aUnit", { amount: money(sold - cost) }) : tx("needsBoth")}</span></div>}
+        <div><small>{tx("soldRange")}</small><b>{sales.length ? `${short(Math.min(...sales.map((r) => r.unit_base)))} – ${short(Math.max(...sales.map((r) => r.unit_base)))}` : "—"}</b><span>{tx("lowHigh")}</span></div>
       </div>
 
       <div className="pp-by">
-        <div className="pp-subhead"><h3>Average price by</h3>
+        <div className="pp-subhead"><h3>{tx("avgBy")}</h3>
           <span className="pp-chips">{groupings.map(([k, l]) => <button key={k} type="button" className={by === k ? "on" : "off"} onClick={() => setBy(k)}>{l}</button>)}</span></div>
-        {slices.length === 0 ? <p className="pp-none">Nothing to compare here in this period.</p> : slices.map((x) => (
+        {slices.length === 0 ? <p className="pp-none">{tx("nothingCompare")}</p> : slices.map((x) => (
           <div key={x.label} className="pp-bar">
-            <span title={x.label}>{x.label}<small>{x.qty.toLocaleString("en-US")} {uom} · {x.lines} {x.lines === 1 ? "line" : "lines"}</small></span>
+            <span title={x.label}>{x.label}<small>{x.qty.toLocaleString("en-US")} {uom} · {tx("lines", { n: x.lines })}</small></span>
             <i><i className={g[2] === bills ? "buy" : undefined} style={{ width: `${(x.avg / smax) * 100}%` }} /></i>
             <b>{money(x.avg)}</b>
             <em className={x.avg >= base ? "up" : "down"}>{base ? `${x.avg >= base ? "+" : ""}${(((x.avg / base) - 1) * 100).toFixed(1)}%` : ""}</em>
@@ -115,23 +118,23 @@ export function PriceProduct({ sales, bills, levels, changes: listChanges, seeCo
       </div>
 
       <div className="pp-changes">
-        <div className="pp-subhead"><h3>Every change <small>{shownChanges.length}</small></h3>
-          <span className="pp-chips">{([["all", "All"], ["sale", "Sales"], ...(seeCost ? [["buy", "Purchases"]] : []), ["list", "Price list"]] as [typeof only, string][]).map(([k, l]) =>
+        <div className="pp-subhead"><h3>{tx("everyChange")} <small>{shownChanges.length}</small></h3>
+          <span className="pp-chips">{([["all", tx("fAll")], ["sale", tx("fSales")], ...(seeCost ? [["buy", tx("fPurchases")]] : []), ["list", tx("fList")]] as [typeof only, string][]).map(([k, l]) =>
             <button key={k} type="button" className={only === k ? "on" : "off"} onClick={() => { setOnly(k); setCpage(1); }}>{l}</button>)}</span></div>
-        {shownChanges.length === 0 ? <p className="pp-none">No price moved in this period.</p> : shownChanges.slice((cpage - 1) * PER, cpage * PER).map((c, i) => (
+        {shownChanges.length === 0 ? <p className="pp-none">{tx("noMoved")}</p> : shownChanges.slice((cpage - 1) * PER, cpage * PER).map((c, i) => (
           <div key={`${c.kind}${c.date}${c.what}${i}`} className={`pp-change${hover === t(c.date) ? " on" : ""}`} onMouseEnter={() => setHover(t(c.date))} onMouseLeave={() => setHover(null)}>
             <span className="pp-cd">{dayName(t(c.date))}</span>
-            <span className={`pp-lv ${c.kind}`}>{c.what}</span>
-            <span>{c.a === null ? <small>new</small> : <s>{money(c.a)}</s>} → {c.b === null ? <small>removed</small> : <ins>{money(c.b)}</ins>}</span>
+            <span className={`pp-lv ${c.kind}`}>{whatOf(c)}</span>
+            <span>{c.a === null ? <small>{tx("new")}</small> : <s>{money(c.a)}</s>} → {c.b === null ? <small>{tx("removed")}</small> : <ins>{money(c.b)}</ins>}</span>
             <span className={`pp-delta ${c.a !== null && c.b !== null && c.b < c.a ? "down" : "up"}`}>{c.a && c.b !== null ? `${c.b > c.a ? "+" : ""}${(((c.b - c.a) / c.a) * 100).toFixed(1)}%` : ""}</span>
             <span className="pp-ref">{c.ref}</span>
           </div>
         ))}
         {shownChanges.length > PER && (
           <div className="pp-pager">
-            <button type="button" className="pp-pg" disabled={cpage === 1} onClick={() => setCpage(cpage - 1)}>← Newer</button>
+            <button type="button" className="pp-pg" disabled={cpage === 1} onClick={() => setCpage(cpage - 1)}>{tx("newer")}</button>
             <span>{(cpage - 1) * PER + 1}–{Math.min(shownChanges.length, cpage * PER)} of {shownChanges.length}</span>
-            <button type="button" className="pp-pg" disabled={cpage * PER >= shownChanges.length} onClick={() => setCpage(cpage + 1)}>Older →</button>
+            <button type="button" className="pp-pg" disabled={cpage * PER >= shownChanges.length} onClick={() => setCpage(cpage + 1)}>{tx("older")}</button>
           </div>
         )}
       </div>
@@ -143,6 +146,7 @@ function Chart({ sales, bills, allBills, seeCost, levels, first, hl, hover, setH
   sales: Slim[]; bills: Slim[]; allBills: Slim[]; seeCost: boolean; levels: (LevelSteps & { ink: string })[]; first: LevelSteps | undefined;
   hl: string | null; hover: number | null; setHover: (v: number | null) => void; uom: string;
 }) {
+  const tx = useTranslations("priceProduct");
   const [zoom, setZoom] = useState<[number, number] | null>(null);
   const [drag, setDrag] = useState<[number, number] | null>(null);
   const [pin, setPin] = useState<Pt | null>(null);
@@ -178,15 +182,15 @@ function Chart({ sales, bills, allBills, seeCost, levels, first, hl, hover, setH
   const dim = (k: string) => (hl && hl !== k ? 0.15 : 1);
   const ticks = Array.from({ length: 5 }, (_, i) => z0 + ((z1 - z0) * i) / 4);
   const s1 = (at: number) => (first ? priceAt(first, at) : null);
-  if (!pts.length && !levels.length) return <p className="pp-none">Nothing sold or bought in this period.</p>;
+  if (!pts.length && !levels.length) return <p className="pp-none">{tx("nothingSold")}</p>;
 
   return (
     <div className="pp-chart">
       <div className="pp-chartbar">
-        <span>{zoom ? `${dayName(z0 + DAY / 2)} – ${dayName(z1 - DAY / 2)}` : "Drag across the chart to zoom in · click a point to pin it"}</span>
-        {zoom && <button type="button" className="pl-ghost ci-btn" onClick={() => setZoom(null)}>Reset zoom</button>}
+        <span>{zoom ? `${dayName(z0 + DAY / 2)} – ${dayName(z1 - DAY / 2)}` : tx("dragHint")}</span>
+        {zoom && <button type="button" className="pl-ghost ci-btn" onClick={() => setZoom(null)}>{tx("resetZoom")}</button>}
       </div>
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" tabIndex={0} aria-label="Prices over time. Arrow keys step through sales and bills; Enter pins one; Escape clears."
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" tabIndex={0} aria-label={tx("chartLabel")}
         onMouseMove={(e) => { const cx = toSvg(e); if (drag) setDrag([drag[0], atX(cx)]); setHover(cx >= P.l && cx <= W - P.r ? atX(cx) : null); }}
         onMouseLeave={() => { setHover(null); setDrag(null); }}
         onMouseDown={(e) => { const a = atX(toSvg(e)); setDrag([a, a]); }}
@@ -220,21 +224,21 @@ function Chart({ sales, bills, allBills, seeCost, levels, first, hl, hover, setH
       {focus && !drag && (
         <div className={`pp-tip${x(focus.at) / W > 0.6 ? " left" : ""}`} style={{ left: `${(x(focus.at) / W) * 100}%` }}>
           <b>{dayName(focus.at)}</b>
-          <span><i className={focus.kind === "sale" ? "sold" : "cost"} />{focus.kind === "sale" ? "Sold at" : "Bought at"} {money(focus.v)} · {focus.row.partner}</span>
-          {seeCost && focus.kind === "sale" && costAt(focus.at) !== null && <span><i className="cost" />Cost then {money(costAt(focus.at)!)} · margin {(((focus.v - costAt(focus.at)!) / focus.v) * 100).toFixed(1)}%</span>}
+          <span><i className={focus.kind === "sale" ? "sold" : "cost"} />{focus.kind === "sale" ? tx("soldAt") : tx("boughtAt")} {money(focus.v)} · {focus.row.partner}</span>
+          {seeCost && focus.kind === "sale" && costAt(focus.at) !== null && <span><i className="cost" />{tx("costThen", { cost: money(costAt(focus.at)!), pct: (((focus.v - costAt(focus.at)!) / focus.v) * 100).toFixed(1) })}</span>}
           {levels.map((l) => { const v = priceAt(l, focus.at); return v === null ? null : <span key={l.name}><i style={{ background: l.ink }} />{l.name} {money(v)}</span>; })}
-          <em>Click to pin</em>
+          <em>{tx("clickPin")}</em>
         </div>
       )}
       {pin && (
         <div className="pp-pin">
-          <span className={`pp-lv ${pin.kind === "sale" ? "sale" : "buy"}`}>{pin.kind === "sale" ? "Sold at" : "Bought at"}</span>
+          <span className={`pp-lv ${pin.kind === "sale" ? "sale" : "buy"}`}>{pin.kind === "sale" ? tx("soldAt") : tx("boughtAt")}</span>
           <span><b>{money(pin.v)}</b><small>{dayName(pin.at)} · {pin.row.qty.toLocaleString("en-US")} {uom} · {pin.row.partner}</small></span>
-          {pin.kind === "sale" && s1(pin.at) !== null && <span><small>vs {first!.name} that day</small><b className={pin.v < s1(pin.at)! ? "down" : "up"}>{(((pin.v - s1(pin.at)!) / s1(pin.at)!) * 100).toFixed(1)}%</b></span>}
-          {seeCost && pin.kind === "sale" && costAt(pin.at) !== null && <span><small>Margin</small><b>{(((pin.v - costAt(pin.at)!) / pin.v) * 100).toFixed(1)}%</b></span>}
-          {pin.row.disc_kind && <span><small>Discount</small><b>{pin.row.disc_kind}</b></span>}
+          {pin.kind === "sale" && s1(pin.at) !== null && <span><small>{tx("vsLevel", { level: first!.name })}</small><b className={pin.v < s1(pin.at)! ? "down" : "up"}>{(((pin.v - s1(pin.at)!) / s1(pin.at)!) * 100).toFixed(1)}%</b></span>}
+          {seeCost && pin.kind === "sale" && costAt(pin.at) !== null && <span><small>{tx("margin")}</small><b>{(((pin.v - costAt(pin.at)!) / pin.v) * 100).toFixed(1)}%</b></span>}
+          {pin.row.disc_kind && <span><small>{tx("discount")}</small><b>{pin.row.disc_kind}</b></span>}
           <Link href={`/documents/${pin.row.doc_id}`}>{pin.row.doc_no} →</Link>
-          <button type="button" className="pp-x" onClick={() => setPin(null)} aria-label="Unpin">×</button>
+          <button type="button" className="pp-x" onClick={() => setPin(null)} aria-label={tx("unpin")}>×</button>
         </div>
       )}
     </div>

@@ -7,8 +7,12 @@ import { getCompany } from "@/lib/queries";
 import { sql } from "@/lib/db";
 import { carriedOne } from "@/lib/delivery-slip";
 import { PrintButton } from "@/components/print-button";
+import { getTranslations } from "next-intl/server";
 
-export const metadata = { title: "Delivery slip" };
+export async function generateMetadata() {
+  const t = await getTranslations("salesDeliverSlipId");
+  return { title: t("title") };
+}
 
 const shortDate = (v: unknown) =>
   v ? new Date(String(v)).toLocaleDateString("en-GB", { timeZone: "UTC", day: "2-digit", month: "short", year: "numeric" }) : "";
@@ -20,6 +24,7 @@ const shortDate = (v: unknown) =>
  */
 export default async function DeliverySlip({ params }: { params: Promise<{ id: string }> }) {
   const user = await requirePermission("sales.view");
+  const t = await getTranslations("salesDeliverSlipId");
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
   const [company, c, seen] = await Promise.all([getCompany(), carriedOne(user.companyId, id), seenLocations()]);
@@ -40,7 +45,7 @@ export default async function DeliverySlip({ params }: { params: Promise<{ id: s
     <>
       <div className="actions noprint" style={{ marginBottom: "0.5rem" }}>
         <Link href={c.invoiceId ? `/documents/${c.invoiceId}` : `/documents/${c.id}`} className="btn ghost tiny">
-          <ArrowLeft size={13} aria-hidden="true" /> Back to {c.invoiceNo ?? c.no}
+          <ArrowLeft size={13} aria-hidden="true" /> {t("backTo", { no: String(c.invoiceNo ?? c.no) })}
         </Link>
         <PrintButton />
       </div>
@@ -50,33 +55,33 @@ export default async function DeliverySlip({ params }: { params: Promise<{ id: s
           <div className="sheet-head">
             <div><div className="sheet-co">{company.name}</div>{company.name_my && <div className="sheet-co-my">{company.name_my}</div>}</div>
             <div style={{ textAlign: "right" }}>
-              <div className="sheet-title">{c.kind === "COD" ? "Cash on delivery slip" : "Delivery slip"}</div>
+              <div className="sheet-title">{c.kind === "COD" ? t("codSlip") : t("title")}</div>
               <div className="sheet-no">{c.no}</div>
             </div>
           </div>
 
           <section className="sheet-meta">
             <dl>
-              <dt>Deliver to</dt><dd><strong>{c.customer}</strong></dd>
-              <dt>Phone</dt><dd>{c.phone ?? "—"}</dd>
+              <dt>{t("deliverTo")}</dt><dd><strong>{c.customer}</strong></dd>
+              <dt>{t("phone")}</dt><dd>{c.phone ?? "—"}</dd>
             </dl>
             <dl>
-              <dt>Address</dt><dd>{c.address ?? "Ask the shop"}</dd>
-              <dt>Invoice</dt><dd>{c.invoiceNo ?? "—"}</dd>
+              <dt>{t("address")}</dt><dd>{c.address ?? t("askShop")}</dd>
+              <dt>{t("invoice")}</dt><dd>{c.invoiceNo ?? "—"}</dd>
             </dl>
             <dl>
-              <dt>Dispatched</dt><dd>{shortDate(c.date)}</dd>
-              <dt>Carried by</dt><dd><strong>{c.carrier ?? "—"}</strong></dd>
+              <dt>{t("dispatched")}</dt><dd>{shortDate(c.date)}</dd>
+              <dt>{t("carriedBy")}</dt><dd><strong>{c.carrier ?? "—"}</strong></dd>
             </dl>
           </section>
 
           <div className="slip-instruction">{c.instruction}</div>
           {c.parcel && c.state !== "REFUSED" && c.state !== "DONE" && (
-            <p className="slip-note">Hand the phone over only when this is paid in full. A partial payment stays a deposit and the phone comes back.</p>
+            <p className="slip-note">{t("handOverNote")}</p>
           )}
 
           <table className="sheet-table">
-            <thead><tr><th>Item</th><th style={{ textAlign: "right", width: "16mm" }}>Qty</th><th>IMEI</th></tr></thead>
+            <thead><tr><th>{t("colItem")}</th><th style={{ textAlign: "right", width: "16mm" }}>{t("colQty")}</th><th>{t("colImei")}</th></tr></thead>
             <tbody>
               {items.map((l) => (
                 <tr key={l.key}>
@@ -89,7 +94,7 @@ export default async function DeliverySlip({ params }: { params: Promise<{ id: s
           </table>
 
           <div className="sheet-sign">
-            <div><div className="sheet-rule" />{c.carrier ? `Carried by ${c.carrier}` : "Carried by"}</div>
+            <div><div className="sheet-rule" />{c.carrier ? t("carriedByName", { name: c.carrier }) : t("carriedBy")}</div>
             <div><div className="sheet-rule" />{c.signer}</div>
           </div>
         </div>

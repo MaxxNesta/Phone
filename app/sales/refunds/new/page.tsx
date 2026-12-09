@@ -7,11 +7,16 @@ import { channelsAt } from "@/lib/payment-channels";
 import { RefundForm } from "@/components/refund-form";
 import { ErpCrumbs } from "@/components/erp-worklist";
 import { HelpHint } from "@/components/help-hint";
+import { getTranslations } from "next-intl/server";
 
-export const metadata = { title: "Refund a customer" };
+export async function generateMetadata() {
+  const t = await getTranslations("salesRefundsNew");
+  return { title: t("title") };
+}
 
 export default async function NewRefund({ searchParams }: { searchParams: Promise<{ return?: string }> }) {
   const user = await requirePermission("sales.return");
+  const t = await getTranslations("salesRefundsNew");
   const { return: returnId } = await searchParams;
   const rows = (await getRefundableReturns(user.companyId, await seenLocations()))
     .filter((r) => Number(r.refundable) > 0.5 || r.id === returnId);
@@ -21,13 +26,11 @@ export default async function NewRefund({ searchParams }: { searchParams: Promis
 
   return (
     <>
-      <ErpCrumbs steps={[{ label: "Customer returns", href: "/sales/returns" }, { label: "Refund" }]} />
+      <ErpCrumbs steps={[{ label: t("customerReturns"), href: "/sales/returns" }, { label: t("refund") }]} />
       <div className="page-head">
-        <h1>Refund a customer</h1>
+        <h1>{t("title")}</h1>
         <HelpHint>
-          Pays back what a return or credit note left owed to the customer — in cash, by bank transfer or to their wallet. The money
-          leaves the account the payment method is set to at the return&rsquo;s branch, and the customer&rsquo;s balance
-          comes back to zero. Revenue is not touched: the return or note already reversed it.
+          {t("help")}
         </HelpHint>
       </div>
       <RefundForm action={createCustomerRefund} returns={rows as never} channels={channels}

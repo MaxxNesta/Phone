@@ -22,6 +22,7 @@ import { LineRemove } from "./line-remove";
 import { priceInUnit, startLine, packsOf } from "./unit-toggle";
 import { Flagged } from "./cell-flag";
 import { useNotice } from "@/components/toast";
+import { useTranslations } from "next-intl";
 
 type Item = PickerItem;
 type Node = { id: string; code: string; segment: string; name: string; parent_id: string | null };
@@ -157,6 +158,7 @@ export function ReceiptForm({
     null
   );
   useNotice(state);
+  const tx = useTranslations("receiptForm");
 
   /** See the hidden field below. */
   const [attemptKey] = useState(() => crypto.randomUUID());
@@ -453,13 +455,13 @@ export function ReceiptForm({
         commands sit in the bar at the foot, as on every purchase document. */}
     <DocHeading
       back={order
-        ? { href: `/documents/${order.id}`, label: `Back to ${order.docNo}` }
-        : { href: "/purchases/receive", label: "Back to goods receipts" }}
+        ? { href: `/documents/${order.id}`, label: tx("backTo", { doc: order.docNo }) }
+        : { href: "/purchases/receive", label: tx("backToGr") }}
       trail={[
-        { label: "Goods receipts", href: "/purchases/receive" },
+        { label: tx("goodsReceipts"), href: "/purchases/receive" },
         ...(order ? [{ label: order.docNo, href: `/documents/${order.id}` }] : []),
       ]}
-      title="Goods receipt" status={draftId ? "Draft" : "New"} />
+      title={tx("goodsReceipt")} status={draftId ? tx("stDraft") : tx("stNew")} />
     <form action={formAction} className="form wide gr docsheet waved">
       {/* One submission, one posting. Generated when this form mounts, so a
           double-click or a resent request carries the same key and is handed
@@ -482,25 +484,25 @@ export function ReceiptForm({
       {state && "error" in state && <div className="alert">{state.error}</div>}
       {draftResult && "error" in draftResult && <div className="alert">{draftResult.error}</div>}
       {draftResult && "ok" in draftResult && !savingDraft && (
-        <div className="hint" role="status">Draft saved — nothing is in stock until it posts.</div>
+        <div className="hint" role="status">{tx("draftSaved")}</div>
       )}
 
       <div className="card doc-info">
-          <div className="card-head"><h2>Receipt details</h2></div>
+          <div className="card-head"><h2>{tx("receiptDetails")}</h2></div>
           <div className="card-body">
             <div className="doc-fields">
               <div className="field">
-                <label htmlFor="partner_id"><Building2 size={13} aria-hidden="true" />Supplier</label>
+                <label htmlFor="partner_id"><Building2 size={13} aria-hidden="true" />{tx("supplier")}</label>
                 {order ? (
                   <>
                     <input type="hidden" name="partner_id" value={partnerId} />
-                    <input type="text" value={supplier?.name ?? ""} readOnly aria-label="Supplier" />
+                    <input type="text" value={supplier?.name ?? ""} readOnly aria-label={tx("supplier")} />
                   </>
                 ) : (
                   <PartnerPicker
                     partners={suppliers as never}
                     value={partnerId}
-                    placeholder="Type a supplier…"
+                    placeholder={tx("typeSupplier")}
                     onPick={(id) => {
                       // Their invoice, and the lines it filled in, belong to the
                       // old supplier. Both go.
@@ -515,17 +517,17 @@ export function ReceiptForm({
                 )}
               </div>
               <div className="field">
-                <label htmlFor="location_id"><Warehouse size={13} aria-hidden="true" />Warehouse</label>
+                <label htmlFor="location_id"><Warehouse size={13} aria-hidden="true" />{tx("warehouse")}</label>
                 <WarehouseSelect locations={locations} id="location_id" name="location_id" value={locationId}
                         onChange={(e) => setLocationId(e.target.value)} required />
               </div>
               <div className="field">
-                <label htmlFor="doc_date"><CalendarDays size={13} aria-hidden="true" />GR date</label>
+                <label htmlFor="doc_date"><CalendarDays size={13} aria-hidden="true" />{tx("grDate")}</label>
                 <input id="doc_date" name="doc_date" type="date" value={docDate}
                   onChange={(e) => setDocDate(e.target.value)} required />
               </div>
               <div className="field">
-                <label htmlFor="received_time"><Clock size={13} aria-hidden="true" />Time</label>
+                <label htmlFor="received_time"><Clock size={13} aria-hidden="true" />{tx("time")}</label>
                 <input id="received_time" name="received_time" type="time" value={receivedTime}
                   onChange={(e) => setReceivedTime(e.target.value)} />
               </div>
@@ -537,16 +539,16 @@ export function ReceiptForm({
             </div>
             <div className="doc-info-foot">
             <details className="moredetails" open={!!order || undefined}>
-              <summary>Additional details <span className="page-sub">(reference, remarks)</span></summary>
+              <summary>{tx("additional")} <span className="page-sub">{tx("additionalSub")}</span></summary>
               <div className="row">
                 <div className="field">
-                  <label htmlFor="reference"><Hash size={13} aria-hidden="true" />Reference</label>
+                  <label htmlFor="reference"><Hash size={13} aria-hidden="true" />{tx("reference")}</label>
                   <input id="reference" name="reference" type="text"
-                    defaultValue={order ? `Against ${order.docNo}` : ""} placeholder="Delivery note no." />
+                    defaultValue={order ? `Against ${order.docNo}` : ""} placeholder={tx("referencePh")} />
                 </div>
                 <div className="field span-2">
-                  <label htmlFor="memo"><StickyNote size={13} aria-hidden="true" />Remarks</label>
-                  <input id="memo" name="memo" type="text" placeholder="Optional — English or Myanmar" />
+                  <label htmlFor="memo"><StickyNote size={13} aria-hidden="true" />{tx("remarks")}</label>
+                  <input id="memo" name="memo" type="text" placeholder={tx("remarksPh")} />
                 </div>
               </div>
             </details>
@@ -559,11 +561,11 @@ export function ReceiptForm({
                 <span>
                   <strong>{supplier.name}</strong>
                   {[supplier.phone, [supplier.township, supplier.region].filter(Boolean).join(", "),
-                    supplier.payment_terms_days != null ? `${supplier.payment_terms_days}-day terms` : null,
+                    supplier.payment_terms_days != null ? tx("dayTerms", { n: supplier.payment_terms_days }) : null,
                     supplier.currency || base]
                     .filter(Boolean).map((x) => ` · ${x}`).join("")}
                 </span>
-                <Link href={`/partners/${supplier.id}`} className="linkish">View supplier</Link>
+                <Link href={`/partners/${supplier.id}`} className="linkish">{tx("viewSupplier")}</Link>
               </p>
             )}
           </div>
@@ -574,10 +576,10 @@ export function ReceiptForm({
 
       {!order && partnerId && openInvoices.length > 0 && (
         <div className="card">
-          <div className="card-head"><h2>Supplier invoice</h2></div>
+          <div className="card-head"><h2>{tx("supplierInvoice")}</h2></div>
           <div className="card-body">
             <div className="field">
-              <label htmlFor="source_document_id">Match an invoice waiting on these goods</label>
+              <label htmlFor="source_document_id">{tx("matchInvoice")}</label>
             <select id="source_document_id"
               value={matchedPiId || (unmatched ? NONE : "")}
               onChange={(e) => {
@@ -597,40 +599,32 @@ export function ReceiptForm({
                   is nothing to ask, so the invoice itself is what shows, and
                   arriving without one moves to the bottom where a deliberate
                   answer belongs. */}
-              {!partnerId && <option value="">Choose a supplier first</option>}
+              {!partnerId && <option value="">{tx("chooseSupplierFirst")}</option>}
               {partnerId && openInvoices.length === 0 && (
-                <option value="">No invoice is waiting for goods from this supplier</option>
+                <option value="">{tx("noInvoiceWaiting")}</option>
               )}
               {partnerId && openInvoices.length > 1 && !matchedPiId && !unmatched && (
-                <option value="">Which invoice are these goods for?</option>
+                <option value="">{tx("whichInvoice")}</option>
               )}
               {openInvoices.map((d) => (
                 <option key={d.id} value={d.id}>
-                  {d.doc_no} · {shortDate(d.doc_date)} · {d.lines.length} line{d.lines.length === 1 ? "" : "s"}
+                  {d.doc_no} · {shortDate(d.doc_date)} · {tx("lines", { n: d.lines.length })}
                 </option>
               ))}
               {partnerId && openInvoices.length > 0 && (
-                <option value={NONE}>Not matched — these goods arrive without an invoice</option>
+                <option value={NONE}>{tx("notMatched")}</option>
               )}
             </select>
             <span className="hint">
               {matchedPi
                 ? autoMatched
-                  ? `${matchedPi.doc_no} is the only invoice waiting on goods from this `
-                    + "supplier, so it is matched and its lines are filled in. Check what "
-                    + "actually arrived, or choose \u201cnot matched\u201d if these goods are "
-                    + "for something else."
-                  : "Lines are filled from that invoice — check what actually arrived before posting."
+                  ? tx("hintAuto", { doc: matchedPi.doc_no })
+                  : tx("hintFilled")
                 : openInvoices.length > 0
-                  ? `${openInvoices.length} invoice${openInvoices.length === 1 ? " is" : "s are"} `
-                    + "waiting on goods from this supplier — billed already, and sitting in "
-                    + "GR/IR clearing. Pick the one these goods are for, or leave it unmatched "
-                    + "if they are for something else."
+                  ? tx("hintWaiting", { n: openInvoices.length })
                   : partnerId
-                    ? "Nothing this supplier has billed is still waiting on goods, so these "
-                      + "arrive on their own and the invoice can follow."
-                    : "If the supplier billed before the goods came, matching clears GR/IR "
-                      + "against that invoice instead of opening a new one."}
+                    ? tx("hintNothing")
+                    : tx("hintNoSupplier")}
             </span>
           </div>
         </div>
@@ -639,12 +633,12 @@ export function ReceiptForm({
 
       <div className="card">
         <div className="card-head">
-          <h2><Package size={18} aria-hidden="true" /> Items</h2>
+          <h2><Package size={18} aria-hidden="true" /> {tx("items")}</h2>
           <span className="actions">
-            {matchedPi && <span className="page-sub">filled from {matchedPi.doc_no}</span>}
+            {matchedPi && <span className="page-sub">{tx("filledFrom", { doc: matchedPi.doc_no })}</span>}
             {!order && waitingOrders.length > 0 && (
               <details className="gr-frompo">
-                <summary className="btn ghost">Add from PO <ChevronDown size={14} aria-hidden="true" /></summary>
+                <summary className="btn ghost">{tx("addFromPo")} <ChevronDown size={14} aria-hidden="true" /></summary>
                 <div className="gr-frompo-menu">
                   {waitingOrders.map((o) => (
                     <Link key={o.orderId} href={`/purchases/receive/new?order=${o.orderId}`}>
@@ -655,42 +649,41 @@ export function ReceiptForm({
                 </div>
               </details>
             )}
-            <button type="button" className="ghost tiny" onClick={() => document.getElementById("add-items-search")?.focus()}><Plus size={15} aria-hidden="true" /> Add item</button>
+            <button type="button" className="ghost tiny" onClick={() => document.getElementById("add-items-search")?.focus()}><Plus size={15} aria-hidden="true" /> {tx("addItem")}</button>
           </span>
         </div>
         {!order && waitingOrders.length > 0 && (
           <p className="hint" style={{ padding: "10px 16px 0", margin: 0 }}>
-            This supplier has {waitingOrders.length === 1 ? "an open purchase order" : `${waitingOrders.length} open purchase orders`}.
-            Receiving without one leaves it open — use Add from PO if these goods answer it.
+            {tx("openPoHint", { n: waitingOrders.length })}
           </p>
         )}
         <AddItemsBar items={offered} categories={categories} onAdd={addPicks}
           available={order ? (id) => order.lines.filter((l) => l.itemId === id).reduce((t, l) => t + l.qty, 0) : undefined}
-          availLabel={order ? "Outstanding" : undefined}
-          empty={order ? "Every line of this order is already on the receipt." : undefined}
-          title={order ? `Outstanding items from ${order.docNo}` : "Add products to goods receipt"}
-          sub={order ? "Select the purchase order lines to add to this goods receipt" : "Search the full product catalogue"} />
+          availLabel={order ? tx("outstanding") : undefined}
+          empty={order ? tx("everyLineOn") : undefined}
+          title={order ? tx("outstandingFrom", { doc: order.docNo }) : tx("addBarTitle")}
+          sub={order ? tx("addBarSubPo") : tx("addBarSub")} />
 
         <div className="tablewrap">
           <table className="linetable grlines vgrid">
             <thead>
               <tr>
-                <th className="vc-no">No.</th>
-                <th>Item</th>
-                {order && <th className="r">Ordered</th>}
-                {matchedPi && <th className="r">Billed</th>}
-                <th className="r vc-qty">Receive qty</th>
-                <th>Unit</th>
-                <th className="r vc-price">Unit cost{foreign && !matchedPi ? ` (${currency})` : ""}</th>
-                <th>IMEI / serial</th>
-                <th className="r">Subtotal</th>
+                <th className="vc-no">{tx("colNo")}</th>
+                <th>{tx("colItem")}</th>
+                {order && <th className="r">{tx("colOrdered")}</th>}
+                {matchedPi && <th className="r">{tx("colBilled")}</th>}
+                <th className="r vc-qty">{tx("colReceiveQty")}</th>
+                <th>{tx("colUnit")}</th>
+                <th className="r vc-price">{tx("colUnitCost")}{foreign && !matchedPi ? ` (${currency})` : ""}</th>
+                <th>{tx("colImei")}</th>
+                <th className="r">{tx("colSubtotal")}</th>
                 <th />
               </tr>
             </thead>
             <tbody>
               {lines.length === 0 && (
                 <tr><td colSpan={lineCols} className="page-sub" style={{ padding: "18px 12px", textAlign: "center" }}>
-                  No items yet — search above, scan a barcode, or Browse / Add multiple.
+                  {tx("noItems")}
                 </td></tr>
               )}
               {lines.map((l, idx) => {
@@ -716,7 +709,7 @@ export function ReceiptForm({
                                     <span className="vname" title={item.model && v.length ? [item.model, ...v.map((x) => x.o)].join(" · ") : item.name}>{item.model && v.length ? item.model : item.name}
                                       {item.model && v.length > 0 && <span className="vopts-in"> {v.map((x) => x.o).join(" · ")}</span>}</span>
                                     <Link href={`/items/${item.id}`} target="_blank" rel="noopener noreferrer" className="vopen"
-                                      title={`Open ${item.code} in a new tab`} aria-label={`Open item ${item.code} in a new tab`}>
+                                      title={tx("openInTab", { code: item.code })} aria-label={tx("openItemInTab", { code: item.code })}>
                                       <ExternalLink size={13} aria-hidden="true" />
                                     </Link>
                                   </span>
@@ -725,29 +718,29 @@ export function ReceiptForm({
                               <span className="vcode">{item.code}</span>
                               {l.reject && (
                                 <button type="button" className="sbadge" data-tone="warn" style={{ marginTop: 4, border: 0, cursor: "pointer" }}
-                                  onClick={() => setEditKey(l.key)} title="Open the refusal">
-                                  {rejectIncomplete.includes(l) ? "Refusal not finished" : `${fmt(rejectedQty(l))} to quarantine`}
+                                  onClick={() => setEditKey(l.key)} title={tx("openRefusal")}>
+                                  {rejectIncomplete.includes(l) ? tx("refusalNotDone") : tx("toQuarantine", { qty: fmt(rejectedQty(l)) })}
                                 </button>
                               )}
                             </span>
                           </span>
                         ) : (
-                          <span className="subline">Choose below</span>
+                          <span className="subline">{tx("chooseBelow")}</span>
                         )}
                       </td>
                       {order && <td className="r">{l.ordered != null ? fmt(l.ordered) : "—"}</td>}
                       {matchedPi && (
                         <td className="r" style={{ color: qtyMismatch || (l.itemId && !billedLine) ? "var(--warn)" : undefined }}>
                           {billedLine ? fmt(billedLine.qty)
-                            : l.itemId ? <span className="subline" style={{ color: "inherit" }}>not on this bill</span>
+                            : l.itemId ? <span className="subline" style={{ color: "inherit" }}>{tx("notOnBill")}</span>
                               : "—"}
                         </td>
                       )}
                       <td className="narrow qtycell">
-                        <Flagged note={qtyMismatch && `${fmt(billedLine!.qty)} billed on ${matchedPi!.doc_no} — a short shipment can be right, but check`}>
+                        <Flagged note={qtyMismatch && tx("qtyMismatch", { qty: fmt(billedLine!.qty), doc: matchedPi!.doc_no })}>
                           <input type="number" min="0" step="any" value={l.qty}
                             onChange={(e) => setLine(l.key, { qty: e.target.value })}
-                            aria-label="Receive quantity" />
+                            aria-label={tx("receiveQty")} />
                         </Flagged>
                       </td>
                       {/* Which unit this quantity is in. Only where the item
@@ -759,7 +752,7 @@ export function ReceiptForm({
                               ...(billedLine || !l.unitCost ? {} : {
                                 unitCost: String(priceInUnit(packsOf(item), l.uomId, e.target.value || null, Number(l.unitCost) || 0)) }),
                             })}
-                            aria-label={`Unit for ${item?.code ?? "line"}`}>
+                            aria-label={tx("unitFor", { code: item?.code ?? tx("line") })}>
                             <option value="">{item?.uom_code}</option>
                             {(item?.packs ?? []).map((p) => (
                               <option key={p.uomId} value={p.uomId}>{p.code} ({Number(p.factor)})</option>
@@ -773,12 +766,12 @@ export function ReceiptForm({
                         {/* The bill is the cost of these goods, so it is not
                             typed over here. Quantity stays the receiver's to
                             state: what arrived is what arrived. */}
-                        <Flagged note={freeLines.includes(l) && !billedLine && "Needs a unit cost — without one these units arrive worth nothing"}>
+                        <Flagged note={freeLines.includes(l) && !billedLine && tx("needsCost")}>
                           <input type="number" min="0" step="any" value={l.unitCost}
                             onChange={(e) => setLine(l.key, { unitCost: e.target.value })}
-                            aria-label="Unit cost" placeholder="Cost"
+                            aria-label={tx("unitCost")} placeholder={tx("costPh")}
                             readOnly={!!billedLine}
-                            title={billedLine ? `Billed at ${fmt(billedLine.unitPrice)} on ${matchedPi?.doc_no}` : undefined}
+                            title={billedLine ? tx("billedAt", { price: fmt(billedLine.unitPrice), doc: matchedPi?.doc_no ?? "" }) : undefined}
                             style={billedLine ? { background: "var(--ground)", cursor: "not-allowed" } : undefined} />
                         </Flagged>
                       </td>
@@ -790,12 +783,12 @@ export function ReceiptForm({
                         {named(l) ? (
                           <span className="gr-imei">
                             <span className={`pill ${q > 0 && n === q && !rowsProblem(l.serials ?? [], modeOf(l), onFile) ? "ok" : "warn"}`}
-                              title={n < q ? `${q - n} still to enter before this can post` : undefined}>
-                              {n} / {q} entered
+                              title={n < q ? tx("stillToEnter", { n: q - n }) : undefined}>
+                              {tx("entered", { n, q })}
                             </span>
                           </span>
                         ) : item?.variant && item.identity !== "OPTIONAL" ? (
-                          <Link href={`/items/${item.id}`} target="_blank" className="subline">Not tracked — turn on</Link>
+                          <Link href={`/items/${item.id}`} target="_blank" className="subline">{tx("notTracked")}</Link>
                         ) : (
                           <span className="subline">—</span>
                         )}
@@ -808,7 +801,7 @@ export function ReceiptForm({
                       </td>
                       <td className="tight vc-act">
                         <div className="line-acts">
-                          <button type="button" className="vicon line-edit" aria-label={`Edit line ${idx + 1}`} title="Edit line"
+                          <button type="button" className="vicon line-edit" aria-label={tx("editLineN", { n: idx + 1 })} title={tx("editLine")}
                             onClick={() => setEditKey(l.key)}><Pencil size={15} /></button>
                           <LineRemove onClick={() => removeLine(l.key)} />
                         </div>
@@ -850,21 +843,21 @@ export function ReceiptForm({
                   <tr key={`batch-${l.key}`} className="batchrow">
                     <td colSpan={lineCols}>
                       <span className="batchrow-label">
-                        {item.code} — which lot?
+                        {tx("whichLot", { code: item.code })}
                       </span>
                       <input
                         type="text"
                         value={l.batchNo ?? ""}
                         onChange={(e) => setLine(l.key, { batchNo: e.target.value })}
-                        placeholder="Batch number"
-                        aria-label={`Batch number for ${item.code}`}
+                        placeholder={tx("batchNo")}
+                        aria-label={tx("batchFor", { code: item.code })}
                       />
                       {item.tracks_expiry && (
                         <input
                           type="date"
                           value={l.expiryDate ?? ""}
                           onChange={(e) => setLine(l.key, { expiryDate: e.target.value })}
-                          aria-label={`Expiry date for ${item.code}`}
+                          aria-label={tx("expiryFor", { code: item.code })}
                         />
                       )}
                       {/* Said, not refused. Goods do arrive already
@@ -876,14 +869,13 @@ export function ReceiptForm({
                           it. */}
                       {l.expiryDate && docDate && l.expiryDate <= docDate ? (
                         <span className="hint" style={{ color: "var(--warn)" }}>
-                          Already expired on the receipt date — it will post,
-                          and land in Expired on the stock page.
+                          {tx("expiredOn")}
                         </span>
                       ) : (
                         <span className="hint">
                           {item.tracks_expiry
-                            ? "Both required — sold before any batch that lasts longer."
-                            : "Required — recorded so a recall can name these units."}
+                            ? tx("bothRequired")
+                            : tx("requiredRecall")}
                         </span>
                       )}
                     </td>
@@ -908,18 +900,18 @@ export function ReceiptForm({
                 }}>
                 <header className="le-head">
                   <div>
-                    <span className="le-eyebrow">Line {lines.indexOf(l) + 1}</span>
-                    <h2 id="le-title">{item?.name ?? "Item"}</h2>
+                    <span className="le-eyebrow">{tx("lineN", { n: lines.indexOf(l) + 1 })}</span>
+                    <h2 id="le-title">{item?.name ?? tx("item")}</h2>
                     {item?.code && <span className="vcode">{item.code}</span>}
                   </div>
-                  <button type="button" className="le-x" aria-label="Close" onClick={close}><X size={18} /></button>
+                  <button type="button" className="le-x" aria-label={tx("close")} onClick={close}><X size={18} /></button>
                 </header>
                 <div className="le-body">
                   <section className="le-sec">
                     <label className="le-check">
                       <input type="checkbox" checked={!!l.reject}
                         onChange={(e) => setLine(l.key, { reject: e.target.checked ? { qty: "", serials: [], reason: "", outcome: "" } : undefined })} />
-                      <span><strong>Some units arrived defective</strong><small>Still received, into this warehouse&rsquo;s quarantine bin, not for sale. The supplier replaces or credits them.</small></span>
+                      <span><strong>{tx("defective")}</strong><small>{tx("defectiveHint")}</small></span>
                     </label>
                     {l.reject && (
                       <div className="le-sub">
@@ -930,8 +922,8 @@ export function ReceiptForm({
                   </section>
                 </div>
                 <footer className="le-foot">
-                  <button type="button" className="btn ghost danger" onClick={() => { removeLine(l.key); close(); }}>Remove line</button>
-                  <button type="button" className="btn" onClick={close}>Done</button>
+                  <button type="button" className="btn ghost danger" onClick={() => { removeLine(l.key); close(); }}>{tx("removeLine")}</button>
+                  <button type="button" className="btn" onClick={close}>{tx("done")}</button>
                 </footer>
               </div>
             </div>
@@ -946,16 +938,10 @@ export function ReceiptForm({
 
       {matchedPi && (
         <div className="hint" style={{ marginBottom: "0.75rem" }}>
-          Unit cost comes from {matchedPi.doc_no} and is not editable here — the
-          bill is what these goods cost, and a figure typed over it would land
-          in the profit and loss as a gain or loss on buying stock. If the bill
-          itself is wrong,{" "}
-          <Link href={`/documents/${matchedPi.id}`} style={{ color: "var(--link)" }}>
-            correct {matchedPi.doc_no}
-          </Link>
-          {" "}and receive against the corrected one. Freight and duties belong
-          in the stock value too, but they are costs of their own with
-          documents behind them — not a number typed into this column.
+          {tx.rich("costFromBill", {
+            doc: matchedPi.doc_no,
+            fix: (c) => <Link href={`/documents/${matchedPi.id}`} style={{ color: "var(--link)" }}>{c}</Link>,
+          })}
         </div>
       )}
 
@@ -966,22 +952,22 @@ export function ReceiptForm({
 
         <div className="gr-side">
           <div className="card">
-            <div className="card-head"><h2>Summary{foreign && !matchedPi ? ` (${currency})` : ` (${base})`}</h2></div>
+            <div className="card-head"><h2>{tx("summary")}{foreign && !matchedPi ? ` (${currency})` : ` (${base})`}</h2></div>
             <div className="card-body">
               <dl className="gr-sum">
-                <dt>Lines</dt><dd>{lines.filter((l) => l.itemId).length}</dd>
-                <dt>Units</dt><dd>{fmt(units)}</dd>
+                <dt>{tx("sumLines")}</dt><dd>{lines.filter((l) => l.itemId).length}</dd>
+                <dt>{tx("sumUnits")}</dt><dd>{fmt(units)}</dd>
                 {matchedPi && unbilledValue > 0 && (
-                  <><dt>Not on {matchedPi.doc_no}</dt><dd>{fmt(unbilledValue)}</dd></>
+                  <><dt>{tx("notOn", { doc: matchedPi.doc_no })}</dt><dd>{fmt(unbilledValue)}</dd></>
                 )}
               </dl>
               <div className="gr-total">
-                <span>Total</span>
+                <span>{tx("total")}</span>
                 <span>
                   {fmt(total)}
                   {foreign && !matchedPi && Number(rate) > 0 && (
                     <span className="subline" style={{ display: "block", textAlign: "right" }}>
-                      ≈ {fmt(baseTotal)} {base} at {Number(rate).toLocaleString("en-US")}
+                      {tx("atRate", { amount: fmt(baseTotal), base, rate: Number(rate).toLocaleString("en-US") })}
                     </span>
                   )}
                 </span>
@@ -991,19 +977,19 @@ export function ReceiptForm({
 
           <details className="card gr-preview">
             <summary className="card-head">
-              <h2>Posting preview</h2>
+              <h2>{tx("postingPreview")}</h2>
               <ChevronDown size={16} aria-hidden="true" />
             </summary>
             <div className="card-body">
               <table>
-                <thead><tr><th>Account</th><th className="r">Debit</th><th className="r">Credit</th></tr></thead>
+                <thead><tr><th>{tx("account")}</th><th className="r">{tx("debit")}</th><th className="r">{tx("credit")}</th></tr></thead>
                 <tbody>
-                  <tr><td>Inventory</td><td className="r">{fmt(baseTotal)}</td><td /></tr>
-                  <tr><td>GR/IR clearing{matchedPi ? ` (clears ${matchedPi.doc_no})` : ""}</td><td /><td className="r">{fmt(baseTotal)}</td></tr>
+                  <tr><td>{tx("inventory")}</td><td className="r">{fmt(baseTotal)}</td><td /></tr>
+                  <tr><td>{tx("grir")}{matchedPi ? tx("clears", { doc: matchedPi.doc_no }) : ""}</td><td /><td className="r">{fmt(baseTotal)}</td></tr>
                 </tbody>
               </table>
               <p className="subline" style={{ marginTop: 8 }}>
-                Stock arrives at this cost. The supplier&rsquo;s invoice posts separately and clears GR/IR.
+                {tx("previewNote")}
               </p>
             </div>
           </details>
@@ -1013,8 +999,8 @@ export function ReceiptForm({
       <div className="actions form-commit">
         {(serialShort.length > 0 || carriageBlock || rejectIncomplete.length > 0) && (
           <span className="commit-hint" role="status">
-            {serialShort.length > 0 ? "Every unit needs a valid IMEI or serial to post: fix the ones in red"
-              : rejectIncomplete.length > 0 ? "A refusal needs which units, what is wrong, and whether the supplier replaces or credits them"
+            {serialShort.length > 0 ? tx("needImei")
+              : rejectIncomplete.length > 0 ? tx("needRefusal")
               : carriageBlock}
           </span>
         )}
@@ -1022,17 +1008,17 @@ export function ReceiptForm({
           onClick={(e) => {
             if (offOrder.length > 0 && !offOrderOk.current) { e.preventDefault(); setAskOffOrder(true); }
           }}>
-          {pending ? "Posting…" : "Post GR"}
+          {pending ? tx("posting") : tx("postGr")}
         </button>
         {saveDraft && (
           <button type="submit" formAction={draftAction} formNoValidate className="btn ghost"
             disabled={savingDraft || pending}>
-            {savingDraft ? "Saving…" : draftId ? "Update draft" : "Save as draft"}
+            {savingDraft ? tx("saving") : draftId ? tx("updateDraft") : tx("saveAsDraft")}
           </button>
         )}
         {order && (
           <OffOrderConfirm open={askOffOrder} orderNo={order.docNo}
-            lines={offOrder.map((l) => ({ name: byId(l.itemId)?.name ?? "Item", qty: Number(l.qty) }))}
+            lines={offOrder.map((l) => ({ name: byId(l.itemId)?.name ?? tx("item"), qty: Number(l.qty) }))}
             onCancel={() => setAskOffOrder(false)}
             onConfirm={() => { setAskOffOrder(false); offOrderOk.current = true; postRef.current?.click(); offOrderOk.current = false; }} />
         )}
@@ -1052,15 +1038,16 @@ function RejectFields({ line, tracked, imei, arrived, onChange }: {
   line: Line; tracked: boolean; imei: boolean; arrived: number;
   onChange: (reject: NonNullable<Line["reject"]>) => void;
 }) {
+  const tx = useTranslations("receiptForm");
   const r = line.reject!;
   const units = (line.serials ?? []).map((u) => u.serial.trim()).filter(Boolean);
   const toggle = (sn: string) => onChange({ ...r, serials: r.serials.includes(sn) ? r.serials.filter((x) => x !== sn) : [...r.serials, sn] });
   return (
     <div className="reject-grid">
       <div className="field">
-        <label>{tracked ? "Which units" : `How many, of ${arrived}`} *</label>
+        <label>{tracked ? tx("whichUnits") : tx("howMany", { n: arrived })} *</label>
         {tracked ? (
-          units.length === 0 ? <span className="subline">Enter the {imei ? "IMEIs" : "serial numbers"} under the line first, then tick the refused ones here.</span> : (
+          units.length === 0 ? <span className="subline">{imei ? tx("enterImeisFirst") : tx("enterSerialsFirst")}</span> : (
             <div className="reject-imeis">
               {units.map((sn) => (
                 <label key={sn} className="reject-imei">
@@ -1071,28 +1058,28 @@ function RejectFields({ line, tracked, imei, arrived, onChange }: {
           )
         ) : (
           <input type="number" min="1" max={arrived || undefined} step="any" value={r.qty}
-            onChange={(e) => onChange({ ...r, qty: e.target.value })} aria-label="Refused quantity" />
+            onChange={(e) => onChange({ ...r, qty: e.target.value })} aria-label={tx("refusedQty")} />
         )}
       </div>
       <div className="field">
-        <label htmlFor={`reject-reason-${line.key}`}>What is wrong *</label>
+        <label htmlFor={`reject-reason-${line.key}`}>{tx("whatWrong")} *</label>
         <input id={`reject-reason-${line.key}`} type="text" value={r.reason}
-          placeholder="Screen cracked, does not power on, wrong colour…"
-          onChange={(e) => onChange({ ...r, reason: e.target.value })} aria-label="What is wrong" />
-        <span className="hint">Printed on the rejection note.</span>
+          placeholder={tx("whatWrongPh")}
+          onChange={(e) => onChange({ ...r, reason: e.target.value })} aria-label={tx("whatWrong")} />
+        <span className="hint">{tx("printedOnNote")}</span>
       </div>
       <div className="field">
-        <label>The supplier will *</label>
+        <label>{tx("supplierWill")} *</label>
         <div className="choice-list">
           <label className="choice">
             <input type="radio" name={`reject-outcome-${line.key}`} checked={r.outcome === "REPLACE"}
               onChange={() => onChange({ ...r, outcome: "REPLACE" })} />
-            <span>Replace it<small>The order waits for another once it goes back.</small></span>
+            <span>{tx("replace")}<small>{tx("replaceHint")}</small></span>
           </label>
           <label className="choice">
             <input type="radio" name={`reject-outcome-${line.key}`} checked={r.outcome === "CREDIT"}
               onChange={() => onChange({ ...r, outcome: "CREDIT" })} />
-            <span>Credit it<small>The order is done; the bill or return covers it.</small></span>
+            <span>{tx("creditIt")}<small>{tx("creditHint")}</small></span>
           </label>
         </div>
       </div>

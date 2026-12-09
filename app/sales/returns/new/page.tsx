@@ -9,6 +9,7 @@ import { channelsAt } from "@/lib/payment-channels";
 import { ErpCrumbs } from "@/components/erp-worklist";
 import { HelpHint } from "@/components/help-hint";
 import { DocHeading } from "@/components/doc-heading";
+import { getTranslations } from "next-intl/server";
 
 export default async function NewSalesReturn({
   searchParams,
@@ -16,10 +17,13 @@ export default async function NewSalesReturn({
   searchParams?: Promise<{ claim?: string }>;
 }) {
   const { claim } = (await searchParams) ?? {};
+  const t = await getTranslations("salesReturnsNew");
+  const tc = await getTranslations("common");
+  const ti = await getTranslations("inventory");
   const d = await getFormData();
   // The layout already read the company; this is that same cached read.
   const co = await getCompany();
-  if (!co) return <div className="empty">No company found.</div>;
+  if (!co) return <div className="empty">{tc("noCompany")}</div>;
   const categories = await allCategories(co.id);
   const salesDocs = await getReturnableSales(co.id);
   const today = todayLocal();
@@ -56,16 +60,16 @@ export default async function NewSalesReturn({
     return (
       <>
         <ErpCrumbs steps={[
-          { label: "Customer returns", href: "/sales/returns" },
-          { label: "Customer return" },
+          { label: t("customerReturns"), href: "/sales/returns" },
+          { label: t("customerReturn") },
         ]} />
         <div className="page-head">
-          <h1>Customer return</h1>
+          <h1>{t("customerReturn")}</h1>
         </div>
         <div className="alert">
-          {d.customers.length === 0 && <div>No customers yet — add one first.</div>}
-          {categories.length === 0 && <div>No categories yet — add one first.</div>}
-          {d.locations.length === 0 && <div>No stock location is set up.</div>}
+          {d.customers.length === 0 && <div>{t("noCustomers")}</div>}
+          {categories.length === 0 && <div>{ti("noCategoriesFirst")}</div>}
+          {d.locations.length === 0 && <div>{ti("noLocation")}</div>}
         </div>
       </>
     );
@@ -73,12 +77,12 @@ export default async function NewSalesReturn({
 
   return (
     <>
-      <DocHeading back={{ href: "/sales/returns", label: "Back to customer returns" }}
-        trail={[{ label: "Customer returns", href: "/sales/returns" }]}
-        title="New customer return" status="New">
+      <DocHeading back={{ href: "/sales/returns", label: t("backTo") }}
+        trail={[{ label: t("customerReturns"), href: "/sales/returns" }]}
+        title={t("newReturn")} status={t("statusNew")}>
         <HelpHint>
-          Goods come back and the customer owes less: one document for both.{" "}
-          <Link href="/documents?type=SALES_RETURN" style={{ color: "var(--link)" }}>Past returns</Link>
+          {t("help")}{" "}
+          <Link href="/documents?type=SALES_RETURN" style={{ color: "var(--link)" }}>{t("pastReturns")}</Link>
         </HelpHint>
       </DocHeading>
 

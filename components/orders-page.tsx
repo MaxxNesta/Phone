@@ -11,6 +11,7 @@ import { parsePick, periodSlots, periodWords } from "@/lib/invoice-overview";
 import { InvoicePeriod, InvoiceListLink, LIST_ID } from "@/components/invoice-overview";
 import { OrderOverview, OrdersUpNext, type OrderNext } from "@/components/order-overview";
 import { PartnerCell } from "@/components/balance-hero";
+import { getTranslations } from "next-intl/server";
 
 /**
  * The sales and purchase order lists (redesigned 2026-12-05): one page for
@@ -40,11 +41,13 @@ const isOverdue = (r: { display: string; due_date: unknown }) =>
   && new Date(String(r.due_date)) < new Date(new Date().toDateString());
 
 export async function OrdersPage({ side, sp }: { side: "SALES" | "PURCHASE"; sp: Record<string, string | undefined> }) {
+  const t = await getTranslations("ordersPage");
+  const c = await getTranslations("common");
   const sales = side === "SALES";
   const base = sales ? "/sales/orders" : "/purchases/orders";
   const { status } = sp;
   const company = await getCompany();
-  if (!company) return <div className="empty">No company found.</div>;
+  if (!company) return <div className="empty">{c("noCompany")}</div>;
   const retail = sales && Boolean(company.retail_mode);
   const docType = sales ? "SALES_ORDER" : "PURCHASE_ORDER";
 
@@ -59,7 +62,7 @@ export async function OrdersPage({ side, sp }: { side: "SALES" | "PURCHASE"; sp:
   const draftRows = (draftsAll as any[]).map((d) => ({
     document_id: d.id, draft_id: d.id as string,
     doc_no: null, posting_date: d.doc_date, due_date: null,
-    partner_id: null, partner_code: null, partner_name: d.partner_name ?? "Nobody chosen yet",
+    partner_id: null, partner_code: null, partner_name: d.partner_name ?? t("nobodyYet"),
     gross_total: d.total, ordered_qty: 0, fulfilled_qty: 0,
     doc_status: "DRAFT", line_count: Number(d.line_count ?? 0),
   }));
@@ -69,11 +72,13 @@ export async function OrdersPage({ side, sp }: { side: "SALES" | "PURCHASE"; sp:
   }));
   const byKey = new Map(all.map((r) => [r.document_id as string, r]));
   const actionOf = (o: any) => (o.display === "OPEN" || o.display === "PARTIALLY_FULFILLED")
-    ? (sales ? (retail ? { href: `/sales/new?order=${o.document_id}`, label: "Invoice" } : { href: `/sales/deliver?order=${o.document_id}`, label: "Deliver" })
-      : { href: `/purchases/receive?order=${o.document_id}`, label: "Receive" })
+    ? (sales ? (retail ? { href: `/sales/new?order=${o.document_id}`, label: t("actInvoice") } : { href: `/sales/deliver?order=${o.document_id}`, label: t("actDeliver") })
+      : { href: `/purchases/receive?order=${o.document_id}`, label: t("actReceive") })
     : null;
-  const label = (s: string) => (s === "PARTIALLY_FULFILLED" ? (sales ? "Partly delivered" : "Partly received")
-    : s === "FULFILLED" ? (sales ? "Delivered" : "Received") : ORDER_STATUS_LABEL[s as OrderDisplayStatus]);
+  const label = (s: string) => (s === "PARTIALLY_FULFILLED" ? (sales ? t("partlyDelivered") : t("partlyReceived"))
+    : s === "FULFILLED" ? (sales ? t("delivered") : t("received"))
+    : s === "DRAFT" ? t("stDraft") : s === "CANCELLED" ? t("stVoided") : s === "OPEN" ? t("stOpen")
+    : ORDER_STATUS_LABEL[s as OrderDisplayStatus]);
 
   const rowsAll: DataRow[] = all.map((o) => {
     const qty = Number(o.ordered_qty), got = Number(o.fulfilled_qty);
@@ -96,24 +101,24 @@ export async function OrdersPage({ side, sp }: { side: "SALES" | "PURCHASE"; sp:
             <td className="code">
               {/* A draft has no document to open — the link goes back to the form it came out of. */}
               <Link href={o.draft_id ? `${base}/new?draft=${o.draft_id}` : `/documents/${o.document_id}`} style={{ color: "var(--link)" }}>
-                {o.doc_no ?? "Resume"}
+                {o.doc_no ?? t("resume")}
               </Link>
-              <small className="iv-ch">{shortDate(o.posting_date)}{o.draft_id ? ` · ${o.line_count === 1 ? "1 line" : `${o.line_count} lines`}, not saved yet` : ""}</small>
+              <small className="iv-ch">{shortDate(o.posting_date)}{o.draft_id ? ` · ${t("draftLines", { n: o.line_count })}` : ""}</small>
             </td>
             <td className="code">{shortDate(o.posting_date)}</td>
             <td className="wrap">
               {o.partner_id ? <PartnerCell id={o.partner_id} name={o.partner_name} code={o.partner_code ?? null} /> : <span className="pl-muted">{o.partner_name}</span>}
             </td>
             {/* Why an order is overdue is a date, so the date is on the row — the same test the filter and the dashboard use. */}
-            <td className="code">{o.due_date ? shortDate(o.due_date) : "—"}{late && <small className="od-late">past needed-by</small>}</td>
+            <td className="code">{o.due_date ? shortDate(o.due_date) : "—"}{late && <small className="od-late">{t("pastNeededBy")}</small>}</td>
             <td>
               {o.draft_id || qty <= 0 ? <span className="pl-muted">—</span> : (
                 <span className="od-fill"><span><i style={{ width: `${Math.min(100, (got / qty) * 100)}%` }} className={got >= qty ? "full" : undefined} /></span>
-                  <small>{got.toLocaleString("en-US")} of {qty.toLocaleString("en-US")}</small></span>
+                  <small>{t("xOfY", { a: got.toLocaleString("en-US"), b: qty.toLocaleString("en-US") })}</small></span>
               )}
             </td>
             <td className="r">{money(o.gross_total)}</td>
-            <td><span className={`pill ${late ? "pill-status-overdue" : ORDER_STATUS_PILL[o.display as OrderDisplayStatus]}`}>{late ? "Overdue" : label(o.display)}</span></td>
+            <td><span className={`pill ${late ? "pill-status-overdue" : ORDER_STATUS_PILL[o.display as OrderDisplayStatus]}`}>{late ? t("overdue") : label(o.display)}</span></td>
             <td className="tight">{act && <Link href={act.href} className="btn ghost tiny">{act.label}</Link>}</td>
           </tr>
         );
@@ -160,8 +165,8 @@ export async function OrdersPage({ side, sp }: { side: "SALES" | "PURCHASE"; sp:
     const s = p.toString();
     return `${base}${s ? `?${s}` : ""}`;
   };
-  const TABS: Array<[string, string]> = [["", "All"], ["DRAFT", "Draft"], ["OPEN", "Open"], ["PARTIALLY_FULFILLED", label("PARTIALLY_FULFILLED")],
-    [OVERDUE, "Past needed-by"], ["FULFILLED", label("FULFILLED")]];
+  const TABS: Array<[string, string]> = [["", t("tabAll")], ["DRAFT", t("stDraft")], ["OPEN", t("stOpen")], ["PARTIALLY_FULFILLED", label("PARTIALLY_FULFILLED")],
+    [OVERDUE, t("tabPastNeededBy")], ["FULFILLED", label("FULFILLED")]];
   const count = (s: string) => matched.filter((r) => (!s || (s === OVERDUE ? isOverdue(r) : r.display === s)) && inPick(r.document_id)).length;
   const MIX = ["FULFILLED", "PARTIALLY_FULFILLED", "OPEN", "DRAFT"];
 
@@ -176,15 +181,15 @@ export async function OrdersPage({ side, sp }: { side: "SALES" | "PURCHASE"; sp:
   const lateN = open.filter(isOverdue).length;
 
   const words = periodWords(dates.preset, dates.from, dates.to);
-  const lead = `${saved.length.toLocaleString("en-US")} ${saved.length === 1 ? "order" : "orders"}${words ? ` ${words}` : ""} for ${short(value)} · ${waiting.length} waiting to be ${sales ? "delivered" : "received"}`;
+  const lead = t("lead", { orders: t("leadOrders", { n: saved.length }), words: words ? ` ${words}` : "", amount: short(value), waiting: waiting.length, done: sales ? t("deliveredLc") : t("receivedLc") });
   const COLUMNS = [
-    { key: "doc_no", label: "Order #", sortable: true },
-    { key: "posting_date", label: "Date", sortable: true },
-    { key: "partner_name", label: sales ? "Customer" : "Supplier", sortable: true },
-    { key: "due_date", label: "Needed by", sortable: true },
-    { key: "fulfilled", label: sales ? "Delivered" : "Received", sortable: true },
-    { key: "gross_total", label: "Total", sortable: true, align: "r" as const },
-    { key: "display", label: "Status", sortable: true },
+    { key: "doc_no", label: t("colOrderNo"), sortable: true },
+    { key: "posting_date", label: t("colDate"), sortable: true },
+    { key: "partner_name", label: sales ? t("colCustomer") : t("colSupplier"), sortable: true },
+    { key: "due_date", label: t("colNeededBy"), sortable: true },
+    { key: "fulfilled", label: sales ? t("delivered") : t("received"), sortable: true },
+    { key: "gross_total", label: t("colTotal"), sortable: true, align: "r" as const },
+    { key: "display", label: t("colStatus"), sortable: true },
     { key: "actions", label: "" },
   ];
 
@@ -193,17 +198,15 @@ export async function OrdersPage({ side, sp }: { side: "SALES" | "PURCHASE"; sp:
       <div className="pl-top">
         <div className="page-head">
           <span className="eyebrow">{lead}</span>
-          <h1>{sales ? "Sales Orders" : "Purchase Orders"}</h1>
+          <h1>{sales ? t("salesOrders") : t("purchaseOrders")}</h1>
           <HelpHint>
-            {sales ? "What customers have committed to buy." : "What has been ordered from suppliers."} An order posts nothing on its
-            own — stock and money move on the {sales ? "delivery" : "goods receipt"} and invoice that follow it. The figures above
-            the list add up what it matches: the period and the search.
+            {sales ? t("helpSales") : t("helpPurchase")}
           </HelpHint>
         </div>
         <span className="iv-head-acts">
-          <InvoicePeriod label="Order date" value={dates} />
-          {open.length > 0 && !retail && <Link href={sales ? "/sales/deliver" : "/purchases/receive"} className="pl-ghost ci-btn">{open.length} awaiting {sales ? "delivery" : "receipt"}</Link>}
-          <Link href={`${base}/new`} className="pl-export">+ New {sales ? "sales" : "purchase"} order</Link>
+          <InvoicePeriod label={t("orderDate")} value={dates} />
+          {open.length > 0 && !retail && <Link href={sales ? "/sales/deliver" : "/purchases/receive"} className="pl-ghost ci-btn">{sales ? t("awaitingDelivery", { n: open.length }) : t("awaitingReceipt", { n: open.length })}</Link>}
+          <Link href={`${base}/new`} className="pl-export">{sales ? t("newSales") : t("newPurchase")}</Link>
         </span>
       </div>
 
@@ -219,11 +222,11 @@ export async function OrdersPage({ side, sp }: { side: "SALES" | "PURCHASE"; sp:
         <section className="pl-main bal2 iv-list" id={LIST_ID}>
           <div className="pl-head">
             <div>
-              <h2>{TABS.find(([v]) => v === (status ?? ""))?.[1] ?? "All"} orders</h2>
-              <p>{page.matched.length.toLocaleString("en-US")} {page.matched.length === 1 ? "order" : "orders"}
-                {pick ? <> · {pick.from === pick.to ? shortDate(pick.from) : `${shortDate(pick.from)} – ${shortDate(pick.to)}`} · <Link href={href({ pick: null })} scroll={false}>show the whole period</Link></> : " · newest first"}</p>
+              <h2>{t("listTitle", { tab: TABS.find(([v]) => v === (status ?? ""))?.[1] ?? t("tabAll") })}</h2>
+              <p>{t("leadOrders", { n: page.matched.length })}
+                {pick ? <> · {pick.from === pick.to ? shortDate(pick.from) : `${shortDate(pick.from)} – ${shortDate(pick.to)}`} · <Link href={href({ pick: null })} scroll={false}>{t("showWhole")}</Link></> : t("newestFirst")}</p>
             </div>
-            <nav className="bal2-chips iv-chips" aria-label="Status">
+            <nav className="bal2-chips iv-chips" aria-label={t("statusNav")}>
               {TABS.map(([v, l]) => (
                 <InvoiceListLink key={v} href={href({ status: v || null })} className={(status ?? "") === v ? "on" : undefined} active={(status ?? "") === v}>
                   {l}<small>{count(v).toLocaleString("en-US")}</small>
@@ -237,13 +240,13 @@ export async function OrdersPage({ side, sp }: { side: "SALES" | "PURCHASE"; sp:
             server={{ ...page.server, dates: undefined }}
             dateKey="__none"
             defaultHidden={["posting_date"]}
-            emptyLabel={sales ? "No sales orders" : "No purchase orders"}
-            searchPlaceholder="Search orders…"
+            emptyLabel={sales ? t("noSales") : t("noPurchase")}
+            searchPlaceholder={t("searchOrders")}
             defaultSort={DEFAULT_SORT}
             columns={COLUMNS}
           />
         </section>
-        <OrdersUpNext sales={sales} rows={next} lateN={lateN} action={sales ? (retail ? "Invoice" : "Deliver") : "Receive"}
+        <OrdersUpNext sales={sales} rows={next} lateN={lateN} action={sales ? (retail ? t("actInvoice") : t("actDeliver")) : t("actReceive")}
           allHref={retail ? null : sales ? "/sales/deliver" : "/purchases/receive"} lateHref={href({ status: OVERDUE, pick: null })} />
       </div>
     </>

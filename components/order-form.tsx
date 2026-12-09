@@ -14,6 +14,7 @@ import { PartnerPicker } from "./partner-picker";
 import { AwaitingOrders, AlreadyAwaited } from "./awaiting-orders";
 import { LineRemove } from "./line-remove";
 import { useNotice } from "@/components/toast";
+import { useTranslations } from "next-intl";
 
 type Item = PickerItem;
 type Node = { id: string; code: string; segment: string; name: string; parent_id: string | null };
@@ -82,6 +83,7 @@ export function OrderForm({
   /** Open orders to this partner that nothing has happened to yet. */
   awaiting?: AwaitingLine[];
 }) {
+  const t = useTranslations("orderForm");
   const [state, formAction, pending] = useActionState<ActionResult | null, FormData>(
     action as never,
     null
@@ -281,11 +283,11 @@ export function OrderForm({
       <input type="hidden" name="lines" value={payload} />
 
       <div className="card doc-info">
-        <div className="card-head"><h2>Order details</h2></div>
+        <div className="card-head"><h2>{t("orderDetails")}</h2></div>
         <div className="card-body">
           <div className="doc-fields">
             <div className="field">
-              <label htmlFor="partner_id">{isSales ? <User size={13} aria-hidden="true" /> : <Building2 size={13} aria-hidden="true" />}{isSales ? "Customer" : "Supplier"}</label>
+              <label htmlFor="partner_id">{isSales ? <User size={13} aria-hidden="true" /> : <Building2 size={13} aria-hidden="true" />}{isSales ? t("customer") : t("supplier")}</label>
               <PartnerPicker
                 partners={partners as never}
                 value={partnerId}
@@ -294,21 +296,21 @@ export function OrderForm({
             </div>
 
             <div className="field">
-              <label htmlFor="location_id"><Warehouse size={13} aria-hidden="true" />Warehouse</label>
+              <label htmlFor="location_id"><Warehouse size={13} aria-hidden="true" />{t("warehouse")}</label>
               <WarehouseSelect locations={locations} id="location_id" name="location_id" defaultValue={locations[0]?.id ?? ""} required />
             </div>
 
             <div className="field">
-              <label htmlFor="doc_date"><CalendarDays size={13} aria-hidden="true" />Order date</label>
+              <label htmlFor="doc_date"><CalendarDays size={13} aria-hidden="true" />{t("orderDate")}</label>
               <input id="doc_date" name="doc_date" type="date" value={docDate}
                 onChange={(e) => setDocDate(e.target.value)} required />
             </div>
 
             <div className="field">
-              <label htmlFor="due_date"><CalendarClock size={13} aria-hidden="true" />Needed by</label>
+              <label htmlFor="due_date"><CalendarClock size={13} aria-hidden="true" />{t("neededBy")}</label>
               <input id="due_date" name="due_date" type="date" value={dueDate}
                 onChange={(e) => setDueDate(e.target.value)} />
-              <span className="hint">Optional</span>
+              <span className="hint">{t("optional")}</span>
             </div>
             {!isSales && fx && (
               <CurrencyRate options={fx.options} base={base} currency={currency} rate={rate}
@@ -317,11 +319,11 @@ export function OrderForm({
           </div>
           <div className="doc-info-foot">
           <details className="moredetails">
-            <summary>Additional details <span className="page-sub">(note)</span></summary>
+            <summary>{t("additional")} <span className="page-sub">{t("additionalSub")}</span></summary>
             <div className="row">
               <div className="field span-2">
-                <label htmlFor="memo"><StickyNote size={13} aria-hidden="true" />Note</label>
-                <input id="memo" name="memo" type="text" placeholder="Optional — English or Myanmar" />
+                <label htmlFor="memo"><StickyNote size={13} aria-hidden="true" />{t("note")}</label>
+                <input id="memo" name="memo" type="text" placeholder={t("notePh")} />
               </div>
             </div>
           </details>
@@ -337,27 +339,27 @@ export function OrderForm({
 
       <div className="card">
         <div className="card-head">
-          <h2><Package size={18} aria-hidden="true" /> Items</h2>
-          <button type="button" className="ghost tiny" onClick={() => document.getElementById("add-items-search")?.focus()}><Plus size={15} aria-hidden="true" /> Add item</button>
+          <h2><Package size={18} aria-hidden="true" /> {t("items")}</h2>
+          <button type="button" className="ghost tiny" onClick={() => document.getElementById("add-items-search")?.focus()}><Plus size={15} aria-hidden="true" /> {t("addItem")}</button>
         </div>
         <AddItemsBar items={items} categories={categories} onAdd={addPicks}
-          title={isSales ? "Add products to sales order" : "Add products to purchase order"}
-          sub="Search the full product catalogue" />
+          title={isSales ? t("addBarSales") : t("addBarPurchase")}
+          sub={t("addBarSub")} />
 
         <div className="tablewrap">
           <table className="linetable vgrid">
             <thead>
               <tr>
-                <th className="vc-no">No.</th>
-                <th>Item</th><th className="r vc-qty">Qty</th><th>Unit</th>
-                <th className="r vc-price">Expected price</th>
-                <th className="r">Amount</th><th />
+                <th className="vc-no">{t("colNo")}</th>
+                <th>{t("colItem")}</th><th className="r vc-qty">{t("colQty")}</th><th>{t("colUnit")}</th>
+                <th className="r vc-price">{t("colExpectedPrice")}</th>
+                <th className="r">{t("colAmount")}</th><th />
               </tr>
             </thead>
             <tbody>
               {lines.length === 0 && (
                 <tr><td colSpan={7} className="page-sub" style={{ padding: "18px 12px", textAlign: "center" }}>
-                  No items yet — search above, scan a barcode, or Browse / Add multiple.
+                  {t("noItems")}
                 </td></tr>
               )}
               {lines.map((l, i) => {
@@ -384,7 +386,7 @@ export function OrderForm({
                     <td className="narrow qtycell">
                       <input type="number" min="0" step="any" value={l.qty}
                         onChange={(e) => setLine(l.key, { qty: e.target.value })}
-                        aria-label="Quantity" />
+                        aria-label={t("quantity")} />
                     </td>
                     {/* "10" is not an order until the unit beside it says
                         whether it means pieces or cartons. Shown even for an
@@ -432,7 +434,7 @@ export function OrderForm({
                               ? { unitPrice: String(priceFor(l.itemId, id) || "") } : {}),
                           })}
                           onAddPack={() => setAddingPack(l.key)}
-                          label={`Unit for ${item.code}`}
+                          label={t("unitFor", { code: item.code })}
                           qty={Number(l.qty) || 0}
                         />
                       )}
@@ -440,7 +442,7 @@ export function OrderForm({
                     <td className="narrow pricecell">
                       <input type="number" min="0" step="any" value={l.unitPrice}
                         onChange={(e) => setLine(l.key, { unitPrice: e.target.value })}
-                        aria-label="Expected price" />
+                        aria-label={t("colExpectedPrice")} />
                     </td>
                     <td className="r">{fmt(amount(l))}</td>
                     <td className="tight">
@@ -454,7 +456,7 @@ export function OrderForm({
         </div>
 
         <div className="totalbar">
-          <span style={{ color: "var(--muted)" }}>Expected total</span>
+          <span style={{ color: "var(--muted)" }}>{t("expectedTotal")}</span>
           <span className="big">{fmt(total)} {isSales ? base : currency}</span>
         </div>
       </div>
@@ -464,15 +466,15 @@ export function OrderForm({
           place on every purchase document. */}
       <div className="actions form-commit">
         <button type="submit" disabled={pending || total === 0}>
-          {pending ? "Saving…" : `Save ${isSales ? "sales" : "purchase"} order`}
+          {pending ? t("saving") : isSales ? t("saveSalesOrder") : t("savePurchaseOrder")}
         </button>
         {saveDraft && (
           <button type="submit" formAction={draftFormAction} className="btn ghost"
                   formNoValidate disabled={savingDraft || pending}>
-            {savingDraft ? "Saving…" : draftId ? "Update draft" : "Save as draft"}
+            {savingDraft ? t("saving") : draftId ? t("updateDraft") : t("saveAsDraft")}
           </button>
         )}
-        {savedAt && <span className="page-sub" style={{ color: "var(--ok)" }}>Draft saved {savedAt}</span>}
+        {savedAt && <span className="page-sub" style={{ color: "var(--ok)" }}>{t("draftSavedAt", { time: savedAt })}</span>}
       </div>
     </form>
   );

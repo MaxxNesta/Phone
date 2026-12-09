@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Package, Wallet, Link2, TriangleAlert } from "lucide-react";
 import { money, qty, shortDate } from "@/lib/db";
 import { Avatar } from "./document-rail";
+import { getTranslations } from "next-intl/server";
 
 /**
  * The two halves of a purchase invoice, side by side.
@@ -25,7 +26,7 @@ type Half = {
   task?: string | null;
 };
 
-export function InvoiceProgress({
+export async function InvoiceProgress({
   goods, payment, unit, receiveHref, payHref, linkReceiptHref, sales = false, handedOver = false,
 }: {
   /** A counter sale: the invoice handed the goods over, so only payment is left to follow. */
@@ -45,41 +46,42 @@ export function InvoiceProgress({
 }) {
   const settled = (handedOver || goods.outstanding <= 0) && payment.outstanding <= 0;
   if (settled) return null;
+  const t = await getTranslations("invoiceProgress");
 
   return (
     <div className="halves">
       {!handedOver && (
       <Half
         icon={Package}
-        title="Goods / Delivery"
+        title={t("goodsTitle")}
         state={goods}
         amount={goods.outstanding > 0
-          ? `${qty(String(goods.outstanding))}${unit ? ` ${unit}` : ""} outstanding`
-          : sales ? "All delivered" : "All received"}
+          ? t("qtyOutstanding", { qty: `${qty(String(goods.outstanding))}${unit ? ` ${unit}` : ""}` })
+          : sales ? t("allDelivered") : t("allReceived")}
         rows={[
           {
-            label: sales ? "Delivered against this invoice" : "Received against this bill",
+            label: sales ? t("deliveredAgainst") : t("receivedAgainst"),
             value: goods.unmatched
-              ? `none — no ${sales ? "delivery" : "receipt"} names it`
-              : `${qty(String(goods.arrived ?? 0))} of ${qty(String(goods.billed ?? 0))}`,
+              ? (sales ? t("noneDelivery") : t("noneReceipt"))
+              : t("xOfY", { a: qty(String(goods.arrived ?? 0)), b: qty(String(goods.billed ?? 0)) }),
           },
           goods.expectedDate
-            ? { label: sales ? "Promised by" : "Expected delivery",
+            ? { label: sales ? t("promisedBy") : t("expectedDelivery"),
                 value: shortDate(goods.expectedDate), strong: goods.overdue }
-            : { label: sales ? "Promised by" : "Expected delivery",
-                value: goods.expectedFrom ? `not set on ${goods.expectedFrom}` : "not ordered" },
+            : { label: sales ? t("promisedBy") : t("expectedDelivery"),
+                value: goods.expectedFrom ? t("notSetOn", { doc: goods.expectedFrom }) : t("notOrdered") },
         ]}
         actions={goods.outstanding > 0 ? (
           <>
             <Link href={receiveHref} className="btn">
-              <Package size={14} aria-hidden="true" /> {sales ? "Deliver goods" : "Receive goods"}
+              <Package size={14} aria-hidden="true" /> {sales ? t("deliverGoods") : t("receiveGoods")}
             </Link>
             {linkReceiptHref && (
               <Link href={linkReceiptHref} className="btn ghost">
                 {/* A sales invoice is answered by a delivery, not a receipt.
                     Every other label on this half already reads the side from
                     `sales`; this one did not. */}
-                <Link2 size={14} aria-hidden="true" /> Link existing {sales ? "delivery" : "receipt"}
+                <Link2 size={14} aria-hidden="true" /> {sales ? t("linkDelivery") : t("linkReceipt")}
               </Link>
             )}
           </>
@@ -89,19 +91,19 @@ export function InvoiceProgress({
 
       <Half
         icon={Wallet}
-        title="Payment"
+        title={t("payment")}
         state={payment}
         amount={payment.outstanding > 0
-          ? `${money(payment.outstanding)} outstanding`
-          : sales ? "Collected in full" : "Paid in full"}
+          ? t("amountOutstanding", { amount: money(payment.outstanding) })
+          : sales ? t("collectedFull") : t("paidFull")}
         rows={[
           payment.dueDate
-            ? { label: "Due date", value: shortDate(payment.dueDate), strong: payment.overdue }
-            : { label: "Due date", value: "on receipt" },
+            ? { label: t("dueDate"), value: shortDate(payment.dueDate), strong: payment.overdue }
+            : { label: t("dueDate"), value: t("onReceipt") },
         ]}
         actions={payment.outstanding > 0 ? (
           <Link href={payHref} className="btn primary">
-            <Wallet size={14} aria-hidden="true" /> {sales ? "Record receipt" : "Record payment"}
+            <Wallet size={14} aria-hidden="true" /> {sales ? t("recordReceipt") : t("recordPayment")}
           </Link>
         ) : null}
       />
@@ -109,7 +111,7 @@ export function InvoiceProgress({
   );
 }
 
-function Half({
+async function Half({
   icon: Icon, title, state, amount, rows, actions,
 }: {
   icon: typeof Package;
@@ -119,6 +121,7 @@ function Half({
   rows: { label: string; value: string; strong?: boolean }[];
   actions: React.ReactNode;
 }) {
+  const t = await getTranslations("invoiceProgress");
   const done = state.outstanding <= 0;
   return (
     <section className={`half ${done ? "done" : state.overdue ? "late" : ""}`}>
@@ -128,10 +131,10 @@ function Half({
           <h2>{title}</h2>
           {state.overdue && (
             <span className="pill overdue">
-              <TriangleAlert size={11} aria-hidden="true" /> Overdue
+              <TriangleAlert size={11} aria-hidden="true" /> {t("overdue")}
             </span>
           )}
-          {done && <span className="pill ok">Settled</span>}
+          {done && <span className="pill ok">{t("settled")}</span>}
         </div>
         <p className="half-amount">{amount}</p>
         <dl className="half-meta">

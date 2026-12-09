@@ -6,6 +6,7 @@ import { CustomerScope } from "@/components/customer-scope";
 import { DetailsCloser } from "@/components/details-closer";
 import { DataTable, type DataRow } from "@/components/data-table";
 import { Info } from "lucide-react";
+import { getTranslations } from "next-intl/server";
 import {
   getCompany, getBranches, getSalesBreakdown, getSalesOverview, getBrandsInUse, getSalesPivotFacts, PIVOT_CAP, UNASSIGNED_BRANCH,
   getSalesSeries, salesScope, getSalesTrend, getModelVariants,
@@ -31,16 +32,8 @@ import {
 
 type Tab = SalesBreakdownBy | "overview" | "pivot";
 
-const TABS: [Tab, string, string][] = [
-  ["overview", "Overview", "How the period compares with the one before"],
-  ["item", "By item", "Which products earned it"],
-  ["model", "By model", "Each model, every storage and colour together"],
-  ["brand", "By brand", "Whose goods sold"],
-  ["customer", "By customer", "Who it came from"],
-  ["region", "By region", "Where the customers are"],
-  ["category", "By category", "Which part of the catalogue"],
-  ["pivot", "Pivot", "Group and compare any way: rows, columns, measures"],
-];
+// The tabs, in order; their names and hints are under salesReports.tab / tabHint.
+const TAB_IDS: Tab[] = ["overview", "item", "model", "brand", "customer", "region", "category", "pivot"];
 
 const qty = (v: number) => v.toLocaleString("en-US", { maximumFractionDigits: 4 });
 const pct = (v: number | null) => (v === null ? "—" : `${v.toFixed(1)}%`);
@@ -52,8 +45,11 @@ export default async function SalesReports({ searchParams }: {
   searchParams: Promise<{ by?: string; from?: string; to?: string; branch?: string; customer?: string; cmp?: string }>;
 }) {
   const p = await searchParams;
+  const tr = await getTranslations("salesReports");
+  const tc = await getTranslations("common");
+  const TABS: [Tab, string, string][] = TAB_IDS.map((k) => [k, tr(`tab.${k}`), tr(`tabHint.${k}`)]);
   const [company, user] = await Promise.all([getCompany(), requireUser()]);
-  if (!company) return <div className="empty">No company found.</div>;
+  if (!company) return <div className="empty">{tc("noCompany")}</div>;
   // Cost, gross profit and margin: only for those who may see cost.
   const seeCost = can(user, "cost.view");
 
@@ -106,14 +102,14 @@ export default async function SalesReports({ searchParams }: {
     return `/sales/reports?${q.toString()}`;
   };
   const file = (what: string) => `sales-${what}-${range.from}-to-${range.to}`;
-  const label = { item: "Item", model: "Model", brand: "Brand", customer: "Customer", region: "Region", township: "Township", category: "Category" }[by];
-  const plural = { item: "items", customer: "customers", region: "regions", township: "townships", category: "categories", model: "models", brand: "brands" }[by];
+  const label = tr(`by.${by}`);
+  const plural = tr(`byPlural.${by}`);
 
   // When: presets and a custom range.
   const monthStart = (n: number) => { const d = new Date(`${today.slice(0, 7)}-01T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() + n); return d.toISOString().slice(0, 10); };
   const presets: [string, string, string][] = [
-    ["This month", monthStart(0), today], ["Last month", monthStart(-1), addDays(monthStart(0), -1)],
-    ["Last 3 months", monthStart(-2), today], ["This year", `${today.slice(0, 4)}-01-01`, today], ["Last year", `${Number(today.slice(0, 4)) - 1}-01-01`, `${Number(today.slice(0, 4)) - 1}-12-31`],
+    [tr("thisMonth"), monthStart(0), today], [tr("lastMonth"), monthStart(-1), addDays(monthStart(0), -1)],
+    [tr("last3"), monthStart(-2), today], [tr("thisYear"), `${today.slice(0, 4)}-01-01`, today], [tr("lastYear"), `${Number(today.slice(0, 4)) - 1}-01-01`, `${Number(today.slice(0, 4)) - 1}-12-31`],
   ];
   const preset = presets.find(([, f, t]) => f === range.from && t === range.to);
   const whenLabel = preset?.[0] ?? `${shortDate(range.from)} – ${shortDate(range.to)}`;
@@ -151,7 +147,7 @@ export default async function SalesReports({ searchParams }: {
         {by !== "region" && <td className="code salescode" title={r.code}><span className="ellip">{r.code}</span></td>}
         <td className="wrap salesname">
           {hrefOf.get(r.key) ? <Link href={hrefOf.get(r.key)!} className="clamp2" title={r.name}>{r.name}</Link> : <span className="clamp2" title={r.name}>{r.name}</span>}
-          {r.freeQty > 0 && <div className="subline">{qty(r.freeQty)} given free</div>}
+          {r.freeQty > 0 && <div className="subline">{tr("givenFree", { n: qty(r.freeQty) })}</div>}
         </td>
         <td className="r">{qty(r.qty)}</td>
         <td className="r sx-sub">{money(String(r.gross))}</td>
@@ -171,14 +167,14 @@ export default async function SalesReports({ searchParams }: {
 
   const now = overview?.now, before = overview?.before;
   const periodRows: [string, number | null, number | null, boolean, boolean, string][] = now && before ? [
-    ["Net sales", now.net, before.net, false, false, "What was invoiced, after discounts"],
-    ["Units sold", now.units, before.units, false, false, "Free units excluded"],
-    ...(seeCost ? [["Gross profit", now.profit, before.profit, false, false, "Net sales less the cost the invoices released"],
-      ["Gross margin", now.marginPct, before.marginPct, true, false, "Profit as a share of net sales"]] as [string, number | null, number | null, boolean, boolean, string][] : []),
-    ["Average selling price", now.avgPrice, before.avgPrice, false, false, "Net sales divided by units"],
-    ...(!retail ? [["Not yet shipped", now.unmatched, before.unmatched, false, true, "Invoiced with no goods out against it yet"]] as [string, number | null, number | null, boolean, boolean, string][] : []),
-    ["Discounts given", now.discount, before.discount, false, true, "Off the list price, all three kinds"],
-    ["Returns", now.returned, before.returned, false, true, "Credited back to customers"],
+    [tr("pNet"), now.net, before.net, false, false, tr("pNetHint")],
+    [tr("pUnits"), now.units, before.units, false, false, tr("pUnitsHint")],
+    ...(seeCost ? [[tr("pProfit"), now.profit, before.profit, false, false, tr("pProfitHint")],
+      [tr("pMargin"), now.marginPct, before.marginPct, true, false, tr("pMarginHint")]] as [string, number | null, number | null, boolean, boolean, string][] : []),
+    [tr("pAsp"), now.avgPrice, before.avgPrice, false, false, tr("pAspHint")],
+    ...(!retail ? [[tr("pUnshipped"), now.unmatched, before.unmatched, false, true, tr("pUnshippedHint")]] as [string, number | null, number | null, boolean, boolean, string][] : []),
+    [tr("pDiscounts"), now.discount, before.discount, false, true, tr("pDiscountsHint")],
+    [tr("pReturns"), now.returned, before.returned, false, true, tr("pReturnsHint")],
   ] : [];
 
   const sat = days.length ? (() => { const wd = Array.from({ length: 7 }, (_, w) => days.filter((d) => new Date(`${d.day}T00:00:00Z`).getUTCDay() === w));
@@ -191,22 +187,22 @@ export default async function SalesReports({ searchParams }: {
       <SxDefs />
       <header className="ph-head">
         <div>
-          <h1>Sales report</h1>
-          <p>What sold, who bought it and what it earned.
-            <span className="ph-info" tabIndex={0} aria-label="Where these figures come from"><Info size={14} aria-hidden="true" />
-              <span role="tooltip">Revenue is posted sales invoices in the period. Cost is the FIFO cost of the goods those invoices billed, released to cost of sales by the invoice itself, so both halves of a sale land together and the figures tie to the income statement.{!retail && " Not yet shipped is revenue invoiced before the goods went out; its cost appears when they do."} Free-of-charge lines earn nothing; they are counted as units given away.</span></span>
+          <h1>{tr("title")}</h1>
+          <p>{tr("lead")}
+            <span className="ph-info" tabIndex={0} aria-label={tr("sourceLabel")}><Info size={14} aria-hidden="true" />
+              <span role="tooltip">{tr("srcA")}{!retail && tr("srcShipped")}{tr("srcB")}</span></span>
           </p>
         </div>
         <div className="ph-acts">
           <details className="ph-pop">
-            <summary className="ph-when"><small>When</small>{whenLabel}</summary>
+            <summary className="ph-when"><small>{tr("when")}</small>{whenLabel}</summary>
             <div className="ph-menu right">
               {presets.map(([l, f, t]) => <Link key={l} scroll={false} href={link({ from: f, to: t })} className={preset?.[0] === l ? "on" : undefined}>{l}</Link>)}
               <form method="get" className="ph-range">
                 {hidden([])}
-                <label><span>From</span><input type="date" name="from" defaultValue={range.from} /></label>
-                <label><span>To</span><input type="date" name="to" defaultValue={range.to} /></label>
-                <button type="submit" className="btn">Show</button>
+                <label><span>{tr("from")}</span><input type="date" name="from" defaultValue={range.from} /></label>
+                <label><span>{tr("to")}</span><input type="date" name="to" defaultValue={range.to} /></label>
+                <button type="submit" className="btn">{tr("show")}</button>
               </form>
             </div>
           </details>
@@ -215,7 +211,7 @@ export default async function SalesReports({ searchParams }: {
 
       <section className="ph-tools">
         <div className="ph-bar">
-          <nav className="ph-tabs" aria-label="Report">
+          <nav className="ph-tabs" aria-label={tr("reportNav")}>
             {tabs.map(([k, t, hint]) => <Link key={k} scroll={false} href={link({ by: k })} title={hint} className={tab === k ? "on" : undefined}>{t}</Link>)}
           </nav>
         </div>
@@ -223,32 +219,32 @@ export default async function SalesReports({ searchParams }: {
           <div className="ph-filters">
             {branches.length > 1 && (
               <details className="ph-pop">
-                <summary className={`ph-pill${branchId ? " on" : ""}`}>{branchId ? <><small>Branch</small>{branches.find((b) => b.id === branchId)?.name ?? "No branch"}</> : "Branch"}</summary>
+                <summary className={`ph-pill${branchId ? " on" : ""}`}>{branchId ? <><small>{tr("branch")}</small>{branches.find((b) => b.id === branchId)?.name ?? tr("noBranch")}</> : tr("branch")}</summary>
                 <div className="ph-menu">
-                  <Link scroll={false} href={link({ branch: undefined })} className={!branchId ? "on" : undefined}>Every branch</Link>
+                  <Link scroll={false} href={link({ branch: undefined })} className={!branchId ? "on" : undefined}>{tr("everyBranch")}</Link>
                   {branches.map((b) => <Link key={b.id} scroll={false} href={link({ branch: b.id })} className={branchId === b.id ? "on" : undefined}>{b.code} · {b.name}</Link>)}
                 </div>
               </details>
             )}
             {tab === "overview" && (
               <Link scroll={false} href={link({ cmp: cmp ? "off" : undefined })} className={`ph-pill sx-cmppill${cmp ? " on" : ""}`}>
-                {cmp ? <><small>Compare</small>{shortDate(prevFrom)} – {shortDate(prevTo)}</> : "Compare with the period before"}</Link>
+                {cmp ? <><small>{tr("compare")}</small>{shortDate(prevFrom)} – {shortDate(prevTo)}</> : tr("compareBefore")}</Link>
             )}
           </div>
         )}
       </section>
 
-      {customer && <CustomerScope id={customer.id} name={customer.name} what="What they bought" clearHref={link({ customer: undefined, by: "overview" })} />}
+      {customer && <CustomerScope id={customer.id} name={customer.name} what={tr("whatTheyBought")} clearHref={link({ customer: undefined, by: "overview" })} />}
 
       {facts ? (
         <SalesPivot facts={facts.slice(0, PIVOT_CAP)} truncated={facts.length > PIVOT_CAP} currency={company.base_currency} />
       ) : now && before && daily ? (
         <>
           <section className="sx-kpis eq">
-            {seeCost && <div className="sx-k"><small>Gross profit</small><b>{short(now.profit)}</b><span>{pct(now.marginPct)} margin{cmp && before.profit ? <> · {now.profit >= before.profit ? "▲" : "▼"} {Math.abs(((now.profit - before.profit) / Math.abs(before.profit)) * 100).toFixed(1)}%</> : null}</span><DotGrid v={days.slice(-28).map((d) => d.profit)} /></div>}
-            <div className="sx-k"><small>Units sold</small><b>{qty(now.units)}</b><span>free units not counted</span><RoundBars v={weekly("units")} /></div>
-            <div className="sx-k"><small>Customers who bought</small><b>{buyers?.[0]?.bought ?? 0}</b><span>of {buyers?.[0]?.active ?? 0} active customers</span><SegBar value={buyers?.[0]?.bought ?? 0} of={buyers?.[0]?.active ?? 0} /></div>
-            <div className="sx-k"><small>Average selling price</small><b>{now.avgPrice === null ? "—" : short(now.avgPrice)}</b><span>per unit</span><RoundBars v={weekly("revenue").map((v, i) => { const u = weekly("units")[i]; return u ? v / u : 0; })} /></div>
+            {seeCost && <div className="sx-k"><small>{tr("kGrossProfit")}</small><b>{short(now.profit)}</b><span>{tr("kMarginOf", { pct: pct(now.marginPct) })}{cmp && before.profit ? <> · {now.profit >= before.profit ? "▲" : "▼"} {Math.abs(((now.profit - before.profit) / Math.abs(before.profit)) * 100).toFixed(1)}%</> : null}</span><DotGrid v={days.slice(-28).map((d) => d.profit)} /></div>}
+            <div className="sx-k"><small>{tr("kUnitsSold")}</small><b>{qty(now.units)}</b><span>{tr("kFreeNotCounted")}</span><RoundBars v={weekly("units")} /></div>
+            <div className="sx-k"><small>{tr("kCustomersBought")}</small><b>{buyers?.[0]?.bought ?? 0}</b><span>{tr("kOfActive", { n: String(buyers?.[0]?.active ?? 0) })}</span><SegBar value={buyers?.[0]?.bought ?? 0} of={buyers?.[0]?.active ?? 0} /></div>
+            <div className="sx-k"><small>{tr("kAsp")}</small><b>{now.avgPrice === null ? "—" : short(now.avgPrice)}</b><span>{tr("kPerUnit")}</span><RoundBars v={weekly("revenue").map((v, i) => { const u = weekly("units")[i]; return u ? v / u : 0; })} /></div>
           </section>
           <OverviewCard days={days} prev={prevDays} unit={daily.unit} cmp={cmp} seeCost={seeCost}
             now={{ net: now.net, profit: now.profit, units: now.units, marginPct: now.marginPct }} before={{ net: before.net, profit: before.profit, units: before.units }}
@@ -262,59 +258,59 @@ export default async function SalesReports({ searchParams }: {
         <>
           <section className="sx-kpis">
             <div className="pl-dark sx-hero">
-              <span className="sx-hk">Net sales · {rows.length} {rows.length === 1 ? label.toLowerCase() : plural}</span>
+              <span className="sx-hk">{tr("heroNet", { n: String(rows.length), what: rows.length === 1 ? label.toLowerCase() : plural })}</span>
               <b>{short(tot.revenue)}<small>{company.base_currency}</small></b>
-              <span className="sx-hs">{qty(tot.qty)} units{tot.freeQty > 0 ? ` · ${qty(tot.freeQty)} given free` : ""}{!retail && tot.unmatched > 0 ? ` · ${short(tot.unmatched)} not yet shipped` : ""}</span>
+              <span className="sx-hs">{tr("heroUnits", { n: qty(tot.qty) })}{tot.freeQty > 0 ? tr("heroFree", { n: qty(tot.freeQty) }) : ""}{!retail && tot.unmatched > 0 ? tr("heroUnshipped", { amount: short(tot.unmatched) }) : ""}</span>
               <Spark v={days.map((d) => d.revenue)} w={180} color="rgba(255,255,255,.7)" />
             </div>
-            {seeCost ? <div className="sx-k"><small>Gross profit</small><b>{short(tot.margin)}</b><span>cost {short(tot.cost)}</span><DotGrid v={days.slice(-28).map((d) => d.profit)} /></div>
-              : <div className="sx-k"><small>Units sold</small><b>{qty(tot.qty)}</b><span>free units not counted</span><RoundBars v={weekly("units")} /></div>}
-            {seeCost ? <div className="sx-k"><small>Margin</small><b>{tot.revenue ? `${((tot.margin / tot.revenue) * 100).toFixed(1)}%` : "—"}</b><span>{(() => { const n = rows.filter((r) => r.marginPct !== null && r.marginPct < 2 && r.revenue > 0).length; return `${n} ${n === 1 ? label.toLowerCase() : plural} under 2%`; })()}</span><SegBar value={tot.revenue ? (tot.margin / tot.revenue) * 100 : 0} of={10} /></div>
-              : <div className="sx-k"><small>Average selling price</small><b>{tot.qty ? short(tot.revenue / tot.qty) : "—"}</b><span>per unit</span><RoundBars v={weekly("revenue")} /></div>}
-            <div className="sx-k"><small>Discounts given</small><b>{short(tot.discount)}</b><span>{tot.revenue + tot.discount > 0 ? `${((tot.discount / (tot.revenue + tot.discount)) * 100).toFixed(2)}% off the list` : "none"}</span><RoundBars v={[...rows].sort((a, b) => b.discount - a.discount).slice(0, 8).map((r) => r.discount)} hi={0} /></div>
+            {seeCost ? <div className="sx-k"><small>{tr("kGrossProfit")}</small><b>{short(tot.margin)}</b><span>{tr("kCost", { amount: short(tot.cost) })}</span><DotGrid v={days.slice(-28).map((d) => d.profit)} /></div>
+              : <div className="sx-k"><small>{tr("kUnitsSold")}</small><b>{qty(tot.qty)}</b><span>{tr("kFreeNotCounted")}</span><RoundBars v={weekly("units")} /></div>}
+            {seeCost ? <div className="sx-k"><small>{tr("kMargin")}</small><b>{tot.revenue ? `${((tot.margin / tot.revenue) * 100).toFixed(1)}%` : "—"}</b><span>{(() => { const n = rows.filter((r) => r.marginPct !== null && r.marginPct < 2 && r.revenue > 0).length; return tr("underTwo", { n: String(n), what: n === 1 ? label.toLowerCase() : plural }); })()}</span><SegBar value={tot.revenue ? (tot.margin / tot.revenue) * 100 : 0} of={10} /></div>
+              : <div className="sx-k"><small>{tr("kAsp")}</small><b>{tot.qty ? short(tot.revenue / tot.qty) : "—"}</b><span>{tr("kPerUnit")}</span><RoundBars v={weekly("revenue")} /></div>}
+            <div className="sx-k"><small>{tr("kDiscounts")}</small><b>{short(tot.discount)}</b><span>{tot.revenue + tot.discount > 0 ? tr("offList", { pct: ((tot.discount / (tot.revenue + tot.discount)) * 100).toFixed(2) }) : tr("none")}</span><RoundBars v={[...rows].sort((a, b) => b.discount - a.discount).slice(0, 8).map((r) => r.discount)} hi={0} /></div>
           </section>
 
           {rows.length > 0 && (
-            by === "item" ? <div className="sx-two wide"><RankBars rows={brows} title="Top 10 items" seeCost={seeCost} />{seeCost ? <Quadrant rows={brows} /> : null}</div>
-            : by === "model" ? <div className="sx-two wide"><ModelStack rows={brows} variants={Object.fromEntries(variants as Map<string, { name: string; revenue: number }[]>)} seeCost={seeCost} /><RankBars rows={brows} title="Models ranked" seeCost={seeCost} /></div>
+            by === "item" ? <div className="sx-two wide"><RankBars rows={brows} title={tr("top10")} seeCost={seeCost} />{seeCost ? <Quadrant rows={brows} /> : null}</div>
+            : by === "model" ? <div className="sx-two wide"><ModelStack rows={brows} variants={Object.fromEntries(variants as Map<string, { name: string; revenue: number }[]>)} seeCost={seeCost} /><RankBars rows={brows} title={tr("modelsRanked")} seeCost={seeCost} /></div>
             : by === "brand" ? <BrandView rows={brows} seeCost={seeCost} />
             : by === "category" ? <CategoryColumns rows={brows} seeCost={seeCost} />
             : by === "customer" ? <div className="sx-two wide"><CustomerColumns rows={brows} seeCost={seeCost} /><TopCustomers rows={brows} /></div>
             : by === "region" ? (
               <div className="sx-two wide">
-                <section className="sx-card"><div className="sx-cardhead"><div><h2>Where it sold</h2><p>Net sales by region · click a region to see its townships</p></div></div>
+                <section className="sx-card"><div className="sx-cardhead"><div><h2>{tr("whereSold")}</h2><p>{tr("whereSoldSub")}</p></div></div>
                   <RegionMap currency={company.base_currency}
                     rows={rows.map((r) => ({ name: r.name, revenue: r.revenue, qty: r.qty, marginPct: seeCost ? r.marginPct : null }))}
                     towns={townRows.map((r) => ({ region: r.code, name: r.name, revenue: r.revenue, qty: r.qty, marginPct: seeCost ? r.marginPct : null }))} /></section>
-                <RankBars rows={brows} title="Regions ranked" seeCost={seeCost} note="Every region the customers are in" />
+                <RankBars rows={brows} title={tr("regionsRanked")} seeCost={seeCost} note={tr("everyRegion")} />
               </div>
             ) : null
           )}
 
           <section className="sx-card">
-            <div className="sx-cardhead"><div><h2>Every {label.toLowerCase()}</h2><p>{shortDate(range.from)} – {shortDate(range.to)} · click a column to sort{by === "item" && priceHistory ? " · an item opens its price history" : by === "customer" && partnerPage ? " · a name opens the customer" : ""}</p></div></div>
+            <div className="sx-cardhead"><div><h2>{tr("every", { what: label.toLowerCase() })}</h2><p>{shortDate(range.from)} – {shortDate(range.to)}{tr("clickSort")}{by === "item" && priceHistory ? tr("itemOpens") : by === "customer" && partnerPage ? tr("nameOpens") : ""}</p></div></div>
             <DataTable
               rows={table}
               tableClassName="pl-table sx-table"
-              emptyLabel="Nothing was invoiced in this period."
-              searchPlaceholder={`Search ${plural}…`}
+              emptyLabel={tr("empty")}
+              searchPlaceholder={tr("search", { what: plural })}
               suggest={rows.map((r) => ({ c: by === "region" ? "" : String(r.code ?? ""), n: String(r.name ?? "") }))}
               defaultSort={{ key: "revenue", dir: "desc" }}
               defaultPageSize={20}
               csvFilename={`${file(by)}.csv`}
               columns={[
-                ...(by === "region" ? [] : [{ key: "code", label: "Code", sortable: true }]),
+                ...(by === "region" ? [] : [{ key: "code", label: tr("colCode"), sortable: true }]),
                 { key: "name", label, sortable: true },
-                { key: "qty", label: "Units", sortable: true, align: "r" as const },
-                { key: "gross", label: "Gross", sortable: true, align: "r" as const },
-                { key: "discount", label: "Discounts", sortable: true, align: "r" as const },
-                { key: "returned", label: "Returns", sortable: true, align: "r" as const },
-                { key: "revenue", label: "Net sales", sortable: true, align: "r" as const },
-                ...(seeCost ? [{ key: "cost", label: "Cost", sortable: true, align: "r" as const }, { key: "margin", label: "Gross profit", sortable: true, align: "r" as const }, { key: "margin_pct", label: "Margin", sortable: true, align: "r" as const }] : []),
-                ...(retail ? [] : [{ key: "unmatched", label: "Not yet shipped", sortable: true, align: "r" as const }]),
-                { key: "share", label: "Share", sortable: true, align: "r" as const },
-                ...(by === "region" ? [] : [{ key: "trend", label: "Trend", align: "r" as const }]),
-                { key: "invoices", label: "Invoices", align: "r" as const },
+                { key: "qty", label: tr("colUnits"), sortable: true, align: "r" as const },
+                { key: "gross", label: tr("colGross"), sortable: true, align: "r" as const },
+                { key: "discount", label: tr("colDiscounts"), sortable: true, align: "r" as const },
+                { key: "returned", label: tr("colReturns"), sortable: true, align: "r" as const },
+                { key: "revenue", label: tr("colNet"), sortable: true, align: "r" as const },
+                ...(seeCost ? [{ key: "cost", label: tr("colCost"), sortable: true, align: "r" as const }, { key: "margin", label: tr("colProfit"), sortable: true, align: "r" as const }, { key: "margin_pct", label: tr("colMargin"), sortable: true, align: "r" as const }] : []),
+                ...(retail ? [] : [{ key: "unmatched", label: tr("colUnshipped"), sortable: true, align: "r" as const }]),
+                { key: "share", label: tr("colShare"), sortable: true, align: "r" as const },
+                ...(by === "region" ? [] : [{ key: "trend", label: tr("colTrend"), align: "r" as const }]),
+                { key: "invoices", label: tr("colInvoices"), align: "r" as const },
               ]}
             />
           </section>

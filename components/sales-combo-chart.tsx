@@ -4,6 +4,7 @@ import {
   ResponsiveContainer, ComposedChart, Area, Line, Bar, Cell, XAxis, YAxis, CartesianGrid, Tooltip,
 } from "recharts";
 import { money } from "@/lib/format";
+import { useTranslations } from "next-intl";
 
 export type ComboPoint = { day: string; revenue: number; profit: number; customers: number };
 
@@ -27,21 +28,23 @@ const short = (n: number) => {
   return a >= 1e9 ? `${(n / 1e9).toFixed(1)}B` : a >= 1e6 ? `${(n / 1e6).toFixed(0)}M`
     : a >= 1e3 ? `${(n / 1e3).toFixed(0)}K` : `${n}`;
 };
-const label = (s: string, week: boolean) => {
+const label = (s: string, week: boolean, weekOf: (date: string) => string) => {
   const d = new Date(`${s}T00:00:00Z`);
-  return (week ? "w/c " : "") + d.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+  const date = d.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+  return week ? weekOf(date) : date;
 };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function Tip({ active, payload, week, showProfit }: any) {
+  const t = useTranslations("salesComboChart");
   if (!active || !payload?.length) return null;
   const p = payload[0].payload as ComboPoint;
   return (
     <div className="combo-tip">
-      <div className="combo-tip-day">{label(p.day, week)}</div>
-      <div><i style={{ background: "var(--blue)" }} />Net sales <b>{money(p.revenue)}</b></div>
-      {showProfit && <div><i style={{ background: "#AEAEB2" }} />Gross profit <b>{money(p.profit)}</b></div>}
-      <div><i style={{ background: "#34C759" }} />Customers <b>{p.customers}</b></div>
+      <div className="combo-tip-day">{label(p.day, week, (date) => t("weekOf", { date }))}</div>
+      <div><i style={{ background: "var(--blue)" }} />{t("netSales")} <b>{money(p.revenue)}</b></div>
+      {showProfit && <div><i style={{ background: "#AEAEB2" }} />{t("grossProfit")} <b>{money(p.profit)}</b></div>}
+      <div><i style={{ background: "#34C759" }} />{t("customers")} <b>{p.customers}</b></div>
     </div>
   );
 }
@@ -54,6 +57,7 @@ function Tip({ active, payload, week, showProfit }: any) {
 export function SalesComboChart({ data, week = false, height = 280, showProfit = true }: {
   data: ComboPoint[]; week?: boolean; height?: number; showProfit?: boolean;
 }) {
+  const t = useTranslations("salesComboChart");
   const maxC = Math.max(1, ...data.map((d) => d.customers));
   const every = Math.max(0, Math.ceil(data.length / 8) - 1);
   return (
@@ -62,7 +66,7 @@ export function SalesComboChart({ data, week = false, height = 280, showProfit =
         <ComposedChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
           <CartesianGrid stroke="var(--line-soft)" vertical={false} />
           <XAxis dataKey="day" axisLine={false} tickLine={false} interval={every}
-            tickFormatter={(v) => label(v, week)} tick={{ fill: "var(--muted)", fontSize: 11 }} dy={6} />
+            tickFormatter={(v) => label(v, week, (date) => t("weekOf", { date }))} tick={{ fill: "var(--muted)", fontSize: 11 }} dy={6} />
           <YAxis yAxisId="m" axisLine={false} tickLine={false} width={44}
             tickFormatter={short} tick={{ fill: "var(--muted)", fontSize: 11 }} />
           {/* Customers on their own scale, kept to the bottom quarter. */}
@@ -81,9 +85,9 @@ export function SalesComboChart({ data, week = false, height = 280, showProfit =
         </ComposedChart>
       </ResponsiveContainer>
       <div className="combo-key" aria-hidden="true">
-        <span><i style={{ background: BUSY }} />Busier than the week before</span>
-        <span><i style={{ background: SAME }} />About the same</span>
-        <span><i style={{ background: QUIET }} />Quieter</span>
+        <span><i style={{ background: BUSY }} />{t("busier")}</span>
+        <span><i style={{ background: SAME }} />{t("same")}</span>
+        <span><i style={{ background: QUIET }} />{t("quieter")}</span>
       </div>
     </>
   );

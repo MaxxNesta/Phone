@@ -8,6 +8,7 @@ import { DocHeading } from "./doc-heading";
 import type { ActionResult } from "@/lib/actions";
 import { NegativeStockConfirm, type Shortfall } from "./negative-stock-confirm";
 import { useNotice } from "@/components/toast";
+import { useTranslations } from "next-intl";
 
 type InvoiceLine = {
   lineId: string;
@@ -75,6 +76,7 @@ export function DeliverAgainstInvoice({
   backHref: string;
   backLabel: string;
 }) {
+  const t = useTranslations("deliverAgainstInvoice");
   const [state, formAction, pending] = useActionState<ActionResult | null, FormData>(
     action as never, null,
   );
@@ -191,10 +193,10 @@ export function DeliverAgainstInvoice({
     <DocHeading
       back={{ href: backHref, label: backLabel }}
       trail={[
-        { label: "Deliveries", href: "/sales/deliver" },
+        { label: t("deliveries"), href: "/sales/deliver" },
         { label: invoice.docNo, href: `/documents/${invoice.id}` },
       ]}
-      title="Delivery" status="New" />
+      title={t("delivery")} status={t("statusNew")} />
     <form action={formAction} className="form wide gr docsheet waved">
       <input type="hidden" name="idempotency_key" value={attemptKey} />
       <input type="hidden" name="partner_id" value={invoice.partnerId} />
@@ -216,54 +218,54 @@ export function DeliverAgainstInvoice({
 
       <div className="card doc-info">
         <div className="card-head">
-          <h2>Delivery details</h2>
-          <Link className="rcv-change" href="/sales/deliver">Change invoice</Link>
+          <h2>{t("details")}</h2>
+          <Link className="rcv-change" href="/sales/deliver">{t("changeInvoice")}</Link>
         </div>
         <div className="card-body">
           <div className="doc-fields">
             <div className="field">
-              <label><Building2 size={13} aria-hidden="true" />Customer</label>
-              <input type="text" value={`${invoice.partnerCode} · ${invoice.partnerName}`} readOnly aria-label="Customer" />
+              <label><Building2 size={13} aria-hidden="true" />{t("customer")}</label>
+              <input type="text" value={`${invoice.partnerCode} · ${invoice.partnerName}`} readOnly aria-label={t("customer")} />
             </div>
             <div className="field">
-              <label><FileText size={13} aria-hidden="true" />Against invoice</label>
+              <label><FileText size={13} aria-hidden="true" />{t("againstInvoice")}</label>
               <span className="rcv-ro"><Link href={`/documents/${invoice.id}`}>{invoice.docNo}</Link></span>
             </div>
             <div className="field">
-              <label><ClipboardList size={13} aria-hidden="true" />Sales order</label>
-              <span className="rcv-ro">{orderSummary(invoice)}</span>
+              <label><ClipboardList size={13} aria-hidden="true" />{t("salesOrder")}</label>
+              <span className="rcv-ro">{orderSummary(invoice, t("noLinkedOrder"))}</span>
             </div>
             <div className="field">
-              <label><Warehouse size={13} aria-hidden="true" />Ships from</label>
+              <label><Warehouse size={13} aria-hidden="true" />{t("shipsFrom")}</label>
               {/* Fixed to the invoice's warehouse because nothing in this
                   workflow can change it: the delivery is raised against that
                   invoice and posts where it says. Shipping part of an invoice
                   from another warehouse needs a delivery raised there, which is
                   a separate document. */}
-              <span className="rcv-ro" title="Fixed by the invoice">
+              <span className="rcv-ro" title={t("fixedByInvoice")}>
                 <Lock size={12} aria-hidden="true" style={{ marginRight: 6 }} />
                 {invoice.locationCode ?? "—"}{invoice.locationName ? ` · ${invoice.locationName}` : ""}
               </span>
             </div>
             <div className="field">
-              <label htmlFor="dlv_date"><CalendarDays size={13} aria-hidden="true" />Delivery date</label>
+              <label htmlFor="dlv_date"><CalendarDays size={13} aria-hidden="true" />{t("deliveryDate")}</label>
               <input id="dlv_date" name="doc_date" type="date" required
                      value={docDate} onChange={(e) => setDocDate(e.target.value)} />
             </div>
           </div>
           <div className="doc-info-foot">
             <details className="moredetails" open={!!memo || reference !== invoice.docNo || undefined}>
-              <summary>Additional details <span className="page-sub">(delivery note, remarks)</span></summary>
+              <summary>{t("additional")} <span className="page-sub">{t("addHint")}</span></summary>
               <div className="row">
                 <div className="field">
-                  <label htmlFor="dlv_ref"><Hash size={13} aria-hidden="true" />Reference</label>
-                  <input id="dlv_ref" type="text" placeholder="Delivery note no."
+                  <label htmlFor="dlv_ref"><Hash size={13} aria-hidden="true" />{t("reference")}</label>
+                  <input id="dlv_ref" type="text" placeholder={t("refPlaceholder")}
                          value={reference} onChange={(e) => setReference(e.target.value)} />
-                  <span className="hint">Filled from {invoice.docNo}; change it if the driver carries a delivery note.</span>
+                  <span className="hint">{t("refHint", { no: invoice.docNo })}</span>
                 </div>
                 <div className="field span-2">
-                  <label htmlFor="dlv_memo"><StickyNote size={13} aria-hidden="true" />Remarks</label>
-                  <input id="dlv_memo" name="memo" type="text" placeholder="Optional — English or Myanmar"
+                  <label htmlFor="dlv_memo"><StickyNote size={13} aria-hidden="true" />{t("remarks")}</label>
+                  <input id="dlv_memo" name="memo" type="text" placeholder={t("remarksPlaceholder")}
                          value={memo} onChange={(e) => setMemo(e.target.value)} />
                 </div>
               </div>
@@ -277,14 +279,14 @@ export function DeliverAgainstInvoice({
           <table className="linetable grlines vgrid rcv-table">
             <thead>
               <tr>
-                <th className="vc-no">No.</th>
-                <th>Item</th>
-                <th className="r">Invoiced</th>
-                <th className="r">Remaining</th>
-                <th className="r">On hand</th>
-                <th className="r vc-qty">Deliver now <span aria-hidden="true">*</span></th>
-                <th className="r">Unit price</th>
-                <th className="r">Subtotal</th>
+                <th className="vc-no">{t("colNo")}</th>
+                <th>{t("colItem")}</th>
+                <th className="r">{t("colInvoiced")}</th>
+                <th className="r">{t("colRemaining")}</th>
+                <th className="r">{t("colOnHand")}</th>
+                <th className="r vc-qty">{t("colDeliverNow")} <span aria-hidden="true">*</span></th>
+                <th className="r">{t("colUnitPrice")}</th>
+                <th className="r">{t("colSubtotal")}</th>
               </tr>
             </thead>
             <tbody>
@@ -295,23 +297,23 @@ export function DeliverAgainstInvoice({
                     <td className="vc-no">{idx + 1}</td>
                     <td>
                       <strong>{l.itemCode}</strong>
-                      {l.consigned && <span className="pill tiny" style={{ marginLeft: 6 }}>consigned</span>}
-                      {l.isFree && <span className="pill tiny" style={{ marginLeft: 6 }}>free of charge</span>}
+                      {l.consigned && <span className="pill tiny" style={{ marginLeft: 6 }}>{t("consigned")}</span>}
+                      {l.isFree && <span className="pill tiny" style={{ marginLeft: 6 }}>{t("free")}</span>}
                       <div className="subline">{l.itemName}</div>
                     </td>
                     <td className="r">
                       {qty(l.invoicedQty)}{unitOf(l)}
-                      {l.deliveredQty > 0 && <div className="subline">{qty(l.deliveredQty)} delivered before</div>}
+                      {l.deliveredQty > 0 && <div className="subline">{t("deliveredBefore", { n: qty(l.deliveredQty) })}</div>}
                     </td>
                     <td className="r">{qty(l.remainingQty)}{unitOf(l)}</td>
                     <td className="r" style={{ color: isShort ? "var(--bad)" : undefined }}>
-                      {l.consigned ? <span className="muted">consignor&rsquo;s</span>
+                      {l.consigned ? <span className="muted">{t("consignors")}</span>
                         : `${qty(l.onHand)}${unitOf(l)}`}
                     </td>
                     <td className="r">
                       <span className="rcv-qty">
                         <input type="number" min="0" step="any" required
-                               aria-label={`Deliver now, ${l.itemCode}`}
+                               aria-label={t("deliverNowFor", { code: l.itemCode })}
                                value={sending[l.lineId] ?? ""}
                                onChange={(e) => setSending((r) =>
                                  ({ ...r, [l.lineId]: e.target.value }))} />
@@ -319,7 +321,7 @@ export function DeliverAgainstInvoice({
                       </span>
                     </td>
                     <td className="r">
-                      <span className="rcv-locked" title={`Charged on ${invoice.docNo}`}>
+                      <span className="rcv-locked" title={t("chargedOn", { no: invoice.docNo })}>
                         <Lock size={12} aria-hidden="true" /> {money(l.unitPrice)}
                       </span>
                     </td>
@@ -331,8 +333,7 @@ export function DeliverAgainstInvoice({
           </table>
         </div>
         <p className="subline rcv-costnote">
-          <Lock size={11} aria-hidden="true" /> Unit price comes from {invoice.docNo}. What these goods cost is
-          drawn from the oldest stock on the shelf when this posts.
+          <Lock size={11} aria-hidden="true" /> {t("costNote", { no: invoice.docNo })}
         </p>
       </div>
 
@@ -344,40 +345,35 @@ export function DeliverAgainstInvoice({
           <AlertCircle size={15} aria-hidden="true" />{" "}
           <strong>
             {shortConfirmed
-              ? "Confirmed: more is leaving than the books show."
-              : `Less stock on the books than is leaving${
-                  invoice.locationCode ? ` at ${invoice.locationCode}` : ""}.`}
+              ? t("confirmedShort")
+              : invoice.locationCode ? t("lessStockAt", { code: invoice.locationCode }) : t("lessStock")}
           </strong>
           <ul style={{ margin: "0.35rem 0 0", paddingLeft: "1.1rem" }}>
             {totals.short.map((l) => (
               <li key={l.lineId}>
-                {l.itemCode}: {qty(entered(l))} going out, {qty(l.onHand)} recorded
-                {" — balance becomes "}
-                <strong>{qty(l.onHand - entered(l))}{l.uomCode ? ` ${l.uomCode}` : ""}</strong>
+                {t.rich("shortLine", { code: l.itemCode, going: qty(entered(l)), onHand: qty(l.onHand),
+                  balance: `${qty(l.onHand - entered(l))}${l.uomCode ? ` ${l.uomCode}` : ""}`, b: (c) => <strong>{c}</strong> })}
               </li>
             ))}
           </ul>
           <div className="muted" style={{ marginTop: "0.35rem" }}>
             {shortConfirmed
-              ? `Reason: ${shortReason || "—"}. Cost of sale for the units with no stock `
-                + `behind them is provisional until the receipt that brings them `
-                + `in is entered; recording it later corrects the cost.`
-              : "This is allowed where the goods are physically there and their "
-                + "receipt has not been entered yet. It has to be said out loud."}
+              ? t("shortConfirmedNote", { reason: shortReason || "—" })
+              : t("shortAllowed")}
           </div>
           {!shortConfirmed ? (
             <div style={{ marginTop: "0.5rem" }}>
               <button type="button" className="btn ghost" onClick={() => setAskShort(true)}>
-                Confirm the goods are physically there
+                {t("confirmThere")}
               </button>
             </div>
           ) : (
             <div className="field" style={{ marginTop: "0.6rem", color: "var(--ink)" }}>
-              <label htmlFor="dlv_short_reason">Why the books are short</label>
+              <label htmlFor="dlv_short_reason">{t("whyShort")}</label>
               <input id="dlv_short_reason" type="text" required
-                     placeholder="e.g. supplier delivery not yet entered"
+                     placeholder={t("whyPlaceholder")}
                      value={shortReason} onChange={(e) => setShortReason(e.target.value)} />
-              <span className="hint">Kept with the delivery, alongside the confirmation.</span>
+              <span className="hint">{t("keptWith")}</span>
             </div>
           )}
         </div>
@@ -387,46 +383,46 @@ export function DeliverAgainstInvoice({
         <div />
         <div className="gr-side">
           <div className="card">
-            <div className="card-head"><h2>Summary (MMK)</h2></div>
+            <div className="card-head"><h2>{t("summary")}</h2></div>
             <div className="card-body">
               <dl className="gr-sum">
-                <dt>Lines</dt><dd>{invoice.lines.filter((l) => entered(l) > 0).length}</dd>
-                <dt>Going out</dt><dd>{oneUnit ? `${qty(totals.going)}${unit}` : perItem(invoice, sending)}</dd>
-                <dt>Invoice</dt><dd>{invFullyDelivered && totals.going > 0 ? "Fully delivered" : "Partly delivered"}</dd>
+                <dt>{t("lines")}</dt><dd>{invoice.lines.filter((l) => entered(l) > 0).length}</dd>
+                <dt>{t("goingOut")}</dt><dd>{oneUnit ? `${qty(totals.going)}${unit}` : perItem(invoice, sending)}</dd>
+                <dt>{t("invoice")}</dt><dd>{invFullyDelivered && totals.going > 0 ? t("fullyDelivered") : t("partlyDelivered")}</dd>
               </dl>
-              <div className="gr-total"><span>Invoiced value</span><span>{money(totals.charged)}</span></div>
+              <div className="gr-total"><span>{t("invoicedValue")}</span><span>{money(totals.charged)}</span></div>
             </div>
           </div>
 
           {/* What posting will do, worked out from the quantities above. */}
           <details className="card gr-preview" open>
             <summary className="card-head">
-              <h2>What this delivery does</h2>
+              <h2>{t("whatDoes")}</h2>
               <ChevronDown size={16} aria-hidden="true" />
             </summary>
             <div className="card-body">
               <dl className="gr-sum rcv-effects">
-                <dt>Out of the warehouse</dt>
+                <dt>{t("outOfWarehouse")}</dt>
                 <dd>{oneUnit ? `${qty(totals.going)}${unit}` : perItem(invoice, sending)}</dd>
-                <dt>Matched to invoice</dt>
+                <dt>{t("matched")}</dt>
                 <dd><Link href={`/documents/${invoice.id}`}>{invoice.docNo}</Link></dd>
                 {totals.orders.length === 0 ? (
-                  <><dt>Sales order</dt><dd className="muted">No linked order</dd></>
+                  <><dt>{t("salesOrder")}</dt><dd className="muted">{t("noLinkedOrder")}</dd></>
                 ) : totals.orders.map((o) => (
                   <Fragment key={o.orderId}>
-                    <dt>Answers <Link href={`/documents/${o.orderId}`}>{o.orderNo}</Link></dt>
-                    <dd>{qty(o.allocating)}{unit} · {qty(o.fulfilled + o.allocating)} of {qty(o.ordered)} delivered</dd>
+                    <dt>{t("answers")} <Link href={`/documents/${o.orderId}`}>{o.orderNo}</Link></dt>
+                    <dd>{t("allocLine", { n: `${qty(o.allocating)}${unit}`, done: qty(o.fulfilled + o.allocating), ordered: qty(o.ordered) })}</dd>
                   </Fragment>
                 ))}
                 {totals.unallocated > 0 && (
-                  <><dt>Answering no order</dt><dd>{qty(totals.unallocated)}{oneUnit ? unit : ""}</dd></>
+                  <><dt>{t("answeringNone")}</dt><dd>{qty(totals.unallocated)}{oneUnit ? unit : ""}</dd></>
                 )}
-                <dt>Stock</dt><dd>{anyConsigned ? "Includes consigned goods" : "Our own stock"}</dd>
-                <dt>Cost of sale</dt><dd className="muted">FIFO at posting</dd>
-                <dt>Customer payment</dt><dd className="muted">Unchanged</dd>
+                <dt>{t("stock")}</dt><dd>{anyConsigned ? t("includesConsigned") : t("ownStock")}</dd>
+                <dt>{t("costOfSale")}</dt><dd className="muted">{t("fifo")}</dd>
+                <dt>{t("customerPayment")}</dt><dd className="muted">{t("unchanged")}</dd>
               </dl>
               <p className="subline" style={{ marginTop: 8 }}>
-                Matches the existing invoice. No new invoice or receipt is created.
+                {t("matchesExisting")}
               </p>
             </div>
           </details>
@@ -448,13 +444,13 @@ export function DeliverAgainstInvoice({
       <div className="actions form-commit">
         {totals.short.length > 0 && (!shortConfirmed || !shortReason.trim()) && (
           <span className="commit-hint" role="status">
-            {shortConfirmed ? "Say why the books are short to post" : "Confirm the stock shortfall to post"}
+            {shortConfirmed ? t("sayWhy") : t("confirmShortfall")}
           </span>
         )}
         <button type="submit"
                 disabled={pending || totals.going <= 0
                   || (totals.short.length > 0 && (!shortConfirmed || !shortReason.trim()))}>
-          {pending ? "Posting…" : `Post delivery · ${qty(totals.going)}${oneUnit ? unit : ""}`}
+          {pending ? t("posting") : t("post", { qty: `${qty(totals.going)}${oneUnit ? unit : ""}` })}
         </button>
         <Link className="btn ghost" href={backHref}>{backLabel}</Link>
       </div>
@@ -463,10 +459,10 @@ export function DeliverAgainstInvoice({
   );
 }
 
-function orderSummary(invoice: Invoice) {
+function orderSummary(invoice: Invoice, noOrder: string) {
   const seen = new Map<string, string>();
   for (const l of invoice.lines) if (l.orderId && l.orderNo) seen.set(l.orderId, l.orderNo);
-  if (seen.size === 0) return <span className="muted">No linked order</span>;
+  if (seen.size === 0) return <span className="muted">{noOrder}</span>;
   return (
     <span>
       {[...seen.entries()].map(([id, no], i) => (

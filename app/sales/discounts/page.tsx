@@ -5,10 +5,13 @@ import { VolumeDiscountForm } from "@/components/volume-discount-form";
 import { VolumeDiscountRow } from "@/components/volume-discount-row";
 import { money } from "@/lib/format";
 import { HelpHint } from "@/components/help-hint";
+import { getTranslations } from "next-intl/server";
 
 export default async function Discounts() {
+  const t = await getTranslations("salesDiscounts");
+  const tc = await getTranslations("common");
   const company = await getCompany();
-  if (!company) return <div className="empty">No company found.</div>;
+  if (!company) return <div className="empty">{tc("noCompany")}</div>;
 
   const [bands, items, groups] = await Promise.all([
     sql`select v.id, v.code, v.name, v.basis, v.min_value, v.max_value, v.discount_pct,
@@ -32,9 +35,9 @@ export default async function Discounts() {
       <table>
         <thead>
           <tr>
-            <th>Code</th><th>Name</th><th>Applies to</th>
-            <th className="r">From</th><th className="r">To</th>
-            <th className="r">Discount</th><th>Status</th><th />
+            <th>{t("colCode")}</th><th>{t("colName")}</th><th>{t("colAppliesTo")}</th>
+            <th className="r">{t("colFrom")}</th><th className="r">{t("colTo")}</th>
+            <th className="r">{t("colDiscount")}</th><th>{t("colStatus")}</th><th />
           </tr>
         </thead>
         <tbody>
@@ -53,14 +56,9 @@ export default async function Discounts() {
   return (
     <>
       <div className="page-head">
-        <h1>Volume discounts</h1>
+        <h1>{t("title")}</h1>
         <HelpHint>
-          Discounts the order earns, as opposed to the one a seller types on a
-          line. A quantity band is read against what a line buys; an invoice
-          band against the whole bill. <strong>Both can apply</strong> &mdash;
-          a hundred units earning 5%, and the invoice passing ten million
-          earning another 3% on what that leaves. Each is recorded on the
-          invoice separately, so a line can say which rule gave which part.
+          {t.rich("help", { b: (c) => <strong>{c}</strong> })}
         </HelpHint>
       </div>
 
@@ -69,24 +67,24 @@ export default async function Discounts() {
       <section>
         <div className="card">
           <div className="card-head">
-            <h2>By quantity</h2>
-            <span className="page-sub">read against a line&rsquo;s quantity</span>
+            <h2>{t("byQty")}</h2>
+            <span className="page-sub">{t("byQtySub")}</span>
           </div>
           {qtyBands.length === 0
-            ? <div className="empty">No quantity bands. Every line is priced as entered.</div>
-            : table(qtyBands, (v) => (v === null ? "and above" : String(Number(v))))}
+            ? <div className="empty">{t("noQtyBands")}</div>
+            : table(qtyBands, (v) => (v === null ? t("andAbove") : String(Number(v))))}
         </div>
       </section>
 
       <section>
         <div className="card">
           <div className="card-head">
-            <h2>By invoice total</h2>
-            <span className="page-sub">read against the bill, after line discounts</span>
+            <h2>{t("byInvoice")}</h2>
+            <span className="page-sub">{t("byInvoiceSub")}</span>
           </div>
           {invBands.length === 0
-            ? <div className="empty">No invoice bands. Nothing is discounted for the size of the bill.</div>
-            : table(invBands, (v) => (v === null ? "and above" : money(v)))}
+            ? <div className="empty">{t("noInvBands")}</div>
+            : table(invBands, (v) => (v === null ? t("andAbove") : money(v)))}
         </div>
       </section>
     </>

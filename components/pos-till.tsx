@@ -82,6 +82,7 @@ export function PosTill(props: {
   const [q, setQ] = useState("");
   const [items, setItems] = useState<SellableItem[]>([]);
   const tr = useTranslations("pos");
+  const tq = useTranslations("posTill");
   const [loaded, setLoaded] = useState(false);
   // Browse filters: the category, and whatever its variants offer.
   const [sel, setSel] = useState<Selection>(emptySelection);
@@ -562,7 +563,7 @@ export function PosTill(props: {
             <div className="pos3-edit">
               {l.serial && <span className="pos3-edit-imei">IMEI <span className="m">{l.serial}</span></span>}
               {l.packs && (
-                <label>Qty<input type="number" min={0} step="any" value={l.qty}
+                <label>{tq("qty")}<input type="number" min={0} step="any" value={l.qty}
                   onChange={(e) => setLine(l.key, { qty: Number(e.target.value) || 0 })} /></label>
               )}
               <label>{tr("price")}<input type="number" min={0} value={l.unitPrice} autoFocus={noPrice}

@@ -10,6 +10,7 @@ import { getCompany } from "@/lib/queries";
 import { ErpCrumbs } from "@/components/erp-worklist";
 import { HelpHint } from "@/components/help-hint";
 import { DocHeading } from "@/components/doc-heading";
+import { getTranslations } from "next-intl/server";
 
 export default async function NewSalesInvoice({
   searchParams,
@@ -17,6 +18,8 @@ export default async function NewSalesInvoice({
   searchParams: Promise<{ delivery_id?: string; draft?: string; order?: string; customer?: string }>;
 }) {
   const { delivery_id, draft: draftId, order: orderId, customer: customerId } = await searchParams;
+  const t = await getTranslations("salesNew");
+  const ti = await getTranslations("inventory");
   const d = await getFormData();
   const company = await getCompany();
   // How money taken now is paid, as each location's branch maps it.
@@ -52,20 +55,20 @@ export default async function NewSalesInvoice({
     return (
       <>
         <ErpCrumbs steps={[
-          { label: "Sales invoices", href: "/sales/invoices" },
-          { label: "Sales voucher" },
+          { label: t("salesInvoices"), href: "/sales/invoices" },
+          { label: t("salesVoucher") },
         ]} />
         <div className="page-head">
-          <h1>Sales voucher</h1>
+          <h1>{t("salesVoucher")}</h1>
         </div>
         <div className="alert">
-          {d.customers.length === 0 && <div>No customers yet — add one first.</div>}
+          {d.customers.length === 0 && <div>{t("noCustomers")}</div>}
           {categories.length === 0 && (
             <div>
-              No categories yet — add one first, so new items have somewhere to file.
+              {t("noCategories")}
             </div>
           )}
-          {d.locations.length === 0 && <div>No stock location is set up.</div>}
+          {d.locations.length === 0 && <div>{ti("noLocation")}</div>}
         </div>
       </>
     );
@@ -77,16 +80,16 @@ export default async function NewSalesInvoice({
       <SalesVoucher
         heading={{
           back: from
-            ? { href: `/documents/${from.id}`, label: `Back to ${from.doc_no}` }
-            : { href: "/sales/invoices", label: "Back to sales invoices" },
+            ? { href: `/documents/${from.id}`, label: t("backTo", { no: from.doc_no }) }
+            : { href: "/sales/invoices", label: t("backToInvoices") },
           trail: [
-            { label: "Sales invoices", href: "/sales/invoices" },
+            { label: t("salesInvoices"), href: "/sales/invoices" },
             ...(from ? [{ label: from.doc_no, href: `/documents/${from.id}` }] : []),
           ],
-          title: "New sales invoice", status: draft ? "Draft" : "New",
+          title: t("newInvoice"), status: draft ? "Draft" : t("statusNew"),
           help: (
             <HelpHint>
-              Stock leaves at its FIFO cost, revenue is recognised, and the balance opens against this invoice.
+              {t("help")}
             </HelpHint>
           ),
         }}

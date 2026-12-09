@@ -1,4 +1,5 @@
 import { listHrefFor } from "@/lib/doc-lists";
+import { getTranslations } from "next-intl/server";
 import { StatusBanner } from "@/components/status-banner";
 import { hasModule } from "@/lib/plans";
 import { DISPLAY_TZ, todayLocal } from "@/lib/format";
@@ -126,37 +127,16 @@ const CHAINS: Record<string, string[]> = {
 
 const label = (t: string) => t.replace(/_/g, " ").toLowerCase();
 
-// Matches the tab labels on the documents list itself — "delivery" doesn't
-// just take an s.
-const PLURAL: Record<string, string> = {
-  PURCHASE_ORDER: "Purchase orders",
-  GOODS_RECEIPT: "Goods receipts",
-  PURCHASE_INVOICE: "Purchase invoices",
-  SUPPLIER_PAYMENT: "Supplier payments",
-  SALES_ORDER: "Sales orders",
-  DELIVERY: "Deliveries",
-  SALES_INVOICE: "Sales invoices",
-  CUSTOMER_RECEIPT: "Customer receipts",
-  CUSTOMER_REFUND: "Customer refunds",
-  SUPPLIER_REFUND: "Supplier refunds",
-  PURCHASE_RETURN: "Supplier returns",
-  SALES_RETURN: "Customer returns",
-  STOCK_ADJUSTMENT: "Stock adjustments",
-  STOCK_TRANSFER: "Stock transfers",
-  DEBIT_NOTE: "Debit notes",
-  CREDIT_NOTE: "Credit notes",
-};
-
 /** Where an arrow labelled for it leads back to. */
 const BACK_FROM: Record<string, string> = {
-  "/purchases/new": "New purchase invoice",
-  "/sales/new": "New sales voucher",
-  "/purchases/receive/new": "Receive goods",
-  "/purchases/orders/new": "New purchase order",
-  "/sales/orders/new": "New sales order",
-  "/sales/deliver/new": "New delivery",
-  "/finance/general-ledger": "General ledger",
-  "/finance/aging": "AR / AP aging",
+  "/purchases/new": "newPurchaseInvoice",
+  "/sales/new": "newSalesVoucher",
+  "/purchases/receive/new": "receiveGoods",
+  "/purchases/orders/new": "newPurchaseOrder",
+  "/sales/orders/new": "newSalesOrder",
+  "/sales/deliver/new": "newDelivery",
+  "/finance/general-ledger": "generalLedger",
+  "/finance/aging": "aging",
 };
 
 export default async function DocumentPage({
@@ -168,6 +148,10 @@ export default async function DocumentPage({
   // Where the reader came from, when it was not this document's own list.
   // Only a path within the app is accepted: a `back` that could be pointed at
   // another site is an open redirect wearing a breadcrumb.
+  const tx = await getTranslations("documentsId");
+  // Document type names, and their lists' names, in the reader's language.
+  const typeName = (x: string) => tx.has(`docType.${x}`) ? tx(`docType.${x}`) : label(x).replace(/\b\w/g, (c) => c.toUpperCase());
+  const pluralName = (x: string) => tx.has(`plural.${x}`) ? tx(`plural.${x}`) : label(x);
   const { back } = await searchParams;
   // A backslash too: browsers read "/\evil.com" as "//evil.com".
   const backHref = back && back.startsWith("/") && !back.startsWith("//") && !back.startsWith("/\\") ? back : null;
@@ -175,8 +159,8 @@ export default async function DocumentPage({
   // difference between a way out and a guess. A path this does not know
   // still gets an arrow, labelled plainly.
   const backLabel = backHref
-    ? (BACK_FROM[backHref.split("?")[0]]
-       ?? (backHref.startsWith("/finance/general-ledger") ? "General ledger" : "Back"))
+    ? (BACK_FROM[backHref.split("?")[0]] ? tx(`back.${BACK_FROM[backHref.split("?")[0]]}`)
+       : (backHref.startsWith("/finance/general-ledger") ? tx("back.generalLedger") : tx("back.back")))
     : null;
   const { id } = await params;
   const user = await requireUser();
@@ -342,8 +326,7 @@ export default async function DocumentPage({
     : [];
   /** True on the document that moves goods, false on the one that bills. */
   const movesGoods = isGr || isDel;
-  const goodsWord = isGr || isPi ? "received" : "delivered";
-  const Goods = goodsWord.replace(/^\w/, (c) => c.toUpperCase());
+  const gk = isGr || isPi ? "Rcv" : "Dlv";
   const grirOutstanding = (isGr || isPi) ? await isGrirOutstanding(doc.id) : false;
 
   // Goods that arrived without saying which order they answered, and orders
@@ -483,7 +466,7 @@ export default async function DocumentPage({
         contact_person: string | null; terms: number | null; credit_limit: number | null }[]) : [];
   const SALES_SIDE = new Set(["SALES_ORDER", "DELIVERY", "SALES_INVOICE", "CUSTOMER_RECEIPT", "SALES_RETURN", "CREDIT_NOTE", "CUSTOMER_REFUND"]);
   const BUY_SIDE = new Set(["PURCHASE_ORDER", "GOODS_RECEIPT", "PURCHASE_INVOICE", "SUPPLIER_PAYMENT", "PURCHASE_RETURN", "DEBIT_NOTE", "SUPPLIER_REFUND"]);
-  const partyWord = SALES_SIDE.has(doc.doc_type) ? "Customer" : BUY_SIDE.has(doc.doc_type) ? "Supplier" : "Partner";
+  const partyWord = SALES_SIDE.has(doc.doc_type) ? tx("party.customer") : BUY_SIDE.has(doc.doc_type) ? tx("party.supplier") : tx("party.partner");
   /**
    * A stock adjustment has no partner. It says why instead: a count
    * difference, or a write-off charged to Inventory Damage (0225), and the
@@ -595,9 +578,9 @@ export default async function DocumentPage({
        limit 1`;
     return billed
       ? { href: `/purchases/returns/new?source=${billed.id}`,
-          label: `Records a supplier return against ${billed.doc_no}, the bill for these goods` }
+          label: tx("returnAgainstBill", { no: String(billed.doc_no) }) }
       : { href: `/purchases/returns/new?source=${doc.id}`,
-          label: "Records a supplier return, filled in from this receipt" };
+          label: tx("returnFromReceipt") };
   })();
 
   // Units of an optional-serial product from this receipt still on the shelf without a serial (2026-11-29).
@@ -643,12 +626,11 @@ export default async function DocumentPage({
   };
   /** "In quarantine." / "Written off." / "1 in quarantine, 1 returned to supplier." */
   const defectWords = (sp: { held: number; off: number; back: number }) => {
-    const parts = [sp.held > 0 ? ["in quarantine", sp.held] : null, sp.back > 0 ? ["returned to supplier", sp.back] : null,
-      sp.off > 0 ? ["written off", sp.off] : null].filter(Boolean) as [string, number][];
+    const parts = [sp.held > 0 ? ["quarantine", sp.held] : null, sp.back > 0 ? ["returned", sp.back] : null,
+      sp.off > 0 ? ["writtenOff", sp.off] : null].filter(Boolean) as [string, number][];
     if (parts.length === 0) return "";
-    if (parts.length === 1) return parts[0][0][0].toUpperCase() + parts[0][0].slice(1) + ".";
-    const t = parts.map(([w, k]) => `${k} ${w}`).join(", ");
-    return t[0].toUpperCase() + t.slice(1) + ".";
+    if (parts.length === 1) return tx(`defect.${parts[0][0]}One`);
+    return tx("defect.list", { list: parts.map(([w, k]) => tx(`defect.${w}N`, { n: k })).join(", ") });
   };
   const refusedHeld = refused.reduce((t, r) => t + defectSplit(r).held, 0);
 
@@ -688,7 +670,7 @@ export default async function DocumentPage({
   // free-of-charge line, which must carry a zero price, would then look like
   // it cost the company nothing to give away.
   const valuedAtCost = doc.doc_type === "DELIVERY" || doc.doc_type === "STOCK_TRANSFER";
-  const valueLabel = valuedAtCost ? "Cost" : "Price";
+  const valueLabel = valuedAtCost ? tx("cost") : tx("price");
   // An adjustment's lines are at cost too. Without cost.view those figures
   // are left blank rather than sent.
   const hideValue = (valuedAtCost || doc.doc_type === "STOCK_ADJUSTMENT") && !can(user, "cost.view");
@@ -758,11 +740,12 @@ export default async function DocumentPage({
      order by d.doc_date, d.doc_no` as unknown as { id: string; doc_no: string; arrived: boolean }[] : [];
   const notArrived = dispatches.filter((d) => !d.arrived);
   const codState = cod
-    ? cod.parcels.some((p) => p.state === "REFUSED") ? "COD · return in transit"
-      : cod.parcels.some((p) => p.state === "OUT" || p.state === "NOT_HOME") ? "COD · out for delivery"
-      : cod.toDispatch.some((l) => l.qty > 0) ? (cod.parcels.some((p) => p.state === "HANDED_OVER") ? "COD · part delivered" : "COD · waiting to dispatch")
-      : cod.parcels.some((p) => p.state === "HANDED_OVER") ? "COD · delivered" : "COD · returned"
+    ? cod.parcels.some((p) => p.state === "REFUSED") ? "returnTransit"
+      : cod.parcels.some((p) => p.state === "OUT" || p.state === "NOT_HOME") ? "out"
+      : cod.toDispatch.some((l) => l.qty > 0) ? (cod.parcels.some((p) => p.state === "HANDED_OVER") ? "partDelivered" : "waiting")
+      : cod.parcels.some((p) => p.state === "HANDED_OVER") ? "delivered" : "returned"
     : null;
+  const codOk = codState === "delivered" || codState === "partDelivered";
   // A customer return that still owes the customer money back.
   const refundable = (doc.doc_type === "SALES_RETURN" || doc.doc_type === "CREDIT_NOTE") && doc.status === "POSTED"
     ? Number((await getRefundableReturns(doc.company_id, null, doc.id))[0]?.refundable ?? 0) : 0;
@@ -831,28 +814,28 @@ export default async function DocumentPage({
     const out = match.lines.reduce((t, l) => t + Number(l.rejected) + Number(l.returned), 0);
     const left = match.lines.reduce((t, l) => t + Number(l.remaining), 0);
     stats.push(
-      { icon: PackageCheck, label: `Goods ${goodsWord}`, value: qty(String(total)),
-        unit: unitWord, note: `on ${shortDate(doc.doc_date)}` },
-      { icon: FileText, label: movesGoods && isDel ? "Billed to customer" : "Billed to supplier",
+      { icon: PackageCheck, label: tx(`goods${gk}`), value: qty(String(total)),
+        unit: unitWord, note: tx("onDateStat", { date: shortDate(doc.doc_date) }) },
+      { icon: FileText, label: movesGoods && isDel ? tx("billedToCustomer") : tx("billedToSupplier"),
         value: qty(String(done)), unit: unitWord,
-        note: done === 0 ? "Not yet invoiced" : "Invoiced" },
-      { icon: Clock, label: "Unbilled quantity", value: qty(String(left)), unit: unitWord,
-        note: left > 0 ? (isDel ? "Awaiting sales invoice" : "Awaiting supplier invoice")
-          : out > 0 ? `Nothing outstanding. ${qty(String(out))} not billable (rejected or returned)` : "Nothing outstanding",
+        note: done === 0 ? tx("notYetInvoiced") : tx("invoiced") },
+      { icon: Clock, label: tx("unbilledQty"), value: qty(String(left)), unit: unitWord,
+        note: left > 0 ? (isDel ? tx("awaitingSalesInvoice") : tx("awaitingSupplierInvoice"))
+          : out > 0 ? tx("nothingOutstandingBut", { n: qty(String(out)) }) : tx("nothingOutstanding"),
         tone: left > 0 ? "warn" : "ok" },
     );
   } else if (isInvoice && !progress) {
     stats.push(
-      { icon: CircleDollarSign, label: "Invoice total", value: money(doc.gross_total),
+      { icon: CircleDollarSign, label: tx("invoiceTotal"), value: money(doc.gross_total),
         // What the total is made of, when some of it is tax. Silent when
         // there is none, so an untaxed invoice reads exactly as before.
         note: Number(doc.tax_total) !== 0
-          ? `${money(doc.net_total)} + ${money(doc.tax_total)} tax`
+          ? tx("plusTax", { net: money(doc.net_total), tax: money(doc.tax_total) })
           : undefined },
-      { icon: Wallet, label: "Paid", value: money(cod ? cod.paid : Number(doc.gross_total) - outstanding),
+      { icon: Wallet, label: tx("paid"), value: money(cod ? cod.paid : Number(doc.gross_total) - outstanding),
         tone: outstanding === 0 ? "ok" : undefined },
-      { icon: Clock, label: "Outstanding", value: money(outstanding),
-        note: outstanding > 0 && doc.due_date ? `due ${shortDate(doc.due_date)}` : undefined,
+      { icon: Clock, label: tx("outstanding"), value: money(outstanding),
+        note: outstanding > 0 && doc.due_date ? tx("dueOn", { date: shortDate(doc.due_date) }) : undefined,
         tone: outstanding > 0 ? "warn" : "ok" },
     );
   } else if (isPostedOrder) {
@@ -863,11 +846,11 @@ export default async function DocumentPage({
     const ordered = Number(totals?.ordered ?? 0);
     const fulfilled = Number(totals?.fulfilled ?? 0);
     stats.push(
-      { icon: Boxes, label: "Ordered", value: qty(String(ordered)), unit: unitWord },
-      { icon: Truck, label: doc.doc_type === "SALES_ORDER" ? "Delivered" : "Received",
+      { icon: Boxes, label: tx("ordered"), value: qty(String(ordered)), unit: unitWord },
+      { icon: Truck, label: doc.doc_type === "SALES_ORDER" ? tx("delivered") : tx("received"),
         value: qty(String(fulfilled)), unit: unitWord },
-      { icon: Clock, label: "Remaining", value: qty(String(orderState.outstanding)), unit: unitWord,
-        note: orderState.isClosed ? "Closed — not expected" : undefined,
+      { icon: Clock, label: tx("remaining"), value: qty(String(orderState.outstanding)), unit: unitWord,
+        note: orderState.isClosed ? tx("closedNotExpected") : undefined,
         tone: orderState.outstanding > 0 ? "warn" : "ok" },
     );
   }
@@ -1076,15 +1059,11 @@ export default async function DocumentPage({
   const isNote = doc.doc_type === "CREDIT_NOTE" || doc.doc_type === "DEBIT_NOTE";
   const isCreditNote = doc.doc_type === "CREDIT_NOTE";
   const NOTE_REASON: Record<string, string> = {
-    RETURN: isCreditNote
-      ? "Goods returned — not coming back to the warehouse"
-      : "Goods rejected — not going back to the supplier",
-    BILLING_ERROR: "Billing error",
-    CANCELLATION: "Cancellation",
-    DISCOUNT: isCreditNote
-      ? "Discount agreed after the invoice"
-      : "Reduction agreed after the bill",
-    OTHER: "Other",
+    RETURN: isCreditNote ? tx("noteReason.returnCredit") : tx("noteReason.returnDebit"),
+    BILLING_ERROR: tx("noteReason.billingError"),
+    CANCELLATION: tx("noteReason.cancellation"),
+    DISCOUNT: isCreditNote ? tx("noteReason.discountCredit") : tx("noteReason.discountDebit"),
+    OTHER: tx("noteReason.other"),
   };
 
   /* Which column of the price list filled this document, wherever the
@@ -1095,9 +1074,9 @@ export default async function DocumentPage({
   if (doc.price_level_name) {
     stats.push({
       icon: Tags,
-      label: "Priced at",
+      label: tx("pricedAt"),
       value: String(doc.price_level_name),
-      note: "the price list column these lines came from",
+      note: tx("pricedAtNote"),
     });
   }
 
@@ -1108,11 +1087,11 @@ export default async function DocumentPage({
       {isNote && (
         <div className="hintbar">
           <strong>
-            {NOTE_REASON[String(doc.adjustment_reason ?? "")] ?? "Reason not categorised"}
+            {NOTE_REASON[String(doc.adjustment_reason ?? "")] ?? tx("reasonNotCategorised")}
           </strong>
           {doc.memo && <> — {String(doc.memo)}</>}
           <div className="subline">
-            Posted {people.doc?.posted_at
+            {tx("postedLabel")} {people.doc?.posted_at
               ? new Date(String(people.doc.posted_at)).toLocaleString("en-GB", { timeZone: DISPLAY_TZ,
                   day: "numeric", month: "short", year: "numeric",
                   hour: "2-digit", minute: "2-digit",
@@ -1120,8 +1099,8 @@ export default async function DocumentPage({
               : "—"}
             {" · "}
             {people.doc?.posted_by
-              ? <>by {String(people.doc.posted_by)}</>
-              : "no name recorded — nobody signs in to this system yet"}
+              ? <>{tx("byName", { name: String(people.doc.posted_by) })}</>
+              : tx("noNameRecorded")}
           </div>
         </div>
       )}
@@ -1130,7 +1109,7 @@ export default async function DocumentPage({
           itself, where anyone reading the sale later will find it. */}
       {doc.credit_override_reason && (
         <div className="hintbar">
-          <strong>Approved over the credit limit.</strong>{" "}
+          <strong>{tx("overCreditLimit")}</strong>{" "}
           {doc.credit_override_reason as string}
         </div>
       )}
@@ -1156,8 +1135,8 @@ export default async function DocumentPage({
     : related;
   const linkedDocs = [...panelRelated.source, ...panelRelated.downstream].flatMap((g) => g.docs.map((d) => ({ g: g.label, d })))
     .filter(({ d }) => d.id !== doc.id)
-    .map(({ g, d }) => ({ id: d.id, title: d.docNo, sub: `${g} · ${shortDate(d.docDate)}${d.status === "REVERSED" ? " · voided" : ""}`,
-      end: Number(d.amount) ? `${money(d.amount)} ${base}` : d.qty ? `${qty(String(d.qty))} units` : null, href: `/documents/${d.id}` }));
+    .map(({ g, d }) => ({ id: d.id, title: d.docNo, sub: `${g} · ${shortDate(d.docDate)}${d.status === "REVERSED" ? ` · ${tx("voided")}` : ""}`,
+      end: Number(d.amount) ? `${money(d.amount)} ${base}` : d.qty ? tx("nUnits", { n: qty(String(d.qty)) }) : null, href: `/documents/${d.id}` }));
   /** A date as YYYY-MM-DD, whatever the driver handed back. */
   const ymd = (v: unknown): string => {
     if (v instanceof Date) return `${v.getFullYear()}-${String(v.getMonth() + 1).padStart(2, "0")}-${String(v.getDate()).padStart(2, "0")}`;
@@ -1178,23 +1157,23 @@ export default async function DocumentPage({
     const kind = String(e.kind ?? "");
     const icon = EV_KIND.find(([re]) => re.test(kind))?.[1] ?? "other";
     const text = e.note ? String(e.note).replace(/^\w/, (c) => c.toLowerCase())
-      : icon === "created" ? `created ${label(doc.doc_type)} ${doc.doc_no ?? ""}`
-      : icon === "posted" ? `posted it${Number(doc.gross_total) > 0 ? ` for ${money(doc.gross_total)} ${base}` : ""}`
+      : icon === "created" ? tx("evCreated", { type: typeName(doc.doc_type), no: doc.doc_no ?? "" })
+      : icon === "posted" ? (Number(doc.gross_total) > 0 ? tx("evPostedFor", { amount: `${money(doc.gross_total)} ${base}` }) : tx("evPosted"))
       : kind.toLowerCase().replace(/_/g, " ");
-    return { at: String(e.happened_at ?? ""), when: stamp(e.happened_at), who: String(e.actor ?? "Not recorded"), icon, text: text as React.ReactNode };
+    return { at: String(e.happened_at ?? ""), when: stamp(e.happened_at), who: String(e.actor ?? tx("notRecorded")), icon, text: text as React.ReactNode };
   });
   const loggedText = logged.map((e) => String(e.text)).join(" ");
   // Payments and returns are their own documents: on the timeline as what the partner did.
   const settledEvents = related.downstream.flatMap((g) => g.docs)
     .filter((d) => (MONEY_DOCS_REL.has(d.docType) || /RETURN|CREDIT_NOTE|DEBIT_NOTE/.test(d.docType)) && !loggedText.includes(d.docNo))
     .map((d) => ({
-      at: ymd(d.docDate), when: shortDate(d.docDate), who: String(doc.partner_name ?? "Partner"),
+      at: ymd(d.docDate), when: shortDate(d.docDate), who: String(doc.partner_name ?? tx("party.partner")),
       icon: (MONEY_DOCS_REL.has(d.docType) ? "paid" : "returned") as DocEventIcon,
-      text: <>{MONEY_DOCS_REL.has(d.docType) ? (/REFUND/.test(d.docType) ? "was refunded" : "paid") : /NOTE/.test(d.docType) ? "was credited" : "returned goods worth"}{" "}
-        {money(d.amount)} {base} (<Link href={`/documents/${d.id}`}>{d.docNo}</Link>){d.status === "REVERSED" ? ", since voided" : ""}</> as React.ReactNode,
+      text: <>{tx.rich(MONEY_DOCS_REL.has(d.docType) ? (/REFUND/.test(d.docType) ? "evRefunded" : "evPaid") : /NOTE/.test(d.docType) ? "evCredited" : "evReturned",
+        { amount: `${money(d.amount)} ${base}`, no: d.docNo, doc: (c) => <Link href={`/documents/${d.id}`}>{c}</Link> })}{d.status === "REVERSED" ? tx("sinceVoided") : ""}</> as React.ReactNode,
     }));
   const timeline = [...logged, ...settledEvents].sort((x, y) => (x.at < y.at ? 1 : x.at > y.at ? -1 : 0));
-  const activityNode = <DocSection title="Activity"><DocTimeline events={timeline} /></DocSection>;
+  const activityNode = <DocSection title={tx("activity")}><DocTimeline events={timeline} /></DocSection>;
   const activityCount = timeline.length;
 
   // Orders render on the ERP form. Only the two order types for now: the
@@ -1241,14 +1220,14 @@ export default async function DocumentPage({
         backHref={backHref}
         backLabel={backLabel}
         config={{
-          typeLabel: sales ? "Sales Order" : "Purchase Order",
-          partyLabel: sales ? "Customer" : "Vendor",
-          fulfilledLabel: sales ? "Delivered" : "Received",
+          typeLabel: sales ? tx("salesOrder") : tx("purchaseOrder"),
+          partyLabel: sales ? tx("party.customer") : tx("vendor"),
+          fulfilledLabel: sales ? tx("delivered") : tx("received"),
           listHref: listHrefFor(doc.doc_type),
-          listLabel: PLURAL[doc.doc_type] ?? label(doc.doc_type),
+          listLabel: pluralName(doc.doc_type),
         }}
         docId={doc.id}
-        docNo={doc.doc_no ?? "Draft"}
+        docNo={doc.doc_no ?? tx("draft")}
         status={doc.status}
         partnerName={doc.partner_name ?? null}
         partnerCode={doc.partner_code ?? null}
@@ -1264,14 +1243,14 @@ export default async function DocumentPage({
             {versionTrail}
             <TaskBanner tasks={tasks.filter((t: any) => !t.aspect)} />
             {offOrder.length > 0 && (
-              <OffOrderNote orderNo={doc.doc_no ?? "this order"} rows={offOrder} purchase={!sales} />
+              <OffOrderNote orderNo={doc.doc_no ?? tx("thisOrder")} rows={offOrder} purchase={!sales} />
             )}
           </>
         }
         badges={versionBadge}
         activity={activityNode}
         activityCount={activityCount}
-        related={<DocPanelSection title="Related documents"><DocPanelList items={linkedDocs} empty="Nothing raised from this order yet" /></DocPanelSection>}
+        related={<DocPanelSection title={tx("relatedDocuments")}><DocPanelList items={linkedDocs} empty={tx("nothingFromOrder")} /></DocPanelSection>}
         unitWord={unitWord ?? null}
         openLineCount={orderLines.length || undefined}
         /* Named from the same panel that always had them right, rather than
@@ -1286,7 +1265,7 @@ export default async function DocumentPage({
         }}
         chain={chain.map((step) => ({
           type: step,
-          label: label(step).replace(/\b\w/g, (c) => c.toUpperCase()),
+          label: typeName(step),
           doc: stageDoc[step] ?? null,
           docs: stageDocs[step] ?? [],
           href: stageDoc[step] ? null : nextStageHref(step),
@@ -1301,7 +1280,7 @@ export default async function DocumentPage({
            later) stays beside them. Off, the invoice hands the goods over. */
         fulfilActions={canFulfil && sales && retail && !ordersAndDeliveriesOn(company) ? (
           <Link href={`/sales/new?order=${doc.id}`} className="btn primary">
-            <Truck size={15} aria-hidden="true" /> Create invoice
+            <Truck size={15} aria-hidden="true" /> {tx("createInvoice")}
           </Link>
         ) : canFulfil ? (
           <>
@@ -1315,10 +1294,10 @@ export default async function DocumentPage({
               href={sales ? `/sales/deliver?order=${doc.id}` : `/purchases/receive?order=${doc.id}`}
               className="btn primary"
             >
-              <Truck size={15} aria-hidden="true" /> {sales ? "Deliver goods" : "Receive goods"}
+              <Truck size={15} aria-hidden="true" /> {sales ? tx("deliverGoods") : tx("receiveGoods")}
             </Link>
             {sales && retail && (
-              <Link href={`/sales/new?order=${doc.id}`} className="btn">Create invoice</Link>
+              <Link href={`/sales/new?order=${doc.id}`} className="btn">{tx("createInvoice")}</Link>
             )}
           </>
         ) : null}
@@ -1366,7 +1345,7 @@ export default async function DocumentPage({
             : `/payables/pay?partner=${doc.partner_id}&invoice=${doc.id}`}
           className="btn primary"
         >
-          {doc.doc_type === "SALES_INVOICE" ? "Receive payment" : "Pay supplier"}
+          {doc.doc_type === "SALES_INVOICE" ? tx("receivePayment") : tx("paySupplier")}
         </Link>
       )}
       {(needsInvoiceMatch || needsReceiptMatch) && (
@@ -1377,38 +1356,38 @@ export default async function DocumentPage({
           className="btn primary"
           title={match?.state === "PARTIAL"
             ? needsInvoiceMatch
-              ? "Part of this receipt has been billed. The rest is listed below."
-              : "Part of this invoice has arrived. The rest is listed below."
+              ? tx("partBilledReceipt")
+              : tx("partArrivedInvoice")
             : needsInvoiceMatch
-              ? "Nothing has billed for this receipt yet."
-              : "Nothing has recorded these goods arriving yet."}
+              ? tx("nothingBilledReceipt")
+              : tx("nothingArrived")}
         >
           <FilePlus2 size={14} aria-hidden="true" />
           {match?.state === "PARTIAL"
-            ? needsInvoiceMatch ? "Invoice the rest" : "Receive the rest"
-            : needsInvoiceMatch ? "Create purchase invoice" : "Create goods receipt"}
+            ? needsInvoiceMatch ? tx("invoiceRest") : tx("receiveRest")
+            : needsInvoiceMatch ? tx("createPurchaseInvoice") : tx("createGoodsReceipt")}
           {match?.state === "PARTIAL" ? "" : ` — ${money(doc.gross_total)}`}
         </Link>
       )}
       {needsSalesInvoice && (
         <Link href={`/sales/new?delivery_id=${doc.id}`} className="btn primary"
           title={salesInvoiceValue !== null
-            ? "Nothing has billed for this delivery yet. At the price its order agreed."
-            : "Nothing has billed for this delivery yet. No order set a price, so the price list decides it on the invoice."}>
-          <FilePlus2 size={14} aria-hidden="true" /> Create sales invoice
+            ? tx("deliveryAtOrderPrice")
+            : tx("deliveryAtListPrice")}>
+          <FilePlus2 size={14} aria-hidden="true" /> {tx("createSalesInvoice")}
           {salesInvoiceValue !== null && <> — {money(salesInvoiceValue)}</>}
         </Link>
       )}
       {supplierRefundable > 0.5 && (
         <Link href={`/purchases/refunds/new?note=${doc.id}`} className="btn primary"
-          title={`${Math.round(supplierRefundable).toLocaleString("en-US")} MMK is owed back by the supplier.`}>
-          <Undo2 size={14} aria-hidden="true" /> Refund received
+          title={tx("supplierOwes", { amount: Math.round(supplierRefundable).toLocaleString("en-US") })}>
+          <Undo2 size={14} aria-hidden="true" /> {tx("refundReceived")}
         </Link>
       )}
       {refundable > 0.5 && (
         <Link href={`/sales/refunds/new?return=${doc.id}`} className="btn primary"
-          title={`${Math.round(refundable).toLocaleString("en-US")} MMK is owed back to this customer. Pay it in cash, by bank or to their wallet.`}>
-          <Undo2 size={14} aria-hidden="true" /> Refund
+          title={tx("customerOwed", { amount: Math.round(refundable).toLocaleString("en-US") })}>
+          <Undo2 size={14} aria-hidden="true" /> {tx("refund")}
         </Link>
       )}
     </>
@@ -1421,21 +1400,21 @@ export default async function DocumentPage({
     <>
       {serialRoom?.any && can(user, "inventory.manage") && (
         <Link href={`/purchases/receive/${doc.id}/serials`} className="btn ghost"
-          title="Units of this receipt came in without a serial: type or scan one for each. Nothing else on the receipt or its bill changes.">
-          <ScanBarcode size={14} aria-hidden="true" /> Add serials
+          title={tx("addSerialsTitle")}>
+          <ScanBarcode size={14} aria-hidden="true" /> {tx("addSerials")}
         </Link>
       )}
       {reportable?.any && can(user, "inventory.manage") && (
         <Link href={`/purchases/receive/${doc.id}/faulty`} className="btn ghost"
-          title="A unit from this receipt failed after it was received: write it down and move it to quarantine.">
-          <TriangleAlert size={14} aria-hidden="true" /> Report faulty
+          title={tx("reportFaultyTitle")}>
+          <TriangleAlert size={14} aria-hidden="true" /> {tx("reportFaulty")}
         </Link>
       )}
       {isTradeIn && (
-        <DeleteButton action={voidWholeTradeIn} label="Undo whole trade-in" confirmLabel="Undo trade-in"
-          pendingLabel="Undoing…" className="btn ghost" confirmClassName="danger-solid"
-          title={`Undo trade-in ${doc.doc_no}?`}
-          detail="Reverses the sale, the old phone's purchase and receipt, and their settlement, all together. The new phone goes back on the shelf; the old phone comes off. Refused, with nothing changed, if the old phone has been sold since.">
+        <DeleteButton action={voidWholeTradeIn} label={tx("undoTradeIn")} confirmLabel={tx("undoTradeInConfirm")}
+          pendingLabel={tx("undoing")} className="btn ghost" confirmClassName="danger-solid"
+          title={tx("undoTradeInTitle", { no: String(doc.doc_no) })}
+          detail={tx("undoTradeInDetail")}>
           <input type="hidden" name="sale_id" value={doc.id} />
           <input type="hidden" name="reason" value="Undone from the invoice" />
         </DeleteButton>
@@ -1450,11 +1429,11 @@ export default async function DocumentPage({
             : `/purchases/debit-notes/new?bill=${doc.id}`}
           className="btn ghost"
           title={doc.doc_type === "SALES_INVOICE"
-            ? "Take something off what this customer owes, without goods coming back."
-            : "Take something off what you owe here, without goods going back."}
+            ? tx("creditNoteTitle")
+            : tx("debitNoteTitle")}
         >
           <FileMinus2 size={14} aria-hidden="true" />
-          {doc.doc_type === "SALES_INVOICE" ? "Credit note" : "Debit note"}
+          {doc.doc_type === "SALES_INVOICE" ? tx("creditNote") : tx("debitNote")}
         </Link>
       )}
     </>
@@ -1474,15 +1453,15 @@ export default async function DocumentPage({
   const moves = isInvoice ? [
     ...[...moneyRelated.source, ...moneyRelated.downstream].flatMap((g) => g.docs).map((d) => ({
       date: ymd(d.docDate), id: d.id as string | null, docNo: d.docNo, live: d.status === "POSTED",
-      what: /REFUND/.test(d.docType) ? "Refund paid" : isSalesInvoice ? "Payment received" : "Payment made",
-      how: /REFUND/.test(d.docType) ? "Money back, from a return" : isSalesInvoice ? "Customer receipt" : "Supplier payment",
+      what: /REFUND/.test(d.docType) ? tx("refundPaid") : isSalesInvoice ? tx("paymentReceived") : tx("paymentMade"),
+      how: /REFUND/.test(d.docType) ? tx("moneyBackFromReturn") : isSalesInvoice ? tx("customerReceipt") : tx("supplierPayment"),
       // A refund pays back what a return credited; the return already moved this balance.
       amount: /REFUND/.test(d.docType) ? 0 : -Number(d.amount ?? 0), shown: Number(d.amount ?? 0),
     })),
     ...related.downstream.flatMap((g) => g.docs).filter((d) => /RETURN|CREDIT_NOTE|DEBIT_NOTE/.test(d.docType)).map((d) => ({
       date: ymd(d.docDate), id: d.id as string | null, docNo: d.docNo, live: d.status === "POSTED",
-      what: /CREDIT_NOTE/.test(d.docType) ? "Credit note" : /DEBIT_NOTE/.test(d.docType) ? "Debit note" : "Goods returned",
-      how: "Credited to the account", amount: -Number(d.amount ?? 0), shown: Number(d.amount ?? 0),
+      what: /CREDIT_NOTE/.test(d.docType) ? tx("creditNote") : /DEBIT_NOTE/.test(d.docType) ? tx("debitNote") : tx("goodsReturned"),
+      how: tx("creditedToAccount"), amount: -Number(d.amount ?? 0), shown: Number(d.amount ?? 0),
     })),
   ].sort((x, y) => (x.date < y.date ? -1 : x.date > y.date ? 1 : 0)) : [];
   // What no document above accounts for — a counter sale's cash, taken with
@@ -1490,8 +1469,8 @@ export default async function DocumentPage({
   const unexplained = isInvoice ? docTotal + moves.filter((m) => m.live).reduce((t, m) => t + m.amount, 0) - outstanding : 0;
   if (isInvoice && unexplained > 0.5) moves.unshift({
     date: ymd(doc.doc_date), id: null, docNo: "", live: true,
-    what: doc.payment_type === "CASH" ? "Paid with the sale" : "Settled",
-    how: doc.payment_channel_name ? String(doc.payment_channel_name) : doc.payment_type === "CASH" ? "At the counter" : "",
+    what: doc.payment_type === "CASH" ? tx("paidWithSale") : tx("settled"),
+    how: doc.payment_channel_name ? String(doc.payment_channel_name) : doc.payment_type === "CASH" ? tx("atCounter") : "",
     amount: -unexplained, shown: unexplained,
   });
   let runningBalance = docTotal;
@@ -1520,16 +1499,16 @@ export default async function DocumentPage({
               }))}
             />
           )}
-      <DocSection title="Payments" end={<span className={`dl-pill ${overdue ? "bad" : outstanding > 0.005 ? "warn" : "ok"}`}>
-          {codUnbilled ? "Not owed until handover" : outstanding <= 0.005 ? "Paid" : overdue ? "Overdue" : paidAll + credited > 0 ? "Part paid" : "Unpaid"}</span>}>
+      <DocSection title={tx("payments")} end={<span className={`dl-pill ${overdue ? "bad" : outstanding > 0.005 ? "warn" : "ok"}`}>
+          {codUnbilled ? tx("notOwedUntilHandover") : outstanding <= 0.005 ? tx("paid") : overdue ? tx("overdue") : paidAll + credited > 0 ? tx("partPaid") : tx("unpaid")}</span>}>
         <div className="dl-tablewrap">
           <table className="dl-table">
-            <thead><tr><th style={{ width: 120 }}>Date</th><th>Document</th><th className="r">Amount</th><th className="r">Balance</th></tr></thead>
+            <thead><tr><th style={{ width: 120 }}>{tx("colDate")}</th><th>{tx("colDocument")}</th><th className="r">{tx("colAmount")}</th><th className="r">{tx("colBalance")}</th></tr></thead>
             <tbody>
               <tr>
                 <td>{shortDate(doc.doc_date)}</td>
-                <td><span className="dl-strong">{doc.doc_no}</span> {isSalesInvoice ? "Invoice posted" : "Bill posted"}
-                  <small>{doc.payment_type === "CASH" ? "Cash sale" : "On credit"}</small></td>
+                <td><span className="dl-strong">{doc.doc_no}</span> {isSalesInvoice ? tx("invoicePosted") : tx("billPosted")}
+                  <small>{doc.payment_type === "CASH" ? tx("cashSale") : tx("onCredit")}</small></td>
                 <td className="r">{money(docTotal)}</td>
                 <td className="r">{money(docTotal)}</td>
               </tr>
@@ -1539,17 +1518,17 @@ export default async function DocumentPage({
                   <tr key={i} className={m.live ? undefined : "dl-void"}>
                     <td>{shortDate(m.date)}</td>
                     <td>{m.id ? <Link href={`/documents/${m.id}`} className="dl-strong">{m.docNo}</Link> : null} {m.what}
-                      <small>{m.how}{m.live ? "" : " · voided"}</small></td>
+                      <small>{m.how}{m.live ? "" : ` · ${tx("voided")}`}</small></td>
                     <td className="r">{m.amount < 0 ? `– ${money(m.shown)}` : m.shown ? money(m.shown) : "—"}</td>
                     <td className="r">{money(Math.max(0, runningBalance))}</td>
                   </tr>
                 );
               })}
             </tbody>
-            <tfoot><tr><td colSpan={3}>Balance due</td><td className="r">{money(outstanding)}</td></tr></tfoot>
+            <tfoot><tr><td colSpan={3}>{tx("balanceDue")}</td><td className="r">{money(outstanding)}</td></tr></tfoot>
           </table>
         </div>
-        <p className="dl-quiet">Each payment and return is its own document with its own journal entry: open it from here.</p>
+        <p className="dl-quiet">{tx("paymentsNote")}</p>
       </DocSection>
           {progress && progressSays && (
             <InvoiceProgress
@@ -1578,31 +1557,31 @@ export default async function DocumentPage({
     <>
       {seeJournal && landedOn && <LcDocLinks journalEntryId={doc.journal_entry_id ?? null} documentId={doc.id} />}
       {seeJournal && <FaDocLinks journalEntryId={doc.journal_entry_id ?? null} />}
-      <DocSection title="Journal" caption={`${doc.doc_no ?? "This document"}'s own entries. Payments and returns carry theirs.`}>
+      <DocSection title={tx("journal")} caption={tx("journalCaption", { no: doc.doc_no ?? tx("thisDocument") })}>
         {journal.length > 0 ? (
           <div className="dl-tablewrap">
             <table className="dl-table">
-              <thead><tr><th>Account</th><th className="r" style={{ width: 150 }}>Debit</th><th className="r" style={{ width: 150 }}>Credit</th></tr></thead>
+              <thead><tr><th>{tx("colAccount")}</th><th className="r" style={{ width: 150 }}>{tx("colDebit")}</th><th className="r" style={{ width: 150 }}>{tx("colCredit")}</th></tr></thead>
               <tbody>
-                <tr className="dl-group"><td colSpan={3}>Posted {shortDate(doc.posting_date)} · v{Number(doc.version ?? 1)}{doc.entry_no ? ` · ${doc.entry_no}` : ""}</td></tr>
+                <tr className="dl-group"><td colSpan={3}>{tx("postedOn", { date: shortDate(doc.posting_date) })} · v{Number(doc.version ?? 1)}{doc.entry_no ? ` · ${doc.entry_no}` : ""}</td></tr>
                 {journal.map((l: any) => (
                   <tr key={l.line_no}>
                     <td><span className="dl-strong">{l.account_code}</span> {l.account_name}{l.memo && <small>{l.memo}</small>}
                       {/* A line kept in a foreign currency shows that money too: ¥25,500.00 at 600 (0249). */}
-                      {l.currency && String(l.currency).trim() !== "MMK" && <small>{Math.abs(Number(l.fc_amount)).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {String(l.currency).trim()} at {Number(l.fc_rate).toLocaleString("en-US", { maximumFractionDigits: 4 })}</small>}</td>
+                      {l.currency && String(l.currency).trim() !== "MMK" && <small>{Math.abs(Number(l.fc_amount)).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {String(l.currency).trim()} {tx("at")} {Number(l.fc_rate).toLocaleString("en-US", { maximumFractionDigits: 4 })}</small>}</td>
                     <td className="r">{Number(l.debit) ? money(l.debit) : ""}</td>
                     <td className="r">{Number(l.credit) ? money(l.credit) : ""}</td>
                   </tr>
                 ))}
               </tbody>
-              <tfoot><tr><td>{totalDebit === totalCredit ? "Totals" : "OUT OF BALANCE"}</td><td className="r">{money(totalDebit)}</td><td className="r">{money(totalCredit)}</td></tr></tfoot>
+              <tfoot><tr><td>{totalDebit === totalCredit ? tx("totals") : tx("outOfBalance")}</td><td className="r">{money(totalDebit)}</td><td className="r">{money(totalCredit)}</td></tr></tfoot>
             </table>
           </div>
         ) : (
-          <p className="dl-quiet">{doc.entry_no ? "Nothing on this entry." : "This document type posts nothing to the ledger."}</p>
+          <p className="dl-quiet">{doc.entry_no ? tx("nothingOnEntry") : tx("postsNothing")}</p>
         )}
         {voidInfo?.doc_no && (
-          <p className="dl-quiet">Reversed by <Link href={`/documents/${voidInfo.id}`}>{voidInfo.doc_no}</Link>{voidInfo.doc_date ? ` on ${shortDate(voidInfo.doc_date)}` : ""}: its entry undoes this one.</p>
+          <p className="dl-quiet">{tx.rich("reversedByEntry", { no: voidInfo.doc_no, on: voidInfo.doc_date ? tx("onDate", { date: shortDate(voidInfo.doc_date) }) : "", doc: (c) => <Link href={`/documents/${voidInfo.id}`}>{c}</Link> })}</p>
         )}
       </DocSection>
     </>
@@ -1612,15 +1591,15 @@ export default async function DocumentPage({
   const summary = "";
   /* What the pill says: an invoice says where its money stands; anything else
      says whether it stands at all. */
-  const pill: { label: string; tone: StatusTone } = doc.status === "REVERSED" ? { label: "Voided", tone: "neutral" }
-    : doc.superseded_by_document_id ? { label: "Corrected", tone: "neutral" }
-    : codUnbilled ? { label: "Not billed yet", tone: "neutral" }
-    : isInvoice ? (outstanding <= 0.005 ? { label: "Paid", tone: "ok" } : overdue ? { label: "Overdue", tone: "bad" }
-      : paidAll + credited > 0.005 ? { label: "Part paid", tone: "warn" } : { label: "Unpaid", tone: "warn" })
-    : { label: String(doc.status), tone: doc.status === "POSTED" ? "info" : "neutral" };
+  const pill: { label: string; tone: StatusTone } = doc.status === "REVERSED" ? { label: tx("pillVoided"), tone: "neutral" }
+    : doc.superseded_by_document_id ? { label: tx("corrected"), tone: "neutral" }
+    : codUnbilled ? { label: tx("notBilledYet"), tone: "neutral" }
+    : isInvoice ? (outstanding <= 0.005 ? { label: tx("paid"), tone: "ok" } : overdue ? { label: tx("overdue"), tone: "bad" }
+      : paidAll + credited > 0.005 ? { label: tx("partPaid"), tone: "warn" } : { label: tx("unpaid"), tone: "warn" })
+    : { label: tx.has(`status.${doc.status}`) ? tx(`status.${doc.status}`) : String(doc.status), tone: doc.status === "POSTED" ? "info" : "neutral" };
   const chainStages = chain.map((step) => ({
     type: step,
-    label: isCod && step === "CUSTOMER_RECEIPT" ? "COD Collection" : label(step).replace(/\b\w/g, (c) => c.toUpperCase()),
+    label: isCod && step === "CUSTOMER_RECEIPT" ? tx("codCollection") : typeName(step),
     doc: stageDoc[step] ?? null,
     docs: stageDocs[step] ?? [],
     href: stageDoc[step] ? null : nextStageHref(step),
@@ -1629,30 +1608,30 @@ export default async function DocumentPage({
   const panelNode = (
     <>
       {isInvoice && docTotal > 0 && !codUnbilled && (
-        <DocPanelSection title="Payment">
+        <DocPanelSection title={tx("payment")}>
           <DocPaymentMeter paid={paidAll} credited={credited} total={docTotal} outstanding={outstanding} overdue={overdue} unit={base} />
         </DocPanelSection>
       )}
       {chainStages.length > 0 && (
-        <DocPanelSection title="Flow"><DocFlow chain={chainStages} docNo={doc.doc_no ?? ""} notes={{ [doc.doc_type]: shortDate(doc.doc_date),
+        <DocPanelSection title={tx("flow")}><DocFlow chain={chainStages} docNo={doc.doc_no ?? ""} notes={{ [doc.doc_type]: shortDate(doc.doc_date),
           ...(cod && cod.parcels.some((p) => p.state === "OUT" || p.state === "NOT_HOME")
-            ? { CUSTOMER_RECEIPT: `To collect ${money(collectTotal(cod.parcels.filter((p) => p.state === "OUT" || p.state === "NOT_HOME")))}` } : {}) }} /></DocPanelSection>
+            ? { CUSTOMER_RECEIPT: tx("toCollect", { amount: money(collectTotal(cod.parcels.filter((p) => p.state === "OUT" || p.state === "NOT_HOME"))) }) } : {}) }} /></DocPanelSection>
       )}
-      <DocPanelSection title="History">
+      <DocPanelSection title={tx("history")}>
         <DocPanelList items={(versions.length ? versions : [{ id: doc.id, version: Number(doc.version ?? 1), gross_total: doc.gross_total,
             superseded: false, reason: null, acted_at: people.doc?.posted_at ?? null, edited_by: people.doc?.posted_by ?? null } as any])
           .slice().reverse().map((v: any) => ({
             id: String(v.id), title: `v${v.version} · ${money(v.gross_total)} ${base}`,
-            sub: `${v.superseded ? "Corrected" : v.id === doc.id ? "Stands now" : "Stands now"}${v.edited_by ? ` · ${v.edited_by}` : ""}${v.acted_at ? `, ${stamp(v.acted_at)}` : ""}${v.reason ? ` · ${v.reason}` : ""}`,
+            sub: `${v.superseded ? tx("corrected") : tx("standsNow")}${v.edited_by ? ` · ${v.edited_by}` : ""}${v.acted_at ? `, ${stamp(v.acted_at)}` : ""}${v.reason ? ` · ${v.reason}` : ""}`,
             href: v.id === doc.id ? null : `/documents/${v.id}`,
           }))} />
       </DocPanelSection>
-      <DocPanelSection title={isInvoice ? "Goods documents" : "Related documents"}>
-        <DocPanelList items={linkedDocs} empty={isInvoice ? "No order, delivery or return is joined to this." : "Nothing is joined to this document."} />
+      <DocPanelSection title={isInvoice ? tx("goodsDocuments") : tx("relatedDocuments")}>
+        <DocPanelList items={linkedDocs} empty={isInvoice ? tx("noGoodsJoined") : tx("nothingJoined")} />
       </DocPanelSection>
       {/* The paper that came from outside — the supplier's bill, a signed
           delivery note, a photo of the goods — beside the record it is about. */}
-      <DocPanelSection title={`Attachments${(attachments as unknown[]).length ? ` (${(attachments as unknown[]).length})` : ""}`}>
+      <DocPanelSection title={`${tx("attachments")}${(attachments as unknown[]).length ? ` (${(attachments as unknown[]).length})` : ""}`}>
         <DocumentAttachments
           documentId={doc.id}
           attachments={attachments as never}
@@ -1663,9 +1642,9 @@ export default async function DocumentPage({
       </DocPanelSection>
       {advances.length > 0 && outstanding > 0 && (
         <div className="dl-advance">
-          <strong>{money(advances.reduce((t, a) => t + Number(a.available), 0))} {doc.currency} advance available</strong>
-          <span>Already paid by {doc.partner_name ?? (isSalesInvoice ? "the customer" : "you to the supplier")}.</span>
-          <a href="#payments">Apply it under Payments</a>
+          <strong>{tx("advanceAvailable", { amount: `${money(advances.reduce((t, a) => t + Number(a.available), 0))} ${doc.currency}` })}</strong>
+          <span>{tx("alreadyPaidBy", { who: String(doc.partner_name ?? (isSalesInvoice ? tx("theCustomer") : tx("youToSupplier"))) })}</span>
+          <a href="#payments">{tx("applyUnderPayments")}</a>
         </div>
       )}
     </>
@@ -1678,18 +1657,18 @@ export default async function DocumentPage({
       backHref={backHref}
       backLabel={backLabel}
       docId={doc.id}
-      docNo={doc.doc_no ?? "Draft"}
+      docNo={doc.doc_no ?? tx("draft")}
       // A sale rung up at the till has a receipt to print again; its reference
       // is how the till marks it (POS:<attempt>), as Sales History reads it.
       receiptHref={doc.doc_type === "SALES_INVOICE" && doc.status === "POSTED"
         && String(doc.reference ?? "").startsWith("POS:") ? `/pos/receipt/${doc.id}` : null}
-      typeLabel={label(doc.doc_type).replace(/\b\w/g, (c) => c.toUpperCase())}
+      typeLabel={typeName(doc.doc_type)}
       status={doc.status}
       listHref={listHrefFor(doc.doc_type)}
-      listLabel={PLURAL[doc.doc_type] ?? label(doc.doc_type)}
+      listLabel={pluralName(doc.doc_type)}
       chain={chain.map((step) => ({
         type: step,
-        label: label(step).replace(/\b\w/g, (c) => c.toUpperCase()),
+        label: typeName(step),
         doc: stageDoc[step] ?? null,
         href: stageDoc[step] ? null : nextStageHref(step),
         optional: OPTIONAL_STAGE.has(step) || (counterSale && step === "DELIVERY"),
@@ -1699,11 +1678,10 @@ export default async function DocumentPage({
           {versionTrail}
           {refused.length > 0 && (() => {
             const total = refused.reduce((t, r) => t + Number(r.qty), 0);
-            const units = (n: number) => `${n} unit${n === 1 ? "" : "s"}`;
             const atDoor = refused.filter((r) => r.source === "REFUSED").reduce((t, r) => t + Number(r.qty), 0);
             const later = total - atDoor;
-            const what = [atDoor > 0 ? `${units(atDoor)} rejected at receipt` : null,
-              later > 0 ? `${units(later)} reported defective after receipt` : null].filter(Boolean).join("; ");
+            const what = [atDoor > 0 ? tx("rejectedAtReceiptN", { n: atDoor }) : null,
+              later > 0 ? tx("defectiveAfterN", { n: later }) : null].filter(Boolean).join("; ");
             return (
               <StatusBanner
                 tone={refusedHeld > 0 ? "warn" : "ok"}
@@ -1711,19 +1689,19 @@ export default async function DocumentPage({
                   const sp = defectSplit(r); return { held: a.held + sp.held, off: a.off + sp.off, back: a.back + sp.back };
                 }, { held: 0, off: 0, back: 0 }))}`}
                 description={refusedHeld > 0
-                  ? "Blocked stock. Not available for sale. Return to the supplier with the rejection note, or write it off if they will not take it back."
-                  : "No stock from this receipt in quarantine."}
+                  ? tx("blockedStock")
+                  : tx("noQuarantine")}
                 actions={<>
-                  <Link href={`/documents/${doc.id}/print?slip=rejection`} className="btn ghost tiny">Rejection note</Link>
+                  <Link href={`/documents/${doc.id}/print?slip=rejection`} className="btn ghost tiny">{tx("rejectionNote")}</Link>
                   {refusedHeld > 0 && can(user, "purchase.post") && (["REPLACE", "CREDIT"] as const)
                     .filter((o) => refused.some((r) => r.reject_outcome === o && defectSplit(r).held > 0))
                     .map((o) => (
                       <Link key={o} href={`/purchases/returns/new?refused=${doc.id}&outcome=${o}`} className="btn tiny">
-                        {o === "REPLACE" ? "Send back for replacement" : "Send back for credit"}
+                        {o === "REPLACE" ? tx("sendBackReplace") : tx("sendBackCredit")}
                       </Link>
                     ))}
                   {refusedHeld > 0 && can(user, "inventory.manage") && (
-                    <Link href={`/inventory/adjustments/new?writeoff=${doc.id}`} className="btn ghost tiny">Write off</Link>
+                    <Link href={`/inventory/adjustments/new?writeoff=${doc.id}`} className="btn ghost tiny">{tx("writeOff")}</Link>
                   )}
                 </>}
               />
@@ -1732,7 +1710,7 @@ export default async function DocumentPage({
           {landedOn && isPi && applied.length > 0 && (
             <div className="lc-gr">
               <dl>
-                <div><dt>Carriage inward on these goods</dt><dd>{money(applied.reduce((t, c) => t + c.total, 0))}</dd></div>
+                <div><dt>{tx("carriageOnGoods")}</dt><dd>{money(applied.reduce((t, c) => t + c.total, 0))}</dd></div>
               </dl>
               <span className="lc-gr-actions"><AppliedCarriage charges={applied} /></span>
             </div>
@@ -1740,14 +1718,14 @@ export default async function DocumentPage({
           {landedOn && landed && (
             <div className="lc-gr">
               <dl>
-                <div><dt>Original inventory value</dt><dd>{money(landed.original)}</dd></div>
-                <div><dt>{others > 0 ? "Landed cost added" : "Carriage inward added"}</dt><dd>{money(landed.added)}</dd></div>
-                <div><dt>Final inventory value</dt><dd><strong>{money(landed.final)}</strong></dd></div>
+                <div><dt>{tx("originalValue")}</dt><dd>{money(landed.original)}</dd></div>
+                <div><dt>{others > 0 ? tx("landedAdded") : tx("carriageAdded")}</dt><dd>{money(landed.added)}</dd></div>
+                <div><dt>{tx("finalValue")}</dt><dd><strong>{money(landed.final)}</strong></dd></div>
               </dl>
               <span className="lc-gr-actions">
                 <AppliedCarriage charges={applied} />
                 {landed.count > 0 && (
-                  <Link href={`/purchases/landed-costs?gr=${doc.id}`} className="btn ghost tiny">{others > 0 ? "Landed costs" : "Carriage inward"} ({landed.count})</Link>
+                  <Link href={`/purchases/landed-costs?gr=${doc.id}`} className="btn ghost tiny">{others > 0 ? tx("landedCosts") : tx("carriageInward")} ({landed.count})</Link>
                 )}
                 {/* Carriage goes on a live receipt, never on a voided one or its reversal. */}
                 {can(user, "purchase.post") && doc.status === "POSTED" && !doc.reverses_document_id && (
@@ -1755,10 +1733,10 @@ export default async function DocumentPage({
                     {/* The usual case is a courier's charge arriving after the goods, so
                         that is the one filled button; a full landed cost is the exception. */}
                     {others > 0 && (
-                      <Link href={`/purchases/landed-costs/new?gr=${doc.id}`} className="btn ghost tiny">Add landed cost</Link>
+                      <Link href={`/purchases/landed-costs/new?gr=${doc.id}`} className="btn ghost tiny">{tx("addLandedCost")}</Link>
                     )}
                     <Link href={`/payables/couriers/bill?gr=${doc.id}`} className="btn tiny lc-gr-primary">
-                      <Truck size={14} aria-hidden="true" /> {others > 0 ? "Record import cost" : "Record carriage inward"}
+                      <Truck size={14} aria-hidden="true" /> {others > 0 ? tx("recordImportCost") : tx("recordCarriage")}
                     </Link>
                   </>
                 )}
@@ -1789,14 +1767,14 @@ export default async function DocumentPage({
         <>
           {versionBadge}
           {codState && (
-            <span className={`dl-pill ${codState.endsWith("delivered") ? "ok" : "warn"}`}>{codState}</span>
+            <span className={`dl-pill ${codOk ? "ok" : "warn"}`}>{tx(`cod.${codState}`)}</span>
           )}
           {match && (
             <span className={`dl-pill ${match.state === "FULL" ? "ok" : match.state === "PARTIAL" ? "warn" : "neutral"}`}>
-              {isSi && notArrived.length > 0 && match.state !== "NONE" ? "Out for delivery"
-                : match.state === "FULL" ? (movesGoods ? "Fully invoiced" : `Fully ${goodsWord}`)
-                : match.state === "PARTIAL" ? (movesGoods ? "Partly invoiced" : `Partly ${goodsWord}`)
-                : (movesGoods ? "Not invoiced" : `Not ${goodsWord}`)}
+              {isSi && notArrived.length > 0 && match.state !== "NONE" ? tx("outForDelivery")
+                : match.state === "FULL" ? (movesGoods ? tx("fullyInvoiced") : tx(`fully${gk}`))
+                : match.state === "PARTIAL" ? (movesGoods ? tx("partlyInvoiced") : tx(`partly${gk}`))
+                : (movesGoods ? tx("notInvoiced") : tx(`not${gk}`))}
             </span>
           )}
         </>
@@ -1813,29 +1791,28 @@ export default async function DocumentPage({
 
       {voidInfo && (
         <div className="alert" style={{ marginTop: "0.75rem" }}>
-          <strong>This document has been voided.</strong>{" "}
-          Its figures below are what it said when posted; they no longer
-          affect any account.
+          <strong>{tx("voidedTitle")}</strong>{" "}
+          {tx("voidedBody")}
           {voidInfo.doc_no && (
             <>
-              {" "}Reversed by{" "}
+              {" "}{tx("reversedBy")}{" "}
               <Link href={`/documents/${voidInfo.id}`} style={{ color: "var(--link)" }}>
                 {voidInfo.doc_no}
               </Link>
-              {voidInfo.doc_date ? ` on ${voidInfo.doc_date}` : ""}.
+              {voidInfo.doc_date ? tx("onDate", { date: voidInfo.doc_date }) : ""}{tx("stop")}
             </>
           )}
           {voidInfo.replacement_no && (
             <>
-              {" "}Replaced by{" "}
+              {" "}{tx("replacedBy")}{" "}
               <Link href={`/documents/${voidInfo.replacement_id}`} style={{ color: "var(--link)" }}>
                 {voidInfo.replacement_no}
-              </Link>.
+              </Link>{tx("stop")}
             </>
           )}
-          {voidInfo.void_reason && <> Reason: {voidInfo.void_reason}.</>}
+          {voidInfo.void_reason && <> {tx("reasonLabel")} {voidInfo.void_reason}{tx("stop")}</>}
           {" "}
-          <Link href="/documents/history" style={{ color: "var(--link)" }}>History log</Link>
+          <Link href="/documents/history" style={{ color: "var(--link)" }}>{tx("historyLog")}</Link>
         </div>
       )}
 
@@ -1843,19 +1820,19 @@ export default async function DocumentPage({
       {/* The details, before the lines: who it is with on the left — and how
           to reach them — and the document's own facts on the right. */}
       <section className="card dl-details">
-        <div className="card-head"><h2>{label(doc.doc_type).replace(/\b\w/g, (c) => c.toUpperCase())} details</h2></div>
+        <div className="card-head"><h2>{tx("detailsTitle", { type: typeName(doc.doc_type) })}</h2></div>
         <div className="card-body">
           <div className="dl-details-cols">
             {adjFacts ? (
             <dl className="dl-kv">
-              <div><dt>Reason</dt><dd>{adjFacts.write_off ? "Damaged or scrapped (write-off)" : "Count difference"}</dd></div>
-              {adjFacts.charged_to && <div><dt>Charged to</dt><dd className="m">{adjFacts.charged_to}</dd></div>}
+              <div><dt>{tx("reason")}</dt><dd>{adjFacts.write_off ? tx("writeOffReason") : tx("countDifference")}</dd></div>
+              {adjFacts.charged_to && <div><dt>{tx("chargedTo")}</dt><dd className="m">{adjFacts.charged_to}</dd></div>}
               {adjFacts.sources.length > 0 && (
-                <div><dt>Source</dt><dd>{adjFacts.sources.map((x, i) => (
+                <div><dt>{tx("source")}</dt><dd>{adjFacts.sources.map((x, i) => (
                   <span key={x.id}>{i > 0 && ", "}<Link href={`/documents/${x.id}`} className="m dl-link">{x.no}</Link></span>
                 ))}</dd></div>
               )}
-              {doc.reference && <div><dt>Reference</dt><dd className="m">{doc.reference}</dd></div>}
+              {doc.reference && <div><dt>{tx("reference")}</dt><dd className="m">{doc.reference}</dd></div>}
             </dl>
             ) : (
             <dl className="dl-kv">
@@ -1865,69 +1842,69 @@ export default async function DocumentPage({
                   : "—"}
                 {doc.partner_code && <span className="dl-code"> {doc.partner_code}</span>}
               </dd></div>
-              {partnerInfo?.contact_person && <div><dt>Contact</dt><dd>{partnerInfo.contact_person}</dd></div>}
-              <div><dt>Phone</dt><dd>{partnerInfo?.phone
+              {partnerInfo?.contact_person && <div><dt>{tx("contact")}</dt><dd>{partnerInfo.contact_person}</dd></div>}
+              <div><dt>{tx("phone")}</dt><dd>{partnerInfo?.phone
                 ? <a href={`tel:${partnerInfo.phone.replace(/[^\d+]/g, "")}`} className="dl-link">{partnerInfo.phone}</a> : "—"}</dd></div>
-              <div><dt>Email</dt><dd>{partnerInfo?.email
+              <div><dt>{tx("email")}</dt><dd>{partnerInfo?.email
                 ? <a href={`mailto:${partnerInfo.email}`} className="dl-link">{partnerInfo.email}</a> : "—"}</dd></div>
               {(partnerInfo?.address || partnerInfo?.township) && (
-                <div><dt>Address</dt><dd className="wrap">{[partnerInfo.address, partnerInfo.township].filter(Boolean).join(", ")}</dd></div>
+                <div><dt>{tx("address")}</dt><dd className="wrap">{[partnerInfo.address, partnerInfo.township].filter(Boolean).join(", ")}</dd></div>
               )}
               {doc.partner_id && (
-                <div><dt>Credit</dt><dd>
-                  {partnerInfo?.terms ? `${partnerInfo.terms} days` : "Cash, no credit days"}
-                  {partnerInfo?.credit_limit ? ` · limit ${money(partnerInfo.credit_limit)}` : ""}
+                <div><dt>{tx("credit")}</dt><dd>
+                  {partnerInfo?.terms ? tx("nDays", { n: partnerInfo.terms }) : tx("cashNoCredit")}
+                  {partnerInfo?.credit_limit ? tx("limit", { amount: money(partnerInfo.credit_limit) }) : ""}
                 </dd></div>
               )}
               {doc.salesman_name && (
-                <div><dt>Salesman</dt><dd>{doc.salesman_code} · {doc.salesman_name}</dd></div>
+                <div><dt>{tx("salesman")}</dt><dd>{doc.salesman_code} · {doc.salesman_name}</dd></div>
               )}
             </dl>
             )}
             <dl className="dl-kv">
-              <div><dt>Date</dt><dd>{shortDate(doc.doc_date)}
-                {String(doc.posting_date) !== String(doc.doc_date) && <span className="dl-code"> · posted {shortDate(doc.posting_date)}</span>}</dd></div>
-              {doc.due_date && <div><dt>Due</dt><dd>{shortDate(doc.due_date)}</dd></div>}
+              <div><dt>{tx("date")}</dt><dd>{shortDate(doc.doc_date)}
+                {String(doc.posting_date) !== String(doc.doc_date) && <span className="dl-code">{tx("postedDate", { date: shortDate(doc.posting_date) })}</span>}</dd></div>
+              {doc.due_date && <div><dt>{tx("due")}</dt><dd>{shortDate(doc.due_date)}</dd></div>}
               {doc.reference && (
-                <div><dt>Reference</dt><dd className="m">{doc.reference}</dd></div>
+                <div><dt>{tx("reference")}</dt><dd className="m">{doc.reference}</dd></div>
               )}
-              <div><dt>Warehouse</dt><dd>{doc.location_code ? `${doc.location_name}` : "—"}
+              <div><dt>{tx("warehouse")}</dt><dd>{doc.location_code ? `${doc.location_name}` : "—"}
                 {doc.location_code && <span className="dl-code"> {doc.location_code}</span>}</dd></div>
               {isInvoiceDoc && doc.payment_type ? (
-                <div><dt>Payment</dt><dd><span className="pill">{doc.payment_channel_name ?? (doc.payment_type === "CASH" ? "Cash" : doc.payment_type === "COD" ? "Cash on delivery" : "Credit")}</span>
-                  {(courierName || driverName) && <span className="m"> by {courierName ?? driverName}</span>}
+                <div><dt>{tx("payment")}</dt><dd><span className="pill">{doc.payment_channel_name ?? (doc.payment_type === "CASH" ? tx("cash") : doc.payment_type === "COD" ? tx("cashOnDelivery") : tx("creditPay"))}</span>
+                  {(courierName || driverName) && <span className="m">{tx("byWho", { name: String(courierName ?? driverName) })}</span>}
                   {doc.payment_reference && <span className="m"> {doc.payment_reference}</span>}</dd></div>
               ) : moneyAccounts.length > 0 || doc.payment_channel_name ? (
-                <div><dt>{doc.doc_type === "CASH_TRANSFER" ? "Accounts" : "Paid through"}</dt><dd>
+                <div><dt>{doc.doc_type === "CASH_TRANSFER" ? tx("accounts") : tx("paidThrough")}</dt><dd>
                   {doc.payment_channel_name && <span className="pill">{doc.payment_channel_name}</span>}
                   {moneyAccounts.length > 0 && <span className="m"> {moneyAccounts.map((m) => `${m.code} · ${m.name}`).join(" → ")}</span>}
                   {doc.payment_reference && <span className="m"> · {doc.payment_reference}</span>}</dd></div>
               ) : null}
               {isSi && (
                 <div>
-                  <dt>Fulfilment</dt>
+                  <dt>{tx("fulfilment")}</dt>
                   <dd>
                     {/* "Take now" and "Deliver later" are two different
                         promises to the customer: said on the invoice's face. */}
                     {codState ? (
-                      <span className={`pill ${codState.endsWith("delivered") ? "ok" : "warn"}`}>{codState.replace("COD · ", "").replace(/^./, (c) => c.toUpperCase())}</span>
+                      <span className={`pill ${codOk ? "ok" : "warn"}`}>{tx(`codShort.${codState}`)}</span>
                     ) : dispatches.length === 0 ? (
                       doc.to_deliver
-                        ? <span className="pill warn">Waiting to dispatch</span>
-                        : <span className="pill ok">Taken now</span>
+                        ? <span className="pill warn">{tx("waitingDispatch")}</span>
+                        : <span className="pill ok">{tx("takenNow")}</span>
                     ) : notArrived.length > 0 ? (
-                      <span className="pill warn">Out for delivery</span>
+                      <span className="pill warn">{tx("outForDelivery")}</span>
                     ) : (
-                      <span className="pill ok">Delivered</span>
+                      <span className="pill ok">{tx("delivered")}</span>
                     )}
                   </dd>
                 </div>
               )}
               {doc.currency !== "MMK" && (
-                <div><dt>Currency</dt><dd className="m">{doc.currency} @ {Number(doc.exchange_rate)}</dd></div>
+                <div><dt>{tx("currency")}</dt><dd className="m">{doc.currency} @ {Number(doc.exchange_rate)}</dd></div>
               )}
               {doc.source_doc_no && (
-                <div><dt>Source</dt><dd>
+                <div><dt>{tx("source")}</dt><dd>
                   <Link href={`/documents/${doc.source_id}`} className="m dl-link">{doc.source_doc_no}</Link>
                 </dd></div>
               )}
@@ -1935,7 +1912,7 @@ export default async function DocumentPage({
           </div>
           {/* A remark is a sentence, not a field: across both columns. */}
           {doc.memo && (
-            <dl className="dl-kv dl-kv-wide"><div><dt>Remark</dt><dd className="wrap">{doc.memo}</dd></div></dl>
+            <dl className="dl-kv dl-kv-wide"><div><dt>{tx("remark")}</dt><dd className="wrap">{doc.memo}</dd></div></dl>
           )}
         </div>
       </section>
@@ -1981,13 +1958,13 @@ export default async function DocumentPage({
         const cols = anyDisc ? 6 : 5;
         return (
           <>
-            <DocSection title="Items" count={`${lines.length} line${lines.length === 1 ? "" : "s"}`} caption={hideValue ? null : `Figures in ${base}`}
-              end={isInvoice && credited > 0.005 ? <span className="dl-pill info">{credited + 0.5 >= docTotal ? "Returned" : "Partly returned"}</span> : undefined}>
+            <DocSection title={tx("items")} count={tx("nLines", { n: lines.length })} caption={hideValue ? null : tx("figuresIn", { base })}
+              end={isInvoice && credited > 0.005 ? <span className="dl-pill info">{credited + 0.5 >= docTotal ? tx("returned") : tx("partlyReturned")}</span> : undefined}>
               <div className="dl-tablewrap">
                 <table className="dl-table">
-                  <thead><tr><th>Item</th><th className="r" style={{ width: 70 }}>Qty</th><th style={{ width: 70 }}>Unit</th>
-                    <th className="r" style={{ width: 130 }}>{valueLabel}</th><th className="r" style={{ width: 140 }}>Amount</th>
-                    {anyDisc && <th className="r" style={{ width: 130 }}>Discount</th>}</tr></thead>
+                  <thead><tr><th>{tx("colItem")}</th><th className="r" style={{ width: 70 }}>{tx("colQty")}</th><th style={{ width: 70 }}>{tx("colUnit")}</th>
+                    <th className="r" style={{ width: 130 }}>{valueLabel}</th><th className="r" style={{ width: 140 }}>{tx("colAmount")}</th>
+                    {anyDisc && <th className="r" style={{ width: 130 }}>{tx("colDiscount")}</th>}</tr></thead>
                   <tbody>
                     {lines.map((l: any) => {
                       const batches = (docBatches as any[]).filter((b) => b.item_id === l.item_id);
@@ -2003,18 +1980,18 @@ export default async function DocumentPage({
                                   <span className="dl-strong codetip" data-code={l.item_code ?? ""}>{l.item_name ?? l.description ?? "—"}</span>
                                   <small>{[l.item_code, multiBrand || l.brand_name ? l.brand_name : null,
                                     imeis > 0 ? (l.item_identity === "IMEI"
-                                      ? `${imeis} IMEI${imeis === 1 ? "" : "s"}`
-                                      : `${imeis} serial number${imeis === 1 ? "" : "s"}`) : null].filter(Boolean).join(" · ")}
+                                      ? tx("nImeis", { n: imeis })
+                                      : tx("nSerials", { n: imeis })) : null].filter(Boolean).join(" · ")}
                                     {l.foc_reason && <> · <span className="dl-pill warn">{l.foc_reason}</span></>}</small>
                                   {/* Refused at the door (D-P7): in the warehouse's quarantine bin,
                                       not on the shelf. A line of its own under the name, so the
                                       row never grows sideways. */}
                                   {l.reject_reason && (() => {
                                     const r = refused.find((x) => x.source === "REFUSED" && x.line_id === l.id);
-                                    const where = r ? defectWords(defectSplit(r)) : "In quarantine.";
+                                    const where = r ? defectWords(defectSplit(r)) : tx("defect.quarantineOne");
                                     return (
-                                      <span className="line-subnote" title="Received into quarantine, not for sale, until it goes back">
-                                        <span><strong>Rejected at receipt:</strong> {l.reject_reason}. Supplier to {l.reject_outcome === "REPLACE" ? "replace" : "credit"}.
+                                      <span className="line-subnote" title={tx("intoQuarantineTitle")}>
+                                        <span><strong>{tx("rejectedAtReceipt")}</strong> {l.reject_reason}. {l.reject_outcome === "REPLACE" ? tx("supplierToReplace") : tx("supplierToCredit")}
                                           {" "}{where}</span>
                                       </span>
                                     );
@@ -2024,8 +2001,8 @@ export default async function DocumentPage({
                                   {refused.filter((r) => r.source === "FOUND" && r.line_id === l.id).map((r, i) => {
                                     const where = defectWords(defectSplit(r));
                                     return (
-                                      <span key={`f${i}`} className="line-subnote" title="Moved to quarantine after the receipt was posted">
-                                        <span><strong>Reported defective after receipt ({Number(r.qty)} of {Number(l.base_qty)}):</strong> {r.reject_reason}. Supplier to {r.reject_outcome === "REPLACE" ? "replace" : "credit"}.
+                                      <span key={`f${i}`} className="line-subnote" title={tx("movedToQuarantineTitle")}>
+                                        <span><strong>{tx("defectiveAfter", { n: Number(r.qty), of: Number(l.base_qty) })}</strong> {r.reject_reason}. {r.reject_outcome === "REPLACE" ? tx("supplierToReplace") : tx("supplierToCredit")}
                                           {" "}{where}</span>
                                       </span>
                                     );
@@ -2042,7 +2019,7 @@ export default async function DocumentPage({
                                         {lineSerials.slice(0, 12).map(chip)}
                                         {imeis > 12 && (
                                           <details className="line-imeis-more">
-                                            <summary>+{imeis - 12} more</summary>
+                                            <summary>{tx("nMore", { n: imeis - 12 })}</summary>
                                             <span className="line-imeis">{lineSerials.slice(12).map(chip)}</span>
                                           </details>
                                         )}
@@ -2060,7 +2037,7 @@ export default async function DocumentPage({
                               const d = itemDiscOf(l) + Number(l.invoice_discount_amount ?? 0);
                               const q = Number(l.entered_qty ?? 0);
                               return (
-                                <td className="r">{d > 0.005 ? <>– {money(d)}{q > 1 && <small style={{ display: "block" }}>{money(d / q)} each</small>}</> : "—"}</td>
+                                <td className="r">{d > 0.005 ? <>– {money(d)}{q > 1 && <small style={{ display: "block" }}>{tx("each", { amount: money(d / q) })}</small>}</> : "—"}</td>
                               );
                             })()}
                           </tr>
@@ -2073,7 +2050,7 @@ export default async function DocumentPage({
                                   <span className="code">{b.batch_no}</span>
                                   {" "}{qty(Math.abs(Number(b.qty)))}
                                   {b.expiry_date && (
-                                    <span className="batchtrail-exp"> · expires {b.expiry_date}</span>
+                                    <span className="batchtrail-exp"> · {tx("expires", { date: String(b.expiry_date) })}</span>
                                   )}
                                 </span>
                               ))}
@@ -2084,7 +2061,7 @@ export default async function DocumentPage({
                       );
                     })}
                   </tbody>
-                  {!hideValue && <tfoot><tr><td colSpan={4}>{bill ? "Invoice total" : "Subtotal"}</td><td className="r">{money(bill ? bill.total : linesNet)}</td>
+                  {!hideValue && <tfoot><tr><td colSpan={4}>{bill ? tx("invoiceTotal") : tx("subtotal")}</td><td className="r">{money(bill ? bill.total : linesNet)}</td>
                     {anyDisc && <td className="r">– {money(bill!.item + bill!.voucher)}</td>}</tr></tfoot>}
                 </table>
               </div>
@@ -2094,35 +2071,35 @@ export default async function DocumentPage({
                 <div><dt>{label}</dt><dd>{note}</dd><dd>{v > 0.005 ? `${sign}${money(v)}` : "0"} {base}</dd></div>
               );
               return (
-                <DocSection title="Invoice">
+                <DocSection title={tx("invoice")}>
                   <dl className="dl-sum">
-                    {row("Invoice Total", bill.total, "", `${lines.length} item${lines.length === 1 ? "" : "s"}`)}
-                    {row("Item Discount", bill.item, "– ")}
-                    {row("Voucher Discount", bill.voucher, "– ")}
-                    {row("Member Discount", 0)}
-                    {row("Delivery Amount", bill.delivery, "+ ")}
-                    {row("Commercial tax", bill.tax, bill.taxIncluded ? "" : "+ ", bill.tax ? (bill.taxIncluded ? "on goods, included in the prices" : "on goods") : "No tax on this sale")}
-                    <div className="dl-sum-total"><dt>Net Amount</dt><dd /><dd>{money(docTotal)} {base}{fcOf(docTotal)}</dd></div>
+                    {row(tx("invoiceTotalRow"), bill.total, "", tx("nItems", { n: lines.length }))}
+                    {row(tx("itemDiscount"), bill.item, "– ")}
+                    {row(tx("voucherDiscount"), bill.voucher, "– ")}
+                    {row(tx("memberDiscount"), 0)}
+                    {row(tx("deliveryAmount"), bill.delivery, "+ ")}
+                    {row(tx("commercialTax"), bill.tax, bill.taxIncluded ? "" : "+ ", bill.tax ? (bill.taxIncluded ? tx("taxIncluded") : tx("taxOnGoods")) : tx("noTax"))}
+                    <div className="dl-sum-total"><dt>{tx("netAmount")}</dt><dd /><dd>{money(docTotal)} {base}{fcOf(docTotal)}</dd></div>
                     {/* What has been paid, under what is owed. */}
-                    {row("Advance Pay", bill.advance, "", bill.advance > 0.005 ? "from the customer's advance" : null)}
-                    {row("Paid Amount", bill.paid)}
-                    <div className="dl-sum-due"><dt>Balance due</dt><dd>{money(outstanding)} {base}{fcOf(outstanding)}</dd><dd><a href="#payments">See payments</a></dd></div>
+                    {row(tx("advancePay"), bill.advance, "", bill.advance > 0.005 ? tx("fromAdvance") : null)}
+                    {row(tx("paidAmount"), bill.paid)}
+                    <div className="dl-sum-due"><dt>{tx("balanceDue")}</dt><dd>{money(outstanding)} {base}{fcOf(outstanding)}</dd><dd><a href="#payments">{tx("seePayments")}</a></dd></div>
                   </dl>
                 </DocSection>
               );
             })()}
             {!bill && !hideValue && docTotal > 0 && (
-              <DocSection title={isInvoice ? "Invoice" : "Totals"}>
+              <DocSection title={isInvoice ? tx("invoice") : tx("totalsTitle")}>
                 <dl className="dl-sum">
-                  <div><dt>Subtotal</dt><dd>{lines.length} item{lines.length === 1 ? "" : "s"}</dd><dd>{money(linesNet)} {base}</dd></div>
-                  {lineDiscount > 0.5 && <div><dt>Discount</dt><dd /><dd>– {money(lineDiscount)} {base}</dd></div>}
+                  <div><dt>{tx("subtotal")}</dt><dd>{tx("nItems", { n: lines.length })}</dd><dd>{money(linesNet)} {base}</dd></div>
+                  {lineDiscount > 0.5 && <div><dt>{tx("discount")}</dt><dd /><dd>– {money(lineDiscount)} {base}</dd></div>}
                   {(isInvoice || Number(doc.tax_total) !== 0) && (
-                    <div><dt>Commercial tax</dt><dd>{Number(doc.tax_total) ? "" : "No tax on this sale"}</dd><dd>{money(doc.tax_total)} {base}</dd></div>
+                    <div><dt>{tx("commercialTax")}</dt><dd>{Number(doc.tax_total) ? "" : tx("noTax")}</dd><dd>{money(doc.tax_total)} {base}</dd></div>
                   )}
                   {/* An adjustment's total keeps its sign: a loss is negative, as its lines are. */}
-                  <div className="dl-sum-total"><dt>Total</dt><dd /><dd>{money(doc.doc_type === "STOCK_ADJUSTMENT" ? linesNet : docTotal)} {base}{fcOf(docTotal)}</dd></div>
+                  <div className="dl-sum-total"><dt>{tx("total")}</dt><dd /><dd>{money(doc.doc_type === "STOCK_ADJUSTMENT" ? linesNet : docTotal)} {base}{fcOf(docTotal)}</dd></div>
                   {isInvoice && (
-                    <div className="dl-sum-due"><dt>Balance due</dt><dd>{money(outstanding)} {base}{fcOf(outstanding)}</dd><dd><a href="#payments">See payments</a></dd></div>
+                    <div className="dl-sum-due"><dt>{tx("balanceDue")}</dt><dd>{money(outstanding)} {base}{fcOf(outstanding)}</dd><dd><a href="#payments">{tx("seePayments")}</a></dd></div>
                   )}
                 </dl>
               </DocSection>
@@ -2147,10 +2124,8 @@ export default async function DocumentPage({
               borderColor: "var(--warn)", color: "var(--warn)",
               background: "color-mix(in srgb, var(--warn) 8%, transparent)",
             }}>
-              <strong>The remainder of this order is not expected.</strong>{" "}
-              {closure.reason} — closed {shortDate(closure.closed_at)}. What was
-              received stays as it was; only the outstanding quantity is written
-              off.
+              <strong>{tx("remainderNotExpected")}</strong>{" "}
+              {closure.reason} — {tx("closedOn", { date: shortDate(closure.closed_at) })}
             </div>
           )}
           <CloseOrder
@@ -2175,11 +2150,10 @@ export default async function DocumentPage({
         const got = Math.min(ordered, orderSoFar.reduce((t, l) => t + Number(l.fulfilled), 0));
         const mine = (lines as any[]).reduce((t, l) => t + Number(l.base_qty ?? l.entered_qty ?? 0), 0);
         const pct = ordered > 0 ? Math.round((got / ordered) * 100) : 0;
-        const word = isGr ? "received" : "delivered";
         return ordered > 0 ? (
           <div className="card">
             <div className="card-head">
-              <h2>Order {isGr ? "received" : "delivered"} so far</h2>
+              <h2>{isGr ? tx("orderSoFarRcv") : tx("orderSoFarDlv")}</h2>
               <Link href={`/documents/${progressOrder.id}`} className="subline">{progressOrder.doc_no}</Link>
             </div>
             <div className="card-body qprog">
@@ -2188,9 +2162,8 @@ export default async function DocumentPage({
                 <span className="erp-bar-pct">{pct}%</span>
               </div>
               <p className="erp-bar-note">
-                {qty(String(got))} of {qty(String(ordered))}{unitWord ? ` ${unitWord}` : ""} {word} on the order
-                {" · "}{qty(String(mine))} on this {isGr ? "receipt" : "delivery"}
-                {ordered - got > 0 && <> · {qty(String(ordered - got))} still to come</>}
+                {tx(isGr ? "soFarRcv" : "soFarDlv", { got: qty(String(got)), ordered: qty(String(ordered)), unit: unitWord ?? "", mine: qty(String(mine)) })}
+                {ordered - got > 0 && <> · {tx("stillToCome", { n: qty(String(ordered - got)) })}</>}
               </p>
             </div>
           </div>
@@ -2201,13 +2174,13 @@ export default async function DocumentPage({
       {match && match.lines.length > 0 && (
         <div className="card">
           <div className="card-head">
-            <h2>{movesGoods ? "Invoiced" : Goods}</h2>
+            <h2>{movesGoods ? tx("invoiced") : tx(`cap${gk}`)}</h2>
             <span className={`dl-pill ${match.state === "FULL" ? "ok" : match.state === "PARTIAL" ? "warn" : "neutral"}`}>
               {match.state === "FULL"
-                ? movesGoods ? "Fully invoiced" : `Fully ${goodsWord}`
+                ? movesGoods ? tx("fullyInvoiced") : tx(`fully${gk}`)
                 : match.state === "PARTIAL"
-                  ? movesGoods ? "Partly invoiced" : `Partly ${goodsWord}`
-                  : movesGoods ? "Not invoiced" : `Not ${goodsWord}`}
+                  ? movesGoods ? tx("partlyInvoiced") : tx(`partly${gk}`)
+                  : movesGoods ? tx("notInvoiced") : tx(`not${gk}`)}
             </span>
           </div>
           {/* How far along, before the line-by-line answer. */}
@@ -2223,8 +2196,7 @@ export default async function DocumentPage({
                   <span className="erp-bar-pct">{pct}%</span>
                 </div>
                 <p className="erp-bar-note">
-                  {qty(String(done))} of {qty(String(total))}{unitWord ? ` ${unitWord}` : ""}{" "}
-                  {movesGoods ? "invoiced" : goodsWord}
+                  {tx("progressOf", { done: qty(String(done)), total: qty(String(total)), unit: unitWord ?? "", what: movesGoods ? tx("wInvoiced") : tx(`w${gk}`) })}
                 </p>
               </div>
             ) : null;
@@ -2233,10 +2205,10 @@ export default async function DocumentPage({
             <table>
               <thead>
                 <tr>
-                  <th>Item</th>
-                  <th className="r">{movesGoods ? Goods : "Invoiced"}</th>
-                  <th className="r">{movesGoods ? "Invoiced" : Goods}</th>
-                  <th className="r">Remaining</th>
+                  <th>{tx("colItem")}</th>
+                  <th className="r">{movesGoods ? tx(`cap${gk}`) : tx("invoiced")}</th>
+                  <th className="r">{movesGoods ? tx("invoiced") : tx(`cap${gk}`)}</th>
+                  <th className="r">{tx("remaining")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -2247,7 +2219,7 @@ export default async function DocumentPage({
                         <span className="code">{l.itemCode}</span> {l.itemName}
                       </td>
                       <td className="r">{qty(l.qty)}</td>
-                      <td className="r">{l.settled > 0 ? qty(l.settled) : l.rejected > 0 ? <span className="dl-quiet">Rejected</span> : "—"}</td>
+                      <td className="r">{l.settled > 0 ? qty(l.settled) : l.rejected > 0 ? <span className="dl-quiet">{tx("rejected")}</span> : "—"}</td>
                       <td className="r">
                         {l.remaining > 0
                           ? <strong>{qty(l.remaining)}</strong>
@@ -2259,10 +2231,10 @@ export default async function DocumentPage({
                         <td className="wrap">
                           <Link href={`/documents/${m.docId}`}>{m.docNo}</Link>
                           {" · "}{shortDate(m.docDate)}
-                          {m.kind === "RETURN" && " · Returned to supplier"}
+                          {m.kind === "RETURN" && tx("returnedToSupplier")}
                         </td>
                         <td className="r">—</td>
-                        <td className="r">{m.kind === "RETURN" ? <span className="dl-quiet">{qty(m.qty)} returned</span> : qty(m.qty)}</td>
+                        <td className="r">{m.kind === "RETURN" ? <span className="dl-quiet">{tx("nReturned", { n: qty(m.qty) })}</span> : qty(m.qty)}</td>
                         <td className="r">—</td>
                       </tr>
                     ))}
@@ -2280,10 +2252,9 @@ export default async function DocumentPage({
         <div className="card">
           <div className="card-body" style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
             <span className="page-sub" style={{ flex: 1 }}>
-              {orderLines.length} line{orderLines.length === 1 ? "" : "s"} still to receive.
-              Phones are scanned in on the goods receipt before it posts.
+              {tx("linesToReceive", { n: orderLines.length })}
             </span>
-            <Link href={`/purchases/receive/new?order=${doc.id}`} className="btn">Receive goods</Link>
+            <Link href={`/purchases/receive/new?order=${doc.id}`} className="btn">{tx("receiveGoods")}</Link>
           </div>
         </div>
       )}
@@ -2319,7 +2290,7 @@ export default async function DocumentPage({
 
       {leftoverSerials.length > 0 && (
         <div className="card">
-          <div className="card-head"><h2>IMEIs and serial numbers</h2><span className="page-sub">{leftoverSerials.length} unit{leftoverSerials.length === 1 ? "" : "s"}</span></div>
+          <div className="card-head"><h2>{tx("imeisAndSerials")}</h2><span className="page-sub">{tx("nUnits", { n: leftoverSerials.length })}</span></div>
           <div className="card-body imei-chips">
             {(leftoverSerials as any[]).map((s) => (
               <Link key={s.serial_id} href={`/imei/${s.serial_id}`} className="chip m"

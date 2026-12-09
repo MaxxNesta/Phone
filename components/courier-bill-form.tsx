@@ -5,6 +5,7 @@ import Link from "next/link";
 import { CalendarDays, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Eye, FileText, Hash, Layers, Package, Smartphone, StickyNote, Wallet, X } from "lucide-react";
 import type { PreviewShare } from "@/lib/courier-payables";
 import { useNotice } from "@/components/toast";
+import { useTranslations } from "next-intl";
 import { SpreadField, SPREAD, postedSpread, type Spread } from "./spread-field";
 
 type Opt = { id: string; label: string };
@@ -24,6 +25,7 @@ export function CourierBillForm({ action, preview, couriers, receipts, types, ca
   /** Cash and bank accounts, for a bill paid when it is recorded. */
   paidFrom?: Opt[];
 }) {
+  const t = useTranslations("courierBillForm");
   const [state, formAction, pending] = useActionState(action, null);
   useNotice(state);
   const formRef = useRef<HTMLFormElement>(null);
@@ -62,7 +64,7 @@ export function CourierBillForm({ action, preview, couriers, receipts, types, ca
   // What the debit side is called: carriage reads as the shop's books do,
   // anything else waits in clearing when paid now, or goes straight on when owed.
   const via = carriage ? (carriageAccount ?? "Carriage Inward") : (clearingAccount ?? "Landed Cost Clearing");
-  const credit = paidNow ? `${paidLabel} · paid now` : `${payableAccount ?? "Payable (Other)"} · owed`;
+  const credit = paidNow ? t("paidNowSuffix", { label: String(paidLabel) }) : t("owedSuffix", { label: payableAccount ?? "Payable (Other)" });
 
   return (
     <form ref={formRef} action={formAction} className="form wide docsheet">
@@ -72,7 +74,7 @@ export function CourierBillForm({ action, preview, couriers, receipts, types, ca
         {/* With more than carriage in use, the first question is what the cost is. */}
         {types.length > 1 && (
           <div className="receive-row cost-type-row">
-            <span className="receive-q" id="cost-type-q">What is this cost?</span>
+            <span className="receive-q" id="cost-type-q">{t("whatCost")}</span>
             <div className="segmented" role="radiogroup" aria-labelledby="cost-type-q">
               {types.map((t) => (
                 <button key={t.id} type="button" role="radio" aria-checked={typeId === t.id}
@@ -82,24 +84,24 @@ export function CourierBillForm({ action, preview, couriers, receipts, types, ca
           </div>
         )}
         {/* A heading first, as on the adjustment and return forms, so the fields do not sit on the edge. */}
-        <div className="card-head"><h2>{carriage ? "Courier's bill" : "The bill"}</h2></div>
+        <div className="card-head"><h2>{carriage ? t("courierBill") : t("theBill")}</h2></div>
         <div className="card-body">
           <div className="doc-fields">
             <div className="field">
-              <label htmlFor="doc_date"><CalendarDays size={13} aria-hidden="true" />Bill date</label>
+              <label htmlFor="doc_date"><CalendarDays size={13} aria-hidden="true" />{t("billDate")}</label>
               <input id="doc_date" name="doc_date" type="date" defaultValue={today} max={today} required />
             </div>
             <div className="field">
-              <label htmlFor="amount"><Hash size={13} aria-hidden="true" />{method === "PER" ? "Per item" : "Total charge"}</label>
+              <label htmlFor="amount"><Hash size={13} aria-hidden="true" />{method === "PER" ? t("perItem") : t("totalCharge")}</label>
               <input id="amount" type="number" min="0" step="any" inputMode="decimal" value={amount}
-                onChange={(e) => setAmount(e.target.value)} placeholder={method === "PER" ? "e.g. 45000" : "e.g. 900000"} required />
+                onChange={(e) => setAmount(e.target.value)} placeholder={method === "PER" ? t("egPer") : t("egTotal")} required />
               <input type="hidden" name="amount" value={total > 0 ? String(total) : ""} />
             </div>
             <div className="field">
-              <label htmlFor="payment"><Wallet size={13} aria-hidden="true" />Payment</label>
+              <label htmlFor="payment"><Wallet size={13} aria-hidden="true" />{t("payment")}</label>
               <select id="payment" value={payment} onChange={(e) => setPayment(e.target.value)}>
-                <option value="">{carriage ? "Pay later · owed to courier" : "Pay later · owed"}</option>
-                {paidFrom.map((a) => <option key={a.id} value={a.id}>Paid now · {a.label}</option>)}
+                <option value="">{carriage ? t("payLaterCourier") : t("payLaterOwed")}</option>
+                {paidFrom.map((a) => <option key={a.id} value={a.id}>{t("paidNow", { label: a.label })}</option>)}
               </select>
               <input type="hidden" name="paid_from" value={payment} />
             </div>
@@ -108,15 +110,15 @@ export function CourierBillForm({ action, preview, couriers, receipts, types, ca
           </div>
           <div className="doc-info-foot">
             <details className="moredetails">
-              <summary>Additional details <span className="page-sub">(reference, note)</span></summary>
+              <summary>{t("additional")} <span className="page-sub">{t("refNote")}</span></summary>
               <div className="row">
                 <div className="field">
-                  <label htmlFor="reference"><Hash size={13} aria-hidden="true" />Reference</label>
-                  <input id="reference" name="reference" type="text" placeholder="Courier's slip or waybill no." />
+                  <label htmlFor="reference"><Hash size={13} aria-hidden="true" />{t("reference")}</label>
+                  <input id="reference" name="reference" type="text" placeholder={t("refPlaceholder")} />
                 </div>
                 <div className="field span-2">
-                  <label htmlFor="memo"><StickyNote size={13} aria-hidden="true" />Note</label>
-                  <input id="memo" name="memo" type="text" placeholder="e.g. Car charges for iPhone (China) 20 qty × 45,000" />
+                  <label htmlFor="memo"><StickyNote size={13} aria-hidden="true" />{t("note")}</label>
+                  <input id="memo" name="memo" type="text" placeholder={t("notePlaceholder")} />
                 </div>
               </div>
             </details>
@@ -125,25 +127,25 @@ export function CourierBillForm({ action, preview, couriers, receipts, types, ca
       </div>
 
       <section className="card">
-        <div className="card-head"><h2><Package size={15} aria-hidden="true" style={{ verticalAlign: "-2px" }} /> {carriage ? "Which goods did they carry?" : `Which goods is this ${type?.label.toLowerCase() ?? "cost"} for?`}</h2>
-          <span className="page-sub">{chosen.length ? `${phones.toLocaleString("en-US")} unit${phones === 1 ? "" : "s"} chosen` : "Choose one or more posted goods receipts"}</span></div>
+        <div className="card-head"><h2><Package size={15} aria-hidden="true" style={{ verticalAlign: "-2px" }} /> {carriage ? t("whichGoodsCarried") : t("whichGoodsFor", { cost: type?.label.toLowerCase() ?? t("cost") })}</h2>
+          <span className="page-sub">{chosen.length ? t("unitsChosen", { n: phones }) : t("chooseReceipts")}</span></div>
         <div className="tablewrap" style={{ maxHeight: 340, overflow: "auto" }}>
           <table>
-            <thead><tr><th className="tight" /><th>Goods receipt</th><th>Date</th><th>Supplier</th><th>Warehouse</th><th className="r">Phones</th><th>Landed costs</th></tr></thead>
+            <thead><tr><th className="tight" /><th>{t("colReceipt")}</th><th>{t("colDate")}</th><th>{t("colSupplier")}</th><th>{t("colWarehouse")}</th><th className="r">{t("colPhones")}</th><th>{t("colLanded")}</th></tr></thead>
             <tbody>
               {receipts.map((r) => (
                 <tr key={r.id}>
-                  <td className="tight"><input type="checkbox" name="receipt_id" value={r.id} checked={chosen.includes(r.id)} aria-label={`Spread onto ${r.no}`}
+                  <td className="tight"><input type="checkbox" name="receipt_id" value={r.id} checked={chosen.includes(r.id)} aria-label={t("spreadOnto", { no: r.no })}
                     onChange={(e) => setChosen((c) => e.target.checked ? [...c, r.id] : c.filter((x) => x !== r.id))} /></td>
                   <td className="code"><Link href={`/documents/${r.id}`} target="_blank" style={{ color: "var(--link)" }}>{r.no}</Link></td>
                   <td>{r.date}</td>
                   <td>{r.supplier ?? "—"}</td>
                   <td>{r.warehouse ?? "—"}</td>
                   <td className="r">{r.units.toLocaleString("en-US")}</td>
-                  <td>{r.landed > 0 ? `${r.landed} already` : "—"}</td>
+                  <td>{r.landed > 0 ? t("alreadyN", { n: String(r.landed) }) : "—"}</td>
                 </tr>
               ))}
-              {receipts.length === 0 && <tr><td colSpan={7} className="empty">No posted goods receipts with stock yet.</td></tr>}
+              {receipts.length === 0 && <tr><td colSpan={7} className="empty">{t("noReceipts")}</td></tr>}
             </tbody>
           </table>
         </div>
@@ -152,22 +154,22 @@ export function CourierBillForm({ action, preview, couriers, receipts, types, ca
       {/* What posting writes, said before it is written. */}
       {total > 0 && (
         <section className="card">
-          <div className="card-head"><h2>What this posts</h2>
-            {(method === "EQUAL" || method === "PER") && each > 0 && <span className="page-sub">{fmt(each)} on each item{method === "PER" ? ` · ${phones} items = ${fmt(total)}` : ""}</span>}</div>
+          <div className="card-head"><h2>{t("whatPosts")}</h2>
+            {(method === "EQUAL" || method === "PER") && each > 0 && <span className="page-sub">{t("onEach", { amount: fmt(each) })}{method === "PER" ? t("perCalc", { n: String(phones), total: fmt(total) }) : ""}</span>}</div>
           <div className="tablewrap">
             <table>
-              <thead><tr><th>Entry</th><th>Account</th><th className="r">Debit</th><th className="r">Credit</th></tr></thead>
+              <thead><tr><th>{t("colEntry")}</th><th>{t("colAccount")}</th><th className="r">{t("colDebit")}</th><th className="r">{t("colCredit")}</th></tr></thead>
               <tbody>
                 {carriage || paidNow ? (
                   <>
-                    <tr><td>{type?.label ?? "Charge"}</td><td>{via}</td><td className="r">{fmt(total)}</td><td /></tr>
+                    <tr><td>{type?.label ?? t("charge")}</td><td>{via}</td><td className="r">{fmt(total)}</td><td /></tr>
                     <tr><td /><td>{credit}</td><td /><td className="r">{fmt(total)}</td></tr>
-                    <tr><td>Spread onto the goods</td><td>Inventory · {phones || "the chosen"} unit{phones === 1 ? "" : "s"}</td><td className="r">{fmt(total)}</td><td /></tr>
+                    <tr><td>{t("spreadOntoGoods")}</td><td>{phones ? t("inventoryUnits", { n: phones }) : t("inventoryChosen")}</td><td className="r">{fmt(total)}</td><td /></tr>
                     <tr><td /><td>{via}</td><td /><td className="r">{fmt(total)}</td></tr>
                   </>
                 ) : (
                   <>
-                    <tr><td>{type?.label ?? "Charge"}, onto the goods</td><td>Inventory · {phones || "the chosen"} unit{phones === 1 ? "" : "s"}</td><td className="r">{fmt(total)}</td><td /></tr>
+                    <tr><td>{t("ontoGoods", { label: type?.label ?? t("charge") })}</td><td>{phones ? t("inventoryUnits", { n: phones }) : t("inventoryChosen")}</td><td className="r">{fmt(total)}</td><td /></tr>
                     <tr><td /><td>{credit}</td><td /><td className="r">{fmt(total)}</td></tr>
                   </>
                 )}
@@ -181,22 +183,22 @@ export function CourierBillForm({ action, preview, couriers, receipts, types, ca
         {/* Nothing posts from here: Preview shows every phone's share first,
             and Record and spread lives in that sheet. */}
         <button type="button" onClick={openPreview} disabled={previewing || pending || chosen.length === 0 || !(total > 0)}>
-          <Eye size={15} aria-hidden="true" /> {previewing ? "Working it out…" : "Preview"}
+          <Eye size={15} aria-hidden="true" /> {previewing ? t("working") : t("preview")}
         </button>
-        <span className="page-sub">Cost of sales takes each unit&rsquo;s share when that unit is sold.</span>
+        <span className="page-sub">{t("cosNote")}</span>
       </div>
 
       <dialog ref={dialogRef} className="cbp" aria-labelledby="cbp-title" onClose={() => setShown(null)}>
         {shown && (
           <CarriagePreview
-            shares={shown.shares} title={carriage ? "Preview carriage inward" : `Preview ${type?.label.toLowerCase() ?? "cost"}`}
-            costLabel={carriage ? "Carriage" : (type?.label ?? "Cost")}
+            shares={shown.shares} title={carriage ? t("previewCarriage") : t("previewOf", { cost: type?.label.toLowerCase() ?? t("cost") })}
+            costLabel={carriage ? t("carriage") : (type?.label ?? t("costLabel"))}
             details={[
-              { icon: CalendarDays, label: "Bill date", value: shown.date ? new Date(shown.date).toLocaleDateString("en-GB", { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" }) : "—" },
-              { icon: Hash, label: "Amount", value: `${fmt(total)} MMK` },
-              { icon: Wallet, label: "Payment", value: paidNow ? `Paid now · ${paidLabel}` : "Pay later" },
-              { icon: Layers, label: "Spread", value: SPREAD[method].label },
-              { icon: FileText, label: "Reference", value: shown.reference || "—" },
+              { icon: CalendarDays, label: t("billDate"), value: shown.date ? new Date(shown.date).toLocaleDateString("en-GB", { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" }) : "—" },
+              { icon: Hash, label: t("amount"), value: `${fmt(total)} MMK` },
+              { icon: Wallet, label: t("payment"), value: paidNow ? t("paidNow", { label: String(paidLabel) }) : t("payLater") },
+              { icon: Layers, label: t("spread"), value: SPREAD[method].label },
+              { icon: FileText, label: t("reference"), value: shown.reference || "—" },
             ]}
             note={shown.note}
             posting={pending}
@@ -225,6 +227,7 @@ export function CarriagePreview({ shares, title, costLabel, details, note, posti
   /** Posted: the landed cost it was posted as. */
   applied?: { docNo: string };
 }) {
+  const t = useTranslations("courierBillForm");
   const groups = [...shares.reduce((m, s) => m.set(s.receiptNo, [...(m.get(s.receiptNo) ?? []), s]), new Map<string, PreviewShare[]>())];
   const [open, setOpen] = useState<Set<string>>(() => new Set(groups.slice(0, 1).map(([no]) => no)));
   const allOpen = open.size === groups.length;
@@ -244,28 +247,28 @@ export function CarriagePreview({ shares, title, costLabel, details, note, posti
         <div>
           <h2 id="cbp-title">{title}</h2>
           <p className="page-sub">{applied
-            ? <>Posted as {applied.docNo}. Each item&rsquo;s cost before, its share, and its cost now.</>
-            : "Check where the cost lands before it is posted. Nothing has been recorded yet."}</p>
+            ? t("postedAs", { no: applied.docNo })
+            : t("checkWhere")}</p>
         </div>
         {applied
-          ? <span className="cbp-badge cbp-badge-done"><CheckCircle2 size={14} aria-hidden="true" /> Applied · posted</span>
-          : <span className="cbp-badge"><Eye size={14} aria-hidden="true" /> Preview only · not posted</span>}
-        <button type="button" className="cbp-x" onClick={onBack} aria-label="Close"><X size={18} aria-hidden="true" /></button>
+          ? <span className="cbp-badge cbp-badge-done"><CheckCircle2 size={14} aria-hidden="true" /> {t("appliedPosted")}</span>
+          : <span className="cbp-badge"><Eye size={14} aria-hidden="true" /> {t("previewOnly")}</span>}
+        <button type="button" className="cbp-x" onClick={onBack} aria-label={t("close")}><X size={18} aria-hidden="true" /></button>
       </header>
 
       {/* The figures in one quiet line, then two tabs: where it lands, and the voucher as entered. */}
-      <dl className="cbp-facts" aria-label="Allocation summary">
+      <dl className="cbp-facts" aria-label={t("summary")}>
         {[
-          { value: String(groups.length), label: groups.length === 1 ? "Goods receipt" : "Goods receipts" },
-          { value: units(shares).toLocaleString("en-US"), label: "Units" },
-          { value: shares.length ? `${each(shares)} MMK` : "—", label: `${costLabel} per unit` },
-          { value: `${fmt(total)} MMK`, label: "Total spread" },
+          { value: String(groups.length), label: groups.length === 1 ? t("receiptOne") : t("receiptMany") },
+          { value: units(shares).toLocaleString("en-US"), label: t("units") },
+          { value: shares.length ? `${each(shares)} MMK` : "—", label: t("perUnitLabel", { cost: costLabel }) },
+          { value: `${fmt(total)} MMK`, label: t("totalSpread") },
         ].map(({ value, label }) => (
           <div key={label}><dt>{label}</dt><dd>{value}</dd></div>
         ))}
       </dl>
-      <nav className="dl-tabs cbp-tabs" role="tablist" aria-label="Preview">
-        {([["items", "Items"], ["voucher", "Voucher"]] as const).map(([id, label]) => (
+      <nav className="dl-tabs cbp-tabs" role="tablist" aria-label={t("preview")}>
+        {([["items", t("items")], ["voucher", t("voucher")]] as const).map(([id, label]) => (
           <button key={id} type="button" role="tab" aria-selected={tab === id} id={`cbp-tab-${id}`} aria-controls={`cbp-pane-${id}`}
             className={tab === id ? "dl-tab on" : "dl-tab"} onClick={() => setTab(id)}>{label}</button>
         ))}
@@ -277,17 +280,17 @@ export function CarriagePreview({ shares, title, costLabel, details, note, posti
             {details.map(({ icon: Icon, label, value }) => (
               <div key={label}><dt><Icon size={13} aria-hidden="true" />{label}</dt><dd title={value}>{value}</dd></div>
             ))}
-            <div className="cbp-note"><dt><StickyNote size={13} aria-hidden="true" />Note</dt><dd title={note || undefined}>{note || "—"}</dd></div>
+            <div className="cbp-note"><dt><StickyNote size={13} aria-hidden="true" />{t("note")}</dt><dd title={note || undefined}>{note || "—"}</dd></div>
           </dl>
         </section>
 
         <section id="cbp-pane-items" role="tabpanel" aria-labelledby="cbp-tab-items" hidden={tab !== "items"}>
           <div className="cbp-groups-head">
-            <p className="page-sub">{applied ? "Each phone or line’s cost before, its share, and its cost now." : <>Each phone or line&rsquo;s cost now, its share, and its cost after posting.</>}</p>
+            <p className="page-sub">{applied ? t("beforeShareNow") : t("nowShareAfter")}</p>
             {groups.length > 1 && (
               <button type="button" className="ghost tiny" onClick={() => setOpen(allOpen ? new Set() : new Set(groups.map(([no]) => no)))}>
                 <ChevronDown size={14} aria-hidden="true" style={{ transform: allOpen ? "rotate(180deg)" : undefined }} />
-                {allOpen ? "Collapse all" : "Expand all"}
+                {allOpen ? t("collapseAll") : t("expandAll")}
               </button>
             )}
           </div>
@@ -300,14 +303,14 @@ export function CarriagePreview({ shares, title, costLabel, details, note, posti
                   onClick={() => setOpen((o) => { const n = new Set(o); if (n.has(no)) n.delete(no); else n.add(no); return n; })}>
                   {isOpen ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}
                   <strong>{no}</strong>
-                  <span className="page-sub">{units(list).toLocaleString("en-US")} unit{units(list) === 1 ? "" : "s"}</span>
-                  <span className="cbp-pill">{each(list)} per unit</span>
+                  <span className="page-sub">{t("nUnits", { n: units(list) })}</span>
+                  <span className="cbp-pill">{t("perUnit", { each: each(list) })}</span>
                   <strong className="cbp-sum">{fmt(sum)} MMK</strong>
                 </button>
                 {isOpen && (
                   <div className="tablewrap">
                     <table>
-                      <thead><tr><th className="tight">#</th><th>IMEI / line</th><th>Product</th><th className="r">{applied ? "Cost before" : "Cost now"}</th><th className="r">{costLabel}</th><th className="r">{applied ? "Cost now" : "Cost after"}</th></tr></thead>
+                      <thead><tr><th className="tight">#</th><th>{t("colImeiLine")}</th><th>{t("colProduct")}</th><th className="r">{applied ? t("costBefore") : t("costNow")}</th><th className="r">{costLabel}</th><th className="r">{applied ? t("costNow") : t("costAfter")}</th></tr></thead>
                       <tbody>
                         {list.map((x, i) => (
                           <tr key={x.serial}>
@@ -330,12 +333,12 @@ export function CarriagePreview({ shares, title, costLabel, details, note, posti
       </div>
 
       <footer className="cbp-foot">
-        {applied ? <span /> : <button type="button" className="ghost" onClick={onBack}><ChevronLeft size={16} aria-hidden="true" /> Back to edit</button>}
-        <span className="cbp-total"><span className="page-sub">Total {costLabel.toLowerCase()} spread</span><strong>{fmt(total)} MMK</strong></span>
+        {applied ? <span /> : <button type="button" className="ghost" onClick={onBack}><ChevronLeft size={16} aria-hidden="true" /> {t("backToEdit")}</button>}
+        <span className="cbp-total"><span className="page-sub">{t("totalCostSpread", { cost: costLabel.toLowerCase() })}</span><strong>{fmt(total)} MMK</strong></span>
         {applied
-          ? <button type="button" onClick={onBack}>Close</button>
+          ? <button type="button" onClick={onBack}>{t("close")}</button>
           : <button type="button" onClick={onRecord} disabled={posting}>
-              <FileText size={16} aria-hidden="true" /> {posting ? "Posting…" : "Record and spread"}
+              <FileText size={16} aria-hidden="true" /> {posting ? t("posting") : t("record")}
             </button>}
       </footer>
     </div>

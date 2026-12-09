@@ -8,21 +8,19 @@ import { codAwaitingDispatch } from "@/lib/cod";
 import { carriedOut, type Carried } from "@/lib/delivery-slip";
 import { ErpPageHead, ErpSection } from "@/components/erp-worklist";
 import { DataTable, type DataRow } from "@/components/data-table";
+import { getTranslations } from "next-intl/server";
 
-export const metadata = { title: "Parcels out" };
+export async function generateMetadata() {
+  const t = await getTranslations("salesDeliverParcels");
+  return { title: t("title") };
+}
 
-const TABS = [
-  ["out", "Out for delivery"],
-  ["waiting", "Waiting to dispatch"],
-  ["retry", "Retry"],
-  ["returning", "Returning"],
-] as const;
+const TABS = [["out"], ["waiting"], ["retry"], ["returning"]] as const;
 type Tab = (typeof TABS)[number][0];
 
 const day = (d: string) => new Date(d).toLocaleDateString("en-GB", { timeZone: "UTC", day: "2-digit", month: "short", year: "numeric" });
-const STATE: Record<Carried["state"], [string, string]> = {
-  OUT: ["Out for delivery", "info"], NOT_HOME: ["Not home · retry", "warn"], REFUSED: ["Refused · coming back", "warn"], DONE: ["Done", "ok"],
-};
+/** Each state's tone; its words are under salesDeliverParcels.state. */
+const STATE: Record<Carried["state"], string> = { OUT: "info", NOT_HOME: "warn", REFUSED: "warn", DONE: "ok" };
 
 /**
  * Every parcel and delivery not yet in the customer's hands or back on the
@@ -32,6 +30,7 @@ const STATE: Record<Carried["state"], [string, string]> = {
  */
 export default async function ParcelsOut({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   const user = await requirePermission("sales.view");
+  const t = await getTranslations("salesDeliverParcels");
   const asked = (await searchParams).tab;
   const tab: Tab = TABS.some(([k]) => k === asked) ? asked as Tab : "out";
   const seen = await seenLocations();
@@ -64,13 +63,13 @@ export default async function ParcelsOut({ searchParams }: { searchParams: Promi
         <td className="code">{c.no}<div className="subline">{day(c.date)}</div></td>
         <td>{c.customer}{c.phone && <div className="subline">{c.phone}</div>}</td>
         <td className="code">{c.invoiceId ? <Link href={`/documents/${c.invoiceId}`} style={{ color: "var(--link)" }}>{c.invoiceNo}</Link> : "—"}</td>
-        <td>{c.carrier ?? <span className="subline">Not assigned</span>}</td>
-        <td><span className={`pill ${STATE[c.state][1]}`}>{STATE[c.state][0]}</span>
-          {c.parcel?.lastReason && <div className="subline">{c.parcel.lastReason}{c.parcel.retryOn ? ` · retry ${c.parcel.retryOn}` : ""}</div>}</td>
+        <td>{c.carrier ?? <span className="subline">{t("notAssigned")}</span>}</td>
+        <td><span className={`pill ${STATE[c.state]}`}>{t(`state.${c.state}`)}</span>
+          {c.parcel?.lastReason && <div className="subline">{c.parcel.lastReason}{c.parcel.retryOn ? t("retryOn", { date: String(c.parcel.retryOn) }) : ""}</div>}</td>
         <td className="wrap"><strong>{c.instruction}</strong></td>
         <td className="tight">
-          <Link href={`/sales/deliver/slip/${c.id}`} className="btn tiny ghost">Slip</Link>{" "}
-          <Link href={`/documents/${c.invoiceId ?? c.id}`} className="btn tiny">Open</Link>
+          <Link href={`/sales/deliver/slip/${c.id}`} className="btn tiny ghost">{t("slip")}</Link>{" "}
+          <Link href={`/documents/${c.invoiceId ?? c.id}`} className="btn tiny">{t("open")}</Link>
         </td>
       </tr>
     ),
@@ -83,47 +82,47 @@ export default async function ParcelsOut({ searchParams }: { searchParams: Promi
       <tr>
         <td className="code"><Link href={`/documents/${w.id}`} style={{ color: "var(--link)" }}>{w.no}</Link><div className="subline">{day(w.date)}</div></td>
         <td>{w.customer}</td>
-        <td><span className="pill">{w.terms}</span></td>
+        <td><span className="pill">{w.terms === "Credit" ? t("credit") : t("cod")}</span></td>
         <td className="r">{w.qty}</td>
-        <td>{w.carrier ?? <span className="subline">Choose at dispatch</span>}</td>
-        <td className="tight"><Link href={w.terms === "Credit" ? "/sales/deliver?only=undelivered" : `/documents/${w.id}`} className="btn tiny">Dispatch</Link></td>
+        <td>{w.carrier ?? <span className="subline">{t("chooseAtDispatch")}</span>}</td>
+        <td className="tight"><Link href={w.terms === "Credit" ? "/sales/deliver?only=undelivered" : `/documents/${w.id}`} className="btn tiny">{t("dispatch")}</Link></td>
       </tr>
     ),
   }));
 
   return (
     <div className="erp-page">
-      <ErpPageHead eyebrow="Delivery" title="Parcels out"
-        lead="What is with a driver or courier, what each is to collect at the door, and what is still waiting to go."
+      <ErpPageHead eyebrow={t("delivery")} title={t("title")}
+        lead={t("lead")}
         action={<span className="actions">
-          {trips && <Link href="/logistics/trips/new" className="erp-hbtn">Plan a trip</Link>}
-          <Link href="/sales/deliver" className="erp-hbtn">Deliveries</Link>
+          {trips && <Link href="/logistics/trips/new" className="erp-hbtn">{t("planTrip")}</Link>}
+          <Link href="/sales/deliver" className="erp-hbtn">{t("deliveries")}</Link>
         </span>} />
-      <nav className="vtabs pay-tabs" aria-label="Parcels">
-        {TABS.map(([k, label]) => (
+      <nav className="vtabs pay-tabs" aria-label={t("parcels")}>
+        {TABS.map(([k]) => (
           <Link key={k} href={k === "out" ? "/sales/deliver/parcels" : `/sales/deliver/parcels?tab=${k}`}
             aria-current={k === tab ? "page" : undefined} className={k === tab ? "on" : undefined}>
-            {label}{count[k] > 0 ? ` · ${count[k]}` : ""}
+            {t(`tab.${k}`)}{count[k] > 0 ? ` · ${count[k]}` : ""}
           </Link>
         ))}
       </nav>
       {tab === "waiting" ? (
-        <ErpSection title="Waiting to dispatch" count={waiting.length} lead="Invoiced with the goods still in the warehouse. Cash on delivery is dispatched from its invoice.">
-          <DataTable rows={waitingRows} emptyLabel="Nothing is waiting to go out." searchPlaceholder="Search invoices, customers…"
+        <ErpSection title={t("tab.waiting")} count={waiting.length} lead={t("waitingLead")}>
+          <DataTable rows={waitingRows} emptyLabel={t("nothingWaiting")} searchPlaceholder={t("searchWaiting")}
             defaultSort={{ key: "date", dir: "asc" }}
-            columns={[{ key: "date", label: "Invoice", sortable: true }, { key: "customer", label: "Customer", sortable: true },
-              { key: "terms", label: "Payment" }, { key: "qty", label: "To go", align: "r" }, { key: "carrier", label: "Carried by" }, { key: "a", label: "" }]} />
+            columns={[{ key: "date", label: t("colInvoice"), sortable: true }, { key: "customer", label: t("colCustomer"), sortable: true },
+              { key: "terms", label: t("colPayment") }, { key: "qty", label: t("colToGo"), align: "r" }, { key: "carrier", label: t("colCarriedBy") }, { key: "a", label: "" }]} />
         </ErpSection>
       ) : (
-        <ErpSection title={TABS.find(([k]) => k === tab)![1]} count={count[tab]}
-          lead={tab === "returning" ? "Refused at the door. Each comes back into stock only when the same IMEIs are scanned in at the shop."
-            : tab === "retry" ? "Nobody was home. Each stays with its carrier for another try, or comes back to the shop."
-            : "With a driver or courier now. Print the slip; the instruction is what to do at the door."}>
-          <DataTable rows={carriedRows} emptyLabel="Nothing here." searchPlaceholder="Search parcels, customers, IMEIs…"
+        <ErpSection title={t(`tab.${tab}`)} count={count[tab]}
+          lead={tab === "returning" ? t("leadReturning")
+            : tab === "retry" ? t("leadRetry")
+            : t("leadOut")}>
+          <DataTable rows={carriedRows} emptyLabel={t("nothingHere")} searchPlaceholder={t("searchParcels")}
             defaultSort={{ key: "date", dir: "asc" }}
-            columns={[{ key: "date", label: "Parcel", sortable: true }, { key: "customer", label: "Customer", sortable: true },
-              { key: "invoice", label: "Invoice" }, { key: "carrier", label: "Carried by", sortable: true }, { key: "state", label: "Status" },
-              { key: "do", label: "At the door" }, { key: "a", label: "" }]} />
+            columns={[{ key: "date", label: t("colParcel"), sortable: true }, { key: "customer", label: t("colCustomer"), sortable: true },
+              { key: "invoice", label: t("colInvoice") }, { key: "carrier", label: t("colCarriedBy"), sortable: true }, { key: "state", label: t("colStatus") },
+              { key: "do", label: t("colAtDoor") }, { key: "a", label: "" }]} />
         </ErpSection>
       )}
     </div>

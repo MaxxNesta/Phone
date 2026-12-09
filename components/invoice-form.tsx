@@ -26,6 +26,7 @@ import type { Channel } from "@/lib/payment-channels";
 import { LineRemove } from "./line-remove";
 import { Flagged, DocNote } from "./cell-flag";
 import { useNotice } from "@/components/toast";
+import { useTranslations } from "next-intl";
 
 type Item = PickerItem;
 type Node = { id: string; code: string; segment: string; name: string; parent_id: string | null };
@@ -160,6 +161,7 @@ export function InvoiceForm({
   }[];
 }) {
   const backHere = useBackHere();
+  const tx = useTranslations("invoiceForm");
   const [state, formAction, pending] = useActionState<ActionResult | null, FormData>(
     action as never,
     null
@@ -206,7 +208,7 @@ export function InvoiceForm({
   const followReceipt = (d: OpenDoc) => {
     if (d.currency && d.currency !== base) {
       fxSwitch.reset(d.currency, String(d.exchange_rate ?? ""));
-      setLockedFx(`At ${d.doc_no}'s rate — the goods were valued on the day they arrived.`);
+      setLockedFx(tx("lockedFx", { doc: d.doc_no }));
     } else { setLockedFx(null); }
   };
   const [docDate, setDocDate] = useState(restored?.docDate ?? today);
@@ -625,7 +627,7 @@ export function InvoiceForm({
   /* An advance paid this supplier earlier (2026-11-25): offered in a popup on
      posting, to pay what the bill leaves owing. Kyat bills only. */
   const owedLeft = Math.max(0, total - (Number(cashOut) || 0));
-  const supplierName = partners.find((p) => p.id === partnerId)?.name ?? "the supplier";
+  const supplierName = partners.find((p) => p.id === partnerId)?.name ?? tx("theSupplier");
   const advAvail = !isSales && !foreign ? Number(advances[partnerId] ?? 0) : 0;
   const advUse = Math.round(Math.min(advAvail, owedLeft) * 100) / 100;
   const [advAnswer, setAdvAnswer] = useState<"" | "1" | "0">("");
@@ -687,38 +689,38 @@ export function InvoiceForm({
       <input type="hidden" name="lines" value={payload} />
 
       <div className="card doc-meta doc-info">
-        <div className="card-head"><h2>{isSales ? "Invoice details" : "Bill details"}</h2></div>
+        <div className="card-head"><h2>{isSales ? tx("invoiceDetails") : tx("billDetails")}</h2></div>
         <div className="card-body">
           <div className="doc-fields">
             <div className="field">
-              <label htmlFor="partner_id">{isSales ? <User size={13} aria-hidden="true" /> : <Building2 size={13} aria-hidden="true" />}{isSales ? "Customer" : "Supplier"}</label>
+              <label htmlFor="partner_id">{isSales ? <User size={13} aria-hidden="true" /> : <Building2 size={13} aria-hidden="true" />}{isSales ? tx("customer") : tx("supplier")}</label>
               {fromReceipt ? (
                 <>
                   <span className="fixedfield">
                     {sourcePartner ? `${sourcePartner.code} · ${sourcePartner.name}` : "—"}
                   </span>
                   <input type="hidden" name="partner_id" value={partnerId} />
-                  <span className="hint">From {sourceGr?.doc_no}</span>
+                  <span className="hint">{tx("fromDoc", { doc: sourceGr?.doc_no ?? "" })}</span>
                 </>
               ) : (
                 <PartnerPicker
                   partners={partners as never}
                   value={partnerId}
-                  placeholder={isSales ? "Type a customer…" : "Type a supplier…"}
+                  placeholder={isSales ? tx("typeCustomer") : tx("typeSupplier")}
                   onPick={pickPartner}
                 />
               )}
             </div>
 
             <div className="field">
-              <label htmlFor="location_id"><Warehouse size={13} aria-hidden="true" />Warehouse</label>
+              <label htmlFor="location_id"><Warehouse size={13} aria-hidden="true" />{tx("warehouse")}</label>
               {fromReceipt ? (
                 <>
                   <span className="fixedfield">
                     {sourceLocation ? `${sourceLocation.code} · ${sourceLocation.name}` : "—"}
                   </span>
                   <input type="hidden" name="location_id" value={locationId} />
-                  <span className="hint">Where the goods were received</span>
+                  <span className="hint">{tx("whereReceived")}</span>
                 </>
               ) : (
                 <WarehouseSelect locations={locations} id="location_id" name="location_id" value={locationId}
@@ -727,7 +729,7 @@ export function InvoiceForm({
             </div>
 
             <div className="field">
-              <label htmlFor="doc_date"><CalendarDays size={13} aria-hidden="true" />Invoice date</label>
+              <label htmlFor="doc_date"><CalendarDays size={13} aria-hidden="true" />{tx("invoiceDate")}</label>
               <input
                 id="doc_date"
                 name="doc_date"
@@ -740,10 +742,10 @@ export function InvoiceForm({
 
             <div className="field">
               <label htmlFor="due_date"><CalendarClock size={13} aria-hidden="true" />
-                Due date{" "}
-                <HelpHint label="About the due date">
-                  Filled from the supplier&rsquo;s payment terms.
-                  {leavesBalance && " Required while a balance is left owing, so the bill can be tracked as overdue."}
+                {tx("dueDate")}{" "}
+                <HelpHint label={tx("aboutDue")}>
+                  {tx("dueHint")}
+                  {leavesBalance && tx("dueRequired")}
                 </HelpHint>
               </label>
               <input
@@ -765,23 +767,22 @@ export function InvoiceForm({
           </div>
           <div className="doc-info-foot">
           <details className="moredetails" open={!!reference || undefined}>
-            <summary>Additional details <span className="page-sub">(reference, note)</span></summary>
+            <summary>{tx("additional")} <span className="page-sub">{tx("additionalSub")}</span></summary>
             <div className="row">
               <div className="field">
-                <label htmlFor="reference"><Hash size={13} aria-hidden="true" />Ref / order ID</label>
+                <label htmlFor="reference"><Hash size={13} aria-hidden="true" />{tx("refOrderId")}</label>
                 <input id="reference" name="reference" type="text"
                        value={reference} onChange={(e) => setReference(e.target.value)}
-                       placeholder={isSales ? "Sales order or customer PO" : "Purchase order or supplier invoice no"} />
+                       placeholder={isSales ? tx("refPhSales") : tx("refPhPurchase")} />
                 {initialGoodsReceiptId && reference && (
                   <span className="hint">
-                    The order this {isSales ? "delivery" : "receipt"} came from. Type over it for the
-                    {isSales ? " customer's" : " supplier's"} own number.
+                    {isSales ? tx("refHintSales") : tx("refHintPurchase")}
                   </span>
                 )}
               </div>
               <div className="field span-2">
-                <label htmlFor="memo"><StickyNote size={13} aria-hidden="true" />Note</label>
-                <input id="memo" name="memo" type="text" placeholder="Optional — English or Myanmar" />
+                <label htmlFor="memo"><StickyNote size={13} aria-hidden="true" />{tx("note")}</label>
+                <input id="memo" name="memo" type="text" placeholder={tx("notePh")} />
               </div>
             </div>
           </details>
@@ -802,41 +803,41 @@ export function InvoiceForm({
                 {
                   key: "match" as const,
                   icon: <PackageCheck size={18} aria-hidden="true" />,
-                  title: "Already received",
-                  lead: "A goods receipt recorded them. This bill matches it.",
+                  title: tx("modeMatch"),
+                  lead: tx("modeMatchLead"),
                   note: fromReceipt
-                    ? `Chosen for you — you came from ${sourceGr?.doc_no}`
+                    ? tx("chosenFor", { doc: sourceGr?.doc_no ?? "" })
                     : partnerId
                       ? openReceipts.length > 0
-                        ? `${openReceipts.length} receipt${openReceipts.length === 1 ? "" : "s"} waiting on a bill`
-                        : "Nothing from this supplier is waiting on a bill"
-                      : "Choose a supplier first",
+                        ? tx("receiptsWaiting", { n: openReceipts.length })
+                        : tx("nothingWaiting")
+                      : tx("chooseSupplierFirst"),
                   disabled: !fromReceipt && (!partnerId || openReceipts.length === 0),
                   why: null,
                 },
                 {
                   key: "now" as const,
                   icon: <Truck size={18} aria-hidden="true" />,
-                  title: "Arriving with this bill",
-                  lead: "No receipt was raised. Posting records the goods in too.",
-                  note: "A goods receipt posts alongside the bill",
+                  title: tx("modeNow"),
+                  lead: tx("modeNowLead"),
+                  note: tx("modeNowNote"),
                   disabled: fromReceipt,
-                  why: fromReceipt ? "A goods receipt already recorded these goods" : null,
+                  why: fromReceipt ? tx("alreadyRecorded") : null,
                 },
                 {
                   key: "later" as const,
                   icon: <Clock size={18} aria-hidden="true" />,
-                  title: "Not yet arrived",
-                  lead: "Bill first. Only what you owe posts now.",
-                  note: "Receive them later from Purchases → Goods receipts",
+                  title: tx("modeLater"),
+                  lead: tx("modeLaterLead"),
+                  note: tx("modeLaterNote"),
                   disabled: fromReceipt,
-                  why: fromReceipt ? "A goods receipt already recorded these goods" : null,
+                  why: fromReceipt ? tx("alreadyRecorded") : null,
                 },
               ]);
               const cur = modes.find((m) => m.key === receiveMode);
               return (<>
                 <div className="receive-row">
-                <span className="receive-q" id="receive-q">Have the goods arrived?</span>
+                <span className="receive-q" id="receive-q">{tx("haveArrived")}</span>
                 <div className="segmented" role="radiogroup" aria-labelledby="receive-q">
                   {modes.map((m) => (
                     <button
@@ -866,36 +867,33 @@ export function InvoiceForm({
                 field somebody scrolled past on the way to the lines. */}
             {receiveMode === "match" && fromReceipt && (
               <div className="field" style={{ marginTop: "1rem", maxWidth: "32rem" }}>
-                <label>Which goods receipt</label>
+                <label>{tx("whichReceipt")}</label>
                 <span className="fixedfield">
                   {sourceGr?.doc_no}
                   {sourceGr?.doc_date ? ` · ${String(sourceGr.doc_date).slice(0, 10)}` : ""}
                 </span>
                 <input type="hidden" name="goods_receipt_id" value={matchedGrId} />
-                <span className="hint">
-                  The receipt you came from. Its lines are below, and posting links
-                  the bill to it.
-                </span>
+                <span className="hint">{tx("cameFromHint")}</span>
               </div>
             )}
 
             {receiveMode === "match" && !fromReceipt && (
               <div className="field" style={{ marginTop: "1rem", maxWidth: "32rem" }}>
-                <label htmlFor="goods_receipt_id">Which goods receipt</label>
+                <label htmlFor="goods_receipt_id">{tx("whichReceipt")}</label>
                 <select id="goods_receipt_id" name="goods_receipt_id" value={matchedGrId}
                   onChange={(e) => matchGoodsReceipt(e.target.value)}
                   disabled={!partnerId} required>
-                  <option value="">Choose the receipt this bill is for…</option>
+                  <option value="">{tx("chooseReceipt")}</option>
                   {openReceipts.map((d) => (
                     <option key={d.id} value={d.id}>
-                      {d.doc_no} · {String(d.doc_date).slice(0, 10)} · {d.lines.length} line{d.lines.length === 1 ? "" : "s"}
+                      {d.doc_no} · {String(d.doc_date).slice(0, 10)} · {tx("lines", { n: d.lines.length })}
                     </option>
                   ))}
                 </select>
                 <span className="hint">
                   {matchedGr
-                    ? "Lines filled from it — check them against the actual bill"
-                    : "Its lines and costs fill this bill in"}
+                    ? tx("filledFrom")
+                    : tx("fillsIn")}
                 </span>
               </div>
             )}
@@ -926,7 +924,7 @@ export function InvoiceForm({
 
       <div className="card">
         <div className="card-head">
-          <h2><Package size={18} aria-hidden="true" /> Items</h2>
+          <h2><Package size={18} aria-hidden="true" /> {tx("items")}</h2>
           {lines.some(inherited) && (
             <label className="billpart">
               <input
@@ -935,51 +933,47 @@ export function InvoiceForm({
                 onChange={(e) => billWholeReceipt(e.target.checked)}
               />
               {lines.some((l) => l.orderLineId)
-                ? "Bill part of the order"
-                : "Bill only part of what arrived"}
+                ? tx("billPartOrder")
+                : tx("billPartArrived")}
             </label>
           )}
           <button type="button" className="ghost tiny" onClick={() => document.getElementById("add-items-search")?.focus()}>
-            <Plus size={15} aria-hidden="true" /> Add item
+            <Plus size={15} aria-hidden="true" /> {tx("addItem")}
           </button>
         </div>
         {billPart && (
           <p className="hint" style={{ padding: "0 1rem 0.5rem" }}>
-            Reduce a quantity to bill less than{" "}
-            {lines.some((l) => l.orderLineId) ? "the order asked for" : "arrived"}.
-            Whatever is left stays on{" "}
             {lines.some((l) => l.orderLineId)
-              ? (reference || "the order")
-              : (matchedGr?.doc_no ?? "the receipt")}
-            , waiting for the next bill — it is not written off.
+              ? tx("billPartHintOrder", { where: reference || tx("theOrder") })
+              : tx("billPartHintArrived", { where: matchedGr?.doc_no ?? tx("theReceipt") })}
           </p>
         )}
 
         <AddItemsBar items={items} categories={categories} onAdd={addPicks}
           stockToggle={isSales}
-          title={isSales ? "Add products to sales invoice" : "Add products to purchase invoice"}
-          sub="Search the full product catalogue" />
+          title={isSales ? tx("addBarSales") : tx("addBarPurchase")}
+          sub={tx("addBarSub")} />
 
         <div className="tablewrap">
           <table className="linetable vgrid">
             <thead>
               <tr>
-                <th className="vc-no">No.</th>
-                <th>Item</th>
-                <th className="r">{isSales ? "On hand" : "Next cost"}</th>
-                {matchedGr && <th className="r">Received</th>}
-                {anyOrdered && <th className="r">Order price</th>}
-                <th className="r vc-qty">Qty</th>
-                <th className="r vc-price">{matchedGr ? "Billed price" : "Unit price"}</th>
-                {anyDisc && <th className="r vc-disc">Discount</th>}
-                <th className="r">Amount</th>
+                <th className="vc-no">{tx("colNo")}</th>
+                <th>{tx("colItem")}</th>
+                <th className="r">{isSales ? tx("colOnHand") : tx("colNextCost")}</th>
+                {matchedGr && <th className="r">{tx("colReceived")}</th>}
+                {anyOrdered && <th className="r">{tx("colOrderPrice")}</th>}
+                <th className="r vc-qty">{tx("colQty")}</th>
+                <th className="r vc-price">{matchedGr ? tx("colBilledPrice") : tx("colUnitPrice")}</th>
+                {anyDisc && <th className="r vc-disc">{tx("colDiscount")}</th>}
+                <th className="r">{tx("colAmount")}</th>
                 <th />
               </tr>
             </thead>
             <tbody>
               {lines.length === 0 && (
                 <tr><td colSpan={7 + (matchedGr ? 1 : 0) + (anyOrdered ? 1 : 0) + discCols} className="page-sub" style={{ padding: "18px 12px", textAlign: "center" }}>
-                  No items yet — search above, scan a barcode, or Browse / Add multiple.
+                  {tx("noItems")}
                 </td></tr>
               )}
               {lines.map((l, i) => {
@@ -1018,7 +1012,7 @@ export function InvoiceForm({
                                     {item?.model && v.length > 0 && <span className="vopts-in"> {v.map((x) => x.o).join(" · ")}</span>}</span>
                                   {item && (
                                     <Link href={`/items/${item.id}`} target="_blank" rel="noopener noreferrer" className="vopen"
-                                      title={`Open ${item.code} in a new tab`} aria-label={`Open item ${item.code} in a new tab`}>
+                                      title={tx("openInTab", { code: item.code })} aria-label={tx("openItemInTab", { code: item.code })}>
                                       <ExternalLink size={13} aria-hidden="true" />
                                     </Link>
                                   )}
@@ -1053,7 +1047,7 @@ export function InvoiceForm({
                         "—"
                       ) : isSales ? (
                         <span style={{ color: short ? "var(--bad)" : undefined }}>
-                          {item.is_stocked ? fmt(Number(item.on_hand)) : "service"}
+                          {item.is_stocked ? fmt(Number(item.on_hand)) : tx("service")}
                         </span>
                       ) : (() => {
                         // In the line's unit: a box of 36 at 1,667 a piece is 60,000 a box.
@@ -1061,7 +1055,7 @@ export function InvoiceForm({
                         return pack ? (
                           <>
                             {fmt(Number(item.next_cost) * pack.factor)}
-                            <span className="subline" style={{ display: "block" }}>{fmt(Number(item.next_cost))} per {item.uom_code}</span>
+                            <span className="subline" style={{ display: "block" }}>{tx("perUnit", { price: fmt(Number(item.next_cost)), unit: item.uom_code })}</span>
                           </>
                         ) : fmt(Number(item.next_cost));
                       })()}
@@ -1083,7 +1077,7 @@ export function InvoiceForm({
                           item, quantity and price from the order. Neither is
                           typed over here — billing less is said deliberately,
                           with "Bill part", and capped at what is left. */}
-                      <Flagged note={qtyMismatch && `${fmt(receivedLine!.enteredQty ?? receivedLine!.qty)} received on ${matchedGr!.doc_no} — a partial delivery can be right, but check`}>
+                      <Flagged note={qtyMismatch && tx("qtyMismatch", { qty: fmt(receivedLine!.enteredQty ?? receivedLine!.qty), doc: matchedGr!.doc_no })}>
                       <input
                         type="number"
                         min="0"
@@ -1091,12 +1085,12 @@ export function InvoiceForm({
                         max={inherited(l) && billPart ? l.sourceQty : undefined}
                         value={l.qty}
                         onChange={(e) => setLine(l.key, { qty: e.target.value })}
-                        aria-label="Quantity"
+                        aria-label={tx("quantity")}
                         readOnly={inherited(l) && !billPart}
                         title={l.sourceLineId && receivedLine
-                          ? `${fmt(receivedLine.qty)} received on ${matchedGr?.doc_no}`
+                          ? tx("receivedOn", { qty: fmt(receivedLine.qty), doc: matchedGr?.doc_no ?? "" })
                           : l.orderLineId
-                            ? `${fmt(Number(l.sourceQty ?? 0))} still to bill on the order`
+                            ? tx("stillToBill", { qty: fmt(Number(l.sourceQty ?? 0)) })
                             : undefined}
                         style={inherited(l) && !billPart
                           ? { background: "var(--line-soft)", cursor: "not-allowed" }
@@ -1107,7 +1101,7 @@ export function InvoiceForm({
                       {inherited(l) && billPart
                        && Number(l.qty) < Number(l.sourceQty) - 0.0001 && (
                         <span className="qtyleft">
-                          {fmt(Number(l.sourceQty) - Number(l.qty))} left to bill
+                          {tx("leftToBill", { qty: fmt(Number(l.sourceQty) - Number(l.qty)) })}
                         </span>
                       )}
                     </td>
@@ -1116,17 +1110,17 @@ export function InvoiceForm({
                           changed at the order. On a receipt line it stays
                           open: the supplier's bill is external truth, and a
                           difference there is what variance exists for. */}
-                      <Flagged note={priceGap ? `${fmt(ordered!)} on the order — the bill posts at this price`
-                        : l.itemId && Number(l.qty) > 0 && !(Number(l.unitPrice) > 0) && "Needs a unit price"}>
+                      <Flagged note={priceGap ? tx("priceGap", { price: fmt(ordered!) })
+                        : l.itemId && Number(l.qty) > 0 && !(Number(l.unitPrice) > 0) && tx("needsPrice")}>
                       <input
                         type="number"
                         min="0"
                         step="any"
                         value={l.unitPrice}
                         onChange={(e) => setLine(l.key, { unitPrice: e.target.value })}
-                        aria-label="Unit price"
+                        aria-label={tx("colUnitPrice")}
                         readOnly={!!l.orderLineId}
-                        title={l.orderLineId ? "Agreed on the order — change it there" : undefined}
+                        title={l.orderLineId ? tx("agreedOnOrder") : undefined}
                         style={l.orderLineId
                           ? { background: "var(--line-soft)", cursor: "not-allowed" }
                           : undefined}
@@ -1134,9 +1128,9 @@ export function InvoiceForm({
                       </Flagged>
                     </td>
                     {anyDisc && (
-                      <td className="r vc-disc" data-label="Discount">
+                      <td className="r vc-disc" data-label={tx("colDiscount")}>
                         {discOf(l) > 0 ? (
-                          <button type="button" className="vdisc" onClick={() => setEditKey(l.key)} title="Change the discount">
+                          <button type="button" className="vdisc" onClick={() => setEditKey(l.key)} title={tx("changeDiscount")}>
                             <span>{l.discountKind === "amount"
                               ? `${Math.round((discOf(l) / ((Number(l.qty) || 0) * (Number(l.unitPrice) || 0) || 1)) * 1000) / 10}%`
                               : `${Number(l.discount) || 0}%`}</span>
@@ -1148,13 +1142,13 @@ export function InvoiceForm({
                     <td className="r">
                       {fmt(amount(l))}
                       {!isSales && (pricedOf(l)?.gross ?? 0) !== amount(l) && (
-                        <span className="subline" style={{ display: "block" }}>of {fmt(pricedOf(l)!.gross)}</span>
+                        <span className="subline" style={{ display: "block" }}>{tx("ofGross", { gross: fmt(pricedOf(l)!.gross) })}</span>
                       )}
                     </td>
                     <td className="tight vc-act">
                       <div className="line-acts">
                         {!isSales && (
-                          <button type="button" className="vicon line-edit" aria-label={`Edit line ${i + 1}`} title="Edit line"
+                          <button type="button" className="vicon line-edit" aria-label={tx("editLineN", { n: i + 1 })} title={tx("editLine")}
                             onClick={() => setEditKey(l.key)}><Pencil size={15} /></button>
                         )}
                         <LineRemove onClick={() => removeLine(l.key)} />
@@ -1168,10 +1162,10 @@ export function InvoiceForm({
                       <td colSpan={2 + (matchedGr ? 1 : 0) + (anyOrdered ? 1 : 0)}>
                         <span className="vfree">
                           <span className="vfree-elbow" aria-hidden="true" />
-                          <span className="vfree-chip">Free item</span>
+                          <span className="vfree-chip">{tx("freeItem")}</span>
                           <span>
                             <span className="vname">{item.name}</span>
-                            <span className="vcode">{item.code} (Free · from the supplier, at zero cost)</span>
+                            <span className="vcode">{tx("freeFromSupplier", { code: item.code })}</span>
                           </span>
                         </span>
                       </td>
@@ -1210,20 +1204,20 @@ export function InvoiceForm({
                 return (
                   <tr key={`batch-${l.key}`} className="batchrow">
                     <td colSpan={10}>
-                      <span className="batchrow-label">{item.code} — which lot?</span>
+                      <span className="batchrow-label">{tx("whichLot", { code: item.code })}</span>
                       <input
                         type="text"
                         value={l.batchNo ?? ""}
                         onChange={(e) => setLine(l.key, { batchNo: e.target.value })}
-                        placeholder="Batch number"
-                        aria-label={`Batch number for ${item.code}`}
+                        placeholder={tx("batchNo")}
+                        aria-label={tx("batchFor", { code: item.code })}
                       />
                       {item.tracks_expiry && (
                         <input
                           type="date"
                           value={l.expiryDate ?? ""}
                           onChange={(e) => setLine(l.key, { expiryDate: e.target.value })}
-                          aria-label={`Expiry date for ${item.code}`}
+                          aria-label={tx("expiryFor", { code: item.code })}
                         />
                       )}
                       {/* Said, not refused. Goods do arrive already
@@ -1235,14 +1229,13 @@ export function InvoiceForm({
                           it. */}
                       {l.expiryDate && docDate && l.expiryDate <= docDate ? (
                         <span className="hint" style={{ color: "var(--warn)" }}>
-                          Already expired on the bill date — it will post,
-                          and land in Expired on the stock page.
+                          {tx("expiredOnBill")}
                         </span>
                       ) : (
                         <span className="hint">
                           {item.tracks_expiry
-                            ? "Required — these goods are going on the shelf now."
-                            : "Recorded so a recall can name these units."}
+                            ? tx("expiryRequired")
+                            : tx("recall")}
                         </span>
                       )}
                     </td>
@@ -1271,20 +1264,20 @@ export function InvoiceForm({
                 }}>
                 <header className="le-head">
                   <div>
-                    <span className="le-eyebrow">Line {n}</span>
-                    <h2 id="le-title">{item?.name ?? "Item"}</h2>
+                    <span className="le-eyebrow">{tx("lineN", { n })}</span>
+                    <h2 id="le-title">{item?.name ?? tx("colItem")}</h2>
                     {item?.code && <span className="vcode">{item.code}</span>}
                   </div>
-                  <button type="button" className="le-x" aria-label="Close" onClick={close}><X size={18} /></button>
+                  <button type="button" className="le-x" aria-label={tx("close")} onClick={close}><X size={18} /></button>
                 </header>
 
                 <div className="le-body">
                   <div className="le-grid">
-                    <label className="le-field">Quantity
+                    <label className="le-field">{tx("quantity")}
                       <input type="number" min="0" step="any" value={l.qty} readOnly={!!l.sourceLineId && !billPart}
                         onChange={(e) => setLine(l.key, { qty: e.target.value })} />
                     </label>
-                    <label className="le-field">Unit price{foreign ? ` (${currency})` : ""}
+                    <label className="le-field">{tx("colUnitPrice")}{foreign ? ` (${currency})` : ""}
                       <input type="number" min="0" step="any" value={l.unitPrice} readOnly={!!l.orderLineId}
                         onChange={(e) => setLine(l.key, { unitPrice: e.target.value })} />
                     </label>
@@ -1292,7 +1285,7 @@ export function InvoiceForm({
                       const packs: Pack[] = (item.packs ?? []).map((p) => ({ uomId: p.uomId, code: p.code, factor: Number(p.factor),
                         price: p.price == null ? null : Number(p.price) }));
                       return (
-                        <div className="le-field">Unit
+                        <div className="le-field">{tx("unit")}
                           <UnitToggle
                             base={{ uomId: item.base_uom_id ?? "", code: item.uom_code }}
                             packs={packs}
@@ -1303,7 +1296,7 @@ export function InvoiceForm({
                                                             isSales ? Number(item.sale_price) || null : null)),
                             })}
                             disabled={!!(l.sourceLineId || l.orderLineId)}
-                            label={`Unit for ${item.code}`}
+                            label={tx("unitFor", { code: item.code })}
                             qty={Number(l.qty) || 0}
                           />
                         </div>
@@ -1317,24 +1310,24 @@ export function InvoiceForm({
                         onChange={(e) => setLine(l.key, e.target.checked
                           ? { hasDiscount: true, discountKind: l.discountKind ?? "pct" }
                           : { hasDiscount: false, discount: "" })} />
-                      <span><strong>This item has a discount</strong><small>The supplier&apos;s discount on this line, before the bill discount.</small></span>
+                      <span><strong>{tx("hasDiscount")}</strong><small>{tx("hasDiscountHint")}</small></span>
                     </label>
                     {disc && (
                       <div className="le-sub">
-                        <div className="segmented" role="radiogroup" aria-label="Discount by">
+                        <div className="segmented" role="radiogroup" aria-label={tx("discountBy")}>
                           <button type="button" role="radio" aria-checked={pct} className={`seg${pct ? " on" : ""}`}
-                            onClick={() => setLine(l.key, { discountKind: "pct" })}>Percentage</button>
+                            onClick={() => setLine(l.key, { discountKind: "pct" })}>{tx("percentage")}</button>
                           <button type="button" role="radio" aria-checked={!pct} className={`seg${!pct ? " on" : ""}`}
-                            onClick={() => setLine(l.key, { discountKind: "amount" })}>Amount ({foreign ? currency : base})</button>
+                            onClick={() => setLine(l.key, { discountKind: "amount" })}>{tx("amountCur", { cur: foreign ? currency : base })}</button>
                         </div>
-                        <label className="le-field le-affix">{pct ? "Percent off" : "Amount off"}
+                        <label className="le-field le-affix">{pct ? tx("percentOff") : tx("amountOff")}
                           <span className="le-input">
                             <input type="number" min="0" max={pct ? 100 : undefined} step="any" value={l.discount ?? ""} placeholder="0" autoFocus
                               onChange={(e) => setLine(l.key, { discount: e.target.value })} />
                             <span className="le-unit">{pct ? "%" : foreign ? currency : base}</span>
                           </span>
                         </label>
-                        {discOf(l) > 0 && <p className="le-note">&minus;{fmt(discOf(l))} · line comes to {fmt(amount(l))}</p>}
+                        {discOf(l) > 0 && <p className="le-note">&minus;{fmt(discOf(l))} · {tx("lineComesTo", { amount: fmt(amount(l)) })}</p>}
                       </div>
                     )}
                   </section>
@@ -1344,19 +1337,21 @@ export function InvoiceForm({
                       <label className="le-check">
                         <input type="checkbox" checked={freeOn}
                           onChange={(e) => setLine(l.key, e.target.checked ? { hasFree: true } : { hasFree: false, focQty: "" })} />
-                        <span><strong>Units free from the supplier</strong><small>On top of what is billed. The price of the billed units is shared over all of them, so every unit carries the same cost.</small></span>
+                        <span><strong>{tx("freeUnits")}</strong><small>{tx("freeUnitsHint")}</small></span>
                       </label>
                       {freeOn && (
                         <div className="le-sub">
-                          <label className="le-field le-narrow">Free quantity
+                          <label className="le-field le-narrow">{tx("freeQty")}
                             <input type="number" min="0" step="any" value={l.focQty ?? ""} placeholder="0" autoFocus
                               onChange={(e) => setLine(l.key, { focQty: e.target.value })} />
                           </label>
                           {freeOf(l) > 0 && amount(l) > 0 && (
-                            <p className="le-note">{fmt(arriving(l))} units for {fmt(amount(l))}: about {fmt(Math.round((amount(l) / arriving(l)) * 100) / 100)} each, free ones included.</p>
+                            <p className="le-note">{tx("freeEach", { units: fmt(arriving(l)), amount: fmt(amount(l)), each: fmt(Math.round((amount(l) / arriving(l)) * 100) / 100) })}</p>
                           )}
                           {freeOf(l) > 0 && named(l) && (
-                            <p className="le-note">{fmt(arriving(l))} {modeOf(l) === "IMEI" ? "IMEIs" : "serials"} to enter under the line: {fmt(Number(l.qty) || 0)} billed + {fmt(freeOf(l))} free.</p>
+                            <p className="le-note">{modeOf(l) === "IMEI"
+                              ? tx("freeImeis", { n: fmt(arriving(l)), billed: fmt(Number(l.qty) || 0), free: fmt(freeOf(l)) })
+                              : tx("freeSerials", { n: fmt(arriving(l)), billed: fmt(Number(l.qty) || 0), free: fmt(freeOf(l)) })}</p>
                           )}
                         </div>
                       )}
@@ -1365,8 +1360,8 @@ export function InvoiceForm({
                 </div>
 
                 <footer className="le-foot">
-                  <button type="button" className="btn ghost danger" onClick={() => { removeLine(l.key); close(); }}>Remove line</button>
-                  <button type="button" className="btn" onClick={close}>Done</button>
+                  <button type="button" className="btn ghost danger" onClick={() => { removeLine(l.key); close(); }}>{tx("removeLine")}</button>
+                  <button type="button" className="btn" onClick={close}>{tx("done")}</button>
                 </footer>
               </div>
             </div>
@@ -1385,9 +1380,7 @@ export function InvoiceForm({
 
       {shortages.length > 0 && (
         <div className="alert">
-          Not enough stock for{" "}
-          {shortages.map((l) => byId(l.itemId)?.code).join(", ")}. Posting will be
-          rejected — reduce the quantity or receive stock first.
+          {tx("shortStock", { codes: shortages.map((l) => byId(l.itemId)?.code).join(", ") })}
         </div>
       )}
 
@@ -1400,18 +1393,14 @@ export function InvoiceForm({
           offered rather than described. */}
       {priceGaps.length > 0 && (
         <DocNote>
-          The supplier is billing a different price from{" "}
-          {orderBehind?.orderNo ?? "the order"} for{" "}
-          {priceGaps.map((l) => byId(l.itemId)?.code
-            ?? matchedGr?.lines.find((gl) => gl.itemId === l.itemId)?.itemCode).join(", ")}.
-          {" "}The bill posts at what is typed here, and the difference goes back
-          onto the goods: onto the stock still held, and to cost of sales for
-          whatever has already been sold. If the new price is the agreed one,{" "}
-          {orderBehind?.orderId
-            ? <Link href={backHere(orderBehind.orderId)}>
-                correct {orderBehind.orderNo}
-              </Link>
-            : "correct the order"} instead, and it will carry into this bill.
+          {tx.rich("priceGapNote", {
+            order: orderBehind?.orderNo ?? tx("theOrder"),
+            codes: priceGaps.map((l) => byId(l.itemId)?.code
+              ?? matchedGr?.lines.find((gl) => gl.itemId === l.itemId)?.itemCode).join(", "),
+            fix: (c) => orderBehind?.orderId
+              ? <Link href={backHere(orderBehind.orderId)}>{c}</Link>
+              : <>{c}</>,
+          })}
         </DocNote>
       )}
 
@@ -1425,11 +1414,11 @@ export function InvoiceForm({
       {!isSales && (
         <div className="card paycard" style={{ marginTop: "0.5rem" }}>
           <div className="card-head">
-            <h2>Payment</h2>
+            <h2>{tx("payment")}</h2>
           </div>
           <div className="card-body">
-            <div className="segmented paycard-mode" role="radiogroup" aria-label="How this bill is paid">
-              {([["credit", "On credit"], ["full", "Paid in full"], ["part", "Part paid"]] as const).map(([k, label]) => (
+            <div className="segmented paycard-mode" role="radiogroup" aria-label={tx("howPaid")}>
+              {([["credit", tx("onCredit")], ["full", tx("paidFull")], ["part", tx("partPaid")]] as const).map(([k, label]) => (
                 <button key={k} type="button" role="radio" aria-checked={payMode === k}
                   className={`seg${payMode === k ? " on" : ""}`} onClick={() => setPayMode(k)}>{label}</button>
               ))}
@@ -1437,29 +1426,29 @@ export function InvoiceForm({
             {payMode === "credit" ? (
               /* On credit: nothing to fill in; the bill is owed to the supplier. */
               <div className="paycard-note">
-                <p>The full amount is owed to the supplier{dueDate ? <>, due <strong>{dueDate}</strong></> : ""}. Nothing is paid now.</p>
+                <p>{dueDate ? tx.rich("owedDue", { date: dueDate, b: (c) => <strong>{c}</strong> }) : tx("owed")}</p>
               </div>
             ) : (
             <div className="row">
               <div className="field">
-                <label htmlFor="cash_out">{payMode === "full" ? "Paid in full" : "Amount paid now"}</label>
+                <label htmlFor="cash_out">{payMode === "full" ? tx("paidFull") : tx("amountPaidNow")}</label>
                 <input id="cash_out" name="cash_out" type="number" min="0" step="any"
                   value={cashOut} onChange={(e) => setCashOut(e.target.value)}
                   readOnly={payMode === "full"} className={payMode === "full" ? "readonly" : undefined}
                   placeholder="0" />
-                <span className="hint">{payMode === "full" ? "The invoice total: nothing is left owing." : "The rest stays owed to the supplier."}</span>
+                <span className="hint">{payMode === "full" ? tx("fullHint") : tx("restOwed")}</span>
               </div>
 
               {!foreign && (channels?.[locationId] ?? []).some((c) => c.accountId) ? (
                 <ChannelPicker key={locationId} channels={channels?.[locationId] ?? []} direction="out"
-                  label="Paid by" disabled={!Number(cashOut)} />
+                  label={tx("paidBy")} disabled={!Number(cashOut)} />
               ) : (
               <div className="field">
-                <label htmlFor="cash_account_id">Paid from</label>
+                <label htmlFor="cash_account_id">{tx("paidFrom")}</label>
                 <select id="cash_account_id" name="cash_account_id" value={cashAccountId}
                   onChange={(e) => setCashAccountId(e.target.value)}
                   disabled={!Number(cashOut)}>
-                  <option value="">Choose…</option>
+                  <option value="">{tx("choose")}</option>
                   {(cashAccounts ?? []).map((a) => (
                     <option key={a.id} value={a.id}>{a.code} · {a.name}</option>
                   ))}
@@ -1469,13 +1458,13 @@ export function InvoiceForm({
             </div>
             )}
             <div className="paycard-balance">
-              <span>{total - (Number(cashOut) || 0) > 0.005 ? "Owed to the supplier" : "Nothing owed"}</span>
+              <span>{total - (Number(cashOut) || 0) > 0.005 ? tx("owedSupplier") : tx("nothingOwed")}</span>
               <strong className={total - (Number(cashOut) || 0) > 0.005 ? "owed" : "clear"}>{fmt(Math.max(0, total - (Number(cashOut) || 0)))}</strong>
             </div>
-            {advAvail > 0 && <p className="adv-onaccount"><Wallet size={14} aria-hidden="true" /> {supplierName} holds <strong>{fmt(advAvail)}</strong> paid in advance. Posting asks whether to use it.</p>}
+            {advAvail > 0 && <p className="adv-onaccount"><Wallet size={14} aria-hidden="true" /> {tx.rich("advHolds", { name: supplierName, amount: fmt(advAvail), b: (c) => <strong>{c}</strong> })}</p>}
             {cashOverpaid && (
               <div className="alert" style={{ marginTop: "0.5rem" }}>
-                Amount paid can&rsquo;t be more than the invoice total ({fmt(total)} {foreign ? currency : base}).
+                {tx("overpaid", { total: fmt(total), cur: foreign ? currency : base })}
               </div>
             )}
           </div>
@@ -1485,7 +1474,7 @@ export function InvoiceForm({
         {/* The figures, as the sales invoice shows them: labels in a column
             of their own, the total last and largest. */}
         <div className="card" style={{ marginTop: "0.5rem" }}>
-          <div className="card-head"><h2>Invoice summary</h2>
+          <div className="card-head"><h2>{tx("invoiceSummary")}</h2>
             <span className="page-sub">{foreign ? currency : base}</span>
           </div>
           <div className="card-body">
@@ -1495,14 +1484,14 @@ export function InvoiceForm({
                   {/* Gross, what comes off, what is owed. Under NET (0204) the
                       stock takes what is owed; under GROSS it keeps the gross
                       and the discount is credited to Purchase Discounts. */}
-                  <dt>Gross</dt><dd>{fmt(priced.gross)}</dd>
-                  {lineDiscounts > 0 && <><dt>Line discounts</dt><dd>−{fmt(lineDiscounts)}</dd></>}
+                  <dt>{tx("gross")}</dt><dd>{fmt(priced.gross)}</dd>
+                  {lineDiscounts > 0 && <><dt>{tx("lineDiscounts")}</dt><dd>−{fmt(lineDiscounts)}</dd></>}
                   <dt>
-                    <label htmlFor="bill_discount">Bill discount</label>
+                    <label htmlFor="bill_discount">{tx("billDiscount")}</label>
                     <span className="disc-entry">
                       <input id="bill_discount" type="number" min="0" step="any" value={billDiscount} placeholder="0"
                         onChange={(e) => setBillDiscount(e.target.value)} />
-                      <select value={billKind} aria-label="Bill discount as" onChange={(e) => setBillKind(e.target.value as "pct" | "amount")}>
+                      <select value={billKind} aria-label={tx("billDiscountAs")} onChange={(e) => setBillKind(e.target.value as "pct" | "amount")}>
                         <option value="pct">%</option>
                         <option value="amount">{foreign ? currency : base}</option>
                       </select>
@@ -1513,15 +1502,15 @@ export function InvoiceForm({
                   <dd>{billDiscounts > 0 ? `−${fmt(billDiscounts)}` : "0"}</dd>
                 </>
               )}
-              <dt>Subtotal ({lines.filter((l) => l.itemId).length} item{lines.filter((l) => l.itemId).length === 1 ? "" : "s"})</dt>
+              <dt>{tx("subtotal", { n: lines.filter((l) => l.itemId).length })}</dt>
               <dd>{fmt(goodsNet)}</dd>
               {taxable.length > 0 && (
                 <>
                   <dt>
-                    <label htmlFor="ct">Commercial tax</label>
-                    <select id="ct" value={taxCodeId} aria-label="Commercial tax"
+                    <label htmlFor="ct">{tx("commercialTax")}</label>
+                    <select id="ct" value={taxCodeId} aria-label={tx("commercialTax")}
                             onChange={(e) => setTaxCodeId(e.target.value)}>
-                      {zeroRated && <option value={zeroRated.id}>None</option>}
+                      {zeroRated && <option value={zeroRated.id}>{tx("none")}</option>}
                       {taxable.map((t) => (
                         <option key={t.id} value={t.id}>{t.code} · {t.rate}%</option>
                       ))}
@@ -1533,16 +1522,16 @@ export function InvoiceForm({
               {taxRate > 0 && (
                 <>
                   <dt>
-                    <label className="check" title="The supplier's prices already contain the tax">
+                    <label className="check" title={tx("pricesIncludeTaxTitle")}>
                       <input type="checkbox" name="price_includes_tax" checked={inclusive}
                              onChange={(e) => setInclusive(e.target.checked)} />
-                      Prices include tax
+                      {tx("pricesIncludeTax")}
                     </label>
                   </dt>
                   <dd />
                 </>
               )}
-              <dt className="grand">Invoice total</dt>
+              <dt className="grand">{tx("invoiceTotal")}</dt>
               <dd className="grand">
                 {fmt(total)}
                 {foreign && Number(rate) > 0 && (
@@ -1558,17 +1547,19 @@ export function InvoiceForm({
 
       <AdvanceDialog
         open={askAdvance}
-        title={<>{supplierName} holds {fmt(advAvail)} paid in advance</>}
+        title={<>{tx("advTitle", { name: supplierName, amount: fmt(advAvail) })}</>}
         rows={[
-          { label: "This bill leaves owing", amount: owedLeft },
-          { label: `Advance with ${supplierName}`, amount: advAvail },
-          { label: "Use the advance now", amount: advUse, strong: true },
-          { label: "Still owed after", amount: Math.max(0, owedLeft - advUse) },
+          { label: tx("advLeaves"), amount: owedLeft },
+          { label: tx("advWith", { name: supplierName }), amount: advAvail },
+          { label: tx("advUseNow"), amount: advUse, strong: true },
+          { label: tx("advStillOwed"), amount: Math.max(0, owedLeft - advUse) },
         ]}
-        note={<>The advance pays {fmt(advUse)} of this bill{advAvail - advUse > 0.005 ? <>; {fmt(advAvail - advUse)} stays with {supplierName} for the next one</> : ""}. No money moves: it was paid already.</>}
-        primary="Use advance and post"
+        note={<>{advAvail - advUse > 0.005
+          ? tx("advNoteRest", { used: fmt(advUse), rest: fmt(advAvail - advUse), name: supplierName })
+          : tx("advNote", { used: fmt(advUse) })}</>}
+        primary={tx("useAdvPost")}
         onPrimary={() => postWith("1")}
-        secondary="Post without it"
+        secondary={tx("postWithout")}
         onSecondary={() => postWith("0")}
         onCancel={() => setAskAdvance(false)}
       />
@@ -1576,21 +1567,21 @@ export function InvoiceForm({
       <div className="actions form-commit">
         <button type={advUse > 0 && !advAnswer ? "button" : "submit"} onClick={advUse > 0 && !advAnswer ? () => setAskAdvance(true) : undefined}
           disabled={pending || total === 0 || shortages.length > 0 || serialShort.length > 0 || (!isSales && receiveMode === "now" && !!carriageBlock) || cashOverpaid || (Number(cashOut) > 0 && !cashAccountId)}>
-          {pending ? "Posting…" : `Post ${isSales ? "sales" : "purchase"} invoice`}
+          {pending ? tx("posting") : isSales ? tx("postSales") : tx("postPurchase")}
         </button>
         {saveDraft && (
           <button type="submit" formAction={draftFormAction} className="btn ghost"
                   formNoValidate disabled={savingDraft || pending}>
-            {savingDraft ? "Saving…" : draftId ? "Update draft" : "Save as draft"}
+            {savingDraft ? tx("saving") : draftId ? tx("updateDraft") : tx("saveAsDraft")}
           </button>
         )}
         {savedAt && (
           <span className="page-sub" style={{ color: "var(--ok)" }}>
-            Draft saved {savedAt}
+            {tx("draftSavedAt", { time: savedAt })}
           </span>
         )}
         <span className="page-sub">
-          Posting writes the stock movement and the journal entry together, or neither.
+          {tx("postingNote")}
         </span>
       </div>
     </form>

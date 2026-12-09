@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { useTranslations } from "next-intl";
 import { compact } from "@/components/stat";
 import { SalesComboChart, ComboLegend, type ComboPoint } from "@/components/sales-combo-chart";
 
@@ -21,17 +22,18 @@ export function SalesComboCard({ title, rows, now, before, from, to, showProfit,
   /** The detailed sales report is not in every package. */
   withReport?: boolean;
 }) {
+  const t = useTranslations("salesComboCard");
   return (
     <div className="card">
       <div className="card-head">
-        <span><h2>{title}</h2><span className="page-sub combo-sub">Last 30 days · MMK</span></span>
-        {withReport && <Link href={{ pathname: "/sales/reports", query: { from, to } }} className="subline">Sales report →</Link>}
+        <span><h2>{title}</h2><span className="page-sub combo-sub">{t("sub")}</span></span>
+        {withReport && <Link href={{ pathname: "/sales/reports", query: { from, to } }} className="subline">{t("report")}</Link>}
       </div>
       <div className="card-body">
         <ComboLegend items={[
-          { color: "var(--blue)", label: "Net sales", value: compact(now.revenue), delta: change(now.revenue, before.revenue), note: "vs prior 30 days" },
-          ...(showProfit ? [{ color: "#AEAEB2", label: "Gross profit", value: compact(now.profit), delta: change(now.profit, before.profit) }] : []),
-          { color: "#34C759", label: "Customers", value: String(now.customers), delta: change(now.customers, before.customers) },
+          { color: "var(--blue)", label: t("netSales"), value: compact(now.revenue), delta: change(now.revenue, before.revenue), note: t("vsPrior") },
+          ...(showProfit ? [{ color: "#AEAEB2", label: t("grossProfit"), value: compact(now.profit), delta: change(now.profit, before.profit) }] : []),
+          { color: "#34C759", label: t("customers"), value: String(now.customers), delta: change(now.customers, before.customers) },
         ]} />
         <SalesComboChart data={rows} height={240} showProfit={showProfit} />
       </div>

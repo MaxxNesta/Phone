@@ -9,6 +9,7 @@ import { Fragment, useActionState, useEffect, useState } from "react";
 import type { ActionResult } from "@/lib/actions";
 import { SerialEntry, type ScannedSerial } from "./serial-entry";
 import { useNotice } from "@/components/toast";
+import { useTranslations } from "next-intl";
 
 type Line = {
   lineId: string;
@@ -79,6 +80,7 @@ export function FulfillOrderForm({
    *  is a click that decides nothing. */
   defaultOpen?: boolean;
 }) {
+  const t = useTranslations("fulfillOrderForm");
   const [state, formAction, pending] = useActionState<ActionResult | null, FormData>(
     action as never,
     null
@@ -200,13 +202,13 @@ export function FulfillOrderForm({
           {" · "}{partnerName}
         </h2>
         <span className="actions">
-          <span className="page-sub">{lines.length} line{lines.length === 1 ? "" : "s"} open</span>
+          <span className="page-sub">{t("linesOpen", { n: lines.length })}</span>
           {/* "Cancel" here meant "put this form away", three inches from a
               "Close remaining" that abandons the rest of the order — two
               words for two unrelated acts, one of them irreversible. This one
               only hides a form, so it says so. */}
           <button type="button" className="ghost tiny" onClick={() => setOpen((v) => !v)}>
-            {open ? "Hide this form" : kind === "sales" ? "Deliver" : "Receive"}
+            {open ? t("hideForm") : kind === "sales" ? t("deliver") : t("receive")}
           </button>
         </span>
       </div>
@@ -256,11 +258,11 @@ export function FulfillOrderForm({
               <table>
                 <thead>
                   <tr>
-                    <th>Item</th><th className="r">Remaining</th>
-                    {stockByLocation && kind === "sales" && <th className="r">Available here</th>}
-                    <th className="r">{kind === "sales" ? "Deliver now" : "Receive now"}</th>
-                    {kind === "sales" && focReasons.length > 0 && <th className="r">Free</th>}
-                    {kind === "purchase" && <th className="r">Unit cost</th>}
+                    <th>{t("colItem")}</th><th className="r">{t("colRemaining")}</th>
+                    {stockByLocation && kind === "sales" && <th className="r">{t("colAvailable")}</th>}
+                    <th className="r">{kind === "sales" ? t("colDeliverNow") : t("colReceiveNow")}</th>
+                    {kind === "sales" && focReasons.length > 0 && <th className="r">{t("colFree")}</th>}
+                    {kind === "purchase" && <th className="r">{t("colUnitCost")}</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -304,12 +306,12 @@ export function FulfillOrderForm({
                             <input
                               type="number" min="0" step="any" placeholder="0"
                               value={free[l.lineId] ?? ""}
-                              aria-label="Free quantity"
+                              aria-label={t("freeQty")}
                               onChange={(e) => setFree((f) => ({ ...f, [l.lineId]: e.target.value }))}
                             />
                             {Number(free[l.lineId]) > 0 && (
                               <select
-                                aria-label="Reason free"
+                                aria-label={t("reasonFree")}
                                 style={{ marginTop: "0.2rem" }}
                                 value={freeReason[l.lineId] ?? focReasons[0].id}
                                 onChange={(e) =>
@@ -357,45 +359,34 @@ export function FulfillOrderForm({
                 {/* The same charge, and so the same name it has on the sales
                     invoice. One thing with two labels is how it comes to be
                     entered twice. */}
-                <label htmlFor={`delivery_fee_${orderId}`}>Transport charge to customer</label>
+                <label htmlFor={`delivery_fee_${orderId}`}>{t("transportCharge")}</label>
                 <input id={`delivery_fee_${orderId}`} name="delivery_fee"
                        type="number" min="0" step="0.01" placeholder="0" />
-                <span className="hint">
-                  Charged for carrying these goods. Recorded here and billed on the
-                  invoice for this delivery — it posts to delivery income there, not
-                  when the goods leave.
-                </span>
+                <span className="hint">{t("transportHint")}</span>
               </div>
             )}
 
             {shortEverywhere.length > 0 && (
               <div className="alert">
-                The company doesn&rsquo;t have enough {shortEverywhere.map((l) => l.itemCode).join(", ")} anywhere —
-                transferring stock in can&rsquo;t cover this, only buying more can.{" "}
-                <Link href="/purchases/orders/new" style={{ color: "inherit", textDecoration: "underline" }}>
-                  Create purchase order
-                </Link>{" "}
-                first, or lower the quantity to what the company actually has.
+                {t.rich("shortEverywhere", {
+                  codes: shortEverywhere.map((l) => l.itemCode).join(", "),
+                  po: (c) => <Link href="/purchases/orders/new" style={{ color: "inherit", textDecoration: "underline" }}>{c}</Link>,
+                })}
               </div>
             )}
             {shortages.length > 0 && negativeConfirmed && (
               <div className="alert">
-                <strong>Confirmed:</strong> the goods physically exist though
-                the record shows fewer. This delivery will post negative stock,
-                listed under Inventory &rarr; Negative stock until a receipt
-                covers it.{" "}
+                {t.rich("negConfirmed", { b: (c) => <strong>{c}</strong> })}{" "}
                 <button type="button" className="ghost tiny"
-                        onClick={() => setNegativeConfirmed(false)}>Undo</button>
+                        onClick={() => setNegativeConfirmed(false)}>{t("undo")}</button>
               </div>
             )}
             {shortages.length > shortEverywhere.length && !negativeConfirmed && (
               <div className="alert">
-                Not enough {shortages.filter((l) => !shortEverywhere.includes(l)).map((l) => l.itemCode).join(", ")}
-                {" "}at this location to deliver that much, though the company has it elsewhere.{" "}
-                <Link href="/inventory/transfer/new" style={{ color: "inherit", textDecoration: "underline" }}>
-                  Transfer stock in
-                </Link>{" "}
-                first, or lower the quantity to what&rsquo;s available here.
+                {t.rich("shortHere", {
+                  codes: shortages.filter((l) => !shortEverywhere.includes(l)).map((l) => l.itemCode).join(", "),
+                  tr: (c) => <Link href="/inventory/transfer/new" style={{ color: "inherit", textDecoration: "underline" }}>{c}</Link>,
+                })}
               </div>
             )}
 
@@ -414,7 +405,7 @@ export function FulfillOrderForm({
             <div className="actions" style={{ marginTop: "0.5rem" }}>
               {serialShort.length > 0 && (
                 <span className="low" role="status">
-                  Scan one IMEI per phone before posting:{" "}
+                  {t("scanFirst")}{" "}
                   {serialShort.map((l) => `${l.itemCode} ${serials[l.lineId]?.length ?? 0}/${qty[l.lineId]}`).join(", ")}
                 </span>
               )}
@@ -426,16 +417,16 @@ export function FulfillOrderForm({
                     : undefined
                 }
                 disabled={pending || serialShort.length > 0}>
-                {pending ? "Posting…" : kind === "sales" ? "Post delivery" : "Post goods receipt"}
+                {pending ? t("posting") : kind === "sales" ? t("postDelivery") : t("postReceipt")}
               </button>
               {saveDraft && (
                 <button type="submit" formAction={draftAction} formNoValidate className="btn ghost"
                   disabled={savingDraft || pending}>
-                  {savingDraft ? "Saving…" : draftId ? "Update draft" : "Save draft"}
+                  {savingDraft ? t("saving") : draftId ? t("updateDraft") : t("saveDraft")}
                 </button>
               )}
               {draftResult && "ok" in draftResult && !savingDraft && (
-                <span className="page-sub" role="status">Draft saved — nothing is in stock until it posts.</span>
+                <span className="page-sub" role="status">{t("draftSaved")}</span>
               )}
             </div>
           </form>

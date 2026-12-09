@@ -12,6 +12,7 @@ import { DeliveryForm } from "@/components/delivery-form";
 import { ErpCrumbs } from "@/components/erp-worklist";
 import { HelpHint } from "@/components/help-hint";
 import { DocHeading } from "@/components/doc-heading";
+import { getTranslations } from "next-intl/server";
 
 export default async function NewDelivery({
   searchParams,
@@ -19,10 +20,13 @@ export default async function NewDelivery({
   searchParams?: Promise<{ match_invoice_id?: string }>;
 }) {
   const { match_invoice_id } = (await searchParams) ?? {};
+  const t = await getTranslations("salesDeliverNew");
+  const tc = await getTranslations("common");
+  const ti = await getTranslations("inventory");
   const d = await getFormData();
   // The layout already read the company; this is that same cached read.
   const co = await getCompany();
-  if (!co) return <div className="empty">No company found.</div>;
+  if (!co) return <div className="empty">{tc("noCompany")}</div>;
 
   /**
    * An invoice was chosen before this page opened, so the page is about that
@@ -42,7 +46,7 @@ export default async function NewDelivery({
           today={todayLocal()}
           related={<RelatedDocumentsPanel related={related} />}
           backHref={orderId ? `/documents/${orderId}` : `/documents/${invoice.id}`}
-          backLabel={orderId ? "Back to order" : "Back to invoice"}
+          backLabel={orderId ? t("backToOrder") : t("backToInvoice")}
         />
       );
     }
@@ -66,16 +70,16 @@ export default async function NewDelivery({
     return (
       <>
         <ErpCrumbs steps={[
-          { label: "Deliveries", href: "/sales/deliver" },
-          { label: "Deliver goods" },
+          { label: t("deliveries"), href: "/sales/deliver" },
+          { label: t("deliverGoods") },
         ]} />
         <div className="page-head">
-          <h1>Deliver goods</h1>
+          <h1>{t("deliverGoods")}</h1>
         </div>
         <div className="alert">
-          {d.customers.length === 0 && <div>No customers yet — add one first.</div>}
-          {categories.length === 0 && <div>No categories yet — add one first.</div>}
-          {d.locations.length === 0 && <div>No stock location is set up.</div>}
+          {d.customers.length === 0 && <div>{t("noCustomers")}</div>}
+          {categories.length === 0 && <div>{ti("noCategoriesFirst")}</div>}
+          {d.locations.length === 0 && <div>{ti("noLocation")}</div>}
         </div>
       </>
     );
@@ -83,16 +87,11 @@ export default async function NewDelivery({
 
   return (
     <>
-      <DocHeading back={{ href: "/sales/deliver", label: "Back to deliveries" }}
-        trail={[{ label: "Deliveries", href: "/sales/deliver" }]}
-        title="New delivery" status="New">
+      <DocHeading back={{ href: "/sales/deliver", label: t("backToDeliveries") }}
+        trail={[{ label: t("deliveries"), href: "/sales/deliver" }]}
+        title={t("newDelivery")} status={t("statusNew")}>
         <HelpHint>
-          For stock leaving with nothing raised beforehand &mdash; goods
-          dropped at a shop to be billed later, or samples given away with no
-          sale at all. An order is optional: if there is one open, delivering
-          against it keeps track of what is still owed. Stock leaves at its
-          FIFO cost and the cost is recognised; revenue and the receivable
-          belong to the invoice, whenever it is raised.
+          {t("help")}
         </HelpHint>
       </DocHeading>
 
