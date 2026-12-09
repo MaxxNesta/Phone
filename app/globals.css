@@ -4603,6 +4603,36 @@ main.bare:has(> .login-split) { padding: 0; display: block; place-items: normal;
 .login-reveal:focus-visible { outline: 2px solid var(--focus); outline-offset: -4px; }
 .btn.login-submit { width: 100%; justify-content: center; margin-top: 4px; }
 .login-help { margin: 16px 8px 0; color: var(--muted); font-size: 13px; text-align: center; line-height: 1.45; }
+/* "Dusk in a lacquer frame" (2026-12-09): the photo in a thin gold frame, an
+   ivory side, the MTK monogram and a black lacquer button with gold lettering.
+   Stays light whatever the device theme: it is the shop's front door. */
+.login-split.lacquer { color-scheme: light; --lq-ivory: #F5EEE3; --lq-ink: #1C1712; --lq-gold: #D9B566; --lq-lacquer: #17110C; }
+.lacquer .login-art { background: #3B3A3E; }
+.lacquer .login-art::after { height: 34%; background: linear-gradient(to top, rgb(20 16 12 / 0.55), transparent); }
+.lacquer .login-frame { position: absolute; inset: 16px; border: 1px solid rgb(217 181 102 / 0.75); z-index: 1; pointer-events: none; }
+.lacquer .login-art-cap { left: 40px; bottom: 44px; z-index: 2; }
+.lacquer .login-art-cap .mm { color: #F1DEA9; font-size: clamp(30px, 3.6vw, 44px); font-weight: 600; text-shadow: 0 1px 12px rgb(0 0 0 / 0.35); }
+.lacquer .login-credit { position: absolute; left: 30px; bottom: 22px; z-index: 2; font-size: 10.5px; color: rgb(255 255 255 / 0.72); text-decoration: none; }
+.lacquer .login-credit:hover { text-decoration: underline; }
+.lacquer .login-side { background: var(--lq-ivory); color: var(--lq-ink); }
+.lacquer .login-logo { margin-bottom: 14px; line-height: 0; }
+.lacquer .login-title { color: var(--lq-ink); }
+.lacquer .login-sub, .lacquer .login-help { color: #6E655A; }
+.lacquer .login-card input { background: #fff; border-color: #DDD3C3; color: var(--lq-ink); }
+.lacquer .login-card label { color: var(--lq-ink); }
+.lacquer .btn.login-submit { background: var(--lq-lacquer); color: #F1DEA9; border: 1px solid #3A2E1E; min-height: 48px; font-weight: 600; letter-spacing: 0.01em; }
+.lacquer .btn.login-submit:hover { background: #2A1F15; }
+@media (max-width: 760px) {
+  .login-split.lacquer { grid-template-rows: min(46vh, 360px) auto; }
+  .lacquer .login-art { height: min(46vh, 360px); }
+  .lacquer .login-frame { inset: 12px; }
+  .lacquer .login-art-cap { left: 26px; bottom: 30px; }
+  .lacquer .login-art-cap .mm { font-size: 34px; }
+  .lacquer .login-credit { left: 20px; bottom: 16px; }
+  .lacquer .login-wrap { align-items: flex-start; }
+  .lacquer .login-title, .lacquer .login-sub { text-align: left; }
+  .lacquer .login-title { font-size: 34px; }
+}
 /* First-run setup is a long form: a readable column, not the full screen. */
 .setup-wrap { width: 100%; max-width: 760px; }
 /* One step back to everything from a filter panel; shown only while filters narrow it. */
@@ -16028,3 +16058,5 @@ table.fq-table > tbody > tr.fq-pick { cursor: pointer; } table.fq-table > tbody 
   .smg-fig b i { font-size: 11px; margin-left: 3px; } .smg-fig > span { font-size: 11.5px; }
   .smg-h2 span { display: block; margin: 2px 0 0; }
 }
+@media (max-width: 760px) { .lacquer .login-art-cap span:last-child { display: inline; } }
+.lacquer .login-mark { background: var(--lq-lacquer); color: #F1DEA9; }
