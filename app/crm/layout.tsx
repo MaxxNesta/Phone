@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Outfit } from "next/font/google";
+import localFont from "next/font/local";
 import { currentUser } from "@/lib/auth";
 import { can, homeFor } from "@/lib/auth-core";
 import { getCompany } from "@/lib/queries";
@@ -9,7 +9,8 @@ import { HrTopNav } from "@/components/hr-topnav";
 import { ShellUser } from "@/components/shell-user";
 import { CrmOffline } from "@/components/crm-offline";
 
-const outfit = Outfit({ subsets: ["latin"], weight: ["300", "400", "500", "600"], variable: "--font-outfit", display: "swap" });
+// Served from app/fonts (README there), not fetched from Google at build time.
+const outfit = localFont({ src: "../fonts/outfit-latin-wght-normal.woff2", weight: "100 900", variable: "--font-outfit", display: "swap" });
 
 /**
  * Customer follow-up (0254), its own space like HR and Logistics: the HR

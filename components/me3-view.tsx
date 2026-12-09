@@ -1,4 +1,4 @@
-import { Plus_Jakarta_Sans } from "next/font/google";
+import localFont from "next/font/local";
 import { hhmm, type Day } from "@/lib/attendance-calc";
 
 /**
@@ -6,7 +6,8 @@ import { hhmm, type Day } from "@/lib/attendance-calc";
  * app's look (2026-12-01): cream-sage ground, soft cards, hatched remainders,
  * honey only on the clock button. Styles: .me3 in globals.css.
  */
-export const jakarta = Plus_Jakarta_Sans({ subsets: ["latin"], weight: ["300", "400", "500", "600"], variable: "--font-jakarta", display: "swap" });
+// Served from app/fonts (README there), not fetched from Google at build time.
+export const jakarta = localFont({ src: "../app/fonts/plus-jakarta-sans-latin-wght-normal.woff2", weight: "100 900", variable: "--font-jakarta", display: "swap" });
 
 /** Leave types cycle through these, as in the app. */
 export const TINTS = ["salmon", "peri", "honey", "purple", "sage"] as const;

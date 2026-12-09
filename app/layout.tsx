@@ -4,7 +4,8 @@ import { TopBar } from "@/components/top-bar";
 import { PlanMark } from "@/components/plan-mark";
 import { DeniedDialog } from "@/components/denied-dialog";
 import { Assistant } from "@/components/assistant";
-import { Noto_Sans_Myanmar, Geist } from "next/font/google";
+// Served from app/fonts, not downloaded from Google at build time (see app/fonts/README.md).
+import localFont from "next/font/local";
 import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getMessages, getTranslations } from "next-intl/server";
 import "flag-icons/css/flag-icons.min.css";
@@ -54,9 +55,9 @@ import { Analytics } from "@vercel/analytics/next";
 //
 // Myanmar still falls through to Noto: Geist has no Burmese glyphs, and a
 // name in Burmese must not silently lose its shapes to a fallback.
-const geist = Geist({
-  subsets: ["latin"],
-  weight: ["300", "400", "500", "600", "700"],
+const geist = localFont({
+  src: "./fonts/geist-latin-wght-normal.woff2",
+  weight: "100 900",
   variable: "--font-ui",
   display: "swap",
 });
@@ -66,9 +67,13 @@ const geist = Geist({
 // Sangam MN on macOS, something else on a phone. Different machine, different
 // rendering, and none of them matched the Latin face's weight or x-height. Loading this
 // explicitly is what makes Burmese look deliberate rather than accidental.
-const notoMyanmar = Noto_Sans_Myanmar({
-  subsets: ["myanmar"],
-  weight: ["300", "400", "500", "600"],
+const notoMyanmar = localFont({
+  src: [
+    { path: "./fonts/noto-sans-myanmar-myanmar-300-normal.woff2", weight: "300" },
+    { path: "./fonts/noto-sans-myanmar-myanmar-400-normal.woff2", weight: "400" },
+    { path: "./fonts/noto-sans-myanmar-myanmar-500-normal.woff2", weight: "500" },
+    { path: "./fonts/noto-sans-myanmar-myanmar-600-normal.woff2", weight: "600" },
+  ],
   variable: "--font-myanmar",
   display: "swap",
 });
