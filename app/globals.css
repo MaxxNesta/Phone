@@ -4619,6 +4619,18 @@ main.bare:has(> .login-split) { padding: 0; display: block; place-items: normal;
 .lacquer .login-sub, .lacquer .login-help { color: #6E655A; }
 .lacquer .login-card input { background: #fff; border-color: #DDD3C3; color: var(--lq-ink); }
 .lacquer .login-card label { color: var(--lq-ink); }
+/* The ivory card stays light in dark mode, so nothing here may take the dark
+   theme's near-white: the eye used --muted and vanished on the white field.
+   Text is pinned in every state, browser autofill included (Edge and Chrome
+   restyle saved-password fields), and their autofill fill is held back so the
+   field stays white and the focus ring (a box-shadow) is untouched. */
+.lacquer .login-card input { -webkit-text-fill-color: var(--lq-ink); caret-color: var(--lq-ink); }
+.lacquer .login-card input:-webkit-autofill, .lacquer .login-card input:autofill {
+  -webkit-text-fill-color: var(--lq-ink); caret-color: var(--lq-ink);
+  transition: background-color 600000s 0s, color 600000s 0s;
+}
+.lacquer .login-reveal { color: #6E655A; }
+.lacquer .login-reveal:hover { color: var(--lq-ink); }
 .lacquer .btn.login-submit { background: var(--lq-lacquer); color: #F1DEA9; border: 1px solid #3A2E1E; min-height: 48px; font-weight: 600; letter-spacing: 0.01em; }
 .lacquer .btn.login-submit:hover { background: #2A1F15; }
 @media (max-width: 760px) {
