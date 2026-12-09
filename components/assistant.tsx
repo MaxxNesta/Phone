@@ -34,7 +34,7 @@ function Mark({ letter, size, mood = "idle", still }: { letter: string; size?: "
  * (Reports → Question log), never the answers. Text in messages/*.json
  * under "assistant", steps included, so it reads in English or Myanmar.
  */
-export function Assistant({ letter }: { letter: string }) {
+export function Assistant({ letter, ready = true }: { letter: string; ready?: boolean }) {
   const t = useTranslations("assistant");
   const path = usePathname();
   const [open, setOpen] = useState(false);
@@ -74,7 +74,7 @@ export function Assistant({ letter }: { letter: string }) {
       const res = await fetch("/api/assistant", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ messages: history }), signal: ctl.signal });
       if (!res.ok || !res.body) {
         const body = await res.json().catch(() => null);
-        const why = body?.code === "limit" ? t("limit", { cap: body.cap }) : body?.error ?? t("failed", { status: res.status });
+        const why = body?.code === "limit" ? t("limit", { cap: body.cap }) : body?.code === "not_configured" ? t("notConfigured") : body?.error ?? t("failed", { status: res.status });
         // A refusal opens the same popup as every other one; the chat keeps a short line.
         if (res.status === 403) window.dispatchEvent(new CustomEvent(DENIED_EVENT, { detail: why }));
         patch((m) => ({ ...m, error: why }));
@@ -125,7 +125,7 @@ export function Assistant({ letter }: { letter: string }) {
         <aside className="asst" aria-label={t("title")}>
           <header className="asst-head">
             <Mark letter={letter} size="sm" mood={mood} />
-            <strong>{t("title")}</strong><span className="asst-pill">{t("readsOnly")}</span><span className="asst-sp" />
+            <strong>{t("title")}</strong><span className="asst-pill">{ready ? t("readsOnly") : t("notConfigured")}</span><span className="asst-sp" />
             <Link href="/reports/assistant" className="asst-ib" title={t("log")} aria-label={t("log")}><History size={17} aria-hidden="true" /></Link>
             <button type="button" className="asst-ib" title={t("newChat")} aria-label={t("newChat")} onClick={reset}><SquarePen size={17} aria-hidden="true" /></button>
             <button type="button" className="asst-ib" title={t("close")} aria-label={t("close")} onClick={() => setOpen(false)}><X size={18} aria-hidden="true" /></button>
@@ -135,10 +135,10 @@ export function Assistant({ letter }: { letter: string }) {
               <div className="asst-hello">
                 <Mark letter={letter} mood={mood} />
                 <h2>{t("helloTitle")}</h2>
-                <p>{t("helloSub")}</p>
-                <div className="asst-chips">
+                <p>{ready ? t("helloSub") : t("notConfigured")}</p>
+                {ready && <div className="asst-chips">
                   {samples.map((s) => <button key={s} type="button" className="asst-chip" onClick={() => ask(s)}>{s}</button>)}
-                </div>
+                </div>}
               </div>
             ) : msgs.map((m, i) => m.role === "user" ? (
               <div key={i} className="asst-me">{m.content}</div>
@@ -164,7 +164,7 @@ export function Assistant({ letter }: { letter: string }) {
           </div>
           <form className="asst-comp" onSubmit={(e) => { e.preventDefault(); if (busy) stop.current?.abort(); else ask(draft); }}>
             <div className="asst-box">
-              <textarea ref={box} rows={1} value={draft} placeholder={t("placeholder")} aria-label={t("question")}
+              <textarea ref={box} rows={1} value={draft} placeholder={ready ? t("placeholder") : t("notConfigured")} aria-label={t("question")} disabled={!ready}
                 onChange={(e) => { setDraft(e.target.value); e.target.style.height = "auto"; e.target.style.height = `${e.target.scrollHeight}px`; }}
                 onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }} />
               <button type="submit" className="asst-send" aria-label={busy ? t("stop") : t("send")} disabled={!busy && !draft.trim()}>

@@ -2734,6 +2734,7 @@
     "open": "Open the assistant",
     "title": "Assistant",
     "readsOnly": "Reads only",
+    "notConfigured": "Not configured",
     "newChat": "New chat",
     "close": "Close the assistant",
     "log": "Question log",

@@ -180,7 +180,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               </TopBar>
             )}
             {user && <DeniedDialog />}
-            {user && hasModule(company, "ai_assistant") && <Assistant letter={String(company?.name ?? "").trim().charAt(0).toUpperCase() || "A"} />}
+            {user && hasModule(company, "ai_assistant") && <Assistant ready={!!process.env.DEEPSEEK_API_KEY} letter={String(company?.name ?? "").trim().charAt(0).toUpperCase() || "A"} />}
             <div className="inner">
               {user && company && <AccessBanner until={company.access_until} status={company.access_status} />}
               {dbError ? (

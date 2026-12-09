@@ -24,7 +24,7 @@ export async function POST(req: Request) {
     return Response.json({ error: "The AI assistant is not in this company's package (add-on ai_assistant)." }, { status: 403 });
   }
   if (!process.env.DEEPSEEK_API_KEY) {
-    return Response.json({ error: "The assistant has no AI key yet. Add DEEPSEEK_API_KEY to the environment." }, { status: 503 });
+    return Response.json({ error: "Not configured", code: "not_configured" }, { status: 503 });
   }
   const body = await req.json().catch(() => null);
   const history: ChatTurn[] = (Array.isArray(body?.messages) ? body.messages : [])
