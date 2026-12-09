@@ -3,14 +3,13 @@ import { redirect } from "next/navigation";
 import { sql } from "@/lib/db";
 import { currentUser, authRequired } from "@/lib/auth";
 import { LoginForm } from "@/components/login-form";
-import { MtkLogo } from "@/components/mtk-logo";
 import moat from "../../public/login/mandalay-moat-dusk.jpg";
 
 /**
  * Sign-in (2026-12-09, owner's pick "Dusk in a lacquer frame"): the real
  * Mandalay palace moat at dusk, the red corner tower doubled in the water, in
  * a thin gold frame with the Myanmar greeting; beside it (above it on a phone)
- * an ivory form with the MTK monogram and a black lacquer button. The photo is
+ * an ivory form with the shop's initial and a black lacquer button. The photo is
  * Michael Gunther's, CC BY-SA 4.0, credited on the picture as the licence asks;
  * next/image serves it small (AVIF/WebP) with a blurred placeholder.
  */
@@ -34,10 +33,8 @@ export default async function Login({ searchParams }: { searchParams: Promise<{ 
       </div>
       <div className="login-side">
         <div className="login-wrap">
-          {/* One codebase serves every shop: MTK's own monogram for MTK, the initial tile for anyone else. */}
-          {/^MTK/i.test(String(co.name).trim())
-            ? <div className="login-logo"><MtkLogo size={56} title={String(co.name)} /></div>
-            : <div className="login-mark" aria-hidden="true">{String(co.name).trim().charAt(0).toUpperCase()}</div>}
+          {/* The shop's initial (owner's pick 2026-12-09: a plain M for MTK, no drawn monogram). */}
+          <div className="login-mark" aria-hidden="true">{String(co.name).trim().charAt(0).toUpperCase()}</div>
           <h1 className="login-title">{firstRun ? "Create the administrator" : "Sign in"}</h1>
           <p className="login-sub">{firstRun ? `The first account for ${co.name}` : `to ${co.name}`}</p>
           <div className="login-card">

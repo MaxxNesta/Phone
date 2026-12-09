@@ -4615,7 +4615,6 @@ main.bare:has(> .login-split) { padding: 0; display: block; place-items: normal;
 .lacquer .login-credit { position: absolute; left: 30px; bottom: 22px; z-index: 2; font-size: 10.5px; color: rgb(255 255 255 / 0.72); text-decoration: none; }
 .lacquer .login-credit:hover { text-decoration: underline; }
 .lacquer .login-side { background: var(--lq-ivory); color: var(--lq-ink); }
-.lacquer .login-logo { margin-bottom: 14px; line-height: 0; }
 .lacquer .login-title { color: var(--lq-ink); }
 .lacquer .login-sub, .lacquer .login-help { color: #6E655A; }
 .lacquer .login-card input { background: #fff; border-color: #DDD3C3; color: var(--lq-ink); }
