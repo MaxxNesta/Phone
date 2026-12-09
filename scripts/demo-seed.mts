@@ -5,7 +5,7 @@
 //
 //   DEMO_PASSWORD=… npx tsx --env-file=../demo.env scripts/demo-seed.mts
 //
-// Everything here is invented. It refuses any company not named "demo" and the
+// Everything here is invented. It refuses any company not named "demo" (or "demo — DEV", the demo dev branch) and the
 // DEV, pilot and production endpoints, and refuses a second run once sales
 // exist (master data steps are skipped when already there). The password is
 // read from the environment so it never sits in this public repo.
@@ -24,7 +24,7 @@ const { getImportMasterData } = await import("../lib/queries.ts");
 const { scryptSync, randomBytes } = await import("node:crypto");
 
 const [co] = await sql`select id, name from company order by created_at limit 1`;
-if (co?.name !== "demo") { console.error(`Refused: the company here is "${co?.name}", not "demo".`); process.exit(2); }
+if (!/^demo( — DEV)?$/.test(String(co?.name))) { console.error(`Refused: the company here is "${co?.name}", not "demo" or "demo — DEV".`); process.exit(2); }
 const [sold] = await sql`select 1 from document where company_id = ${co.id} and doc_type = 'SALES_INVOICE' limit 1`;
 // Trade is posted once; the package, sign-ins and follow-up steps after it can be re-run.
 if (sold) console.log("Trade already posted; finishing the package, sign-ins and follow-up only.");
