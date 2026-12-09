@@ -165,7 +165,8 @@ body:has(.stc-foot) .asst-fab { bottom: 92px; }
 @media (min-width: 900px) { body:has(.stc-foot) .asst-fab { bottom: 88px; } }
 .stc.count, .stc.stc-page { width: 100%; box-sizing: border-box; }
 .stc *, .stc *::before { box-sizing: border-box; }
-.stc button { color: inherit; }
+/* Not the app's own .btn: the camera dialog opens inside .stc, and its dark Add button went dark-on-dark. */
+.stc button:not(.btn) { color: inherit; }
 .stc .stc-btn { color: #fff; } .stc .stc-btn.ghost { color: var(--ink); }
 .stc-cam { color: var(--ink) !important; display: grid; place-items: center; }
 .stc-table .sm { display: none; }
