@@ -53,7 +53,7 @@ import {
 } from "./posting";
 import { postOnce, alreadyPosted } from "./idempotency";
 import { serverT } from "./i18n-server";
-import { priceProblem } from "./price-guard";
+import { priceProblem, withVoucher } from "./price-guard";
 import { resolveTenders, stampReceipt } from "./payment-channels";
 import { postReturnWithRefund, refundReturn, dryRun, type RefundSpec, type MoneyPreview } from "./refund";
 /**
@@ -2394,8 +2394,9 @@ export async function createSalesInvoice(_prev: unknown, fd: FormData): Promise<
     const lines = parseLines(fd);
 
     if (lines.length === 0) return { error: "Add at least one line with a quantity" };
-    // The till's rule: discount, typed price and free goods, against the price list.
-    const problem = await priceProblem(seller, co, lines, str(fd, "partner_id") || null);
+    // The till's rule: discount, typed price, free goods and the voucher, against the price list.
+    const voucher = str(fd, "voucher_discount_kind") === "pct" ? { pct: num(fd, "voucher_discount") } : { amount: num(fd, "voucher_discount") };
+    const problem = await priceProblem(seller, co, withVoucher(lines, voucher), str(fd, "partner_id") || null);
     if (problem) return { error: (await serverT("pos"))(problem.key, problem.values) };
     if (!str(fd, "partner_id")) return { error: "Choose a customer" };
     if (!str(fd, "location_id")) return { error: await m("chooseWarehouse") };

@@ -110,3 +110,22 @@ export async function priceProblem(
   }
   return null;
 }
+
+/**
+ * The lines as the customer really pays for them once the voucher is spread
+ * over them, for priceProblem. A voucher is a discount too. Checked on its
+ * own it stacked on the line discounts (5% off the line and 5% off the sale
+ * is 9.75% off) and slipped under the cost floor, which priceProblem only
+ * saw before the voucher; the invoice form did not check it at all.
+ */
+export function withVoucher<T extends Line & { qty: number }>(
+  lines: T[], voucher: { pct?: number | null; amount?: number | null } | null | undefined,
+): T[] {
+  const charged = lines.reduce((t, l) => t + (l.focReasonId ? 0 : l.qty * l.unitPrice * (1 - (l.discountPct ?? 0) / 100)), 0);
+  const amount = Math.max(0, Number(voucher?.amount) || 0);
+  const v = Math.min(100, amount > 0 ? (charged > 0 ? (amount / charged) * 100 : 100) : Math.max(0, Number(voucher?.pct) || 0));
+  if (v <= 0) return lines;
+  // d + v − d·v/100 is exact at d = 0, so a voucher at the ceiling on its own still passes.
+  const round = (x: number) => Math.round(x * 1e6) / 1e6;
+  return lines.map((l) => { const d = l.discountPct ?? 0; return { ...l, discountPct: round(d + v - (d * v) / 100) }; });
+}

@@ -2,13 +2,13 @@
 import { isUuid, cleanStr } from "./input";
 
 import { revalidatePath } from "next/cache";
-import { requirePermission, can, DISCOUNT_CEILING_PCT } from "./auth";
+import { requirePermission, can } from "./auth";
 import { assertMyBranch, seenLocations } from "./branch-scope";
 import { receiptView, type ReceiptView } from "./receipt";
 import type { InvoiceLine } from "./posting";
 import { posSearch, unitsOnShelf, stripCost } from "./phone";
 import { serverT } from "./i18n-server";
-import { priceProblem } from "./price-guard";
+import { priceProblem, withVoucher } from "./price-guard";
 import { postTillSale } from "./pos-sale";
 import { consignedAt, ownerRuleProblem, type ConsignedHere } from "./consignment-rule";
 
@@ -111,22 +111,15 @@ export async function posPostSale(sale: PosSale): Promise<PosResult> {
     const ownerProblem = await ownerRuleProblem(co, sale.locationId, lines.map((l) => ({ itemId: l.itemId, qty: l.qty, consignorId: l.consignorId ?? null, sourceReason: l.sourceReason })));
     if (ownerProblem) return { ok: false, error: ownerProblem };
 
-    // Discount, typed price and free goods, checked against the price list on the server.
-    const problem = await priceProblem(user, co, lines, sale.partnerId);
-    if (problem) return { ok: false, error: tr(problem.key, problem.values) };
-
-    // The voucher: a rate up to 100 or an amount up to the goods, and for a
-    // seller without discount.unlimited no more than a line may take (as a
-    // share of what the lines charge after their own discounts).
+    // The voucher: a rate up to 100 or an amount, never negative.
     const vPct = Number(sale.voucher?.pct ?? 0), vAmt = Number(sale.voucher?.amount ?? 0);
     if (!Number.isFinite(vPct) || !Number.isFinite(vAmt) || vPct < 0 || vPct > 100 || vAmt < 0) {
       return { ok: false, error: "The voucher discount is not valid." };
     }
-    const charged = lines.reduce((t, l) => t + (l.focReasonId ? 0 : l.qty * l.unitPrice * (1 - (l.discountPct ?? 0) / 100)), 0);
-    const vShare = vAmt > 0 ? (charged > 0 ? (vAmt / charged) * 100 : 100) : vPct;
-    if (vShare > DISCOUNT_CEILING_PCT + 1e-9 && !can(user, "discount.unlimited")) {
-      return { ok: false, error: tr("discountNeedsManager", { pct: DISCOUNT_CEILING_PCT }) };
-    }
+    // Discount, typed price, free goods and the voucher, checked together
+    // against the price list on the server: what the customer finally pays.
+    const problem = await priceProblem(user, co, withVoucher(lines, { pct: vPct, amount: vAmt }), sale.partnerId);
+    if (problem) return { ok: false, error: tr(problem.key, problem.values) };
 
     const result = await postTillSale({
       companyId: co, userId: user.id, locationId: sale.locationId,
