@@ -21,7 +21,7 @@ const WHAT: Record<string, string> = {
 };
 /** The add-ons, by the key a refusal carries: "(add-on product_photos)". */
 const ADDON: Record<string, string> = {
-  product_photos: "Product photos", landed_cost: "Landed cost", fixed_assets: "Fixed Assets",
+  product_photos: "Product photos", landed_cost: "Landed cost",
   hr: "HR & Payroll", management: "Management Reports", ai_assistant: "AI assistant", crm: "CRM",
 };
 /** Package features, by the key a refusal carries: "(package stock_views)", and the lowest package with them. */
@@ -37,6 +37,8 @@ const PACKAGE: Record<string, [string, "Standard" | "Advanced"]> = {
   supplier_performance: ["Supplier performance scores", "Advanced"],
   replenishment: ["Replenishment planning", "Advanced"],
   equity: ["Equity pages", "Standard"],
+  fixed_assets: ["Fixed asset pages", "Standard"],
+  logistics: ["Logistics pages", "Standard"],
 };
 const packageLine = (key: string) => {
   const [name, from] = PACKAGE[key] ?? ["These", "Standard"];

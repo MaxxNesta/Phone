@@ -20,18 +20,23 @@ check("AR/AP aging refused", pathRefusal("/finance/aging", essential, null), "pa
 check("inventory aging refused", pathRefusal("/reports/phone-stock", essential, null), "package:inventory_aging");
 check("detailed sales report refused", pathRefusal("/sales/reports", essential, null), "package:sales_report");
 check("equity refused as a package feature", pathRefusal("/equity/shareholders", essential, null), "package:equity");
+check("fixed assets refused as a package feature, not an add-on", pathRefusal("/fixed-assets", essential, null), "package:fixed_assets");
+check("an Essential shop cannot buy its way in: still the package", pathRefusal("/fixed-assets/register", { ...essential, modules: [...essential.modules, "fixed_assets"] }, null), "package:fixed_assets");
 check("receivables open", pathRefusal("/receivables", essential, null), null);
 check("sales history open (not /sales/reports)", pathRefusal("/sales", essential, null), null);
 check("a look-alike path is not caught", pathRefusal("/finance/aging-notes", essential, null), null);
 console.log("Standard:");
 check("income statement open", pathRefusal("/finance/income-statement", standard, null), null);
 check("equity open", pathRefusal("/equity", standard, null), null);
+check("fixed assets open with no add-on bought (2026-12-09)", pathRefusal("/fixed-assets", standard, null), null);
+check("fixed asset register open", pathRefusal("/fixed-assets/register", standard, null), null);
 check("price history refused", pathRefusal("/reports/price-history", standard, null), "package:price_history");
 check("HR refused without the add-on", pathRefusal("/hr/payroll", standard, null), "addon:hr");
 check("assistant API refused without the add-on", pathRefusal("/api/assistant", standard, null), "addon:ai_assistant");
 console.log("Advanced with add-ons:");
 check("price history open", pathRefusal("/reports/price-history", advanced, null), null);
 check("HR open", pathRefusal("/hr", advanced, null), null);
+check("fixed assets open on Advanced without the old add-on", pathRefusal("/fixed-assets", { ...advanced, modules: advanced.modules.filter((m) => m !== "fixed_assets") }, null), null);
 check("an Essential seat in an Advanced shop: statements refused", pathRefusal("/finance/balance-sheet", advanced, "STARTER"), "package:financial_statements");
 check("an Essential seat keeps the shop's add-ons", pathRefusal("/hr", advanced, "STARTER"), null);
 

@@ -5,7 +5,7 @@ import { cookies, headers } from "next/headers";
 import { currentActor } from "./actor";
 import { deviceOf } from "./login-throttle";
 import { sql } from "./db";
-import { hasModule, type Module, type Plan } from "./plans";
+import { hasModule, isPackageModule, type Module, type Plan } from "./plans";
 import {
   can, userForToken, tokenHash, SESSION_COOKIE, ROLE_LABEL, ROLES, authRequired, ownerUser, SESSION_HOURS, SESSION_IDLE_MINUTES,
   type Permission, type SessionUser,
@@ -150,8 +150,8 @@ export async function requireAddon(m: Module): Promise<void> {
   const { getCompany } = await import("./queries");
   const c = await getCompany();
   if (!hasModule({ modules: c?.modules, plan: (c?.company_plan ?? c?.plan) as Plan | undefined }, m)) {
-    // Equity comes with Standard and Advanced rather than being bought on its own.
-    throw new Error(`This is not in this company's package (${m === "equity" ? "package" : "add-on"} ${m}).`);
+    // Equity, Logistics and Fixed Assets come with Standard and Advanced rather than being bought on their own.
+    throw new Error(`This is not in this company's package (${isPackageModule(m) ? "package" : "add-on"} ${m}).`);
   }
 }
 

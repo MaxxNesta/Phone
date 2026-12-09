@@ -6,7 +6,7 @@ import { requirePermission, can, ROLE_LABEL } from "@/lib/auth";
 import { SESSION_IDLE_MINUTES } from "@/lib/auth-core";
 import type { Role } from "@/lib/roles";
 import { setCompanyPlan, setCompanyModules } from "@/lib/actions";
-import { PLAN_LIMITS, PLAN_NAME, PLAN_ORDER, planSwitchable, MODULES, CORE_MODULES, STANDARD_UP_ADDONS, packageSeatsAt, type Plan } from "@/lib/plans";
+import { PLAN_LIMITS, PLAN_NAME, PLAN_ORDER, planSwitchable, MODULES, CORE_MODULES, STANDARD_UP_ADDONS, isPackageModule, packageSeatsAt, type Plan } from "@/lib/plans";
 import { ModuleSwitcher } from "@/components/module-switcher";
 import { PlanSwitcher } from "@/components/plan-switcher";
 import { consignmentOn, ordersAndDeliveriesOn, serialTrackingOn } from "@/lib/features";
@@ -194,7 +194,7 @@ export default async function PackageAndSeats({ searchParams }: { searchParams: 
           <PlanSwitcher current={plan} limits={PLAN_LIMITS} have={have as { branches: number; warehouses: number }}
             locked={!planSwitchable} action={setCompanyPlan} />
           {/* Equity and Logistics are not modules to switch: they come with Standard and Advanced. */}
-          <ModuleSwitcher all={MODULES.filter((m) => m.key !== "equity" && m.key !== "logistics")}
+          <ModuleSwitcher all={MODULES.filter((m) => !isPackageModule(m.key))}
             current={company.modules ?? MODULES.map((m) => m.key)}
             core={CORE_MODULES} planName={PLAN_NAME[plan]}
             needsStandard={plan === "STARTER" ? STANDARD_UP_ADDONS : []}

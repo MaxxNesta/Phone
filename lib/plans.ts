@@ -98,7 +98,16 @@ export const capPlan = (seat: Plan | null | undefined, company: Plan): Plan =>
   seat && planRank(seat) < planRank(company) ? seat : company;
 
 /** Add-ons that need Standard or Advanced underneath (2026-11-14). */
-export const STANDARD_UP_ADDONS: Module[] = ["fixed_assets", "landed_cost", "management"];
+export const STANDARD_UP_ADDONS: Module[] = ["landed_cost", "management"];
+
+/**
+ * Part of Standard and Advanced, never bought on their own: Equity
+ * (2026-11-22), Logistics (2026-11-24), Fixed Assets (owner, 2026-12-09 —
+ * was an add-on). Essential does not have them. hasModule, the refusals and
+ * the add-on picker all read this one list.
+ */
+export const PACKAGE_MODULES: Module[] = ["equity", "logistics", "fixed_assets"];
+export const isPackageModule = (m: Module) => PACKAGE_MODULES.includes(m);
 export const addonAllowed = (plan: Plan, m: Module) => !STANDARD_UP_ADDONS.includes(m) || plan !== "STARTER";
 
 /**
@@ -217,10 +226,8 @@ export function hasModule(company: { modules?: string[] | null; plan?: Plan; sea
     if (!SEAT_ADDONS[seat]?.includes(m)) return false;
   }
   if (isCore(m)) return true;
-  // Equity is part of Standard and Advanced (2026-11-22), not an add-on.
-  if (m === "equity") return !company?.plan || company.plan !== "STARTER";
-  // Logistics (trips, routes, vehicles) is part of Standard and Advanced (2026-11-24), as Equity is.
-  if (m === "logistics") return !company?.plan || company.plan !== "STARTER";
+  // Equity, Logistics and Fixed Assets come with Standard and Advanced (PACKAGE_MODULES), not as add-ons.
+  if (isPackageModule(m)) return !company?.plan || company.plan !== "STARTER";
   if (company?.plan && !addonAllowed(company.plan, m)) return false;
   return !company?.modules || company.modules.includes(m);
 }
@@ -249,6 +256,7 @@ export const PLAN_COMPARISON: { group: string; lines: { label: string; note?: st
     { label: "Inventory turnover, days of stock and stock cover", in: FEATURES.inventory_analysis },
     { label: "Dashboard accounting health and breakdowns", in: FEATURES.dashboard_advanced },
     { label: "Equity: shareholders, capital and the statement of changes in equity", in: ["BUSINESS", "ENTERPRISE"] },
+    { label: "Fixed assets: asset register, depreciation, transfers and disposals", in: ["BUSINESS", "ENTERPRISE"] },
     { label: "Logistics: delivery trips, routes and vehicles, with cash on delivery per stop",
       note: "Shows only when Orders & deliveries is on: the shop takes sales orders or delivers later", in: ["BUSINESS", "ENTERPRISE"] },
   ] },
@@ -316,7 +324,7 @@ export function pathRefusal(path: string, company: { plan: Plan; modules: string
   if ("feature" in gate) return planIncludes(capPlan(seatPlan as Plan | null, company.plan), gate.feature) ? null : `package:${gate.feature}`;
   if (hasModule({ modules: company.modules, plan: company.plan }, gate.module)) return null;
   // Equity is not bought on its own: it comes with Standard and Advanced (hasModule).
-  return gate.module === "equity" ? "package:equity" : `addon:${gate.module}`;
+  return isPackageModule(gate.module) ? `package:${gate.module}` : `addon:${gate.module}`;
 }
 
 /**

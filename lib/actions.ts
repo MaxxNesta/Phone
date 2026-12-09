@@ -18,7 +18,7 @@ import { planVoucherImport, voucherColumns, type VoucherMasterData, type Voucher
   from "./import-vouchers";
 import { getImportMasterData, getVoucherImportMasterData, getPendingDeliveryLines, getBrandsInUse, advAppliedByInvoice, getCompany } from "./queries";
 import { scaffoldCompany } from "./setup";
-import { limitFor, planSwitchable, planIncludes, type Plan, type Feature, MODULES, isCore, addonAllowed, hasModule } from "./plans";
+import { limitFor, planSwitchable, planIncludes, type Plan, type Feature, MODULES, isCore, isPackageModule, addonAllowed, hasModule } from "./plans";
 import { requirePermission, requireUser, can, permissionForDocument, assertShopWritable } from "./auth";
 import { hidesPay } from "./hr";
 import { begin as beginHeavy, end as endHeavy } from "./heavy";
@@ -5163,9 +5163,10 @@ export async function setCompanyModules(_prev: unknown, fd: FormData): Promise<A
     const on = str(fd, "on") === "1";
     if (!MODULES.some((x) => x.key === m)) return { error: "Not a module" };
     if (isCore(m as never)) return { error: "That module comes with every package." };
+    if (isPackageModule(m as never)) return { error: "That comes with the Standard and Advanced packages, not as an add-on." };
     if (on) {
       const [c] = await sql`select plan from company where id = ${co}`;
-      if (!addonAllowed(c.plan, m as never)) return { error: "Fixed assets and landed cost start on the Standard package. Change the package first." };
+      if (!addonAllowed(c.plan, m as never)) return { error: "Landed cost and Management Reports start on the Standard package. Change the package first." };
     }
     await sql`update company set modules = case
                 when ${on} then (select array_agg(distinct x) from unnest(array_append(modules, ${m})) x)
