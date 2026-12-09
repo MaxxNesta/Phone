@@ -2,65 +2,67 @@
    white cards, black pill buttons, cobalt progress, status in green / amber /
    coral. Phone first: one column; from 900px the scan and the lists sit side by side. */
 .stc { font-family: inherit; color: var(--ink); --ink: #1D1D1F; --sub: #6E6B64; --line: #EEEDF1; --blue: #2F6BD9; --bluew: #EEF3FC; --bad: #A3202F; --badw: #FBE7EA; --ok: #1E6B35; --okw: #E6F4EC; --warn: #8A5300; --warnw: #FFF2DC;
-  margin: 0 auto; background: #F4F4F6; position: relative; }
+  --stc-bg: #F4F4F6; --stc-card: #fff; --stc-soft: #F6F6F8; --stc-soft2: #F1F1F4; --stc-kid: #FAFAFB; --stc-ring: #ECECF1; --stc-field: #DAD8DF;
+  --stc-on-ink: #fff; --stc-glass: rgba(255,255,255,.92); --stc-chip: rgba(0,0,0,.06); --stc-bad-dot: #A3202F;
+  margin: 0 auto; background: var(--stc-bg); position: relative; }
 .stc-page { padding: 18px 16px 96px; display: flex; flex-direction: column; gap: 14px; }
 .stc-head h1 { margin: 2px 0 0; font-size: 30px; font-weight: 400; letter-spacing: -.03em; }
 .stc-head p { margin: 6px 0 0; font-size: 14px; color: var(--sub); line-height: 1.5; max-width: 560px; }
 .stc-crumb { font-size: 12.5px; color: var(--sub); }
-.stc-card { background: #fff; border-radius: 20px; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.stc-card { background: var(--stc-card); border-radius: 20px; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
 .stc-card-h { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }
 .stc-card-h b { font-size: 15px; font-weight: 600; } .stc-card-h small { font-size: 12.5px; color: var(--sub); }
 .stc-f { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; color: var(--sub); }
-.stc-f select, .stc-f textarea, .stc-rv select { font: inherit; font-size: 15px; color: var(--ink); border: 1px solid #DAD8DF; border-radius: 12px; padding: 10px 12px; background: #fff; min-height: 44px; }
+.stc-f select, .stc-f textarea, .stc-rv select { font: inherit; font-size: 15px; color: var(--ink); border: 1px solid var(--stc-field); border-radius: 12px; padding: 10px 12px; background: var(--stc-card); min-height: 44px; }
 .stc-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.stc-chips button { border: 1px solid #DAD8DF; background: #fff; border-radius: 99px; padding: 8px 14px; font-size: 14px; min-height: 40px; }
-.stc-chips button.on { background: var(--ink); border-color: var(--ink); color: #fff; }
+.stc-chips button { border: 1px solid var(--stc-field); background: var(--stc-card); border-radius: 99px; padding: 8px 14px; font-size: 14px; min-height: 40px; }
+.stc-chips button.on { background: var(--ink); border-color: var(--ink); color: var(--stc-on-ink); }
 .stc-toggle { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; }
 .stc-toggle input { width: 20px; height: 20px; margin-top: 2px; accent-color: var(--blue); }
 .stc-toggle small { display: block; color: var(--sub); font-size: 12.5px; line-height: 1.45; margin-top: 2px; }
 .stc-expect { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-.stc-expect div { background: #F6F6F8; border-radius: 14px; padding: 12px; }
+.stc-expect div { background: var(--stc-soft); border-radius: 14px; padding: 12px; }
 .stc-expect b { display: block; font-size: 24px; font-weight: 300; letter-spacing: -.02em; } .stc-expect small { font-size: 12px; color: var(--sub); }
-.stc-btn { min-height: 46px; padding: 0 20px; border-radius: 99px; border: 0; background: var(--ink); color: #fff !important; font-weight: 500; font-size: 15px; }
-.stc-btn.wide { width: 100%; } .stc-btn.ghost { background: #fff; border: 1px solid #1D1D1F; color: var(--ink) !important; }
+.stc-btn { min-height: 46px; padding: 0 20px; border-radius: 99px; border: 0; background: var(--ink); color: var(--stc-on-ink) !important; font-weight: 500; font-size: 15px; }
+.stc-btn.wide { width: 100%; } .stc-btn.ghost { background: var(--stc-card); border: 1px solid var(--ink); color: var(--ink) !important; }
 .stc-link { border: 0; background: none; color: var(--blue) !important; font-size: 14px; padding: 10px; }
 .stc-fine { margin: 0; font-size: 12.5px; color: var(--sub); line-height: 1.5; } .stc-fine.c { text-align: center; }
 .stc-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); }
 .stc-row b, .stc-unit b, .stc-rv b, .stc-acc b { display: block; font-size: 14.5px; font-weight: 500; }
 .stc-row small, .stc-unit small, .stc-rv small, .stc-acc small { display: block; font-size: 12.5px; color: var(--sub); margin-top: 1px; }
-.stc-pill { font-style: normal; font-size: 12px; font-weight: 500; padding: 4px 10px; border-radius: 99px; white-space: nowrap; background: #F1F1F4; }
+.stc-pill { font-style: normal; font-size: 12px; font-weight: 500; padding: 4px 10px; border-radius: 99px; white-space: nowrap; background: var(--stc-soft2); }
 .stc-pill.ok { background: var(--okw); color: var(--ok); } .stc-pill.bad { background: var(--badw); color: var(--bad); } .stc-pill.warn { background: var(--warnw); color: var(--warn); }
 .stc-bar { display: flex; align-items: center; gap: 10px; }
-.stc-back { width: 40px; height: 40px; border-radius: 50%; border: 0; background: #fff; font-size: 24px; line-height: 1; }
+.stc-back { width: 40px; height: 40px; border-radius: 50%; border: 0; background: var(--stc-card); font-size: 24px; line-height: 1; }
 .stc-bar-t { flex: 1; min-width: 0; } .stc-bar-t b { display: block; font-size: 16px; } .stc-bar-t small { font-size: 12px; color: var(--sub); }
 .stc-cloud { font-size: 12px; color: var(--ok); background: var(--okw); padding: 5px 10px; border-radius: 99px; }
 .stc-grid { display: flex; flex-direction: column; gap: 14px; }
 .stc-scan { align-items: center; text-align: center; }
 .stc-ring { --p: 0; width: 132px; height: 132px; border-radius: 50%; display: grid; place-items: center;
-  background: conic-gradient(var(--blue) calc(var(--p) * 1%), #ECECF1 0); transition: background .3s; }
-.stc-ring > div { width: 112px; height: 112px; border-radius: 50%; background: #fff; display: grid; place-content: center; }
+  background: conic-gradient(var(--blue) calc(var(--p) * 1%), var(--stc-ring) 0); transition: background .3s; }
+.stc-ring > div { width: 112px; height: 112px; border-radius: 50%; background: var(--stc-card); display: grid; place-content: center; }
 .stc-ring b { font-size: 34px; font-weight: 300; letter-spacing: -.03em; line-height: 1; } .stc-ring small { font-size: 12px; color: var(--sub); }
 .stc-input { display: flex; gap: 8px; width: 100%; }
-.stc-input input { flex: 1; min-width: 0; min-height: 50px; border: 1.5px solid var(--blue); border-radius: 14px; padding: 0 14px; font: inherit; font-size: 16px; letter-spacing: .02em; outline: none; box-shadow: 0 0 0 4px var(--bluew); }
-.stc-cam { width: 50px; min-height: 50px; border-radius: 14px; border: 1px solid #DAD8DF; background: #fff; font-size: 18px; }
+.stc-input input { flex: 1; min-width: 0; min-height: 50px; border: 1.5px solid var(--blue); border-radius: 14px; padding: 0 14px; font: inherit; font-size: 16px; letter-spacing: .02em; outline: none; background: var(--stc-card); color: var(--ink); box-shadow: 0 0 0 4px var(--bluew); }
+.stc-cam { width: 50px; min-height: 50px; border-radius: 14px; border: 1px solid var(--stc-field); background: var(--stc-card); font-size: 18px; }
 .stc-last { width: 100%; display: flex; gap: 12px; align-items: center; text-align: left; padding: 14px; border-radius: 16px; animation: stc-pop .18s ease-out; }
 .stc-last b { display: block; font-size: 16px; } .stc-last small { display: block; font-size: 13px; margin-top: 2px; opacity: .85; }
 .stc-last code, .stc-unit code, .stc-rv code { display: block; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; letter-spacing: .03em; margin-top: 3px; color: var(--sub); }
 .stc-last-i { width: 38px; height: 38px; flex: none; border-radius: 50%; display: grid; place-items: center; font-size: 18px; font-weight: 600; color: #fff; }
 .stc-last.found, .stc-last.acc { background: var(--okw); color: var(--ok); } .stc-last.found .stc-last-i, .stc-last.acc .stc-last-i { background: #2E8A4A; }
-.stc-last.again { background: #F1F1F4; color: var(--ink); } .stc-last.again .stc-last-i { background: #8E8C96; }
+.stc-last.again { background: var(--stc-soft2); color: var(--ink); } .stc-last.again .stc-last-i { background: #8E8C96; }
 .stc-last.elsewhere { background: var(--warnw); color: var(--warn); } .stc-last.elsewhere .stc-last-i { background: #C27A00; }
-.stc-last.unknown { background: var(--badw); color: var(--bad); } .stc-last.unknown .stc-last-i { background: var(--bad); }
+.stc-last.unknown { background: var(--badw); color: var(--bad); } .stc-last.unknown .stc-last-i { background: var(--stc-bad-dot); }
 @keyframes stc-pop { from { transform: scale(.97); opacity: .4; } to { transform: none; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .stc-last { animation: none; } .stc-ring { transition: none; } }
 .stc-acc { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
-.stc-step { display: inline-flex; align-items: center; border: 1px solid #DAD8DF; border-radius: 12px; overflow: hidden; flex: none; }
-.stc-step button { width: 40px; height: 42px; border: 0; background: #F6F6F8; font-size: 18px; }
-.stc-step input { width: 52px; height: 42px; border: 0; text-align: center; font: inherit; font-size: 16px; }
-.stc-tabs { display: flex; gap: 4px; background: #F1F1F4; padding: 4px; border-radius: 14px; overflow-x: auto; }
+.stc-step { display: inline-flex; align-items: center; border: 1px solid var(--stc-field); border-radius: 12px; overflow: hidden; flex: none; }
+.stc-step button { width: 40px; height: 42px; border: 0; background: var(--stc-soft); font-size: 18px; }
+.stc-step input { width: 52px; height: 42px; border: 0; background: var(--stc-card); color: var(--ink); text-align: center; font: inherit; font-size: 16px; }
+.stc-tabs { display: flex; gap: 4px; background: var(--stc-soft2); padding: 4px; border-radius: 14px; overflow-x: auto; }
 .stc-tabs button { flex: 1; border: 0; background: none; border-radius: 10px; padding: 9px 10px; font-size: 13.5px; white-space: nowrap; display: inline-flex; gap: 6px; justify-content: center; align-items: center; color: var(--sub); }
-.stc-tabs button.on { background: #fff; color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
-.stc-tabs i { font-style: normal; font-size: 11.5px; min-width: 20px; padding: 1px 6px; border-radius: 99px; background: rgba(0,0,0,.06); }
+.stc-tabs button.on { background: var(--stc-card); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+.stc-tabs i { font-style: normal; font-size: 11.5px; min-width: 20px; padding: 1px 6px; border-radius: 99px; background: var(--stc-chip); }
 .stc-tabs i.warn { background: var(--warnw); color: var(--warn); }
 .stc-group-h { width: 100%; display: flex; align-items: center; gap: 10px; text-align: left; border: 0; border-top: 1px solid var(--line); background: none; padding: 12px 0; min-height: 52px; }
 .stc-group:first-of-type .stc-group-h { border-top: 0; }
@@ -74,16 +76,16 @@
 .stc-rv select { min-height: 40px; font-size: 13.5px; max-width: 46%; }
 .stc-empty { margin: 8px 0; font-size: 14px; color: var(--sub); text-align: center; padding: 18px 0; }
 .stc-sum { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
-.stc-sum div { background: #F6F6F8; border-radius: 14px; padding: 12px; }
+.stc-sum div { background: var(--stc-soft); border-radius: 14px; padding: 12px; }
 .stc-sum b { display: block; font-size: 26px; font-weight: 300; letter-spacing: -.02em; } .stc-sum small { font-size: 12px; color: var(--sub); }
 .stc-sum .bad { background: var(--badw); color: var(--bad); } .stc-sum .warn { background: var(--warnw); color: var(--warn); }
 .stc-sum .bad small, .stc-sum .warn small { color: inherit; opacity: .8; }
-.stc-foot { position: absolute; left: 0; right: 0; bottom: 0; display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 12px 16px 18px; background: rgba(255,255,255,.92); backdrop-filter: blur(10px); border-top: 1px solid var(--line); font-size: 13.5px; color: var(--sub); }
+.stc-foot { position: absolute; left: 0; right: 0; bottom: 0; display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 12px 16px 18px; background: var(--stc-glass); backdrop-filter: blur(10px); border-top: 1px solid var(--line); font-size: 13.5px; color: var(--sub); }
 .stc-foot b { color: var(--ink); font-weight: 600; }
 .stc-done { align-items: center; text-align: center; padding: 28px 18px; }
 .stc-done h2 { margin: 0; font-size: 24px; font-weight: 400; } .stc-done p { margin: 0; color: var(--sub); font-size: 14px; line-height: 1.5; }
 .stc-done-i { width: 56px; height: 56px; border-radius: 50%; background: #2E8A4A; color: #fff; display: grid; place-items: center; font-size: 26px; }
-.stc-approve { width: 100%; text-align: left; background: #F6F6F8; border-radius: 16px; padding: 14px; display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.stc-approve { width: 100%; text-align: left; background: var(--stc-soft); border-radius: 16px; padding: 14px; display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
 .stc-approve-b { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
 .stc-tablewrap { overflow-x: auto; margin: 0 -4px; }
 .stc-table { width: 100%; border-collapse: collapse; font-size: 14px; }
@@ -91,7 +93,7 @@
 .stc-table td { padding: 10px 6px; border-bottom: 1px solid var(--line); vertical-align: middle; }
 .stc-table .n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .stc-table td b { font-weight: 500; } .stc-table td small { display: block; font-size: 12px; color: var(--sub); }
-.stc-table tr.kid td { background: #FAFAFB; font-size: 13.5px; } .stc-tk { padding-left: 18px; display: block; }
+.stc-table tr.kid td { background: var(--stc-kid); font-size: 13.5px; } .stc-tk { padding-left: 18px; display: block; }
 .stc-table tr.sep td { font-size: 12px; color: var(--sub); padding-top: 16px; border-bottom: 0; }
 .stc-table tfoot td { font-weight: 600; border-bottom: 0; border-top: 2px solid var(--ink); }
 .stc-tw { border: 0; background: none; padding: 0; text-align: left; font-size: 14px; }
@@ -126,18 +128,18 @@
 .spin { animation: stc-spin 1s linear infinite; } @keyframes stc-spin { to { transform: rotate(360deg); } }
 .stc-last.ok { background: var(--okw); color: var(--ok); } .stc-last.ok .stc-last-i { background: #2E8A4A; }
 .stc-last.warn { background: var(--warnw); color: var(--warn); } .stc-last.warn .stc-last-i { background: #C27A00; }
-.stc-last.bad { background: var(--badw); color: var(--bad); } .stc-last.bad .stc-last-i { background: var(--bad); }
+.stc-last.bad { background: var(--badw); color: var(--bad); } .stc-last.bad .stc-last-i { background: var(--stc-bad-dot); }
 .stc-last.wait { background: var(--bluew); color: var(--blue); } .stc-last.wait .stc-last-i { background: var(--blue); }
-.stc-filter { width: 100%; min-height: 44px; border: 1px solid #DAD8DF; border-radius: 12px; padding: 0 12px; font: inherit; font-size: 16px; }
+.stc-filter { width: 100%; min-height: 44px; border: 1px solid var(--stc-field); border-radius: 12px; padding: 0 12px; font: inherit; font-size: 16px; background: var(--stc-card); color: var(--ink); }
 .stc-tw { display: inline-flex; align-items: center; gap: 4px; color: inherit; }
 .stc-foot { position: fixed; z-index: 30; }
 @media (min-width: 900px) { .stc-foot { left: auto; right: 24px; bottom: 20px; border-radius: 99px; border: 1px solid var(--line); box-shadow: 0 10px 30px rgba(20,20,40,.12); min-width: 420px; padding: 10px 12px 10px 20px; } }
 .stc-sheet { position: fixed; inset: 0; z-index: 60; background: rgba(20,20,30,.35); display: grid; align-items: end; justify-items: center; }
-.stc-sheet-b { width: min(520px, 100%); background: #fff; border-radius: 22px 22px 0 0; padding: 22px 18px 26px; display: flex; flex-direction: column; gap: 12px; }
+.stc-sheet-b { width: min(520px, 100%); background: var(--stc-card); border-radius: 22px 22px 0 0; padding: 22px 18px 26px; display: flex; flex-direction: column; gap: 12px; }
 @media (min-width: 600px) { .stc-sheet { align-items: center; } .stc-sheet-b { border-radius: 22px; } }
 .stc-sheet-b h2 { margin: 0; font-size: 22px; font-weight: 500; }
 .stc-sheet-f { display: flex; gap: 8px; justify-content: flex-end; }
-.stc-reason { font: inherit; font-size: 14px; min-height: 40px; border: 1px solid #DAD8DF; border-radius: 10px; padding: 0 10px; background: #fff; max-width: 52%; }
+.stc-reason { font: inherit; font-size: 14px; min-height: 40px; border: 1px solid var(--stc-field); border-radius: 10px; padding: 0 10px; background: var(--stc-card); max-width: 52%; }
 .stc-rv { flex-wrap: wrap; } .stc-rv > span:first-child { flex: 1; min-width: 180px; }
 .stc-rv.done > span:first-child { opacity: .65; }
 @media (max-width: 600px) { .stc-reason { max-width: none; width: 100%; } }
@@ -166,8 +168,8 @@ body:has(.stc-foot) .asst-fab { bottom: 92px; }
 .stc.count, .stc.stc-page { width: 100%; box-sizing: border-box; }
 .stc *, .stc *::before { box-sizing: border-box; }
 /* Not the app's own .btn: the camera dialog opens inside .stc, and its dark Add button went dark-on-dark. */
-.stc button:not(.btn) { color: inherit; }
-.stc .stc-btn { color: #fff; } .stc .stc-btn.ghost { color: var(--ink); }
+.stc button:where(:not(.btn)) { color: inherit; } /* :where keeps it as weak as plain .stc button, so chip and tab colours still win */
+.stc .stc-btn { color: var(--stc-on-ink); } .stc .stc-btn.ghost { color: var(--ink); }
 .stc-cam { color: var(--ink) !important; display: grid; place-items: center; }
 .stc-table .sm { display: none; }
 @media (max-width: 600px) {
@@ -176,3 +178,17 @@ body:has(.stc-foot) .asst-fab { bottom: 92px; }
   .stc-table .lg { display: none; } .stc-table .sm { display: inline; }
   .stc-table .stc-tk { padding-left: 10px; }
 }
+
+/* Dark (2026-12-09): the page pinned its own light colours above, so it stayed
+   white in dark mode. Same two switches as globals.css: the device's setting
+   unless the app is forced light, or the app forced dark. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .stc { --ink: #F5F5F7; --sub: #A1A1A6; --line: #2C2C2E; --blue: #4C8DFF; --bluew: rgba(76,141,255,.16);
+    --bad: #FF8A8A; --badw: rgba(255,99,99,.16); --ok: #6FD08C; --okw: rgba(52,199,89,.16); --warn: #F2B866; --warnw: rgba(255,176,46,.16);
+    --stc-bg: #000; --stc-card: #1C1C1E; --stc-soft: #2C2C2E; --stc-soft2: #2C2C2E; --stc-kid: #232325; --stc-ring: #2C2C2E; --stc-field: #3A3A3C;
+    --stc-on-ink: #1C1C1E; --stc-glass: rgba(28,28,30,.92); --stc-chip: rgba(255,255,255,.1); --stc-bad-dot: #E5484D; }
+}
+:root[data-theme="dark"] .stc { --ink: #F5F5F7; --sub: #A1A1A6; --line: #2C2C2E; --blue: #4C8DFF; --bluew: rgba(76,141,255,.16);
+    --bad: #FF8A8A; --badw: rgba(255,99,99,.16); --ok: #6FD08C; --okw: rgba(52,199,89,.16); --warn: #F2B866; --warnw: rgba(255,176,46,.16);
+    --stc-bg: #000; --stc-card: #1C1C1E; --stc-soft: #2C2C2E; --stc-soft2: #2C2C2E; --stc-kid: #232325; --stc-ring: #2C2C2E; --stc-field: #3A3A3C;
+    --stc-on-ink: #1C1C1E; --stc-glass: rgba(28,28,30,.92); --stc-chip: rgba(255,255,255,.1); --stc-bad-dot: #E5484D; }
