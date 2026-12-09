@@ -295,7 +295,16 @@
     "sellingPrice": "Selling price",
     "available": "Available",
     "lastPurchase": "Last purchase",
-    "noMatch": "No products match."
+    "noMatch": "No products match.",
+    "draftsTitle": "{n, plural, one {# product to finish} other {# products to finish}}",
+    "draftsSub": "Started but not saved yet. None of these is on sale or in stock.",
+    "draftsUntitled": "Untitled product",
+    "draftsContinue": "Continue",
+    "draftsMore": "Show {n} more",
+    "draftsDelete": "Delete draft",
+    "draftsDeleteAria": "Delete the draft {name}",
+    "draftsDeleteTitle": "Delete the draft {name}?",
+    "draftsDeleteDetail": "Only the unfinished form goes. No product was created from it."
   },
   "bulkDelete": {
     "deleteSelected": "Delete {n} selected",
@@ -391,7 +400,16 @@
     "manualVariantsHint": "Type each variant's code in the Variant preview below.",
     "typeItemCode": "Type the item code",
     "basicInfo": "Basic product information",
-    "saveProduct": "Save product"
+    "saveProduct": "Save product",
+    "saveDraft": "Save draft",
+    "savingDraft": "Saving draft…",
+    "draftSaved": "Draft saved. Finish it any time from All products.",
+    "stillNeeded": "Still needed: {list}",
+    "needCategory": "Category",
+    "needName": "Product name",
+    "needUnit": "Unit",
+    "needCode": "Item code",
+    "needVariants": "Variants"
   },
   "items": {
     "newItem": "New item",

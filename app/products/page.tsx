@@ -10,6 +10,8 @@ import { sql } from "@/lib/db";
 import { ProductExport } from "@/components/product-tools";
 import { BulkDelete } from "@/components/bulk-delete";
 import { ProductCatalogue } from "@/components/product-catalogue";
+import { ItemDrafts } from "@/components/item-drafts";
+import { itemDrafts } from "@/lib/item-drafts";
 
 export async function generateMetadata() {
   return { title: (await getTranslations("products"))("title") };
@@ -29,11 +31,12 @@ export default async function Products({ searchParams }: { searchParams: Promise
   const sp = await searchParams;
   const company = await getCompany();
   const photosOn = hasModule(company, "product_photos");
-  const [cat, levelRows] = await Promise.all([
+  const [cat, levelRows, drafts] = await Promise.all([
     productCatalogue(user.companyId, sp, photosOn),
     sql<{ id: string; name: string }[]>`
       select id, name from price_level where company_id = ${user.companyId}
        order by (code = 'RETAIL' and (select retail_mode from company where id = ${user.companyId})) desc, sort_order, code`,
+    itemDrafts(user.companyId),
   ]);
 
   // Export's columns: code and name first, the price levels (S1, S2, S3…) after the selling price.
@@ -55,6 +58,7 @@ export default async function Products({ searchParams }: { searchParams: Promise
           <Link className="btn" href="/items/new"><Plus size={14} /> {t("new")}</Link>
         </div>
       </div>
+      <ItemDrafts rows={drafts} />
       <ProductCatalogue {...cat} sp={sp} photosOn={photosOn}
         tools={<>
           <ProductExport total={cat.shown.length} columns={exportCols} />

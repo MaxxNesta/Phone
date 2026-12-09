@@ -8,12 +8,17 @@ import { getBrands, getCompany, getVariantAttributes } from "@/lib/queries";
 import { ItemForm } from "@/components/item-form";
 import { HelpHint } from "@/components/help-hint";
 import { getTranslations } from "next-intl/server";
+import { itemDraft } from "@/lib/item-drafts";
+import { isUuid } from "@/lib/input";
 
-export default async function NewItem() {
+export default async function NewItem({ searchParams }: { searchParams: Promise<{ draft?: string }> }) {
   // The layout already read the company; this is that same cached read.
   const co = await getCompany();
   const t = await getTranslations("items");
   if (!co) return <div className="empty">No company found.</div>;
+  // Carrying on with an unfinished product (item_draft, 0263); a draft that is gone starts a blank form.
+  const draftParam = (await searchParams).draft;
+  const draft = isUuid(draftParam) ? await itemDraft(co.id, draftParam as string) : null;
 
   const [nodes, uoms, brands, variantAttributes] = await Promise.all([
     allCategories(co.id),
@@ -46,6 +51,8 @@ export default async function NewItem() {
       </div>
 
       <ItemForm
+        key={draft?.id ?? "new"}
+        draft={draft}
         variantAttributes={variantAttributes as never}
         action={createItem}
         nodes={nodes}

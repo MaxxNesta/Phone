@@ -2,7 +2,7 @@
 
 import { useVariantPlan, VariantOptions, VariantPreview, type PickerAttribute } from "./variant-picker";
 import { PackSizes } from "./pack-sizes";
-import { useActionState, useEffect, useState, useTransition } from "react";
+import { useActionState, useEffect, useRef, useState, useTransition } from "react";
 import type { ActionResult } from "@/lib/actions";
 import { createBrandInline, type PickerBrand } from "@/lib/actions";
 import { ConfirmOtherBrand } from "./brand-form";
@@ -13,7 +13,9 @@ import { Sparkles, PenLine, Smartphone, Barcode, Boxes, Plus, Check, ScanLine } 
 import { HelpHint } from "./help-hint";
 import { itemCodeTakenBy } from "@/lib/item-code-actions";
 import { useTranslations } from "next-intl";
-import { useNotice } from "@/components/toast";
+import { useNotice, notify } from "@/components/toast";
+import type { ItemDraftPayload } from "@/lib/item-drafts";
+import { saveItemDraft } from "@/lib/item-draft-actions";
 
 type Node = {
   id: string; code: string; segment: string; name: string;
@@ -60,7 +62,10 @@ export function ItemForm({
   canKeepDuplicates,
   serial = true,
   packs = true,
+  draft = null,
 }: {
+  /** An unfinished product to carry on with (item_draft, 0263): the form starts as it was left. */
+  draft?: { id: string; payload: ItemDraftPayload } | null;
   /** IMEI and serial numbers switched on for the company (lib/features.ts). Off: every product is counted. */
   serial?: boolean;
   /** Packs and unit conversion in use (lib/features.ts unitPacksOn). */
@@ -89,18 +94,25 @@ export function ItemForm({
     null
   );
   useNotice(state);
+  // The draft this form carries on, if any; its fields seed the state below, read once.
+  const d = draft?.payload ?? null;
+  const [draftId, setDraftId] = useState<string | null>(draft?.id ?? null);
+  const [draftPending, startDraft] = useTransition();
+  const formRef = useRef<HTMLFormElement>(null);
 
-  const [tracksBatch, setTracksBatch] = useState(false);
-  const [tracksExpiry, setTracksExpiry] = useState(false);
+  const [tracksBatch, setTracksBatch] = useState(d?.tracksBatch ?? false);
+  const [tracksExpiry, setTracksExpiry] = useState(d?.tracksExpiry ?? false);
   const [brandList, setBrandList] = useState<Brand[]>(brands);
   // Apple unless chosen otherwise: it is what the shop sells.
   const [brandId, setBrandId] = useState(
-    brands.find((b) => b.code === "APPLE" || b.name.toLowerCase() === "apple")?.id ?? "");
+    d && (d.brandId === "" || brands.some((b) => b.id === d.brandId)) ? d.brandId
+      : brands.find((b) => b.code === "APPLE" || b.name.toLowerCase() === "apple")?.id ?? "");
   const [askBrand, setAskBrand] = useState(false);
   // Controlled, because the pack sizes below have to exclude whichever
   // unit is currently the base — a box cannot contain boxes.
   // Pieces first: a phone, iPad or MacBook is one PCS. Alphabetical would pick BOX.
-  const [baseUomId, setBaseUomId] = useState(uoms.find((u) => u.code === "PCS")?.id ?? uoms[0]?.id ?? "");
+  const [baseUomId, setBaseUomId] = useState(
+    (d && uoms.some((u) => u.id === d.baseUomId) ? d.baseUomId : "") || (uoms.find((u) => u.code === "PCS")?.id ?? uoms[0]?.id ?? ""));
   const [addingBrand, setAddingBrand] = useState(false);
   const [newBrandName, setNewBrandName] = useState("");
   const [brandError, setBrandError] = useState<string | null>(null);
@@ -139,16 +151,22 @@ export function ItemForm({
     return out;
   };
 
-  const [chain, setChain] = useState<string[]>(initialChain);
+  // A draft's categories only while they still exist, in order from the top.
+  const [chain, setChain] = useState<string[]>(() => {
+    if (!d) return initialChain();
+    const out: string[] = [];
+    for (const id of d.chain ?? []) { if (nodes.some((n) => n.id === id && n.parent_id === (out[out.length - 1] ?? null))) out.push(id); else break; }
+    return out;
+  });
   // A product that comes in variants is not sold itself: its variants carry the codes.
-  const [hasVariants, setHasVariants] = useState(false);
+  const [hasVariants, setHasVariants] = useState(d?.hasVariants ?? false);
   // Without serial numbers, warranty is all this section holds: open it.
-  const [showWarranty, setShowWarranty] = useState(!serial);
+  const [showWarranty, setShowWarranty] = useState(d?.showWarranty ?? !serial);
   // A service or charge (Error Fee, screen wipe): sold, never stocked, so no tracking or warranty.
-  const [stocked, setStocked] = useState(true);
+  const [stocked, setStocked] = useState(d?.stocked ?? true);
   // Controlled only so the variant preview can name the product it is
   // about to make twelve of.
-  const [itemName, setItemName] = useState("");
+  const [itemName, setItemName] = useState(d?.itemName ?? "");
 
   const childrenOf = (parentId: string | null) =>
     nodes.filter((n) => n.parent_id === parentId);
@@ -170,16 +188,16 @@ export function ItemForm({
   // The type (top category) says how its products are tracked, until the
   // person filling this in says otherwise for this one product.
   const typeIdentity = nodes.find((n) => n.id === chain[0])?.identity ?? "NONE";
-  const [trackOverride, setTrackOverride] = useState<{ root: string; v: string } | null>(null);
+  const [trackOverride, setTrackOverride] = useState<{ root: string; v: string } | null>(d?.trackOverride ?? null);
   const tracking = !serial || !stocked ? "NONE" : trackOverride && trackOverride.root === chain[0] ? trackOverride.v : typeIdentity;
   const groupCode = selected?.code ?? "";
 
   /* Item codes. Auto numbers under a model code (the category's code unless
      another is typed) from the next free number; manual takes the code as
      typed — for the product itself, or for each variant in the preview. */
-  const [codeMode, setCodeMode] = useState<"model" | "manual">("model");
-  const [modelCode, setModelCode] = useState("");
-  const [manualCode, setManualCode] = useState("");
+  const [codeMode, setCodeMode] = useState<"model" | "manual">(d?.codeMode === "manual" ? "manual" : "model");
+  const [modelCode, setModelCode] = useState(d?.modelCode ?? "");
+  const [manualCode, setManualCode] = useState(d?.manualCode ?? "");
   const prefix = (modelCode || groupCode).trim().toUpperCase();
   const prefixOk = MODEL_CODE.test(prefix);
   const [nextNo, setNextNo] = useState<number | null>(null);
@@ -193,6 +211,10 @@ export function ItemForm({
     return () => { live = false; window.clearTimeout(t); };
   }, [codeMode, prefix, prefixOk]);
   const firstCode = prefixOk && nextNo !== null ? modelItemCode(prefix, nextNo) : "";
+  // What the code under auto numbering is called: a phone or Mac is a model with many named units;
+  // a case or cable counted by quantity is simply a product (owner, 2026-12-09).
+  const codeWord = tracking === "NONE" ? "Product code" : "Model code";
+  const codeWordLow = codeWord.toLowerCase();
   const manualSingle = codeMode === "manual" && !hasVariants;
   const preview = manualSingle ? manualCode.trim().toUpperCase() : "";
 
@@ -207,7 +229,7 @@ export function ItemForm({
   const activation = attributes.find((a) => a.code === "ACT");
   const pickable = attributes.filter((a) => a.code !== "ACT");
   const plan = useVariantPlan(pickable, hasVariants, codeMode, prefixOk ? prefix : "", tracking, itemName,
-    activation?.options[0] ? { attributeId: activation.id, optionId: activation.options[0].id } : null);
+    activation?.options[0] ? { attributeId: activation.id, optionId: activation.options[0].id } : null, d?.variants ?? null);
 
   // Is the typed code already somebody's? Asked a moment after typing stops,
   // so the answer is on screen before Save, not in an error after it.
@@ -226,6 +248,43 @@ export function ItemForm({
   const codesDone = codeMode === "model" ? prefixOk : hasVariants ? plan.ready : !!preview && !takenBy;
   const variantsDone = !hasVariants || plan.kept.length > 0;
   const canSave = !pending && infoDone && codesDone && variantsDone && plan.ready;
+  // Said beside the grey button, so nobody has to guess why it will not save.
+  const missing = [
+    !selectedId && f("needCategory"),
+    !itemName.trim() && f("needName"),
+    !baseUomId && f("needUnit"),
+    !codesDone && f("needCode"),
+    hasVariants && (!variantsDone || !plan.ready) && f("needVariants"),
+  ].filter(Boolean) as string[];
+
+  /** Keeps the form as it stands, to finish later from All products (item_draft, 0263). */
+  function saveDraft() {
+    const form = formRef.current;
+    if (!form) return;
+    const fd = new FormData(form);
+    const text = (k: string) => String(fd.get(k) ?? "");
+    let packsNow: { uomId: string; factor: number }[] = [];
+    try { packsNow = (JSON.parse(text("packs") || "[]") as { uomId: string; factor: number }[]).map((p) => ({ uomId: p.uomId, factor: p.factor })); } catch {}
+    const payload: ItemDraftPayload = {
+      v: 1, chain, itemName, nameMy: text("name_my"), brandId, baseUomId, salePrice: text("sale_price"), packs: packsNow,
+      stocked: retail ? stocked : fd.has("is_stocked"), hasVariants, showWarranty, trackOverride,
+      codeMode, modelCode, manualCode,
+      warrantyMonths: text("warranty_months"), supplierWarrantyMonths: text("supplier_warranty_months"), weightKg: text("weight_kg"),
+      tracksBatch, tracksExpiry,
+      variants: hasVariants ? { chosen: plan.chosen, dropped: [...plan.dropped], codes: plan.codes, names: plan.names, tracks: plan.tracks,
+        template: plan.template, separate: [...plan.separate], act: plan.act } : null,
+    };
+    startDraft(async () => {
+      const r = await saveItemDraft({ id: draftId, payload });
+      if ("error" in r) { notify("error", r.error); return; }
+      if (r.draftId) {
+        setDraftId(r.draftId);
+        // The address carries the draft, so a reload comes back to it.
+        window.history.replaceState(null, "", `/items/new?draft=${r.draftId}`);
+      }
+      notify("success", f("draftSaved"));
+    });
+  }
 
   // The name field speaks the type's language: an iPad is named as an iPad
   // model, an accessory just by what it is.
@@ -259,7 +318,8 @@ export function ItemForm({
   );
 
   return (
-    <form action={formAction} className="form pf2">
+    <form ref={formRef} action={formAction} className="form pf2">
+      <input type="hidden" name="draft_id" value={draftId ?? ""} />
       <input type="hidden" name="item_group_id" value={selectedId} />
       <input type="hidden" name="brand_id" value={brandId} />
       <input type="hidden" name="return_to" value={returnTo} />
@@ -281,7 +341,14 @@ export function ItemForm({
           ))}
         </ol>
         <span className="pf2-bar-acts">
+          {!canSave && !pending && missing.length > 0 && (
+            <span className="pf2-missing">{f("stillNeeded", { list: missing.join(" · ") })}</span>
+          )}
           <Link href={returnTo} className="btn ghost">Cancel</Link>
+          <button type="button" className="btn ghost" onClick={saveDraft}
+                  disabled={draftPending || pending || (!itemName.trim() && chain.length === 0)}>
+            {draftPending ? f("savingDraft") : f("saveDraft")}
+          </button>
           {saveButton}
         </span>
       </div>
@@ -378,7 +445,7 @@ export function ItemForm({
 
                 <div className="field">
                   <label htmlFor="name_my">Name (Burmese)</label>
-                  <input id="name_my" name="name_my" type="text" placeholder={itemName || "Optional"} />
+                  <input id="name_my" name="name_my" type="text" placeholder={itemName || "Optional"} defaultValue={d?.nameMy ?? ""} />
                 </div>
 
                 <div className="field">
@@ -399,13 +466,14 @@ export function ItemForm({
                   </label>
                   <span className="pf2-money">
                     <span>MMK</span>
-                    <input id="sale_price" name="sale_price" type="number" min="0" step="any" placeholder="0" />
+                    <input id="sale_price" name="sale_price" type="number" min="0" step="any" placeholder="0" defaultValue={d?.salePrice ?? ""} />
                   </span>
                 </div>
 
                 {packs && (
                   <div className="pf2-wide">
-                    <PackSizes key={baseUomId} uoms={uoms} baseUomId={baseUomId} initial={[]} />
+                    <PackSizes key={baseUomId} uoms={uoms} baseUomId={baseUomId}
+                      initial={d && d.baseUomId === baseUomId ? d.packs ?? [] : []} />
                   </div>
                 )}
 
@@ -424,7 +492,7 @@ export function ItemForm({
                   </div>
                 ) : (
                   <label className="check pf2-wide" htmlFor="is_stocked">
-                    <input id="is_stocked" name="is_stocked" type="checkbox" defaultChecked />
+                    <input id="is_stocked" name="is_stocked" type="checkbox" defaultChecked={d?.stocked ?? true} />
                     {f("stocked")}
                   </label>
                 )}
@@ -440,15 +508,15 @@ export function ItemForm({
                 <h2>Item code assignment</h2>
                 <HelpHint label="About item codes">
                   {hasVariants
-                    ? "Each variant gets its own item code. Auto numbers them under one model code from the next free number; manual lets you type each one, for example to keep the codes you used before."
-                    : "Auto gives the product the next free number under a model code; manual keeps exactly the code you type."}
+                    ? `Each variant gets its own item code. Auto numbers them under one ${codeWordLow} from the next free number; manual lets you type each one, for example to keep the codes you used before.`
+                    : `Auto gives the product the next free number under a ${codeWordLow}; manual keeps exactly the code you type.`}
                 </HelpHint>
               </div>
             </div>
             <div className="pf2-body">
               <div className="pf2-seg" role="radiogroup" aria-label="Item code assignment">
                 {([
-                  ["model", Sparkles, "Auto-assign codes", hasVariants ? "One model code; every variant numbered from the next free number." : "The next free number under a model code."],
+                  ["model", Sparkles, "Auto-assign codes", hasVariants ? `One ${codeWordLow}; every variant numbered from the next free number.` : `The next free number under a ${codeWordLow}.`],
                   ["manual", PenLine, "Assign manually", hasVariants ? "Type a unique item code for each variant." : "Type the item code yourself."],
                 ] as const).map(([mode, Icon, title, desc]) => (
                   <button key={mode} type="button" role="radio" aria-checked={codeMode === mode}
@@ -462,9 +530,9 @@ export function ItemForm({
 
               {codeMode === "model" ? (
                 <div className="field pf2-codefield">
-                  <label htmlFor="model_code_input">Model code<b>*</b>
+                  <label htmlFor="model_code_input">{codeWord}<b>*</b>
                     <HelpHint label="How auto codes work">
-                      Type a short model code, such as VT. The {hasVariants ? "variants are" : "product is"} numbered
+                      Type a short {codeWordLow}, such as VT. The {hasVariants ? "variants are" : "product is"} numbered
                       under it from the next number nobody has used: VT001, VT002… The numbers are taken again when you
                       save, so two people saving at once never share one.
                     </HelpHint>
@@ -473,7 +541,7 @@ export function ItemForm({
                     onChange={(e) => setModelCode(e.target.value)} style={{ textTransform: "uppercase" }}
                     aria-invalid={prefix && !prefixOk ? true : undefined} />
                   <span className="hint">
-                    {!prefix ? "Type a model code, e.g. VT." : !prefixOk ? "Letters and digits only."
+                    {!prefix ? `Type a ${codeWordLow}, e.g. VT.` : !prefixOk ? "Letters and digits only."
                       : firstCode ? <>First code will be <strong>{firstCode}</strong></> : "Checking the next number…"}
                   </span>
                 </div>
@@ -536,11 +604,11 @@ export function ItemForm({
                     <label htmlFor="warranty_months">Customer warranty (months)
                       <HelpHint label="About customer warranty">Copied onto each sale; leave blank for none.</HelpHint>
                     </label>
-                    <input id="warranty_months" name="warranty_months" type="number" min="0" max="120" />
+                    <input id="warranty_months" name="warranty_months" type="number" min="0" max="120" defaultValue={d?.warrantyMonths ?? ""} />
                   </div>
                   <div className="field">
                     <label htmlFor="supplier_warranty_months">Supplier warranty (months)</label>
-                    <input id="supplier_warranty_months" name="supplier_warranty_months" type="number" min="0" max="120" />
+                    <input id="supplier_warranty_months" name="supplier_warranty_months" type="number" min="0" max="120" defaultValue={d?.supplierWarrantyMonths ?? ""} />
                   </div>
                 </div>
               )}
@@ -550,7 +618,7 @@ export function ItemForm({
                     <label htmlFor="weight_kg">Weight (kg)
                       <HelpHint label="About weight">Optional. Used when freight is split by weight; every variant gets it.</HelpHint>
                     </label>
-                    <input id="weight_kg" name="weight_kg" type="number" inputMode="decimal" min="0" step="any" placeholder="e.g. 0.2" />
+                    <input id="weight_kg" name="weight_kg" type="number" inputMode="decimal" min="0" step="any" placeholder="e.g. 0.2" defaultValue={d?.weightKg ?? ""} />
                   </div>
               </div>
 

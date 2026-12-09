@@ -1,7 +1,7 @@
 "use server";
 import { asActor } from "./actor";
 import { currentUser } from "./auth";
-import { str, num } from "./input";
+import { str, num, isUuid } from "./input";
 import { todayLocal } from "@/lib/format";
 import { ordersAndDeliveriesOn, serialTrackingOn, unitPacksOn } from "./features";
 
@@ -1109,6 +1109,12 @@ export async function createItem(_prev: unknown, fd: FormData): Promise<ActionRe
     return { error: e instanceof Error ? e.message : String(e) };
   }
 
+  // Finished: the draft it was carried on from (item_draft, 0263) has done its job.
+  const fromItemDraft = str(fd, "draft_id");
+  if (isUuid(fromItemDraft)) {
+    await sql`delete from item_draft where id = ${fromItemDraft} and company_id = ${me.companyId}`;
+    revalidatePath("/products");
+  }
   revalidatePath("/items");
   revalidatePath("/items/categories");
   revalidatePath("/items/stock");

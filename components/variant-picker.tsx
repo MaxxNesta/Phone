@@ -49,26 +49,34 @@ const TRACK_SHORT: Record<string, string> = { IMEI: "IMEI", SERIAL: "Serial", OP
  * What it produces is a plan (`payload`), not items: the server builds those,
  * so a form replayed cannot make two sets.
  */
+/** The choices made in the variant planner, as a draft keeps them (item_draft, 0263). */
+export type VariantSeed = {
+  chosen: Record<string, string[]>; dropped: string[]; codes: Record<string, string>; names: Record<string, string>;
+  tracks: Record<string, string>; template: string; separate: string[]; act: Record<string, "BOTH" | "ONLY">;
+};
+
 export function useVariantPlan(attributes: PickerAttribute[], on: boolean,
   mode: "model" | "manual", prefix: string, tracking = "NONE", productName = "",
   /** The Activation attribute and its one value, when this kind of product has one. */
-  activationAttr: { attributeId: string; optionId: string } | null = null) {
-  const [chosen, setChosen] = useState<Record<string, string[]>>({});
-  const [dropped, setDropped] = useState<Set<string>>(new Set());
-  const [codes, setCodes] = useState<Record<string, string>>({});
+  activationAttr: { attributeId: string; optionId: string } | null = null,
+  /** A draft's saved choices to start from; read once, on the first render. */
+  seed: VariantSeed | null = null) {
+  const [chosen, setChosen] = useState<Record<string, string[]>>(() => seed?.chosen ?? {});
+  const [dropped, setDropped] = useState<Set<string>>(() => new Set(seed?.dropped ?? []));
+  const [codes, setCodes] = useState<Record<string, string>>(() => seed?.codes ?? {});
   // A name typed over the generated one, per combination; absent is the default.
-  const [names, setNames] = useState<Record<string, string>>({});
+  const [names, setNames] = useState<Record<string, string>>(() => seed?.names ?? {});
   // Tracking that differs from the product's, per combination.
-  const [tracks, setTracks] = useState<Record<string, string>>({});
+  const [tracks, setTracks] = useState<Record<string, string>>(() => seed?.tracks ?? {});
   /* How names are generated: blank is "<product> <values>"; otherwise a
      template such as "{product} - {Size} - {Color}", every attribute by its
      name. A name typed on a row still wins over either. */
-  const [template, setTemplate] = useState("");
+  const [template, setTemplate] = useState(() => seed?.template ?? "");
   // Combinations someone decided to keep beside an identical one.
-  const [separate, setSeparate] = useState<Set<string>>(new Set());
+  const [separate, setSeparate] = useState<Set<string>>(() => new Set(seed?.separate ?? []));
   /* Which combinations also come activated: BOTH keeps the standard row and
      adds an activated one beside it; ONLY makes the row itself activated. */
-  const [act, setAct] = useState<Record<string, "BOTH" | "ONLY">>({});
+  const [act, setAct] = useState<Record<string, "BOTH" | "ONLY">>(() => seed?.act ?? {});
   const setActivation = (key: string, mode: "BOTH" | "ONLY" | null) =>
     setAct((a) => { const next = { ...a }; if (mode) next[key] = mode; else delete next[key]; return next; });
   useEffect(() => { if (!on) { setChosen({}); setDropped(new Set()); setNames({}); setTracks({}); setSeparate(new Set()); setAct({}); } }, [on]);
