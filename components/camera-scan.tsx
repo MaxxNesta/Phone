@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Camera, X } from "lucide-react";
 import { imeiCheckOk, imeiFromImeisv } from "@/lib/imei";
+import type { Worker as OcrWorker } from "tesseract.js";
 
 /** One phone found on a box: its IMEI, and the second when the box carries two. */
 export type FoundPhone = { imei: string; imei2?: string };
@@ -16,6 +17,27 @@ export function imeiIn(text: string): string | null {
     if (fromSv) return fromSv;
   }
   return null;
+}
+
+/**
+ * IMEIs printed as text: a phone's own About screen, a label with no barcode.
+ * They are grouped with spaces ("IMEI2 35 391806 123456 1"), so neighbouring
+ * digit groups are joined until they make exactly 15 digits that pass the
+ * check digit; a stray digit in front (the 2 of IMEI2) is stepped over.
+ */
+export function imeisInText(text: string): string[] {
+  const out = new Set<string>();
+  for (const run of text.replace(/[ \t]+/g, " ").match(/\d+(?: \d+)*/g) ?? []) {
+    const g = run.split(" ");
+    for (let i = 0; i < g.length; i++) {
+      let d = "";
+      for (let j = i; j < g.length && d.length < 15; j++) {
+        d += g[j];
+        if (d.length === 15 && imeiCheckOk(d)) { out.add(d); i = j; }
+      }
+    }
+  }
+  return [...out];
 }
 
 type Detector = { detect: (v: HTMLVideoElement) => Promise<{ rawValue: string; boundingBox: DOMRectReadOnly }[]> };
@@ -39,10 +61,11 @@ export function CameraScan({ pairs, onAdd, onClose }: {
   const video = useRef<HTMLVideoElement>(null);
   const [found, setFound] = useState<FoundPhone[]>([]);
   const [problem, setProblem] = useState<string | null>(null);
+  const [reading, setReading] = useState(false);
 
   useEffect(() => {
     dlg.current?.showModal();
-    let stopped = false, stop = () => {};
+    let stopped = false, stop = () => {}, live = false, ocr: OcrWorker | null = null;
     const seen = new Set<string>();
     const take = (imeis: string[]) => {
       const fresh = imeis.filter((i) => !seen.has(i));
@@ -69,6 +92,7 @@ export function CameraScan({ pairs, onAdd, onClose }: {
           const v = video.current!;
           v.srcObject = stream;
           await v.play();
+          live = true;
           const detector = new Native({ formats: ["code_128", "code_39", "ean_13", "qr_code", "data_matrix"] });
           const timer = setInterval(async () => {
             if (v.readyState < 2) return;
@@ -88,10 +112,43 @@ export function CameraScan({ pairs, onAdd, onClose }: {
         const controls = await new BrowserMultiFormatReader().decodeFromConstraints(
           { video: { facingMode: "environment" }, audio: false }, video.current!,
           (result) => { const i = result && imeiIn(result.getText()); if (i) take([i]); });
-        if (stopped) controls.stop(); else stop = () => controls.stop();
+        if (stopped) controls.stop(); else { stop = () => controls.stop(); live = true; }
       } catch (e) { why(e); }
     })();
-    return () => { stopped = true; stop(); };
+
+    // Printed digits (2026-12-09): Tesseract on the phone, from /ocr on this
+    // site (scripts/copy-ocr.mjs). It starts only when no barcode has turned
+    // up for four seconds, so scanning boxes never downloads it; a reading
+    // counts once two frames in a row agree, on top of the check digit.
+    const readText = async () => {
+      if (stopped || !live || seen.size) return;
+      try {
+        const { createWorker, PSM } = await import("tesseract.js");
+        const w = await createWorker("eng", 1, { workerPath: "/ocr/worker.min.js", corePath: "/ocr", langPath: "/ocr", workerBlobURL: false });
+        if (stopped) { void w.terminate(); return; }
+        ocr = w;
+        // A fixed resolution: otherwise it guesses on every frame and logs each guess.
+        await w.setParameters({ tessedit_pageseg_mode: PSM.SPARSE_TEXT, user_defined_dpi: "300" });
+        setReading(true);
+        const canvas = document.createElement("canvas");
+        let last = new Set<string>();
+        while (!stopped) {
+          const v = video.current;
+          if (v && v.readyState >= 2 && v.videoWidth) {
+            // What sits inside the frame (.camscan-frame: inset 22% 10%), enlarged for small print.
+            const sw = v.videoWidth * 0.8, sh = v.videoHeight * 0.56, k = Math.min(2, 1600 / sw);
+            canvas.width = Math.round(sw * k); canvas.height = Math.round(sh * k);
+            canvas.getContext("2d")!.drawImage(v, v.videoWidth * 0.1, v.videoHeight * 0.22, sw, sh, 0, 0, canvas.width, canvas.height);
+            const now = new Set(imeisInText((await w.recognize(canvas)).data.text));
+            take([...now].filter((i) => last.has(i)));
+            last = now;
+          }
+          await new Promise((r) => setTimeout(r, 300));
+        }
+      } catch { setReading(false); /* barcodes still work without it */ }
+    };
+    const ocrStart = setTimeout(() => void readText(), 4000);
+    return () => { stopped = true; stop(); clearTimeout(ocrStart); void ocr?.terminate(); };
   }, [pairs]);
 
   const n = found.length;
@@ -107,7 +164,9 @@ export function CameraScan({ pairs, onAdd, onClose }: {
         {problem && <p className="camscan-problem" role="alert">{problem}</p>}
       </div>
       <p className="camscan-hint" aria-live="polite">
-        {n ? `${n} phone${n === 1 ? "" : "s"} found. Keep going, box by box.` : "Hold the barcodes on the box inside the frame. Serial numbers and other codes are skipped."}
+        {n ? `${n} phone${n === 1 ? "" : "s"} found. Keep going, box by box.`
+          : reading ? "Hold the barcode, or the IMEI number itself, inside the frame. Printed numbers are read too."
+          : "Hold the barcodes on the box inside the frame. Serial numbers and other codes are skipped."}
       </p>
       {n > 0 && (
         <ul className="camscan-found">

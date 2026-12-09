@@ -212,5 +212,7 @@ export const config = {
   // (next.config.ts); it signs in to /api/staff with the phone's key, as the app does.
   // /login-moat.svg is the sign-in page's picture: one exact public file, so
   // it is shown before sign-in and cached rather than marked no-store.
-  matcher: ["/((?!_next/static/|_next/image|favicon.ico|staff$|staff/|login-moat\\.svg$).*)"],
+  // The five /ocr files are the camera's text reader (Tesseract, open source,
+  // scripts/copy-ocr.mjs): named exactly, with their own policy in next.config.ts.
+  matcher: ["/((?!_next/static/|_next/image|favicon.ico|staff$|staff/|login-moat\\.svg$|ocr/worker\\.min\\.js$|ocr/tesseract-core-lstm\\.wasm\\.js$|ocr/tesseract-core-simd-lstm\\.wasm\\.js$|ocr/tesseract-core-relaxedsimd-lstm\\.wasm\\.js$|ocr/eng\\.traineddata\\.gz$).*)"],
 };

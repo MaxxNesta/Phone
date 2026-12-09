@@ -45,6 +45,15 @@ const nextConfig: NextConfig = {
         { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
       ],
     }, {
+      // The camera's text reader runs in a worker from these files: WebAssembly
+      // inside that worker only (the page's own policy is untouched), loading
+      // nothing but this site. A week's cache: the model is 3 MB.
+      source: "/ocr/:file",
+      headers: [
+        { key: "Content-Security-Policy", value: "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'" },
+        { key: "Cache-Control", value: "public, max-age=604800" },
+      ],
+    }, {
       // The staff web app (built from D:/phone/staff-app, npm run export:erp): plain
       // static files, so it gets its own policy instead of middleware's nonce one.
       source: "/staff/:path*",

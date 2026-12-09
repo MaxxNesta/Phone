@@ -47,3 +47,6 @@ tsconfig.tsbuildinfo
 loadtest/run.json
 loadtest/results/
 .env.test
+
+# Tesseract engine + English model, copied from node_modules on install (scripts/copy-ocr.mjs)
+/public/ocr/
