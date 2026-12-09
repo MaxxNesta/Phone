@@ -33,7 +33,7 @@ export type Company = { id: string; code: string; name: string; name_my: string 
  *  owner all ask, and the answer cannot change between them. */
 export const getCompany = cache(async (): Promise<Company | null> => {
   const rows = await sql<Company[]>`
-    select id, code, name, name_my, base_currency, default_lead_time_days, plan, retail_mode, modules, features,
+    select id, code, name, name_my, base_currency, default_lead_time_days, plan, retail_mode, modules, features, consignment_sell_first,
            to_char(access_until, 'YYYY-MM-DD') as access_until, access_status,
            (select count(*)::int from location l
              where l.company_id = c.id and l.is_stock_location and l.is_active and not l.is_quarantine and not l.is_transit) as warehouses

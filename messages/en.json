@@ -1221,7 +1221,12 @@
     },
     "priceNeedsManager": "{name}: the lowest price without a manager is {floor} MMK ({pct}% off the list price).",
     "freeNeedsManager": "Giving goods free of charge needs a manager.",
-    "belowCostNeedsManager": "{name}: a price below its cost needs a manager."
+    "belowCostNeedsManager": "{name}: a price below its cost needs a manager.",
+    "ownTheirs": "{name}'s · {n} left",
+    "ownOwn": "Your own · {n} left",
+    "ownSwitch": "Switch whose units this line takes",
+    "ownWhyLabel": "Why this line takes these units",
+    "ownWhy": "Why? e.g. the box with the consignor's sticker"
   },
   "dashboard": {
     "title": "Dashboard",

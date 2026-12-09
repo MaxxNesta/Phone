@@ -29,8 +29,10 @@ type OwnedRow = { item_id: string; location_id: string; qty_on_hand: string };
 
 export function ConsignmentHub({
   agreements, consignedStock, ownedStock, suppliers, items,
-  categories, uoms, createAgreementAction, addLineAction,
+  categories, uoms, createAgreementAction, addLineAction, agreementsOnly = false,
 }: {
+  /** Inside the consignment space (2026-12-08): only the agreements, the space draws the rest. */
+  agreementsOnly?: boolean;
   agreements: Agreement[];
   consignedStock: ConsignedStockRow[];
   ownedStock: OwnedRow[];
@@ -99,6 +101,7 @@ export function ConsignmentHub({
 
   return (
     <div data-density="odoo">
+      {!agreementsOnly && <>
       <div className="erp-panel">
         <h1 style={{ fontSize: "var(--t-lg)", fontWeight: 600, margin: 0 }}>{t("cons.title")}</h1>
         <span style={{ marginLeft: "auto", display: "flex", gap: "0.5rem" }}>
@@ -165,6 +168,7 @@ export function ConsignmentHub({
           </div>
         )}
       </div>
+      </>}
 
       {/* ---- agreements ---- */}
       <div className="erp-sheet" style={{ margin: "1rem", borderRadius: "var(--erp-radius)" }}>

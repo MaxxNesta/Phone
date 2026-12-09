@@ -141,6 +141,7 @@ export function SalesVoucher({
   customerCredit = [],
   advances = {},
   ownership = [],
+  consignmentFirst = "CONSIGNOR",
   awaiting = [],
   heading,
   retail = false,
@@ -219,6 +220,8 @@ export function SalesVoucher({
     item_id: string; location_id: string; consignor_id: string;
     consignor_code: string; consignor_name: string; qty: string;
   }[];
+  /** Whose units a new line takes first when both are here (0262). */
+  consignmentFirst?: "CONSIGNOR" | "OWN";
 }) {
   const backHere = useBackHere();
   const [state, formAction, pending] = useActionState<ActionResult | null, FormData>(
@@ -599,7 +602,7 @@ export function SalesVoucher({
       const line: Line = {
         key: blank?.key ?? Math.max(0, ...ls.map((l) => l.key)) + 1, itemId,
         qty: it?.tracks_serial ? "0" : String(qty),
-        unitPrice: p > 0 ? String(p) : "", discountPct: "", focQty: "", focReasonId: "", source: "OWNED",
+        unitPrice: p > 0 ? String(p) : "", discountPct: "", focQty: "", focReasonId: "", source: defaultSource(itemId),
         ...(st.uomId ? { uomId: st.uomId } : {}),
       };
       if (it?.tracks_serial) setImeiOpen((k) => [...k, line.key]);
@@ -863,6 +866,15 @@ export function SalesVoucher({
       })),
   });
   const anyConsigned = (ownership ?? []).some((o) => o.location_id === locationId);
+  /** A new line follows the shop's rule (0262): a consignor's units first when they have some
+   *  here, unless the shop sells its own first and has them. Phones stay the shop's own. */
+  const defaultSource = (itemId: string): string => {
+    if (items.find((i) => i.id === itemId)?.tracks_serial) return "OWNED";
+    const split = splitFor(itemId);
+    const c = split.consigned.find((x) => x.qty > 0);
+    if (!c || (consignmentFirst === "OWN" && split.owned > 0)) return "OWNED";
+    return c.consignorId;
+  };
 
   const imeiShort = toDeliver || matchedDeliveryId ? [] : lines.filter((l) =>
     l.itemId && Number(l.qty) > 0 && items.find((i) => i.id === l.itemId)?.tracks_serial

@@ -10,6 +10,7 @@ import { posSearch, unitsOnShelf, stripCost } from "./phone";
 import { serverT } from "./i18n-server";
 import { priceProblem } from "./price-guard";
 import { postTillSale } from "./pos-sale";
+import { consignedAt, ownerRuleProblem, type ConsignedHere } from "./consignment-rule";
 
 // The till. Every action checks pos.sell on the server; cost leaves the
 // server only for a role that may see it; discounts above the ceiling need
@@ -52,6 +53,10 @@ export type PosSale = {
     taxCodeId: string | null; serials: string[]; warrantyMonths: number | null;
     /** Given free: not charged, still leaves stock; the reason names the expense. */
     focReasonId?: string | null;
+    /** A consignor's units (0262); left out, the shop's own. */
+    consignorId?: string | null;
+    /** Why this line goes against the shop's who-first rule. */
+    sourceReason?: string | null;
   }>;
   /** The voucher discount on the whole sale: a rate or an amount, never both. */
   voucher?: { pct?: number | null; amount?: number | null } | null;
@@ -97,8 +102,14 @@ export async function posPostSale(sale: PosSale): Promise<PosResult> {
         serials: l.serials.length ? l.serials : undefined,
         warrantyMonths: l.warrantyMonths,
         focReasonId: l.focReasonId || null,
+        ...(l.consignorId && isUuid(l.consignorId)
+          ? { source: "CONSIGNMENT" as const, consignorId: l.consignorId } : {}),
+        sourceReason: cleanStr(l.sourceReason ?? "", "reason") || null,
       }));
     if (lines.length === 0) return { ok: false, error: tr("noLines") };
+    // Whose units: against the shop's rule only with a reason (0262).
+    const ownerProblem = await ownerRuleProblem(co, sale.locationId, lines.map((l) => ({ itemId: l.itemId, qty: l.qty, consignorId: l.consignorId ?? null, sourceReason: l.sourceReason })));
+    if (ownerProblem) return { ok: false, error: ownerProblem };
 
     // Discount, typed price and free goods, checked against the price list on the server.
     const problem = await priceProblem(user, co, lines, sale.partnerId);
@@ -131,4 +142,12 @@ export async function posPostSale(sale: PosSale): Promise<PosResult> {
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) };
   }
+}
+
+/** Consigned units on the till's shelf, per item, and whose go first (0262). */
+export async function tillConsigned(locationId: string): Promise<Record<string, ConsignedHere[]>> {
+  const user = await requirePermission("pos.sell");
+  if (!isUuid(locationId)) return {};
+  await assertMyBranch(locationId);
+  return consignedAt(user.companyId, locationId);
 }

@@ -7,7 +7,8 @@ import {
   ScanLine, X, Minus, Plus, Trash2, Gift, ChevronDown, ShoppingCart, SlidersHorizontal,
   Store, TriangleAlert, Smartphone, Tablet, Laptop, Watch, Headphones, Fan, CreditCard, Wrench, Package,
 } from "lucide-react";
-import { posSearchAction, posUnitsAction, posPostSale, posReceiptAction, type PosSale } from "@/lib/pos-actions";
+import { posSearchAction, posUnitsAction, posPostSale, posReceiptAction, tillConsigned, type PosSale } from "@/lib/pos-actions";
+import type { ConsignedHere } from "@/lib/consignment-rule";
 import type { ReceiptView } from "@/lib/receipt";
 import { PosSaleDone } from "./pos-sale-done";
 import { PosNavToggle } from "./pos-nav";
@@ -45,6 +46,10 @@ type Line = {
   packs?: Pack[];
   base?: { uomId: string; code: string };
   listPrice?: number | null;
+  /** A consignor's units (0262): whose, and why the line goes against the shop's rule. */
+  consignorId?: string | null;
+  owner?: string | null;
+  sourceReason?: string;
 };
 
 const newKey = () => Math.random().toString(36).slice(2);
@@ -125,10 +130,13 @@ export function PosTill(props: {
   const searched = useRef(false);
 
   const taxRate = (id: string) => props.taxCodes.find((t) => t.id === id)?.rate ?? 0;
+  /** Consigned units on this shelf, per item, with whose go first (0262). */
+  const [consigned, setConsigned] = useState<Record<string, ConsignedHere[]>>({});
 
   // The whole shelf at this location, once: filtering never asks the server again.
   const loadShelf = async () => {
-    const r = await posSearchAction(locationId, "");
+    const [r, c] = await Promise.all([posSearchAction(locationId, ""), tillConsigned(locationId).catch(() => ({}))]);
+    setConsigned(c);
     setItems(r.items);
     setLoaded(true);
     searched.current = false;
@@ -154,8 +162,13 @@ export function PosTill(props: {
 
   // ------------------------------------------------------------ browsing --
   const eff = useMemo(() => ({ ...sel, q }), [sel, q]);
-  const facets = useMemo(() => computeFacets(items, eff), [items, eff]);
-  const shown = useMemo(() => filterItems(items, eff), [items, eff]);
+  // On the shelf counts the consignor's units too (0262); the shop's own stays on items.
+  const shelf = useMemo(() => items.map((i) => {
+    const t = (consigned[i.id] ?? []).reduce((a, c) => a + c.qty, 0);
+    return t ? { ...i, on_hand: i.on_hand + t } : i;
+  }), [items, consigned]);
+  const facets = useMemo(() => computeFacets(shelf, eff), [shelf, eff]);
+  const shown = useMemo(() => filterItems(shelf, eff), [shelf, eff]);
   const truncated = items.length >= SHELF_LIMIT;
   // The chosen category stays on the bar even when nothing in it matches now.
   const pills = sel.type && !facets.types.some((t) => t.type === sel.type)
@@ -255,14 +268,25 @@ export function PosTill(props: {
       return;
     }
     setLines((ls) => {
-      // A box and a loose piece of the same product are two lines.
-      const same = ls.find((l) => l.itemId === item.id && !l.tracksSerial && !l.focReasonId && (l.uomId ?? null) === uomId);
+      // Whose units (0262): the consignor's first unless the shop or their
+      // agreement says the shop's own; the other owner once the first runs out.
+      const ownStock = item.is_stocked === false ? 9999 : (items.find((x) => x.id === item.id)?.on_hand ?? item.on_hand);
+      const inCart = (cid: string | null) => ls.filter((l) => l.itemId === item.id && !l.focReasonId && (l.consignorId ?? null) === cid)
+        .reduce((a, l) => a + l.qty * fac(l), 0);
+      const c = (consigned[item.id] ?? [])[0];
+      const theirLeft = c ? c.qty - inCart(c.consignorId) : 0;
+      const ownLeft = ownStock - inCart(null);
+      const owner = c && theirLeft > 0 && (c.first === "CONSIGNOR" || ownLeft <= 0) ? c : null;
+      const cid = owner?.consignorId ?? null;
+      // A box and a loose piece of the same product are two lines; so are the shop's and a consignor's.
+      const same = ls.find((l) => l.itemId === item.id && !l.tracksSerial && !l.focReasonId && (l.uomId ?? null) === uomId && (l.consignorId ?? null) === cid);
       if (same) return ls.map((l) => (l === same ? { ...l, qty: Math.min(l.qty + 1, Math.max(l.onHand / fac(l), 1)) } : l));
       const st = startLine(item, item.price ?? 0, { uomId });
       return [...ls, {
         key: newKey(), itemId: item.id, name: item.model, variant: variantLine(item) || null, photo: item.photo,
+        consignorId: cid, owner: owner?.name ?? null,
         // A service has no stock: any quantity may be sold.
-        tracksSerial: false, serial: null, qty: 1, onHand: item.is_stocked === false ? 9999 : item.on_hand,
+        tracksSerial: false, serial: null, qty: 1, onHand: owner ? owner.qty : ownStock,
         unitPrice: st.price, discountPct: 0, taxCodeId: noTax, itemGroupId: item.item_group_id,
         warrantyMonths: item.warranty_months, focReasonId: null,
         ...((item.packs ?? []).length ? { packs: item.packs, base: { uomId: item.base_uom_id, code: item.uom_code },
@@ -408,6 +432,7 @@ export function PosTill(props: {
             itemId: l.itemId, qty: l.qty, unitPrice: l.unitPrice, discountPct: l.focReasonId ? 0 : l.discountPct, uomId: l.uomId ?? null,
             taxCodeId: l.taxCodeId || null, serials: l.serial ? [l.serial] : [], warrantyMonths: l.warrantyMonths,
             focReasonId: l.focReasonId,
+            consignorId: l.consignorId ?? null, sourceReason: l.sourceReason?.trim() || null,
           })),
           voucher: totals.voucher > 0 ? (voucher.kind === "pct" ? { pct: Number(voucher.value) } : { amount: Number(voucher.value) }) : null,
           payments: payments(),
@@ -444,6 +469,26 @@ export function PosTill(props: {
   const here = props.locations.find((l) => l.id === locationId) ?? props.locations[0];
 
   // ------------------------------------------------------------ rendering --
+  /** Whose units a line takes (0262): a tap switches owner; against the shop's rule it asks why. */
+  const ownerChip = (l: Line) => {
+    const c = (consigned[l.itemId] ?? [])[0];
+    const ownStock = items.find((i) => i.id === l.itemId)?.on_hand ?? 0;
+    const preferred = c.first === "CONSIGNOR" ? c.consignorId : null;
+    const off = (l.consignorId ?? null) !== preferred;
+    const toggle = () => setLines((ls) => ls.map((x) => (x.key !== l.key ? x : x.consignorId
+      ? { ...x, consignorId: null, owner: null, onHand: ownStock, qty: Math.min(x.qty, Math.max(ownStock, 1)) }
+      : { ...x, consignorId: c.consignorId, owner: c.name, onHand: c.qty, qty: Math.min(x.qty, Math.max(c.qty, 1)) })));
+    return (
+      <div className="pos3-owner">
+        <button type="button" onClick={toggle} className={l.consignorId ? "theirs" : "own"} title={tr("ownSwitch")}>
+          {l.consignorId ? tr("ownTheirs", { name: l.owner ?? c.name, n: c.qty }) : tr("ownOwn", { n: ownStock })}<span aria-hidden="true"> ⇄</span>
+        </button>
+        {off && <input value={l.sourceReason ?? ""} maxLength={200} aria-label={tr("ownWhyLabel")} placeholder={tr("ownWhy")}
+          onChange={(e) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, sourceReason: e.target.value } : x)))} />}
+      </div>
+    );
+  };
+
   const renderLine = (l: Line) => {
     const charged = chargedOf(l);
     const isOpen = editing === l.key;
@@ -458,6 +503,7 @@ export function PosTill(props: {
               <div className="pos3-line-sub">
                 {[l.variant, l.serial ? `IMEI ${maskImei(l.serial)}` : null].filter(Boolean).join(" · ")}
               </div>
+              {!l.tracksSerial && (consigned[l.itemId] ?? []).length > 0 && ownerChip(l)}
             </div>
             <button type="button" className="pos3-bin" aria-label={tr("remove", { name: `${l.name}${l.serial ? ` ${l.serial}` : ""}` })}
               onClick={() => removeLine(l.key)}><Trash2 size={15} /></button>

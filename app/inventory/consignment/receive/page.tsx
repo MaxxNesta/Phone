@@ -13,7 +13,7 @@ export default async function ReceiveConsignmentPage() {
     getLocations(company.id) as any,
     // Everything stocked, so a consignor can send something the agreement
     // does not name yet and its terms are agreed as it arrives.
-    sql`select id, code, name, is_stocked from item
+    sql`select id, code, name, barcode, is_stocked from item
          where company_id = ${company.id} and is_stocked and is_active order by code` as any,
   ]);
   const locations = allLocations.filter((l: any) => l.is_stock_location);

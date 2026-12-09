@@ -98,6 +98,7 @@ export default async function NewSalesInvoice({
         saveDraft={saveInvoiceDraft}
         draft={draft}
         ownership={ownership.consigned as never}
+        consignmentFirst={(company as { consignment_sell_first?: "CONSIGNOR" | "OWN" } | null)?.consignment_sell_first ?? "CONSIGNOR"}
         customers={d.customers as never}
         items={d.items as never}
         locations={d.locations as never}
