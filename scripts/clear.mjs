@@ -100,7 +100,10 @@ const TXN = ["payment_allocation", "stock_movement", "document_line", "document"
              // A key whose document has been wiped is a claim on nothing: left
              // behind, it would hand a later submission a document that no
              // longer exists.
-             "posting_attempt"];
+             "posting_attempt",
+             // Counts and delivery runs are work done on stock and partners;
+             // left behind they hold on to the items and salesmen deleted below.
+             "stock_count_scan", "stock_count_line", "stock_count", "delivery_trip"];
 
 // Master data is DELETEd, not TRUNCATEd. TRUNCATE ... CASCADE is table-level:
 // truncating item_group would take every row of account_determination with it,
