@@ -4591,7 +4591,7 @@ main.bare:has(> .login-split) { padding: 0; display: block; place-items: normal;
 /* Two fields, both needed: the asterisks say nothing here. */
 .login-form .field:has(:required) label::after { content: none; }
 .login-password { position: relative; display: flex; }
-.login-password input { flex: 1; padding-right: 48px; }
+.login-password input, .login-card .login-password input { flex: 1; padding-right: 48px; }
 .login-reveal {
   position: absolute; right: 2px; top: 50%; transform: translateY(-50%);
   width: 44px; height: 44px; display: grid; place-items: center;
@@ -10565,7 +10565,7 @@ tfoot tr.tot-due td { font-weight: 700; border-top: 0; }
 .plan-blurb { font-size: var(--t-xs); color: var(--muted); font-weight: 400; margin-top: 0.2rem; min-height: 2.4em; }
 .plan-cta { margin-top: 0.9rem; }
 .plan-btn { width: 100%; max-width: 180px; justify-content: center; height: 40px; border-radius: 10px;
-  background: var(--ink); color: #fff; border: 0; font-weight: 600; }
+  background: var(--ink); color: var(--surface); border: 0; font-weight: 600; }
 .plan-btn:hover { background: color-mix(in srgb, var(--ink) 85%, var(--blue)); }
 .plan-btn.is-current { background: transparent; color: var(--blue-ink); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--blue) 40%, transparent); }
 .plan-btn.ghost { background: transparent; color: var(--muted); box-shadow: inset 0 0 0 1px var(--line); }
@@ -10611,12 +10611,12 @@ tfoot tr.tot-due td { font-weight: 700; border-top: 0; }
 }
 .mod-card:hover { border-color: color-mix(in srgb, var(--ink) 25%, var(--line)); }
 .mod-icon { background: var(--line-soft); color: var(--ink-soft); border-radius: 10px; }
-.mod-card.on .mod-icon { background: var(--ink); color: #fff; }
+.mod-card.on .mod-icon { background: var(--ink); color: var(--surface); }
 .mod-state { color: var(--ink); font-weight: 500; }
 .mod-state svg { color: var(--ok); }
-.seat-icon { background: var(--ink); color: #fff; }
+.seat-icon { background: var(--ink); color: var(--surface); }
 .plan-table col.plan-here-col, .plan-table td.here, .plan-table th.here { background: color-mix(in srgb, var(--ink) 3.5%, transparent) !important; }
-.plan-badge { background: var(--ink); color: #fff; }
+.plan-badge { background: var(--ink); color: var(--surface); }
 .plan-btn.is-current { color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
 .preview-form { display: inline-flex; align-items: center; gap: 0.4rem; justify-content: flex-end; }
 .preview-form select { height: 30px; min-height: 30px; padding: 0 0.5rem; font-size: var(--t-xs); width: auto; }
@@ -10649,7 +10649,7 @@ dialog.denied::backdrop { background: rgb(0 0 0 / .35); backdrop-filter: blur(2p
 .ppl-row.off { opacity: 0.55; }
 .ppl-avatar { width: 34px; height: 34px; border-radius: 50%; flex: none; display: grid; place-items: center;
   background: var(--line-soft); color: var(--ink-soft); font-size: var(--t-xs); font-weight: 700; }
-.ppl-avatar.lg { width: 52px; height: 52px; font-size: 1rem; background: var(--ink); color: #fff; }
+.ppl-avatar.lg { width: 52px; height: 52px; font-size: 1rem; background: var(--ink); color: var(--surface); }
 .ppl-who { display: flex; flex-direction: column; min-width: 0; }
 .ppl-who strong { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ppl-who span { font-size: var(--t-xs); color: var(--muted); }
