@@ -1,5 +1,7 @@
 "use client";
 
+import { csvCell } from "@/lib/csv";
+
 /**
  * The aging strip: one bar, cut by band, and a tile per band under it.
  *
@@ -70,8 +72,7 @@ export function AgingMix({ parts }: { parts: { band: string; amount: number }[] 
 
 /** Downloads rows as a CSV file, from the browser. */
 export function downloadCsv(filename: string, header: string[], rows: (string | number)[][]) {
-  const cell = (v: string | number) => (/[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
-  const text = [header, ...rows].map((r) => r.map(cell).join(",")).join("\n");
+  const text = "\uFEFF" + [header, ...rows].map((r) => r.map(csvCell).join(",")).join("\n");
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([text], { type: "text/csv" }));
   a.download = filename;

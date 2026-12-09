@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { Download } from "lucide-react";
+import { csvCell } from "@/lib/csv";
 
 export type TeamRow = {
   id: string; code: string; name: string; sub: string; department: string;
@@ -32,10 +33,9 @@ export function TeamToday({ rows, day }: { rows: TeamRow[]; day: string }) {
   }, [rows, g, q]);
   const csv = () => {
     const head = ["ID", "Name", "Department", "Status", "In", "Out", "Worked", "Note"];
-    const esc = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
-    const body = shown.map((r) => [r.code, r.name, r.department, r.badge, r.inT, r.outT, r.worked, r.note].map(esc).join(","));
+    const body = shown.map((r) => [r.code, r.name, r.department, r.badge, r.inT, r.outT, r.worked, r.note].map(csvCell).join(","));
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([[head.join(","), ...body].join("\n")], { type: "text/csv" }));
+    a.href = URL.createObjectURL(new Blob(["\uFEFF" + [head.join(","), ...body].join("\n")], { type: "text/csv" }));
     a.download = `attendance-${day}.csv`; a.click(); URL.revokeObjectURL(a.href);
   };
   return (

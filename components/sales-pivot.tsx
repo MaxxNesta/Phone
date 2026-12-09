@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { ChevronRight, ChevronDown, ArrowLeftRight, ListTree, Download, Sigma, Rows3, Columns3, X } from "lucide-react";
 import type { SalesFact } from "@/lib/queries";
+import { csvCell } from "@/lib/csv";
 
 /* ---- What can be grouped and what can be totalled ---- */
 
@@ -152,8 +153,7 @@ export function SalesPivot({ facts, currency, truncated = false }: {
       ...colKeys.flatMap((c) => measures.map((m) => cell(node.facts, c)[m].toFixed(m === "margin" ? 1 : 0))),
     ]);
     body.push(["Grand total", ...colKeys.flatMap((c) => measures.map((m) => cell(facts, c)[m].toFixed(m === "margin" ? 1 : 0)))]);
-    const esc = (s: string) => (/^[=+\-@]/.test(s) && isNaN(Number(s)) ? `'${s}` : s);
-    const csv = [head, ...body].map((r) => r.map((x) => `"${esc(String(x)).replace(/"/g, '""')}"`).join(",")).join("\n");
+    const csv = [head, ...body].map((r) => r.map(csvCell).join(",")).join("\n");
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob(["﻿" + csv], { type: "text/csv" }));
     a.download = "sales-pivot.csv";
