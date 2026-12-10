@@ -103,7 +103,7 @@ export default async function NewSalesInvoice({
         ownership={ownership.consigned as never}
         consignmentFirst={(company as { consignment_sell_first?: "CONSIGNOR" | "OWN" } | null)?.consignment_sell_first ?? "CONSIGNOR"}
         customers={d.customers as never}
-        items={d.items as never}
+        items={(d.items as { purchase_only?: boolean }[]).filter((i) => !i.purchase_only) as never}
         locations={d.locations as never}
         salesmen={d.salesmen as never}
         couriers={(await sql`select id, name from business_partner where company_id = ${co.id} and is_courier and is_active order by name`) as never}

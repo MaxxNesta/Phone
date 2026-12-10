@@ -127,6 +127,8 @@ async function sellable(companyId: string, locationId: string, term: string | nu
       left join brand b on b.id = coalesce(p.brand_id, i.brand_id)
      -- Services (not stocked) are sold here too: an Error Fee has no shelf.
      where i.company_id = ${companyId} and i.is_active
+       -- Office and asset purchases are bought, never sold (0267).
+       and not exists (select 1 from item_group g where g.id = i.item_group_id and g.purchase_only)
        -- A product with variants is a heading, not something on a shelf.
        and not exists (select 1 from item c where c.parent_item_id = i.id)
        and (${like}::text is null

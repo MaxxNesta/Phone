@@ -90,7 +90,7 @@ export default async function NewSalesReturn({
         kind="sales"
         action={createSalesReturn}
         partners={d.customers as never}
-        items={d.items as never}
+        items={(d.items as { purchase_only?: boolean }[]).filter((i) => !i.purchase_only) as never}
         locations={d.locations as never}
         categories={categories}
         uoms={d.uoms as never}

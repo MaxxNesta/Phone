@@ -73,7 +73,7 @@ export default async function NewSalesOrder({
         partners={d.customers as never}
         itemPrices={d.itemPrices as never}
         priceLevels={d.priceLevels as never}
-        items={d.items as never}
+        items={(d.items as { purchase_only?: boolean }[]).filter((i) => !i.purchase_only) as never}
         locations={d.locations as never}
         categories={categories}
         uoms={d.uoms as never}

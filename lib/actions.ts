@@ -4648,6 +4648,7 @@ export async function getFormData() {
           from business_partner
          where company_id = ${co} and is_supplier and is_active order by code`,
     sql`select i.id, i.code, i.name, i.is_stocked, i.item_group_id,
+                (select g.purchase_only from item_group g where g.id = i.item_group_id) as purchase_only,
                 i.tracks_batch, i.tracks_expiry, i.tracks_serial, i.identity,
                 -- What a scanner types. Without it the one moment
                 -- scanning exists for — putting a line on a document —

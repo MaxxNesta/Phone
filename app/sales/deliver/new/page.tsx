@@ -98,7 +98,7 @@ export default async function NewDelivery({
       <DeliveryForm
         action={createDelivery}
         customers={d.customers as never}
-        items={d.items as never}
+        items={(d.items as { purchase_only?: boolean }[]).filter((i) => !i.purchase_only) as never}
         locations={d.locations as never}
         categories={categories}
         uoms={d.uoms as never}
