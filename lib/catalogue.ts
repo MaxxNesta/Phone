@@ -17,6 +17,8 @@ export type CatalogueModel = {
   tracking: string; photo: string | null; variants: CatalogueVariant[];
   /** What is missing: "price", "barcode", "photo" (only with the photos add-on). */
   gaps: string[];
+  /** Bought for the business, never sold (item_group.purchase_only, 0267). */
+  bought: boolean;
 };
 
 const PAGE = 40;
@@ -29,6 +31,7 @@ export async function productCatalogue(co: string, sp: Record<string, string | u
              coalesce(p.name, i.name) as model_name, coalesce(gp.id, g.id) as cat_id, coalesce(gp.name, g.name) as category,
              b.name as brand, coalesce(i.identity, case when i.tracks_serial then 'IMEI' else 'NONE' end) as identity,
              i.is_active, nullif(trim(coalesce(i.barcode, '')), '') is not null as has_barcode,
+             coalesce(g.purchase_only, false) as bought,
              (select coalesce(array_agg(o.name order by coalesce(iva.sort_order, 0), a.name), '{}')
                 from item_variant_option ivo join variant_option o on o.id = ivo.option_id
                 join variant_attribute a on a.id = o.attribute_id
@@ -63,7 +66,8 @@ export async function productCatalogue(co: string, sp: Record<string, string | u
     let m = byModel.get(r.model_id);
     if (!m) {
       m = { id: r.model_id, code: r.model_code, name: r.model_name, isModel: !!r.parent_item_id, brand: r.brand, category: r.category,
-            tracking: r.identity, photo: r.model_photo ?? (r.parent_item_id ? null : r.photo), variants: [], gaps: [], catId: r.cat_id, hay: "" };
+            tracking: r.identity, photo: r.model_photo ?? (r.parent_item_id ? null : r.photo), variants: [], gaps: [], catId: r.cat_id, hay: "",
+            bought: !!r.bought };
       byModel.set(r.model_id, m);
     }
     m.variants.push({ id: r.id, code: r.code, name: r.name, options: r.options ?? [], barcode: r.has_barcode, active: r.is_active,
@@ -72,7 +76,8 @@ export async function productCatalogue(co: string, sp: Record<string, string | u
   }
   const models = [...byModel.values()].map((m) => {
     const live = m.variants.filter((v) => v.active);
-    const gaps = live.length === 0 ? [] : [
+    // Bought for the business (0267): never sold, so no price, barcode or photo is missing.
+    const gaps = live.length === 0 || m.bought ? [] : [
       ...(live.some((v) => v.prices[0] == null) ? ["price"] : []),
       ...(live.some((v) => !v.barcode) ? ["barcode"] : []),
       ...(photosOn && !m.photo && live.some((v) => !v.photo) ? ["photo"] : []),
@@ -81,15 +86,19 @@ export async function productCatalogue(co: string, sp: Record<string, string | u
     return { ...m, gaps, active: live.length > 0, photo: m.photo ?? m.variants.find((v) => v.photo)?.photo ?? null };
   });
 
-  // Counts for the side: every active product, before the filters below.
-  const activeModels = models.filter((m) => m.active);
+  // Things the shop sells by default; office and asset purchases on their own (?kind=bought).
+  const bought = sp.kind === "bought";
+  const boughtCount = models.filter((m) => m.active && m.bought).reduce((s, m) => s + m.variants.filter((v) => v.active).length, 0);
+  // Counts for the side: every active product of this kind, before the filters below.
+  const activeModels = models.filter((m) => m.active && m.bought === bought);
   const countIn = (pred: (m: (typeof models)[number]) => boolean) => activeModels.filter(pred).reduce((s, m) => s + m.variants.filter((v) => v.active).length, 0);
   const categories = cats.map((c) => ({ id: c.id, name: c.name, n: countIn((m) => m.catId === c.id) })).filter((c) => c.n > 0);
   const brandCounts = brands.map((b) => ({ name: b.name, n: countIn((m) => m.brand === b.name) })).filter((b) => b.n > 0);
 
   const needle = sp.q?.trim().toLowerCase() ?? "";
   const filtered = models.filter((m) =>
-    (show === "all" || (show === "active" ? m.active : m.variants.some((v) => !v.active)))
+    m.bought === bought
+    && (show === "all" || (show === "active" ? m.active : m.variants.some((v) => !v.active)))
     && (!sp.category || m.catId === sp.category)
     && (!sp.tracking || m.tracking === sp.tracking)
     && (sp.setup !== "1" || m.gaps.length > 0)
@@ -97,8 +106,8 @@ export async function productCatalogue(co: string, sp: Record<string, string | u
   const page = Math.max(1, Math.floor(Number(sp.page)) || 1);
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE));
   return {
-    models: filtered.slice((page - 1) * PAGE, page * PAGE).map(({ id, code, name, isModel, brand, category, tracking, photo, variants, gaps }): CatalogueModel =>
-      ({ id, code, name, isModel, brand, category, tracking, photo, variants, gaps })),
+    models: filtered.slice((page - 1) * PAGE, page * PAGE).map(({ id, code, name, isModel, brand, category, tracking, photo, variants, gaps, bought }): CatalogueModel =>
+      ({ id, code, name, isModel, brand, category, tracking, photo, variants, gaps, bought })),
     matched: filtered.length,
     /** Every product the filters match, for Delete: id → name. */
     shown: filtered.flatMap((m) => m.variants.map((v) => ({ id: v.id, name: v.name }))),
@@ -109,6 +118,7 @@ export async function productCatalogue(co: string, sp: Record<string, string | u
       tracked: countIn((m) => m.tracking !== "NONE"), byQty: countIn((m) => m.tracking === "NONE"),
       needSetup: activeModels.filter((m) => m.gaps.length > 0).length,
       hidden: models.reduce((s, m) => s + m.variants.filter((v) => !v.active).length, 0),
+      bought: boughtCount,
     },
     categories, brands: brandCounts,
     /** Every code and name, for the search box's suggestions: c code, n name, m model, v the variant (null for a model or a plain product). */

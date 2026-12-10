@@ -6195,7 +6195,11 @@
     "pricesOnly": "Prices change only in Price levels, so every price keeps its date and history.",
     "editModel": "Edit model",
     "editProduct": "Edit product",
-    "stockImeis": "Stock & IMEIs →"
+    "stockImeis": "Stock & IMEIs →",
+    "notForSale": "Not for sale",
+    "boughtForBusiness": "Bought for the business",
+    "notSold": "Not sold",
+    "boughtNote": "Bought for the business, never sold: no price, barcode or stock. A purchase invoice posts it to its category's account (an expense, or a fixed asset)."
   },
   "productTools": {
     "columns": "Columns",

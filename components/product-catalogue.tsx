@@ -24,7 +24,7 @@ const priceHref = (code: string) => `/items/prices?q=${encodeURIComponent(code)}
 
 type Props = {
   models: CatalogueModel[]; levels: string[]; matched: number; page: number; pages: number;
-  totals: { products: number; models: number; tracked: number; byQty: number; needSetup: number; hidden: number };
+  totals: { products: number; models: number; tracked: number; byQty: number; needSetup: number; hidden: number; bought: number };
   categories: { id: string; name: string; n: number }[]; brands: { name: string; n: number }[];
   sp: Record<string, string | undefined>; photosOn: boolean;
   /** Every code and name, for suggestions while typing. */
@@ -137,6 +137,10 @@ export function ProductCatalogue({ models, levels, matched, page, pages, totals,
           {totals.hidden > 0 && <>
             <span className="pc-rail-h">{t("hidden")}</span>
             <button type="button" className={sp.show === "hidden" ? "on" : undefined} onClick={() => nav({ show: sp.show === "hidden" ? null : "hidden" })}>{t("hiddenProducts")}<em>{totals.hidden}</em></button>
+            {(totals.bought > 0 || sp.kind === "bought") && <>
+              <span className="pc-rail-h">{t("notForSale")}</span>
+              <button type="button" className={sp.kind === "bought" ? "on" : undefined} onClick={() => nav({ kind: sp.kind === "bought" ? null : "bought", category: null })}>{t("boughtForBusiness")}<em>{totals.bought}</em></button>
+            </>}
           </>}
           <Link href="/items/categories" className="pc-rail-link">{t("railLink")}</Link>
         </aside>
@@ -202,7 +206,7 @@ export function ProductCatalogue({ models, levels, matched, page, pages, totals,
                         <span className="pc-nm"><b>{x.name}</b><small>{[x.brand, x.category, many ? t("variantsN", { n: x.variants.length }) : x.code].filter(Boolean).join(" · ")}</small></span>
                       </span>
                       <span><span className={`pc-trk ${tc}`}>{tl}</span></span>
-                      <span className="r num">{range(x) ?? <Link className="pc-miss" href={priceHref(firstCode)} onClick={(e) => e.stopPropagation()}>{t("setPrice")}</Link>}</span>
+                      <span className="r num">{x.bought ? <span className="pc-only">{t("notSold")}</span> : range(x) ?? <Link className="pc-miss" href={priceHref(firstCode)} onClick={(e) => e.stopPropagation()}>{t("setPrice")}</Link>}</span>
                       <span className="pc-gaps">{x.gaps.length ? x.gaps.map((g) => g === "price"
                         ? <Link key={g} className="pc-gap" href={priceHref(firstCode)} onClick={(e) => e.stopPropagation()}>{t("priceGap")}</Link>
                         : <span key={g} className="pc-gap">{gapName(g)}</span>) : <span className="pc-ok">{t("ready")}</span>}</span>
@@ -215,7 +219,7 @@ export function ProductCatalogue({ models, levels, matched, page, pages, totals,
                           {v.options.map((o) => <span key={o} className="pc-tag">{o}</span>)}
                           {!v.active && <span className="pc-hidden">{t("hidden")}</span>}
                         </span>
-                        <span className="r num">{v.prices[0] != null ? full(v.prices[0]) : <Link className="pc-miss" href={priceHref(v.code)}>{t("setPrice")}</Link>}</span>
+                        <span className="r num">{x.bought ? null : v.prices[0] != null ? full(v.prices[0]) : <Link className="pc-miss" href={priceHref(v.code)}>{t("setPrice")}</Link>}</span>
                         <span className="pc-gaps">{!v.barcode && v.active && <span className="pc-gap">{t("gapBarcode")}</span>}</span>
                       </div>
                     ))}
@@ -231,7 +235,7 @@ export function ProductCatalogue({ models, levels, matched, page, pages, totals,
                   <span className="pc-pic">{x.photo ? <img src={x.photo} alt="" /> : <small>{photosOn ? t("noPhoto") : ""}</small>}</span>
                   <b>{x.name}</b>
                   <small>{x.isModel ? t("variantsN", { n: x.variants.length }) : x.code} · {trackName((TRACK[x.tracking] ?? [x.tracking])[0])}</small>
-                  <span className="pc-card-p">{range(x) ? t("fromPrice", { price: range(x)!.split(" –")[0] }) : <em className="pc-miss">{t("noPrice")}</em>}</span>
+                  <span className="pc-card-p">{x.bought ? <em>{t("notSold")}</em> : range(x) ? t("fromPrice", { price: range(x)!.split(" –")[0] }) : <em className="pc-miss">{t("noPrice")}</em>}</span>
                 </button>
               ))}
             </div>
@@ -254,6 +258,7 @@ export function ProductCatalogue({ models, levels, matched, page, pages, totals,
               {/* eslint-disable-next-line @next/next/no-img-element */}
               {(m.photo || photosOn) && <span className="pc-pic lg">{m.photo ? <img src={m.photo} alt="" /> : <small>{t("noPhoto")}</small>}</span>}
               <div><h2>{m.name}</h2><p className="pc-sub">{[m.brand, m.category, trackName((TRACK[m.tracking] ?? [m.tracking])[0])].filter(Boolean).join(" · ")}</p></div>
+              {m.bought ? <p className="pc-only">{t("boughtNote")}</p> : <>
               <div className="pc-check">
                 {([[t("checkCategory"), true, null],
                   [m.isModel ? t("checkPriceModel") : t("checkPrice"), !m.gaps.includes("price"), priceHref(m.variants[0]?.code ?? m.code)],
@@ -272,9 +277,10 @@ export function ProductCatalogue({ models, levels, matched, page, pages, totals,
               </table>
               {m.isModel && m.variants.filter((v) => v.active).length > 8 && <p className="pc-only">{t("firstN", { n: m.variants.filter((v) => v.active).length })}</p>}
               <p className="pc-only">{t("pricesOnly")}</p>
+              </>}
               <div className="pc-acts">
                 <Link href={editHref(m)} className="pc-black">{m.isModel ? t("editModel") : t("editProduct")}</Link>
-                <Link href={`/items/stock?q=${encodeURIComponent(m.isModel ? m.name : m.code)}`} className="pl-ghost pc-ghost">{t("stockImeis")}</Link>
+                {!m.bought && <Link href={`/items/stock?q=${encodeURIComponent(m.isModel ? m.name : m.code)}`} className="pl-ghost pc-ghost">{t("stockImeis")}</Link>}
               </div>
             </section>
           )}
