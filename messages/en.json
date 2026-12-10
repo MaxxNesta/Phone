@@ -768,7 +768,10 @@
     "ownBranch": "Its own branch is excluded — that would detach the tree.",
     "inactive": "inactive",
     "notForSale": "Not for sale",
-    "notForSaleHint": "Bought for the business only (office supplies, fixed assets): its products are never stocked, priced or sold. Applies to its sub-categories too."
+    "notForSaleHint": "Bought for the business only (office supplies, fixed assets): its products are never stocked, priced or sold. Applies to its sub-categories too.",
+    "costAccount": "Purchases post to",
+    "costAccountInherit": "— same as the parent category —",
+    "costAccountHint": "An expense account (e.g. 6307 Cleaning Expenses) or a fixed-asset account. A purchase invoice debits it and credits the supplier."
   },
   "brands": {
     "title": "Brands",
@@ -1061,7 +1064,9 @@
     "variantCodeInvalid": "{code} is not a usable code. Use letters, digits and - . _ / only.",
     "variantCodeTwice": "Code {code} is typed for two variants.",
     "locationUsedBy": "Still in use by {list}. Move or remove those first, or deactivate it instead: that keeps its history.",
-    "notForSaleStocked": "{n} stocked products are in this category; move them to another category first."
+    "notForSaleStocked": "{n} stocked products are in this category; move them to another category first.",
+    "costAccountInvalid": "Choose an expense or fixed-asset account.",
+    "costAccountRequired": "Choose the account its purchases post to: nothing above this category has one."
   },
   "pos": {
     "title": "Counter sale",

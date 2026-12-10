@@ -9,7 +9,7 @@ import {
   createCategory, createItem, insertCategoryAbove, moveCategory,
   updateCategory, deactivateCategory, activateCategory, deleteCategory,
 } from "@/lib/actions";
-import { getBrands, getCompany, getVariantAttributes } from "@/lib/queries";
+import { getBrands, getCompany, getVariantAttributes, getNotForSaleAccounts } from "@/lib/queries";
 import { allCategories, childrenOf, trail, depthOf, levelCounts, branchIds, MAX_CATEGORY_DEPTH } from "@/lib/tree";
 import { AddCategoryForm } from "@/components/level-form";
 import { ItemForm } from "@/components/item-form";
@@ -29,6 +29,7 @@ export default async function CategoryLevel({ params }: { params: Promise<{ id: 
   const seeCost = can(await currentUser(), "cost.view");
 
   const nodes = await allCategories(co.id);
+  const accounts = await getNotForSaleAccounts(co.id);
   const here = nodes.find((n) => n.id === id);
   if (!here) notFound();
 
@@ -129,6 +130,7 @@ export default async function CategoryLevel({ params }: { params: Promise<{ id: 
                         showInside={false}
                         returnTo={returnTo}
                         updateAction={updateCategory}
+                        accounts={accounts}
                         deactivateAction={deactivateCategory}
                         activateAction={activateCategory}
                         deleteAction={deleteCategory}

@@ -1,4 +1,4 @@
-import { getCompany } from "@/lib/queries";
+import { getCompany, getNotForSaleAccounts } from "@/lib/queries";
 import { sql } from "@/lib/db";
 import { createCategory, updateCategory, deactivateCategory, activateCategory, deleteCategory } from "@/lib/actions";
 import { allCategories, childrenOf, levelCounts, branchIds } from "@/lib/tree";
@@ -16,6 +16,7 @@ export default async function CategoriesRoot() {
   if (!co) return <div className="empty">{c("noCompany")}</div>;
 
   const nodes = await allCategories(co.id);
+  const accounts = await getNotForSaleAccounts(co.id);
   const counts = await levelCounts(co.id);
   const roots = childrenOf(nodes, null).map((g) => ({
     ...g,
@@ -32,6 +33,7 @@ export default async function CategoriesRoot() {
         category={g}
         returnTo="/items/categories"
         updateAction={updateCategory}
+                        accounts={accounts}
         deactivateAction={deactivateCategory}
         activateAction={activateCategory}
         deleteAction={deleteCategory}

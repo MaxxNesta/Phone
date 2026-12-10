@@ -12,6 +12,8 @@ export type Node = {
   is_active: boolean;
   /** Not for sale: bought for the business, its products never stocked or sold (0267). */
   purchase_only?: boolean;
+  /** The category's own purchase-cost account (its COGS rule), if it has one. */
+  cost_account_id?: string | null;
 };
 
 export type Crumb = { id: string; name: string };
@@ -19,7 +21,10 @@ export type Crumb = { id: string; name: string };
 /** Every category for a company, cheap enough to fetch whole and walk in memory. */
 export async function allCategories(companyId: string): Promise<Node[]> {
   return (await sql`
-    select id, code, segment, name, name_my, parent_id, is_active, identity, purchase_only
+    select id, code, segment, name, name_my, parent_id, is_active, identity, purchase_only,
+           (select d.account_id from account_determination d
+             where d.item_group_id = item_group.id and d.role = 'COGS'
+               and d.partner_id is null and d.location_id is null limit 1) as cost_account_id
       from item_group
      where company_id = ${companyId}
      order by code`) as unknown as Node[];

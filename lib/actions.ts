@@ -16,7 +16,7 @@ import { parseCsv, planImport, type MasterData } from "./import-items";
 import { xlsxToRows, type UploadFormat } from "./read-spreadsheet";
 import { planVoucherImport, voucherColumns, type VoucherMasterData, type VoucherKind }
   from "./import-vouchers";
-import { getImportMasterData, getVoucherImportMasterData, getPendingDeliveryLines, getBrandsInUse, advAppliedByInvoice, getCompany } from "./queries";
+import { getImportMasterData, getVoucherImportMasterData, getPendingDeliveryLines, getBrandsInUse, advAppliedByInvoice, getCompany, getNotForSaleAccounts } from "./queries";
 import { scaffoldCompany } from "./setup";
 import { limitFor, planSwitchable, planIncludes, type Plan, type Feature, MODULES, isCore, isPackageModule, addonAllowed, hasModule } from "./plans";
 import { requirePermission, requireUser, can, permissionForDocument, assertShopWritable } from "./auth";
@@ -510,14 +510,37 @@ export async function updateCategory(_prev: unknown, fd: FormData): Promise<Acti
       // Not for sale reaches every sub-category; its products are bought, never
       // stocked or sold (0267). Stocked products must be moved out first.
       const [was] = await tx`select purchase_only from item_group where id = ${id} and company_id = ${co}`;
-      if (!was || was.purchase_only === notForSale) return;
-      const branch = tx`with recursive b as (select id from item_group where id = ${id}
-                          union all select g.id from item_group g join b on g.parent_id = b.id) select id from b`;
-      if (notForSale) {
-        const [s] = await tx`select count(*)::int as n from item where item_group_id in (${branch}) and is_stocked`;
-        if (s.n > 0) throw new Error(await m("notForSaleStocked", { n: s.n }));
+      if (!was) return;
+      if (was.purchase_only !== notForSale) {
+        const branch = tx`with recursive b as (select id from item_group where id = ${id}
+                            union all select g.id from item_group g join b on g.parent_id = b.id) select id from b`;
+        if (notForSale) {
+          const [s] = await tx`select count(*)::int as n from item where item_group_id in (${branch}) and is_stocked`;
+          if (s.n > 0) throw new Error(await m("notForSaleStocked", { n: s.n }));
+        }
+        await tx`update item_group set purchase_only = ${notForSale} where id in (${branch}) and company_id = ${co}`;
       }
-      await tx`update item_group set purchase_only = ${notForSale} where id in (${branch}) and company_id = ${co}`;
+      if (!notForSale) return;
+      // Where its purchases post: its own account, or blank to use the parent's.
+      // Sub-categories without their own follow it (fn_resolve_account_for_item).
+      const account = str(fd, "cost_account_id");
+      if (account && !(await getNotForSaleAccounts(co)).some((a) => a.id === account)) {
+        throw new Error(await m("costAccountInvalid"));
+      }
+      await tx`delete from account_determination
+                where company_id = ${co} and role = 'COGS' and item_group_id = ${id}
+                  and partner_id is null and location_id is null`;
+      if (account) {
+        await tx`insert into account_determination (company_id, role, item_group_id, account_id)
+                 values (${co}, 'COGS', ${id}, ${account})`;
+      } else {
+        const [up] = await tx`
+          with recursive up as (select id, parent_id from item_group where id = ${id}
+                                union all select g.id, g.parent_id from item_group g join up on g.id = up.parent_id)
+          select exists (select 1 from account_determination d join up on up.id = d.item_group_id
+                          where d.role = 'COGS' and d.partner_id is null and d.location_id is null) as has`;
+        if (!up.has) throw new Error(await m("costAccountRequired"));
+      }
     });
   } catch (e) {
     return { error: e instanceof Error ? e.message : String(e) };

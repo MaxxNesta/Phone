@@ -1201,6 +1201,7 @@ export async function getBillReceiptContext(companyId: string, invoiceId: string
       join item i on i.id = dl.item_id
       join uom u on u.id = i.base_uom_id
      where dl.document_id = ${invoiceId}
+       and i.is_stocked
      order by dl.line_no`;
 
   const received = await sql`
@@ -5790,6 +5791,9 @@ export async function getMatchStatus(documentId: string): Promise<MatchStatus | 
       join item i on i.id = dl.item_id
       left join uom u on u.id = dl.entered_uom_id
      where dl.document_id = ${documentId}
+       -- Only goods are received or delivered: a non-stock line (a service, an
+       -- office or asset purchase) is settled by the invoice alone.
+       and i.is_stocked
      order by dl.line_no`;
   if (lines.length === 0) return null;
 
@@ -9147,4 +9151,17 @@ export async function getAdvanceTotals(companyId: string, docType: "CUSTOMER_REC
      where company_id = ${companyId} and doc_type = ${docType} and currency = 'MMK' and available > 0.005
      group by partner_id`;
   return Object.fromEntries(rows.map((r) => [r.partner_id as string, Number(r.amount)])) as Record<string, number>;
+}
+
+/** Where a not-for-sale category's purchases may post (0268+): any expense
+ *  account, or a fixed-asset account (the same test fn_fa_seed_categories uses). */
+export async function getNotForSaleAccounts(companyId: string) {
+  return (await sql`
+    select a.id, a.code, a.name, a.account_type as type
+      from account a left join account p on p.id = a.parent_id
+     where a.company_id = ${companyId} and a.is_postable and a.is_active
+       and (a.account_type = 'EXPENSE'
+            or (a.account_type = 'ASSET' and p.indirect_role = 'FIXED_ASSET'
+                and lower(a.name) !~ 'accumulated|amortisation|amortization'))
+     order by a.code`) as unknown as { id: string; code: string; name: string; type: string }[];
 }

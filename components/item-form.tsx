@@ -326,7 +326,7 @@ export function ItemForm({
     <form ref={formRef} action={formAction} className="form pf2">
       <input type="hidden" name="draft_id" value={draftId ?? ""} />
       <input type="hidden" name="item_group_id" value={selectedId} />
-      <input type="hidden" name="brand_id" value={brandId} />
+      <input type="hidden" name="brand_id" value={notForSale ? "" : brandId} />
       <input type="hidden" name="return_to" value={returnTo} />
       <input type="hidden" name="code_mode" value={codeMode} />
       <input type="hidden" name="model_code" value={codeMode === "model" ? prefix : ""} />
@@ -400,7 +400,7 @@ export function ItemForm({
                   </div>
                 ))}
 
-                <div className="field">
+                {!notForSale && <div className="field">
                   <label htmlFor="brand_select">Brand</label>
                   {addingBrand ? (
                     <>
@@ -438,7 +438,7 @@ export function ItemForm({
                       )}
                     </span>
                   )}
-                </div>
+                </div>}
 
                 <div className="field">
                   <label htmlFor="name">{nameLabel}</label>

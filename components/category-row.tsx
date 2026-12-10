@@ -9,7 +9,7 @@ import { useNotice } from "@/components/toast";
 
 type Category = {
   id: string; code: string; name: string; name_my: string | null;
-  is_active: boolean; inside: number; total: number; purchase_only?: boolean;
+  is_active: boolean; inside: number; total: number; purchase_only?: boolean; cost_account_id?: string | null;
 };
 
 /** Reused on the root categories page, each category's own child listing,
@@ -25,8 +25,11 @@ export function CategoryRow({
   deleteAction,
   deactivateAction,
   activateAction,
+  accounts,
 }: {
   category: Category;
+  /** Accounts a not-for-sale category may post its purchases to. */
+  accounts?: { id: string; code: string; name: string }[];
   returnTo: string;
   /** Shown as its own column when set — the parent category, for a flat list spanning many parents. */
   parentName?: string | null;
@@ -41,6 +44,7 @@ export function CategoryRow({
   const c = useTranslations("common");
   const f = useTranslations("itemForm");
   const [editing, setEditing] = useState(false);
+  const [notForSale, setNotForSale] = useState(!!category.purchase_only);
   const [state, formAction, pending] = useActionState<ActionResult | null, FormData>(
     updateAction as never,
     null
@@ -87,10 +91,20 @@ export function CategoryRow({
               {c("active")}
             </label>
             <label className="check" style={{ marginTop: "0.4rem" }}>
-              <input name="purchase_only" type="checkbox" defaultChecked={!!category.purchase_only} />
+              <input name="purchase_only" type="checkbox" checked={notForSale} onChange={(e) => setNotForSale(e.target.checked)} />
               {t("notForSale")}
             </label>
             <span className="page-sub">{t("notForSaleHint")}</span>
+            {notForSale && accounts && (
+              <div className="field" style={{ marginTop: "0.4rem", maxWidth: "28rem" }}>
+                <label htmlFor={`acct-${category.id}`}>{t("costAccount")}</label>
+                <select id={`acct-${category.id}`} name="cost_account_id" defaultValue={category.cost_account_id ?? ""}>
+                  <option value="">{t("costAccountInherit")}</option>
+                  {accounts.map((a) => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}
+                </select>
+                <span className="page-sub">{t("costAccountHint")}</span>
+              </div>
+            )}
             <div className="actions" style={{ marginTop: "0.5rem" }}>
               <button type="submit" disabled={pending}>{pending ? c("saving") : c("save")}</button>
               <button type="button" className="ghost tiny" onClick={() => setEditing(false)}>{c("cancel")}</button>
@@ -114,7 +128,7 @@ export function CategoryRow({
           <div className="subline">{category.name_my}</div>
         )}
         {!category.is_active && <> <span className="pill warn">{t("inactive")}</span></>}
-        {category.purchase_only && <> <span className="pill">{t("notForSale")}</span></>}
+        {category.purchase_only && <> <span className="pill">{t("notForSale")}{(() => { const a = accounts?.find((x) => x.id === category.cost_account_id); return a ? ` · ${a.code} ${a.name}` : ""; })()}</span></>}
       </td>
       {parentName !== undefined && (
         <td className="wrap" style={{ color: "var(--muted)" }}>{parentName ?? "—"}</td>

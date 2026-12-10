@@ -768,7 +768,10 @@
     "ownBranch": "ကိုယ့်အောက်ရှိ အမျိုးအစားများကို ရွေး၍ မရပါ — အဆင့်ဆင့် ပြတ်သွားမည်။",
     "inactive": "ရပ်ထားသည်",
     "notForSale": "ရောင်းရန်မဟုတ်",
-    "notForSaleHint": "လုပ်ငန်းသုံးအတွက်သာ ဝယ်ယူသည် (ရုံးသုံးပစ္စည်း၊ fixed assets)။ ဤ category ရှိ ပစ္စည်းများကို လက်ကျန်မထား၊ ဈေးမသတ်မှတ်၊ မရောင်းပါ။ sub-category များတွင်လည်း သက်ရောက်ပါသည်။"
+    "notForSaleHint": "လုပ်ငန်းသုံးအတွက်သာ ဝယ်ယူသည် (ရုံးသုံးပစ္စည်း၊ fixed assets)။ ဤ category ရှိ ပစ္စည်းများကို လက်ကျန်မထား၊ ဈေးမသတ်မှတ်၊ မရောင်းပါ။ sub-category များတွင်လည်း သက်ရောက်ပါသည်။",
+    "costAccount": "အဝယ်စာရင်းသွင်းမည့် account",
+    "costAccountInherit": "— မိခင် category နှင့် အတူတူ —",
+    "costAccountHint": "Expense account (ဥပမာ 6307 Cleaning Expenses) သို့မဟုတ် fixed-asset account။ အဝယ်ဘေလ်က ဤ account ကို debit၊ supplier ကို credit လုပ်ပါသည်။"
   },
   "brands": {
     "title": "Brands",
@@ -1061,7 +1064,9 @@
     "variantCodeInvalid": "{code} ကို ကုဒ်အဖြစ် သုံး၍ မရပါ။ စာလုံး၊ ဂဏန်းနှင့် - . _ / သာ သုံးပါ။",
     "variantCodeTwice": "ကုဒ် {code} ကို မျိုးကွဲ နှစ်ခုတွင် ရိုက်ထားပါသည်။",
     "locationUsedBy": "{list} က အသုံးပြုနေဆဲ ဖြစ်သည်။ ၎င်းတို့ကို အရင် ရွှေ့ သို့မဟုတ် ဖယ်ရှားပါ၊ သို့မဟုတ် ဖျက်မည့်အစား ရပ်ထားပါ — မှတ်တမ်း ကျန်ရှိမည်။",
-    "notForSaleStocked": "ဤ category တွင် လက်ကျန်ထားသော ပစ္စည်း {n} ခု ရှိနေသည်။ အရင်ဆုံး အခြား category သို့ ရွှေ့ပါ။"
+    "notForSaleStocked": "ဤ category တွင် လက်ကျန်ထားသော ပစ္စည်း {n} ခု ရှိနေသည်။ အရင်ဆုံး အခြား category သို့ ရွှေ့ပါ။",
+    "costAccountInvalid": "Expense သို့မဟုတ် fixed-asset account တစ်ခု ရွေးပါ။",
+    "costAccountRequired": "အဝယ်စာရင်းသွင်းမည့် account ရွေးပါ — အထက် category တွင်လည်း မရှိပါ။"
   },
   "pos": {
     "title": "ကောင်တာ အရောင်း",

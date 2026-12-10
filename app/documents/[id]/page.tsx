@@ -419,6 +419,10 @@ export default async function DocumentPage({
   const counterSale = isSi && retail && !doc.to_deliver && !fromDelivery;
   const match = (isGr || isPi || isDel || (isSi && !(retail && !doc.to_deliver && !fromDelivery)))
     ? await getMatchStatus(doc.id) : null;
+  // A bill of services or office/asset purchases moves no goods: no receipt or delivery to wait for.
+  const nothingToMove = (isPi || isSi) && !(await sql`
+    select bool_or(i.is_stocked) as any from document_line dl join item i on i.id = dl.item_id
+     where dl.document_id = ${doc.id}`)[0]?.any;
 
   // What voiding would do, and what stands in the way. The same analysis the
   // engine re-runs before it writes, so the screen cannot promise something
@@ -1269,7 +1273,8 @@ export default async function DocumentPage({
           doc: stageDoc[step] ?? null,
           docs: stageDocs[step] ?? [],
           href: stageDoc[step] ? null : nextStageHref(step),
-          optional: OPTIONAL_STAGE.has(step) || (counterSale && step === "DELIVERY"),
+          optional: OPTIONAL_STAGE.has(step) || (counterSale && step === "DELIVERY")
+          || (nothingToMove && (step === "GOODS_RECEIPT" || step === "DELIVERY")),
         }))}
         /* Receiving lives at one door now. The button below already pointed at
            /purchases/receive?order=, and that page renders the very same
@@ -1603,7 +1608,8 @@ export default async function DocumentPage({
     doc: stageDoc[step] ?? null,
     docs: stageDocs[step] ?? [],
     href: stageDoc[step] ? null : nextStageHref(step),
-    optional: OPTIONAL_STAGE.has(step) || (counterSale && step === "DELIVERY"),
+    optional: OPTIONAL_STAGE.has(step) || (counterSale && step === "DELIVERY")
+          || (nothingToMove && (step === "GOODS_RECEIPT" || step === "DELIVERY")),
   }));
   const panelNode = (
     <>
@@ -1671,7 +1677,8 @@ export default async function DocumentPage({
         label: typeName(step),
         doc: stageDoc[step] ?? null,
         href: stageDoc[step] ? null : nextStageHref(step),
-        optional: OPTIONAL_STAGE.has(step) || (counterSale && step === "DELIVERY"),
+        optional: OPTIONAL_STAGE.has(step) || (counterSale && step === "DELIVERY")
+          || (nothingToMove && (step === "GOODS_RECEIPT" || step === "DELIVERY")),
       }))}
       banner={
         <>
