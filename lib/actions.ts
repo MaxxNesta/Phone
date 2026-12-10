@@ -4980,6 +4980,21 @@ export async function createLocation(_prev: unknown, fd: FormData): Promise<Acti
     if (made.is_stock_location) {
       const [p] = parentId ? await sql`select is_stock_location from location where id = ${parentId}` : [];
       if (!p?.is_stock_location) await sql`select fn_quarantine_location(${made.id})`;
+    } else if (!parentId) {
+      // A new branch gets its warehouse (and that warehouse's quarantine bin)
+      // with it, as a new shop does in setup: stock lives only in a warehouse,
+      // and a branch without one cannot receive or sell until someone notices.
+      // An office that holds no stock simply leaves it empty or deactivates it.
+      const whCode = `${code}-WH`;
+      const [taken] = await sql`select 1 from location where company_id = ${co} and code = ${whCode}`;
+      if (!taken) {
+        const myName = str(fd, "name_my");
+        const [wh] = await sql`
+          insert into location (company_id, parent_id, code, name, name_my, is_stock_location)
+          values (${co}, ${made.id}, ${whCode}, ${`${name} Warehouse`}, ${myName ? `${myName} ဂိုဒေါင်` : null}, true)
+          returning id`;
+        await sql`select fn_quarantine_location(${wh.id})`;
+      }
     }
   } catch (e) {
     if (isUniqueViolation(e)) return { error: await m("codeUsed", { code }) };

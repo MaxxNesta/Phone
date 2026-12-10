@@ -1,0 +1,78 @@
+/* Branches & warehouses as a connected tree (2026-12-10, owner's reference):
+   each branch a panel with a raised tab whose shoulders curve into it, the
+   branch card on top, warehouses hanging from it on drawn links, each
+   warehouse's quarantine bin one level further. Theme tokens keep dark mode. */
+
+.lt-lanes { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 520px), 1fr)); gap: 64px 22px; margin-top: 58px; }
+.lt-lane { --lt-bg: var(--surface); --lt-link: color-mix(in srgb, var(--ink) 22%, transparent);
+  position: relative; background: var(--lt-bg); border-radius: 26px; padding: 22px 22px 18px;
+  border: 1px solid color-mix(in srgb, var(--ink) 7%, transparent); min-width: 0; }
+.lt-lane.off { opacity: 0.6; }
+
+/* The raised tab, its shoulders curving into the panel. */
+.lt-tab { position: absolute; top: -42px; left: 26px; height: 42px; display: flex; align-items: center; gap: 10px; padding: 0 20px;
+  background: var(--lt-bg); border-radius: 18px 18px 0 0; border: 1px solid color-mix(in srgb, var(--ink) 7%, transparent); border-bottom: 0;
+  white-space: nowrap; font-size: 0.82rem; }
+.lt-tab::before, .lt-tab::after { content: ""; position: absolute; bottom: -1px; width: 18px; height: 18px; }
+.lt-tab::before { left: -18px; background: radial-gradient(circle at 0 0, transparent 17.5px, var(--lt-bg) 18px); }
+.lt-tab::after { right: -18px; background: radial-gradient(circle at 100% 0, transparent 17.5px, var(--lt-bg) 18px); }
+.lt-tab code { font: 600 0.72rem/1 var(--mono, ui-monospace, monospace); background: var(--ink); color: var(--surface); padding: 4px 7px; border-radius: 6px; }
+.lt-tab b { font-weight: 600; }
+.lt-tab small { color: var(--muted); }
+
+/* Cards. */
+.lt-node { position: relative; display: flex; align-items: center; gap: 12px; padding: 12px 10px 12px 12px; border-radius: 16px;
+  background: color-mix(in srgb, var(--ink) 3%, var(--surface)); border: 1px solid color-mix(in srgb, var(--ink) 9%, transparent); min-width: 0; }
+.lt-node.branch { background: var(--ink); color: var(--surface); border-color: transparent; padding: 16px 12px 16px 16px; border-radius: 18px;
+  box-shadow: 0 10px 24px -14px color-mix(in srgb, var(--ink) 60%, transparent); }
+.lt-node.quarantine { background: color-mix(in srgb, var(--fa-amber, #A86A12) 9%, var(--surface)); border-color: color-mix(in srgb, var(--fa-amber, #A86A12) 28%, transparent); padding: 9px 10px; }
+.lt-node.off .lt-txt b { text-decoration: line-through; text-decoration-thickness: 1px; }
+.lt-ico { flex: none; width: 36px; height: 36px; border-radius: 11px; display: flex; align-items: center; justify-content: center;
+  background: color-mix(in srgb, var(--blue) 12%, var(--surface)); color: var(--blue); }
+.lt-node.branch .lt-ico { width: 40px; height: 40px; background: color-mix(in srgb, var(--surface) 14%, transparent); color: var(--surface); }
+.lt-node.quarantine .lt-ico { width: 30px; height: 30px; border-radius: 9px; background: color-mix(in srgb, var(--fa-amber, #A86A12) 16%, transparent); color: var(--fa-amber, #A86A12); }
+.lt-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.lt-txt b { font-weight: 600; font-size: 0.95rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lt-node.branch .lt-txt b { font-size: 1.05rem; }
+.lt-txt small { font-size: 0.75rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lt-node.branch .lt-txt small { color: color-mix(in srgb, var(--surface) 70%, transparent); }
+.lt-txt code { font-family: var(--mono, ui-monospace, monospace); }
+.lt-meta { display: flex; gap: 12px; flex-wrap: wrap; white-space: normal !important; }
+.lt-meta span { display: inline-flex; align-items: center; gap: 4px; }
+.lt-end { flex: none; display: flex; align-items: center; gap: 6px; }
+.lt-tag { font-size: 0.7rem; padding: 2px 8px; border-radius: 999px; background: color-mix(in srgb, var(--blue) 10%, transparent); color: var(--blue); }
+.lt-tag.warn { background: color-mix(in srgb, var(--fa-amber, #A86A12) 14%, transparent); color: var(--fa-amber, #A86A12); }
+.lt-tag.off { background: color-mix(in srgb, var(--ink) 8%, transparent); color: var(--muted); }
+.lt-node.branch .rowmenu .dots { color: var(--surface); }
+
+/* The links: a spine down from the parent, an elbow into each child, a dot where it lands. */
+.lt-kids { position: relative; margin-left: 30px; padding-left: 30px; display: flex; flex-direction: column; gap: 12px; padding-top: 12px; }
+.lt-kids.lt-top { margin-left: 0; padding-left: 0; padding-top: 0; }
+.lt-kid { position: relative; min-width: 0; }
+.lt-kids:not(.lt-top) > .lt-kid::before { content: ""; position: absolute; left: -30px; top: -12px; width: 26px; height: 40px;
+  border-left: 2px solid var(--lt-link); border-bottom: 2px solid var(--lt-link); border-bottom-left-radius: 14px; }
+.lt-kids:not(.lt-top) > .lt-kid::after { content: ""; position: absolute; left: -30px; top: 26px; bottom: -14px; border-left: 2px solid var(--lt-link); }
+.lt-kids:not(.lt-top) > .lt-kid:last-child::after { display: none; }
+.lt-kids:not(.lt-top) > .lt-kid > .lt-node::before { content: ""; position: absolute; left: -7px; top: 23px; width: 8px; height: 8px; border-radius: 50%;
+  background: var(--blue); box-shadow: 0 0 0 3px color-mix(in srgb, var(--blue) 18%, transparent); }
+.lt-kids .lt-kids > .lt-kid > .lt-node::before { top: 18px; }
+.lt-kids .lt-kids > .lt-kid::before { height: 35px; }
+.lt-kids .lt-kids > .lt-kid::after { top: 21px; }
+
+.lt-add::before { border-left-style: dashed !important; border-bottom-style: dashed !important; }
+.lt-ghost { display: inline-flex; align-items: center; gap: 6px; padding: 9px 14px; border-radius: 14px; font-size: 0.82rem;
+  border: 1.5px dashed color-mix(in srgb, var(--ink) 22%, transparent); background: transparent; color: var(--muted); cursor: pointer; }
+.lt-ghost:hover { color: var(--blue); border-color: var(--blue); background: color-mix(in srgb, var(--blue) 5%, transparent); }
+.lt-addform .card { margin: 0; }
+.lt-edit { margin: 10px 0 0; padding: 14px 16px; border-radius: 16px; background: color-mix(in srgb, var(--ink) 3%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--blue) 30%, transparent); }
+
+@media (max-width: 640px) {
+  .lt-lanes { gap: 58px 0; }
+  .lt-lane { padding: 18px 14px 14px; border-radius: 22px; }
+  .lt-tab { left: 16px; padding: 0 14px; }
+  .lt-kids { margin-left: 18px; padding-left: 24px; }
+  .lt-kids:not(.lt-top) > .lt-kid::before, .lt-kids:not(.lt-top) > .lt-kid::after { left: -24px; }
+  .lt-kids:not(.lt-top) > .lt-kid::before { width: 20px; }
+  .lt-tag { display: none; }
+}

@@ -11,9 +11,18 @@ type Kind = "office" | "warehouse";
 export function AddLocationForm({
   action,
   locations,
+  initialKind = "warehouse",
+  initialParent = "",
+  defaultOpen = false,
+  onCancel,
 }: {
   action: (prev: unknown, fd: FormData) => Promise<ActionResult>;
   locations: Location[];
+  /** Opened from a branch's "+ Add warehouse": already a warehouse of that branch. */
+  initialKind?: Kind;
+  initialParent?: string;
+  defaultOpen?: boolean;
+  onCancel?: () => void;
 }) {
   const c = useTranslations("common");
   const f = useTranslations("itemForm");
@@ -24,9 +33,9 @@ export function AddLocationForm({
     null
   );
   useNotice(state);
-  const [open, setOpen] = useState(false);
-  const [kind, setKind] = useState<Kind>("warehouse");
-  const [parentId, setParentId] = useState("");
+  const [open, setOpen] = useState(defaultOpen);
+  const [kind, setKind] = useState<Kind>(initialKind);
+  const [parentId, setParentId] = useState(initialParent);
 
   const offices = locations.filter((l) => !l.is_stock_location);
 
@@ -43,7 +52,7 @@ export function AddLocationForm({
       <div className="card-head">
         <h2>{l("addNew")}</h2>
         <span className="actions">
-          <button type="button" className="ghost tiny" onClick={() => setOpen(false)}>{c("cancel")}</button>
+          <button type="button" className="ghost tiny" onClick={() => (onCancel ? onCancel() : setOpen(false))}>{c("cancel")}</button>
         </span>
       </div>
       <div className="card-body">
@@ -73,6 +82,7 @@ export function AddLocationForm({
           </div>
 
           <div className="row" style={{ marginTop: "0.5rem" }}>
+            {kind === "office" && <p className="hint" style={{ flexBasis: "100%", margin: 0 }}>{l("branchMakesWarehouse")}</p>}
             <div className="field">
               <label htmlFor="code">{c("code")}</label>
               <input id="code" name="code" type="text" required autoFocus

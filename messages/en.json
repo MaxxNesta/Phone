@@ -822,7 +822,11 @@
     "title": "Branches & warehouses",
     "eyebrow": "Settings · Company",
     "sub": "Where you sell from and where stock is kept.",
-    "none": "None yet. Add your first branch above, then a warehouse inside it."
+    "none": "None yet. Add your first branch above, then a warehouse inside it.",
+    "addWarehouse": "Add warehouse",
+    "warehousesN": "{n, plural, one {# warehouse} other {# warehouses}}",
+    "noBranch": "Not under a branch",
+    "branchMakesWarehouse": "Its warehouse (CODE-WH) and quarantine bin are created with it."
   },
   "salespersons": {
     "plus": "+ Salesperson",
