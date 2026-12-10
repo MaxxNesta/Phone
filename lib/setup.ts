@@ -199,6 +199,8 @@ export async function scaffoldCompany(input: SetupInput) {
     await tx`select fn_seed_activation(${co.id})`;
     // Fixed-asset categories, each paired with its three accounts (migration 0156).
     await tx`select fn_fa_seed_categories(${co.id})`;
+    // Office things bought on credit: Office & expenses → 6331, stationery → 6313 (0264/0266).
+    await tx`select fn_seed_office_expenses(${co.id})`;
 
     await tx`
       insert into price_level (company_id, code, name, sort_order) values
