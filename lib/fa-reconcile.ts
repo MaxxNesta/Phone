@@ -145,3 +145,59 @@ export async function unlinkedDepreciation(q: typeof sql, co: string, f: { month
        ${f.branchId ? q`and (branch_id = ${f.branchId} or branch_id is null)` : q``}
      group by 1, 2 order by 1`) as unknown as { month: string; branch_id: string | null; lines: number; amount: string; doc_no: string }[];
 }
+
+export type UnregisteredPurchase = {
+  lineId: string; date: string; docId: string | null; docNo: string | null; docType: string | null;
+  partner: string | null; what: string | null; qty: number | null;
+  accountId: string; accountCode: string; accountName: string;
+  branchId: string | null; branch: string | null;
+  /** Kyat, as numeric text: what is still not tied to any asset. */
+  remaining: string;
+};
+
+/**
+ * Bought, not registered yet (2026-12-10): debits to a fixed-asset category's
+ * asset account, from a purchase invoice or a cash or bank voucher, with part
+ * or all of the amount not linked to any asset. The same lines Journal
+ * Reconciliation offers as purchases; here they lead to Add asset, filled in.
+ * This module's own transfers and disposals are left out.
+ */
+export async function unregisteredPurchases(co: string, f: { branches?: string[] | null; lineId?: string; docId?: string; limit?: number } = {}) {
+  return (await sql`
+    with used as (
+      select journal_line_id as id, sum(amount) as amount from fa_journal_link where company_id = ${co} group by 1
+    )
+    select jl.id as "lineId", to_char(je.entry_date, 'YYYY-MM-DD') as date, d.id as "docId", d.doc_no as "docNo", d.doc_type as "docType",
+           p.name as partner,
+           -- The memo says what was bought (Dell laptops); the item only names the account's kind.
+           coalesce(nullif(jl.memo, ''), nullif(d.memo, ''),
+             (select string_agg(i.name, ', ' order by dl.line_no) from document_line dl join item i on i.id = dl.item_id
+               where dl.document_id = d.id and not i.is_stocked
+                 and fn_resolve_account_for_item(${co}, 'COGS', i.id) = jl.account_id),
+             nullif(je.memo, '')) as what,
+           (select sum(dl.base_qty)::float from document_line dl join item i on i.id = dl.item_id
+             where dl.document_id = d.id and not i.is_stocked
+               and fn_resolve_account_for_item(${co}, 'COGS', i.id) = jl.account_id) as qty,
+           a.id as "accountId", a.code as "accountCode", a.name as "accountName",
+           b.id as "branchId", b.name as branch,
+           (jl.base_amount - coalesce((select u.amount from used u where u.id = jl.id), 0))::text as remaining
+      from journal_line jl
+      join journal_entry je on je.id = jl.journal_entry_id
+      join account a on a.id = jl.account_id
+      left join document d on d.id = je.source_id
+      left join business_partner p on p.id = d.partner_id
+      left join location l on l.id = jl.location_id
+      left join location b on b.id = coalesce(l.parent_id, l.id)
+     where jl.company_id = ${co}
+       and jl.account_id in (select asset_account_id from fa_category where company_id = ${co})
+       and jl.base_amount > 0
+       and (d.id is null or d.status = 'POSTED')
+       and not coalesce(d.reference like 'FA-%', false)
+       and not exists (select 1 from fa_run r where r.document_id = d.id)
+       and jl.base_amount > coalesce((select u.amount from used u where u.id = jl.id), 0) + 0.0001
+       ${f.lineId ? sql`and jl.id = ${f.lineId}` : sql``}
+       ${f.docId ? sql`and d.id = ${f.docId}` : sql``}
+       ${f.branches ? sql`and (jl.location_id is null or coalesce(l.parent_id, l.id) = any(${f.branches}) or jl.location_id = any(${f.branches}))` : sql``}
+     order by je.entry_date desc, je.entry_no, jl.line_no
+     limit ${f.limit ?? 50}`) as unknown as UnregisteredPurchase[];
+}

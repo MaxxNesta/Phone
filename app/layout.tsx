@@ -13,6 +13,7 @@ import "./globals.css";
 import "./logistics.css";
 import "./executive.css";
 import "./crm.css";
+import "./fixed-assets.css";
 import "./stock-count.css";
 import "./consignment.css";
 import Link from "next/link";

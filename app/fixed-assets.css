@@ -1,0 +1,114 @@
+/* Fixed Assets overview, portfolio look (2026-12-10, owner's reference):
+   notched cards whose round arrow sits in a bite out of the top-right
+   corner, a warm hero for net book value, and a near-black panel with a
+   raised tab whose shoulders curve into it. Theme tokens keep dark mode. */
+
+.fpx { --fpx-r: 28px; --fpx-card: var(--surface); --fpx-dark: #121214; --fpx-notch: radial-gradient(circle 29px at calc(100% - 26px) 26px, transparent 28px, #000 28.6px); }
+:root[data-theme="dark"] .fpx { --fpx-dark: #1b1b1f; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .fpx { --fpx-dark: #1b1b1f; } }
+
+.fpx-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); flex-wrap: wrap; margin: 0 0 var(--s3); }
+.fpx-head h1 { margin: 0; font-size: 2rem; font-weight: 300; letter-spacing: -0.03em; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.fpx-head h1 > span { color: var(--muted); }
+.fpx-black { display: inline-flex; align-items: center; gap: 6px; background: var(--ink); color: var(--surface); border-radius: 999px;
+  padding: 0.62rem 1.15rem; font-size: 0.85rem; font-weight: 500; text-decoration: none; }
+.fpx-black:hover { opacity: 0.88; }
+
+/* Figures: hero two rows tall, six notched cards beside it. */
+.fpx-figs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: 168px; gap: 14px; margin-bottom: var(--s4, 28px); }
+.fpx-cell { position: relative; min-width: 0; }
+.fpx-card { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: space-between; gap: 8px;
+  padding: 20px 22px; border-radius: var(--fpx-r); background: var(--fpx-card); color: var(--ink); text-decoration: none;
+  -webkit-mask: var(--fpx-notch); mask: var(--fpx-notch); transition: transform 0.18s ease; }
+.fpx-cell:hover .fpx-card { transform: translateY(-2px); }
+.fpx-go { position: absolute; top: 6px; right: 6px; width: 40px; height: 40px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+  background: var(--ink); color: var(--surface); transition: transform 0.18s ease; }
+.fpx-go:hover { transform: scale(1.07); }
+.fpx-label { font-size: 0.9rem; padding-right: 44px; }
+.fpx-num { font-size: 2.2rem; font-weight: 300; letter-spacing: -0.03em; line-height: 1; }
+.fpx-num + small, .fpx-big small, .fpx-mid small { font-size: 0.85rem; font-weight: 400; margin-left: 1px; }
+.fpx-sub { display: block; font-size: 0.74rem; color: var(--muted); margin-top: 4px; }
+.fpx-row { display: flex; justify-content: space-between; align-items: flex-end; gap: 8px; }
+.fpx-bars { display: flex; align-items: flex-end; gap: 6px; height: 30px; }
+.fpx-bars i { width: 4px; border-radius: 2px; background: var(--ink); }
+.fpx-ok, .fpx-bad { font-size: 0.74rem; border-radius: 999px; padding: 4px 10px; }
+.fpx-ok { color: var(--fa-green); background: color-mix(in srgb, var(--fa-green) 14%, transparent); }
+.fpx-bad { color: var(--fa-red); background: color-mix(in srgb, var(--fa-red) 12%, transparent); }
+.fpx-cell.warn .fpx-num, .fpx-cell.warn .fpx-num + small { color: var(--fa-amber); }
+.fpx-cell.warn .fpx-go { background: var(--fa-amber); color: #fff; }
+.fpx-cell.bad .fpx-go { background: var(--fa-red); color: #fff; }
+.fpx-cell.blue .fpx-card { background: color-mix(in srgb, var(--blue) 16%, var(--surface)); color: color-mix(in srgb, var(--blue) 70%, var(--ink)); }
+.fpx-cell.blue .fpx-sub { color: inherit; opacity: 0.8; }
+.fpx-cell.blue .fpx-go { background: var(--blue); color: #fff; }
+
+.fpx-cell.hero { grid-row: span 2; }
+.fpx-cell.hero .fpx-card { color: #fff;
+  background: radial-gradient(120% 90% at 85% 15%, #f6b04c 0%, #e07b3a 28%, rgba(224, 123, 58, 0) 60%),
+              radial-gradient(90% 80% at 10% 100%, #1d4ed8 0%, #27306b 55%, #17181c 100%); }
+.fpx-cell.hero .fpx-label { display: block; margin-top: 16px; }
+.fpx-cell.hero .fpx-sub { color: rgba(255, 255, 255, 0.8); }
+.fpx-cell.hero .fpx-go { background: #fafafa; color: #18181b; }
+.fpx-ico { width: 34px; height: 34px; border-radius: 50%; background: rgba(255, 255, 255, 0.18); display: flex; align-items: center; justify-content: center; }
+.fpx-big { display: block; font-size: 2.9rem; font-weight: 300; letter-spacing: -0.04em; line-height: 1; }
+
+/* The dark panel and its raised tab. */
+.fpx-dark { position: relative; margin: 76px 0 var(--s4, 28px); background: var(--fpx-dark); color: #fafafa; border-radius: 34px;
+  padding: 26px; display: flex; flex-direction: row; flex-wrap: wrap; gap: 20px; }
+.fpx-tab { position: absolute; top: -50px; left: 40px; height: 50px; background: var(--fpx-dark); border-radius: 26px 26px 0 0;
+  padding: 0 28px; display: flex; align-items: center; gap: 12px; white-space: nowrap; }
+.fpx-tab::before, .fpx-tab::after { content: ""; position: absolute; bottom: 0; width: 26px; height: 26px; }
+.fpx-tab::before { left: -26px; background: radial-gradient(circle at 0 0, transparent 25.5px, var(--fpx-dark) 26px); }
+.fpx-tab::after { right: -26px; background: radial-gradient(circle at 100% 0, transparent 25.5px, var(--fpx-dark) 26px); }
+.fpx-tab h2 { margin: 0; font-size: 1.1rem; font-weight: 500; color: #fafafa; }
+.fpx-tab span { font-size: 0.75rem; color: #a1a1aa; }
+.fpx-dark-side { flex: 1 1 240px; display: flex; flex-direction: column; gap: 10px; }
+.fpx-dark-side p { margin: 0; font-size: 0.82rem; line-height: 1.5; color: #a1a1aa; }
+.fpx-dark-side a { font-size: 0.78rem; color: #93b4ff; display: inline-flex; align-items: center; gap: 4px; }
+.fpx-buys { flex: 999 1 700px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.fpx-buy { height: 190px; }
+.fpx-buy .fpx-card { border-radius: 26px; color: #fafafa; }
+.fpx-buy.t0 .fpx-card { background: linear-gradient(150deg, #3b4a7a 0%, #26314f 55%, #1b1d27 100%); }
+.fpx-buy.t1 .fpx-card { background: linear-gradient(150deg, #5f6b2c 0%, #3d4620 55%, #1d1f17 100%); }
+.fpx-buy.t2 .fpx-card { background: linear-gradient(150deg, #8a5a48 0%, #57392f 55%, #211a18 100%); }
+.fpx-buy .fpx-go { background: #fafafa; color: #121214; }
+.fpx-buy-what { display: flex; align-items: center; gap: 10px; padding-right: 44px; min-width: 0; }
+.fpx-buy-what > span:last-child { min-width: 0; }
+.fpx-buy-what b { display: block; font-size: 0.88rem; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fpx-buy small { display: block; font-size: 0.7rem; color: rgba(255, 255, 255, 0.72); }
+.fpx-ring { flex: none; width: 32px; height: 32px; border-radius: 50%; border: 1.5px solid rgba(255, 255, 255, 0.55); display: flex; align-items: center; justify-content: center; }
+.fpx-buy-nums { display: flex; gap: 22px; align-items: flex-end; min-width: 0; }
+.fpx-buy-nums > span:last-child { min-width: 0; }
+.fpx-buy-nums b { display: block; font-size: 0.82rem; font-weight: 500; margin-top: 6px; }
+.fpx-mid small { display: inline; color: inherit; font-size: 0.85rem; }
+.fpx-mid { font-size: 1.6rem !important; font-weight: 300 !important; letter-spacing: -0.02em; margin-top: 0 !important; }
+.fpx-more { grid-column: 1 / -1; justify-self: end; font-size: 0.78rem; color: #93b4ff; display: inline-flex; align-items: center; gap: 4px; }
+
+/* The panels below keep their content; only the frame softens. */
+.fpx-panel { background: var(--surface); border-radius: var(--fpx-r); padding: 22px 24px; margin: 0 0 var(--s3); border: 0; box-shadow: none; }
+.fpx .fa-mgr-card { border-radius: 20px; }
+.fpx .fa-grid .fpx-panel { margin: 0; }
+
+@media (max-width: 1100px) {
+  .fpx-figs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fpx-buys { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  .fpx-figs { grid-template-columns: minmax(0, 1fr); grid-auto-rows: 150px; }
+  .fpx-cell.hero { grid-row: span 2; }
+  .fpx-buys { grid-template-columns: minmax(0, 1fr); }
+  .fpx-tab { left: 20px; padding: 0 20px; }
+  .fpx-tab span { display: none; }
+  .fpx-dark { padding: 20px; border-radius: 28px; }
+}
+@media (prefers-reduced-motion: reduce) { .fpx-card, .fpx-go { transition: none; } }
+
+/* Add asset from a purchase. */
+.fa-from { display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; margin: 0 0 var(--s3); padding: 0.85rem 1rem; border-radius: 14px;
+  border: 1.5px solid var(--blue); background: color-mix(in srgb, var(--blue) 8%, var(--surface)); font-size: var(--t-sm); line-height: 1.5; }
+.fa-from > svg { flex: none; color: var(--blue); margin-top: 2px; }
+.fa-from > div { flex: 1 1 420px; }
+.fa-from > div span { display: block; color: color-mix(in srgb, var(--blue) 70%, var(--ink)); }
+.fa-from > a { white-space: nowrap; }
+.fpx-scroll { overflow-x: auto; max-width: 100%; }
+.fpx .fa-grid > * { min-width: 0; }
+@media (max-width: 900px) { .fpx .fa-grid { grid-template-columns: minmax(0, 1fr); } }

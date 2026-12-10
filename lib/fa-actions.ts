@@ -130,6 +130,33 @@ export async function saveAsset(_prev: unknown, fd: FormData): Promise<ActionRes
         if (intent === "activate") await tx`insert into fa_event (company_id, asset_id, event_type, event_date, created_by)
                  values (${co}, ${a.id}, 'ACTIVATED', ${v.in_service_date}, ${user.id})`;
         await syncUnits(tx, co, [a.id]);
+        // Registered from a purchase (Bought, not registered yet): the purchase line is
+        // linked here, so nothing is left for Journal Reconciliation.
+        const fromLine = str(fd, "from_line");
+        if (fromLine) {
+          const [line] = await tx`
+            select jl.account_id, coalesce(l.parent_id, l.id) as branch_id, d.status,
+                   (jl.base_amount - coalesce((select sum(k.amount) from fa_journal_link k where k.journal_line_id = jl.id), 0))::text as remaining,
+                   to_char(je.entry_date, 'YYYY-MM-DD') as date,
+                   exists (select 1 from fa_run r where r.document_id = d.id) as ours
+              from journal_line jl join journal_entry je on je.id = jl.journal_entry_id
+              left join document d on d.id = je.source_id left join location l on l.id = jl.location_id
+             where jl.id = ${fromLine} and jl.company_id = ${co} for update of jl`;
+          if (!line || line.ours || (line.status && line.status !== "POSTED")) throw new Error("That purchase cannot be registered from here; open Journal Reconciliation.");
+          const [c] = await tx`select asset_account_id from fa_category where id = ${v.category_id}`;
+          if (c.asset_account_id !== line.account_id) throw new Error("That purchase is on another asset account than this subcategory's.");
+          if (units(v.acquisition_cost) > units(line.remaining)) {
+            throw new Error(`Only ${Number(line.remaining).toLocaleString("en-US")} of that purchase is left to register; the cost cannot be more.`);
+          }
+          if (line.branch_id && line.branch_id !== v.branch_id) {
+            throw new Error("That purchase was booked for another branch. Register it there, then transfer it.");
+          }
+          await tx`insert into fa_journal_link (company_id, asset_id, journal_line_id, kind, amount, created_by)
+                   values (${co}, ${a.id}, ${fromLine}, 'ACQUISITION', ${v.acquisition_cost}, ${user.id})`;
+          await tx`insert into fa_event (company_id, asset_id, event_type, event_date, created_by, detail)
+                   values (${co}, ${a.id}, 'HISTORY_LINKED', ${line.date}, ${user.id},
+                           ${tx.json({ line: fromLine, kind: "ACQUISITION", month: null, amount: v.acquisition_cost })})`;
+        }
         return;
       }
       const [old] = await tx`

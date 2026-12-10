@@ -2,7 +2,7 @@
 
 import { useActionState, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Lock } from "lucide-react";
+import { ArrowLeft, Lock, Link2 } from "lucide-react";
 import type { ActionResult } from "@/lib/actions";
 import { useNotice } from "@/components/toast";
 
@@ -31,7 +31,11 @@ const CONVENTION: Record<string, string> = {
  * on the ledger the figures it was worked out from are shown locked, with the
  * way each one is changed instead.
  */
-export function AssetForm({ action, value, categories, branches, pinned, companyConvention, companyName, heading = true }: {
+/** The purchase an asset is being registered from (Bought, not registered yet). */
+export type FromPurchase = { lineId: string; docNo: string | null; docId: string | null; date: string; partner: string | null;
+  what: string | null; qty: number | null; account: string; remaining: string };
+
+export function AssetForm({ action, value, categories, branches, pinned, companyConvention, companyName, heading = true, fromPurchase }: {
   /** The legal entity that owns it. */
   companyName: string;
   action: (prev: unknown, fd: FormData) => Promise<ActionResult>;
@@ -44,6 +48,7 @@ export function AssetForm({ action, value, categories, branches, pinned, company
   companyConvention: string;
   /** Off where the page above already has its own title (the empty Asset Register). */
   heading?: boolean;
+  fromPurchase?: FromPurchase | null;
 }) {
   const [state, formAction, pending] = useActionState<ActionResult | null, FormData>(action as never, null);
   useNotice(state);
@@ -60,6 +65,7 @@ export function AssetForm({ action, value, categories, branches, pinned, company
   return (
     <form action={formAction} className="ie-form">
       {value.id && <input type="hidden" name="id" value={value.id} />}
+      {fromPurchase && <input type="hidden" name="from_line" value={fromPurchase.lineId} />}
       {/* A disabled field is not sent; the pinned values go as they are. */}
       {pinned && (["category_id", "branch_id", "acquisition_date", "in_service_date", "acquisition_cost",
                    "residual_value", "useful_life_months", "start_convention", "posting_branch_id",
@@ -71,6 +77,20 @@ export function AssetForm({ action, value, categories, branches, pinned, company
         <p>{value.id ? `${value.code} · ${value.name}` : "A fixed asset of the shop: equipment, furniture, a vehicle, software."}</p>
       </header>}
       {state && "error" in state && <div className="alert" role="alert">{state.error}</div>}
+      {fromPurchase && (
+        <div className="fa-from" role="note">
+          <Link2 size={18} aria-hidden="true" />
+          <div>
+            <strong>From purchase {fromPurchase.docId
+              ? <Link href={`/documents/${fromPurchase.docId}`}>{fromPurchase.docNo}</Link> : fromPurchase.docNo ?? "journal"}</strong>
+            {[fromPurchase.partner, fromPurchase.date, fromPurchase.what && `${fromPurchase.what}${fromPurchase.qty && fromPurchase.qty > 1 ? ` × ${fromPurchase.qty}` : ""}`]
+              .filter(Boolean).map((x) => ` · ${x}`).join("")}
+            {" · "}<strong>{Number(fromPurchase.remaining).toLocaleString("en-US")} MMK</strong> on {fromPurchase.account}
+            <span>Saving links this asset to that purchase: nothing to reconcile afterwards.</span>
+          </div>
+          <Link href="/fixed-assets#bought">Choose another</Link>
+        </div>
+      )}
       {pinned && (
         <p className="fa-pinned"><Lock size={14} aria-hidden="true" /> Depreciation for this asset is on the ledger. Cost, dates, useful life,
           residual value, category and branch are locked; change them by a change of estimate, a transfer or a correction.</p>
@@ -135,7 +155,8 @@ export function AssetForm({ action, value, categories, branches, pinned, company
               <input type="date" name="in_service_date" value={v.in_service_date} onChange={set("in_service_date")} {...lock} /></label>
             <label className="ie-field"><span>Cost (MMK)</span>
               <span className="ie-money"><i>MMK</i>
-                <input name="acquisition_cost" value={v.acquisition_cost} onChange={set("acquisition_cost")} inputMode="decimal" required {...lock} /></span></label>
+                <input name="acquisition_cost" value={v.acquisition_cost} onChange={set("acquisition_cost")} inputMode="decimal" required {...lock} /></span>
+              {fromPurchase && <small className="fa-muted">Up to {Number(fromPurchase.remaining).toLocaleString("en-US")} from the purchase</small>}</label>
             <label className="ie-field"><span>Residual value</span>
               <span className="ie-money"><i>MMK</i>
                 <input name="residual_value" value={v.residual_value} onChange={set("residual_value")} inputMode="decimal" {...lock} /></span></label>

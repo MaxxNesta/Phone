@@ -2,11 +2,13 @@ import { listHrefFor } from "@/lib/doc-lists";
 import { getTranslations } from "next-intl/server";
 import { StatusBanner } from "@/components/status-banner";
 import { hasModule } from "@/lib/plans";
+import { canPostFa } from "@/lib/fa-access";
+import { unregisteredPurchases } from "@/lib/fa-reconcile";
 import { DISPLAY_TZ, todayLocal } from "@/lib/format";
 import { ordersAndDeliveriesOn } from "@/lib/features";
 import { DocSection, DocPanelSection, DocPaymentMeter, DocTimeline, DocPanelList, DocFlow,
   type StatusTone, type DocEventIcon } from "@/components/doc-layout";
-import { Smartphone, Package } from "lucide-react";
+import { Smartphone, Package, Landmark } from "lucide-react";
 import { Fragment } from "react";
 import { FaDocLinks } from "@/components/fa-doc-links";
 import { HrDocLinks } from "@/components/hr-doc-links";
@@ -228,6 +230,10 @@ export default async function DocumentPage({
   const company = await getCompany();
   const retail = Boolean(company?.retail_mode);
   const landedOn = hasModule(company, "landed_cost");
+  // A purchase or voucher that put something on a fixed-asset account no asset is registered for yet.
+  const toRegister = hasModule(company, "fixed_assets") && canPostFa(user) && doc.status === "POSTED"
+    && ["PURCHASE_INVOICE", "CASH_VOUCHER", "BANK_VOUCHER", "JOURNAL_VOUCHER"].includes(doc.doc_type)
+    ? await unregisteredPurchases(user.companyId, { docId: doc.id, limit: 5 }) : [];
   // A document's amounts are stored in the base currency, whatever it was
   // priced in: a yuan bill keeps kyat in gross_total and outstanding. Those
   // figures are labelled kyat; the yuan shows beside the total and the
@@ -1353,6 +1359,11 @@ export default async function DocumentPage({
           {doc.doc_type === "SALES_INVOICE" ? tx("receivePayment") : tx("paySupplier")}
         </Link>
       )}
+      {toRegister.map((l) => (
+        <Link key={l.lineId} href={`/fixed-assets/new?line=${l.lineId}`} className="btn" title={`${l.accountCode} ${l.accountName}: not registered as a fixed asset yet`}>
+          <Landmark size={14} aria-hidden="true" /> Register as fixed asset{toRegister.length > 1 ? ` · ${l.accountName}` : ""}
+        </Link>
+      ))}
       {(needsInvoiceMatch || needsReceiptMatch) && (
         <Link
           href={needsInvoiceMatch
