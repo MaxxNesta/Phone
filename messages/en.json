@@ -766,7 +766,9 @@
     "putUnder": "Put it under",
     "topLevel": "Nothing — make it a top-level parent",
     "ownBranch": "Its own branch is excluded — that would detach the tree.",
-    "inactive": "inactive"
+    "inactive": "inactive",
+    "notForSale": "Not for sale",
+    "notForSaleHint": "Bought for the business only (office supplies, fixed assets): its products are never stocked, priced or sold. Applies to its sub-categories too."
   },
   "brands": {
     "title": "Brands",
@@ -1058,7 +1060,8 @@
     "variantCodesMissing": "Every variant needs a code.",
     "variantCodeInvalid": "{code} is not a usable code. Use letters, digits and - . _ / only.",
     "variantCodeTwice": "Code {code} is typed for two variants.",
-    "locationUsedBy": "Still in use by {list}. Move or remove those first, or deactivate it instead: that keeps its history."
+    "locationUsedBy": "Still in use by {list}. Move or remove those first, or deactivate it instead: that keeps its history.",
+    "notForSaleStocked": "{n} stocked products are in this category; move them to another category first."
   },
   "pos": {
     "title": "Counter sale",
@@ -6070,7 +6073,8 @@
     "weightHint": "Optional. Used when freight is split by weight; every variant gets it.",
     "weightPh": "e.g. 0.2",
     "aboutVariants": "About variants",
-    "aboutVariantsText": "Pick the values this product comes in. Every combination becomes its own stocked item with its own code, price and barcode; drop any combination you do not sell in the preview."
+    "aboutVariantsText": "Pick the values this product comes in. Every combination becomes its own stocked item with its own code, price and barcode; drop any combination you do not sell in the preview.",
+    "notForSaleNote": "Not-for-sale category: this product is bought for the business only. No stock, price or sale; a purchase invoice posts it to the category's account."
   },
   "itemPhotoRow": {
     "notPhoto": "That file is not a photo.",

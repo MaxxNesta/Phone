@@ -500,11 +500,25 @@ export async function updateCategory(_prev: unknown, fd: FormData): Promise<Acti
     if (!id) return { error: await m("chooseCategory") };
     if (!name) return { error: await m("nameRequired") };
 
-    await sql`
-      update item_group set
-        name = ${name}, name_my = ${str(fd, "name_my") || null},
-        is_active = ${fd.get("is_active") === "on"}
-      where id = ${id} and company_id = ${co}`;
+    const notForSale = fd.get("purchase_only") === "on";
+    await sql.begin(async (tx) => {
+      await tx`
+        update item_group set
+          name = ${name}, name_my = ${str(fd, "name_my") || null},
+          is_active = ${fd.get("is_active") === "on"}
+        where id = ${id} and company_id = ${co}`;
+      // Not for sale reaches every sub-category; its products are bought, never
+      // stocked or sold (0267). Stocked products must be moved out first.
+      const [was] = await tx`select purchase_only from item_group where id = ${id} and company_id = ${co}`;
+      if (!was || was.purchase_only === notForSale) return;
+      const branch = tx`with recursive b as (select id from item_group where id = ${id}
+                          union all select g.id from item_group g join b on g.parent_id = b.id) select id from b`;
+      if (notForSale) {
+        const [s] = await tx`select count(*)::int as n from item where item_group_id in (${branch}) and is_stocked`;
+        if (s.n > 0) throw new Error(await m("notForSaleStocked", { n: s.n }));
+      }
+      await tx`update item_group set purchase_only = ${notForSale} where id in (${branch}) and company_id = ${co}`;
+    });
   } catch (e) {
     return { error: e instanceof Error ? e.message : String(e) };
   }

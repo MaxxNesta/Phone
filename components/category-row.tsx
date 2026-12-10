@@ -9,7 +9,7 @@ import { useNotice } from "@/components/toast";
 
 type Category = {
   id: string; code: string; name: string; name_my: string | null;
-  is_active: boolean; inside: number; total: number;
+  is_active: boolean; inside: number; total: number; purchase_only?: boolean;
 };
 
 /** Reused on the root categories page, each category's own child listing,
@@ -86,6 +86,11 @@ export function CategoryRow({
               <input name="is_active" type="checkbox" defaultChecked={category.is_active} />
               {c("active")}
             </label>
+            <label className="check" style={{ marginTop: "0.4rem" }}>
+              <input name="purchase_only" type="checkbox" defaultChecked={!!category.purchase_only} />
+              {t("notForSale")}
+            </label>
+            <span className="page-sub">{t("notForSaleHint")}</span>
             <div className="actions" style={{ marginTop: "0.5rem" }}>
               <button type="submit" disabled={pending}>{pending ? c("saving") : c("save")}</button>
               <button type="button" className="ghost tiny" onClick={() => setEditing(false)}>{c("cancel")}</button>
@@ -109,6 +114,7 @@ export function CategoryRow({
           <div className="subline">{category.name_my}</div>
         )}
         {!category.is_active && <> <span className="pill warn">{t("inactive")}</span></>}
+        {category.purchase_only && <> <span className="pill">{t("notForSale")}</span></>}
       </td>
       {parentName !== undefined && (
         <td className="wrap" style={{ color: "var(--muted)" }}>{parentName ?? "—"}</td>

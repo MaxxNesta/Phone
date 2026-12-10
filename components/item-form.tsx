@@ -21,6 +21,7 @@ type Node = {
   id: string; code: string; segment: string; name: string;
   parent_id: string | null;
   identity?: string;
+  purchase_only?: boolean;
 };
 
 const TRACKING = [
@@ -186,11 +187,14 @@ export function ItemForm({
 
   const selectedId = chain.length > 0 ? chain[chain.length - 1] : "";
   const selected = nodes.find((n) => n.id === selectedId);
+  // A not-for-sale category (office, fixed assets): its products are never stocked (0267/0268).
+  const notForSale = !!selected?.purchase_only;
+  const stockedEff = stocked && !notForSale;
   // The type (top category) says how its products are tracked, until the
   // person filling this in says otherwise for this one product.
   const typeIdentity = nodes.find((n) => n.id === chain[0])?.identity ?? "NONE";
   const [trackOverride, setTrackOverride] = useState<{ root: string; v: string } | null>(d?.trackOverride ?? null);
-  const tracking = !serial || !stocked ? "NONE" : trackOverride && trackOverride.root === chain[0] ? trackOverride.v : typeIdentity;
+  const tracking = !serial || !stockedEff ? "NONE" : trackOverride && trackOverride.root === chain[0] ? trackOverride.v : typeIdentity;
   const groupCode = selected?.code ?? "";
 
   /* Item codes. Auto numbers under a model code (the category's code unless
@@ -304,7 +308,7 @@ export function ItemForm({
   const steps = [
     { id: "pf-info", label: tx("productInfo"), done: infoDone },
     { id: "pf-codes", label: tx("itemCodes"), done: codesDone },
-    ...(stocked ? [{ id: "pf-tracking", label: serial ? tx("traceability") : tx("warranty"), done: true }] : []),
+    ...(stockedEff ? [{ id: "pf-tracking", label: serial ? tx("traceability") : tx("warranty"), done: true }] : []),
     ...(hasVariants ? [
       { id: "pf-variants", label: tx("variants"), done: plan.kept.length > 0 },
       { id: "pf-review", label: tx("review"), done: plan.ready && plan.kept.length > 0 },
@@ -459,7 +463,7 @@ export function ItemForm({
                   </select>
                 </div>
 
-                <div className="field">
+                {!notForSale && <div className="field">
                   <label htmlFor="sale_price">{tx("defaultPrice")}
                     <HelpHint label={tx("aboutDefaultPrice")}>{tx("defaultPriceHint")}</HelpHint>
                   </label>
@@ -467,7 +471,7 @@ export function ItemForm({
                     <span>MMK</span>
                     <input id="sale_price" name="sale_price" type="number" min="0" step="any" placeholder="0" defaultValue={d?.salePrice ?? ""} />
                   </span>
-                </div>
+                </div>}
 
                 {packs && (
                   <div className="pf2-wide">
@@ -476,7 +480,9 @@ export function ItemForm({
                   </div>
                 )}
 
-                {retail ? (
+                {notForSale ? (
+                  <p className="pf2-wide page-sub">{tx("notForSaleNote")}</p>
+                ) : retail ? (
                   <div className="pf2-wide">
                     <div className="pf2-seg" role="radiogroup" aria-label={tx("kind")}>
                       {([[true, tx("kindProduct"), tx("kindProductSub")], [false, tx("kindService"), tx("kindServiceSub")]] as const).map(([v, label, sub]) => (
@@ -562,7 +568,7 @@ export function ItemForm({
           </section>
 
           {/* 3 — how stock is tracked: a separate question from whether it has variants. */}
-          {stocked && <section className="card pf2-card" id="pf-tracking">
+          {stockedEff && <section className="card pf2-card" id="pf-tracking">
             <div className="pf2-head">
               <span className="pf2-step">3</span>
               <div className="pf2-title">
