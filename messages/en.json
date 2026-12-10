@@ -1070,7 +1070,8 @@
     "locationUsedBy": "Still in use by {list}. Move or remove those first, or deactivate it instead: that keeps its history.",
     "notForSaleStocked": "{n} stocked products are in this category; move them to another category first.",
     "costAccountInvalid": "Choose an expense or fixed-asset account.",
-    "costAccountRequired": "Choose the account its purchases post to: nothing above this category has one."
+    "costAccountRequired": "Choose the account its purchases post to: nothing above this category has one.",
+    "branchTopLevel": "A branch can't sit inside another place: only warehouses belong to a branch."
   },
   "pos": {
     "title": "Counter sale",

@@ -4962,6 +4962,8 @@ export async function createLocation(_prev: unknown, fd: FormData): Promise<Acti
 
     if (!code) return { error: await m("codeRequired") };
     if (!name) return { error: await m("nameRequired") };
+    // A branch is always at the top: only warehouses (and their shelves) sit inside something.
+    if (parentId && fd.get("is_stock_location") !== "on") return { error: await m("branchTopLevel") };
 
     const dup = await sql`select 1 from location where company_id = ${co} and code = ${code}`;
     if (dup.length) return { error: await m("codeUsed", { code }) };
@@ -5021,6 +5023,7 @@ export async function updateLocation(_prev: unknown, fd: FormData): Promise<Acti
     if (!code) return { error: await m("codeRequired") };
     if (!name) return { error: await m("nameRequired") };
     if (parentId === id) return { error: await m("warehouseSelfParent") };
+    if (parentId && fd.get("is_stock_location") !== "on") return { error: await m("branchTopLevel") };
 
     // A warehouse's quarantine bin (0218) can be renamed, but stays a stock
     // location inside its own warehouse: moving it would put rejected stock in
