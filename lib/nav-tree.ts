@@ -117,7 +117,7 @@ export function buildNav({ company, user, linked, t, en }: {
       key: "accounting", label: t("accounting"), en: en("accounting"), icon: "accounting", match: ["/finance", "/ledger"], except: ["/finance/aging"],
       groups: [
         group("cashBank", [it("cashBook", "/finance/cash-detail", true), it("bankBook", "/finance/bank-detail", true),
-          it("bankReconciliation", "/finance/bank-reconciliation", true), it("paymentsReceived", "/finance/payments", true), it("interbranchTransfer", "/finance/transfer", true)]),
+          it("bankReconciliation", "/finance/bank-reconciliation", true), it("interbranchTransfer", "/finance/transfer", true)]),
         group("ledgers", [it("generalLedger", "/finance/general-ledger", true), it("trialBalance", "/ledger", true), it("journalVoucher", "/finance/journal", true),
           when(deliveries, it("shippedNotInvoiced", "/finance/shipped-not-invoiced"))]),
         group("financialReports", plan("financial_statements") ? [it("incomeStatement", "/finance/income-statement", true), it("balanceSheet", "/finance/balance-sheet", true),
