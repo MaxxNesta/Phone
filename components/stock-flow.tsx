@@ -1,17 +1,19 @@
+import { getTranslations } from "next-intl/server";
 import { HelpHint } from "./help-hint";
 import { money } from "@/lib/format";
 import type { Reason } from "@/lib/stock-reasons";
 
 /** Why two figures differ, as a small structured breakdown. */
-export function GapBreakdown({ gap, items, unexplained, where }: {
+export async function GapBreakdown({ gap, items, unexplained, where }: {
   gap: number; items: { label: string; value: number; detail: string }[]; unexplained: number; where: string;
 }) {
+  const t = await getTranslations("stockFlow");
   return (
     <table className="sf sf-gap">
       <colgroup><col /><col className="sf-amtcol" /></colgroup>
       <tbody>
         <tr className="sf-g" data-tone={unexplained === 0 ? "other" : "bad"}>
-          <td><span className="sf-dot" />Why it differs</td><td className="sf-amt">{money(gap)}</td>
+          <td><span className="sf-dot" />{t("whyDiffers")}</td><td className="sf-amt">{money(gap)}</td>
         </tr>
         {items.map((w) => (
           <tr key={w.label} className="sf-l1" data-tone="other">
@@ -21,8 +23,8 @@ export function GapBreakdown({ gap, items, unexplained, where }: {
         ))}
         {unexplained !== 0 && (
           <tr className="sf-l1" data-tone="bad">
-            <td><span className="sf-label">Not explained by stock movements
-              <HelpHint label="Not explained">Something was posted outside the usual documents. Open the {where} for this period to find the entry.</HelpHint></span></td>
+            <td><span className="sf-label">{t("notExplainedLabel")}
+              <HelpHint label={t("notExplained")}>{t("notExplainedHelp", { where })}</HelpHint></span></td>
             <td className="sf-amt">{money(unexplained)}</td>
           </tr>
         )}
@@ -32,14 +34,14 @@ export function GapBreakdown({ gap, items, unexplained, where }: {
 }
 
 /** Plain wording for a reason, by where it sits in the statement. */
-function phrase(r: Reason, place: "in" | "sold" | "other") {
+function phrase(r: Reason, place: "in" | "sold" | "other", t: Awaited<ReturnType<typeof getTranslations>>) {
   if (place === "in") {
-    if (r.key.startsWith("void-")) return `Inventory returned from ${r.label}`;
-    if (r.key === "landed") return "Landed costs added to stock (freight, duty)";
+    if (r.key.startsWith("void-")) return t("phraseReturned", { label: r.label });
+    if (r.key === "landed") return t("phraseLanded");
     return r.label;
   }
-  if (place === "sold") return r.key === "delivered" ? "Customer deliveries" : r.label;
-  return `Less: ${r.label.charAt(0).toLowerCase()}${r.label.slice(1)}`;
+  if (place === "sold") return r.key === "delivered" ? t("phraseDeliveries") : r.label;
+  return t("phraseLess", { label: `${r.label.charAt(0).toLowerCase()}${r.label.slice(1)}` });
 }
 
 /**
@@ -49,12 +51,13 @@ function phrase(r: Reason, place: "in" | "sold" | "other") {
  * delivery breakdown, carriage inward when there is any, and the general
  * ledger lines it should agree with. Same colours and indents as StockFlow.
  */
-export function InventoryMovement({ d }: { d: {
+export async function InventoryMovement({ d }: { d: {
   opening: number; closing: number; additions: Reason[]; releases: Reason[];
   landedIn: number; carriage: { code: string; name: string; net: number } | null;
   cogsGl: number; cogsCredits: number; cogsCode: string; heldCode: string;
   heldClosing: number; heldIn: number; heldOut: number;
 } }) {
+  const t = await getTranslations("stockFlow");
   const sum = (l: Reason[]) => l.reduce((t, x) => t + x.value, 0);
   const added = sum(d.additions);
   const sold = d.releases.filter((r) => r.isCogs), notSold = d.releases.filter((r) => !r.isCogs);
@@ -80,62 +83,62 @@ export function InventoryMovement({ d }: { d: {
       <table className="sf">
         <colgroup><col /><col className="sf-barcol" /><col className="sf-pctcol" /><col className="sf-amtcol" /></colgroup>
         <tbody>
-          <Head title="Inventory movement" right="Amount (MMK)" />
-          <tr className="sf-l0"><td colSpan={3}>Opening inventory</td><td className="sf-amt">{money(d.opening)}</td></tr>
-          <tr className="sf-g" data-tone="in"><td colSpan={3}><span className="sf-label"><span className="sf-dot" />Inventory added
-            <HelpHint label="Inventory added">Everything that came onto the shelf in the period, by reason. Open the ? on a line for what it means.</HelpHint></span></td>
+          <Head title={t("inventoryMovement")} right={t("amountMmk")} />
+          <tr className="sf-l0"><td colSpan={3}>{t("opening")}</td><td className="sf-amt">{money(d.opening)}</td></tr>
+          <tr className="sf-g" data-tone="in"><td colSpan={3}><span className="sf-label"><span className="sf-dot" />{t("added")}
+            <HelpHint label={t("added")}>{t("addedHelp")}</HelpHint></span></td>
             <td className="sf-amt">{money(added)}</td></tr>
           {d.additions.map((r) => (
-            <tr key={`in-${r.key}`} className="sf-l1" data-tone="in"><td colSpan={3}><span className="sf-label">{phrase(r, "in")}
-              {r.attention && <span className="sf-tag">check</span>}<HelpHint label={r.label}>{r.detail}</HelpHint></span></td>
+            <tr key={`in-${r.key}`} className="sf-l1" data-tone="in"><td colSpan={3}><span className="sf-label">{phrase(r, "in", t)}
+              {r.attention && <span className="sf-tag">{t("check")}</span>}<HelpHint label={r.label}>{r.detail}</HelpHint></span></td>
               <td className="sf-amt">{money(r.value)}</td></tr>
           ))}
-          <tr className="sf-l0"><td colSpan={3}>Less: closing inventory</td><td className="sf-amt">({money(d.closing)})</td></tr>
-          <Band label="Net inventory outflows" value={outflow}
-            help="Opening plus added, less closing: everything that left the shelf in the period, sold or not." />
+          <tr className="sf-l0"><td colSpan={3}>{t("lessClosing")}</td><td className="sf-amt">({money(d.closing)})</td></tr>
+          <Band label={t("netOut")} value={outflow}
+            help={t("netOutHelp")} />
           {notSold.map((r) => (
-            <tr key={`n-${r.key}`} className="sf-l0" data-tone="other"><td colSpan={3}><span className="sf-label"><span className="sf-dot" />{phrase(r, "other")}
-              {r.attention && <span className="sf-tag">check</span>}<HelpHint label={r.label}>{r.detail}</HelpHint></span></td>
+            <tr key={`n-${r.key}`} className="sf-l0" data-tone="other"><td colSpan={3}><span className="sf-label"><span className="sf-dot" />{phrase(r, "other", t)}
+              {r.attention && <span className="sf-tag">{t("check")}</span>}<HelpHint label={r.label}>{r.detail}</HelpHint></span></td>
               <td className="sf-amt">({money(r.value)})</td></tr>
           ))}
-          <Band label="Cost of sales and deliveries" value={cos} tone="sold"
-            help="What left the shelf because it was sold: at the till, or delivered to customers." />
+          <Band label={t("cos")} value={cos} tone="sold"
+            help={t("cosHelp")} />
 
-          <Head title="Sales and delivery breakdown" />
+          <Head title={t("salesBreakdown")} />
           {sold.map((r) => (
-            <tr key={`s-${r.key}`} className="sf-l1" data-tone="sold"><td><span className="sf-label">{phrase(r, "sold")}<HelpHint label={r.label}>{r.detail}</HelpHint></span></td>
+            <tr key={`s-${r.key}`} className="sf-l1" data-tone="sold"><td><span className="sf-label">{phrase(r, "sold", t)}<HelpHint label={r.label}>{r.detail}</HelpHint></span></td>
               <td className="sf-bar"><i style={{ width: `${cos > 0 ? (r.value / cos) * 100 : 0}%` }} /></td>
               <td className="sf-pct">{pct(r.value)}</td><td className="sf-amt">{money(r.value)}</td></tr>
           ))}
 
           {showCarriage && <>
-            <Head title="Carriage inward & landed costs" />
-            <tr className="sf-l1" data-tone="in"><td colSpan={3}><span className="sf-label">Allocated landed costs included in inventory cost
-              <HelpHint label="Allocated landed costs">Freight, duty and courier charges spread onto the goods they brought. They are part of the inventory cost above, so they reach cost of sales as those goods sell.</HelpHint></span>
-              <small className="sf-note">Already included above; shown for information</small></td>
+            <Head title={t("carriageHead")} />
+            <tr className="sf-l1" data-tone="in"><td colSpan={3}><span className="sf-label">{t("allocLanded")}
+              <HelpHint label={t("allocLandedLabel")}>{t("allocLandedHelp")}</HelpHint></span>
+              <small className="sf-note">{t("alreadyIncluded")}</small></td>
               <td className="sf-amt">{d.landedIn ? money(d.landedIn) : "—"}</td></tr>
-            <tr className="sf-l1" data-tone="other"><td colSpan={3}><span className="sf-label">Add: carriage inward recorded directly to expense{d.carriage ? ` · GL ${d.carriage.code}` : ""}
-              <HelpHint label="Carriage inward to expense">Courier and freight bills booked to carriage inward and not spread onto any goods. They are a cost of getting stock in, so they sit with cost of sales.</HelpHint></span></td>
+            <tr className="sf-l1" data-tone="other"><td colSpan={3}><span className="sf-label">{t("addCarriage")}{d.carriage ? ` · GL ${d.carriage.code}` : ""}
+              <HelpHint label={t("carriageExpLabel")}>{t("carriageExpHelp")}</HelpHint></span></td>
               <td className="sf-amt">{money(carriage)}</td></tr>
-            <Band label="Cost of sales and deliveries including direct carriage" value={cos + carriage} tone="sold" />
+            <Band label={t("cosIncl")} value={cos + carriage} tone="sold" />
           </>}
 
-          <Head title="GL reconciliation" />
-          <tr className="sf-l1" data-tone={glGap === 0 ? "sold" : "bad"}><td colSpan={3}><span className="sf-label">GL {d.cogsCode} · Inventory cost of sales
-            <HelpHint label="Cost of sales in the ledger">Cost of sales above, less what came back to it in the period (customer returns, voided sales, supplier price corrections and discounts on goods already sold: {money(d.cogsCredits)}), less delivered goods not yet billed. That is what the ledger should show.</HelpHint></span>
-            <small className="sf-note">{glGap === 0 ? `Agrees with the movements above · expected ${money(expectedGl)}` : `Differs by ${money(glGap)} from the ${money(expectedGl)} the movements predict — see the checks below`}</small></td>
+          <Head title={t("glRecon")} />
+          <tr className="sf-l1" data-tone={glGap === 0 ? "sold" : "bad"}><td colSpan={3}><span className="sf-label">{t("glCos", { code: d.cogsCode })}
+            <HelpHint label={t("cosLedger")}>{t("cosLedgerHelp", { amount: money(d.cogsCredits) })}</HelpHint></span>
+            <small className="sf-note">{glGap === 0 ? t("agrees", { amount: money(expectedGl) }) : t("differs", { gap: money(glGap), expected: money(expectedGl) })}</small></td>
             <td className="sf-amt">{money(d.cogsGl)}</td></tr>
           {/* Only when carriage was recorded in the period: an empty line would read as a figure missing. */}
           {d.carriage && carriage !== 0 && (
-            <tr className="sf-l1" data-tone="other"><td colSpan={3}><span className="sf-label">GL {d.carriage.code} · Carriage inward expense
-              <HelpHint label="Carriage inward in the ledger">Read straight from the account for the period; nothing to reconcile it against.</HelpHint></span>
-              <small className="sf-note">Posted balance for the period</small></td>
+            <tr className="sf-l1" data-tone="other"><td colSpan={3}><span className="sf-label">{t("glCarriage", { code: d.carriage.code })}
+              <HelpHint label={t("carriageLedger")}>{t("carriageLedgerHelp")}</HelpHint></span>
+              <small className="sf-note">{t("postedBalance")}</small></td>
               <td className="sf-amt">{money(carriage)}</td></tr>
           )}
         </tbody>
       </table>
       {d.heldClosing !== 0 && (
-        <p className="sf-foot sf-warn">Delivered goods not yet invoiced wait in {d.heldCode}: {money(d.heldClosing)}. Their cost reaches cost of sales when they are billed — confirm before reporting final cost of sales.</p>
+        <p className="sf-foot sf-warn">{t("heldFoot", { code: d.heldCode, amount: money(d.heldClosing) })}</p>
       )}
     </div>
   );

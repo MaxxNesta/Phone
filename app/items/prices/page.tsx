@@ -71,7 +71,7 @@ export default async function Prices({ searchParams }: { searchParams: Promise<R
             <div className="tablewrap">
               <table className="pl3-levels">
                 <thead>
-                  <tr><th>{c("code")}</th><th>{c("name")}</th><th className="r">{c("order")}</th><th className="r">{t("pricesCol")}</th><th className="r">Actions</th></tr>
+                  <tr><th>{c("code")}</th><th>{c("name")}</th><th className="r">{c("order")}</th><th className="r">{t("pricesCol")}</th><th className="r">{c("actions")}</th></tr>
                 </thead>
                 <tbody>
                   {levelUse.map((l, i) => (

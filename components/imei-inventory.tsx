@@ -35,6 +35,7 @@ export function ImeiTable({ rows, showCost, showLocation, emptyLabel }: {
   rows: ImeiRow[]; showCost: boolean; showLocation: boolean; emptyLabel: string;
 }) {
   const t = useTranslations("inventory");
+  const tx = useTranslations("imeiInventory");
   const label = (s: string) => (t.has(`status.${s}`) ? t(`status.${s}`) : s);
   const [open, setOpen] = useState<{ id: string; tab: Tab } | null>(null);
 
@@ -64,12 +65,12 @@ export function ImeiTable({ rows, showCost, showLocation, emptyLabel }: {
         <table className="imei-table">
           <thead>
             <tr>
-              <th>Product / Variant</th>
-              <th>IMEI / Serial</th>
-              {showLocation && <th>Location</th>}
-              {showCost && <th className="num">Unit Cost (MMK)</th>}
-              <th className="num">Selling Price (MMK)</th>
-              <th>Status</th>
+              <th>{tx("colProduct")}</th>
+              <th>{tx("colImei")}</th>
+              {showLocation && <th>{tx("location")}</th>}
+              {showCost && <th className="num">{tx("colUnitCost")}</th>}
+              <th className="num">{tx("colPrice")}</th>
+              <th>{tx("status")}</th>
             </tr>
           </thead>
           <tbody>
@@ -92,14 +93,14 @@ export function ImeiTable({ rows, showCost, showLocation, emptyLabel }: {
                 {showLocation && <td>{r.location_name ?? "—"}</td>}
                 {showCost && (
                   <td className="num"><button type="button" className="imei-cell" onClick={show(r.serial_id, "cost")}
-                    aria-label={`Cost details of ${r.imei}`}>{money(r.unit_cost)}</button></td>
+                    aria-label={tx("costOf", { imei: r.imei })}>{money(r.unit_cost)}</button></td>
                 )}
                 <td className="num"><button type="button" className="imei-cell" onClick={show(r.serial_id, "prices")}
-                  aria-label={`Selling prices of ${r.imei}`}>{money(r.price)}</button></td>
+                  aria-label={tx("pricesOf", { imei: r.imei })}>{money(r.price)}</button></td>
                 <td>
                   <StatusPill s={r.status} label={label(r.status)} />
                   {r.was_returned && <span className="imei-pill warn">{t("ph.returned")}</span>}
-                  {r.secondhand_grade && <span className="imei-pill" title="Bought back or traded in">Used · {r.secondhand_grade}</span>}
+                  {r.secondhand_grade && <span className="imei-pill" title={tx("usedTitle")}>{tx("used", { grade: r.secondhand_grade })}</span>}
                 </td>
               </tr>
             ))}
@@ -124,6 +125,7 @@ function ImeiDrawer({ id, tab, onTab, onClose, prev, next }: {
   id: string; tab: Tab; onTab: (t: Tab) => void; onClose: () => void; prev?: () => void; next?: () => void;
 }) {
   const t = useTranslations("inventory");
+  const tx = useTranslations("imeiInventory");
   const label = (s: string) => (t.has(`status.${s}`) ? t(`status.${s}`) : s);
   const [data, setData] = useState<ImeiDrawerData | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -150,19 +152,19 @@ function ImeiDrawer({ id, tab, onTab, onClose, prev, next }: {
   const cost = data?.unitCost ?? null;
   const price = data?.price ?? null;
   const profit = cost != null && price != null ? price - cost : null;
-  const tabs: [Tab, string][] = [["overview", "Overview"], ...(data?.cost ? [["cost", "Cost Details"] as [Tab, string]] : []),
-    ["prices", "Selling Prices"], ["activity", "Activity"]];
+  const tabs: [Tab, string][] = [["overview", tx("tabOverview")], ...(data?.cost ? [["cost", tx("tabCost")] as [Tab, string]] : []),
+    ["prices", tx("tabPrices")], ["activity", tx("tabActivity")]];
   const current = tab === "cost" && data && !data.cost ? "overview" : tab;
 
   return (
     <aside ref={panel} className="imei-drawer" role="dialog" aria-modal="false" aria-labelledby="imei-drawer-title" tabIndex={-1}>
       <header className="imei-dhead">
         <span className="imei-nav">
-          <button type="button" className="imei-step" onClick={prev} disabled={!prev} aria-label="Previous unit"><ChevronLeft size={16} /></button>
-          <button type="button" className="imei-step" onClick={next} disabled={!next} aria-label="Next unit"><ChevronRight size={16} /></button>
+          <button type="button" className="imei-step" onClick={prev} disabled={!prev} aria-label={tx("prevUnit")}><ChevronLeft size={16} /></button>
+          <button type="button" className="imei-step" onClick={next} disabled={!next} aria-label={tx("nextUnit")}><ChevronRight size={16} /></button>
         </span>
-        <h2 id="imei-drawer-title">IMEI Details</h2>
-        <button type="button" className="imei-x" onClick={onClose} aria-label="Close"><X size={18} /></button>
+        <h2 id="imei-drawer-title">{tx("drawerTitle")}</h2>
+        <button type="button" className="imei-x" onClick={onClose} aria-label={tx("close")}><X size={18} /></button>
       </header>
 
       <div className="imei-dbody">
@@ -183,37 +185,37 @@ function ImeiDrawer({ id, tab, onTab, onClose, prev, next }: {
 
             <dl className="imei-ids">
               <div><dt>IMEI</dt><dd className="m">{u.imei}
-                <button type="button" className="imei-copy" aria-label="Copy IMEI"
+                <button type="button" className="imei-copy" aria-label={tx("copyImei")}
                   onClick={() => { navigator.clipboard?.writeText(u.imei); setCopied(true); setTimeout(() => setCopied(false), 1200); }}>
                   {copied ? <Check size={14} /> : <Copy size={14} />}
                 </button></dd></div>
-              <div><dt>Serial</dt><dd className="m">{u.deviceSerial ?? u.imei2 ?? "—"}</dd></div>
-              <div><dt>Location</dt><dd>{u.location ?? "—"}</dd></div>
-              <div><dt>Ownership</dt><dd>Company-owned</dd></div>
+              <div><dt>{tx("serial")}</dt><dd className="m">{u.deviceSerial ?? u.imei2 ?? "—"}</dd></div>
+              <div><dt>{tx("location")}</dt><dd>{u.location ?? "—"}</dd></div>
+              <div><dt>{tx("ownership")}</dt><dd>{tx("companyOwned")}</dd></div>
             </dl>
 
             <div className="imei-money">
               {cost != null && (
                 <button type="button" className="imei-mcard" onClick={() => onTab("cost")}>
-                  <span>Unit Cost</span><strong>{money(cost)} MMK</strong>
-                  <small>{data.cost?.landed.length ? "Incl. landed cost" : "FIFO layer cost"}</small>
+                  <span>{tx("unitCost")}</span><strong>{money(cost)} MMK</strong>
+                  <small>{data.cost?.landed.length ? tx("inclLanded") : tx("fifoCost")}</small>
                 </button>
               )}
               <button type="button" className="imei-mcard" onClick={() => onTab("prices")}>
-                <span>Selling Price</span><strong>{money(price)}{price != null ? " MMK" : ""}</strong>
-                <small>{data.priceLevel ? `${data.priceLevel} level` : "No price set"}</small>
+                <span>{tx("sellingPrice")}</span><strong>{money(price)}{price != null ? " MMK" : ""}</strong>
+                <small>{data.priceLevel ? tx("level", { name: data.priceLevel }) : tx("noPrice")}</small>
               </button>
               {profit != null && (
                 <div className="imei-mcard wide">
                   <span className="imei-split">
-                    <span><span>Potential Gross Profit</span><strong className={profit < 0 ? "neg" : undefined}>{money(profit)} MMK</strong></span>
-                    <span><span>Gross Margin</span><strong className={profit < 0 ? "neg" : undefined}>{price ? pct(profit / price) : "—"}</strong></span>
+                    <span><span>{tx("potentialGp")}</span><strong className={profit < 0 ? "neg" : undefined}>{money(profit)} MMK</strong></span>
+                    <span><span>{tx("grossMargin")}</span><strong className={profit < 0 ? "neg" : undefined}>{price ? pct(profit / price) : "—"}</strong></span>
                   </span>
                 </div>
               )}
             </div>
 
-            <nav className="imei-tabs" role="tablist" aria-label="Unit details">
+            <nav className="imei-tabs" role="tablist" aria-label={tx("unitDetails")}>
               {tabs.map(([k, l]) => (
                 <button key={k} type="button" role="tab" className="imei-tab" aria-selected={current === k} onClick={() => onTab(k)}>{l}</button>
               ))}
@@ -231,8 +233,9 @@ function ImeiDrawer({ id, tab, onTab, onClose, prev, next }: {
 }
 
 function DrawerSkeleton() {
+  const tx = useTranslations("imeiInventory");
   return (
-    <div className="imei-skel" aria-busy="true" aria-label="Loading">
+    <div className="imei-skel" aria-busy="true" aria-label={tx("loading")}>
       <span style={{ height: 72 }} /><span style={{ height: 44 }} /><span style={{ height: 96 }} /><span style={{ height: 220 }} />
     </div>
   );
@@ -245,30 +248,31 @@ function Overview({ d, label, onTab }: { d: ImeiDrawerData; label: (s: string) =
   const u = d.unit;
   const today = todayLocal();
   const warranty = u.warrantyExpiry ?? u.supplierWarrantyExpiry;
+  const tx = useTranslations("imeiInventory");
   return (
     <>
-      <h4 className="imei-h">Product &amp; Status</h4>
+      <h4 className="imei-h">{tx("productStatus")}</h4>
       <dl className="imei-kv">
-        <div><dt>SKU / Item Code</dt><dd className="m">{u.itemCode}</dd></div>
-        <div><dt>Brand / Model</dt><dd>{[u.brand, u.model].filter(Boolean).join(" / ")}</dd></div>
-        {u.parts.length > 0 && <div><dt>Variant Attributes</dt><dd className="imei-chips">{u.parts.map((p) => <span key={p.a} title={p.a}>{p.o}</span>)}</dd></div>}
-        <div><dt>Status</dt><dd><StatusPill s={u.status} label={label(u.status)} />{u.wasReturned && <span className="imei-pill warn">Returned before</span>}</dd></div>
-        {u.supplier && <div><dt>Supplier</dt><dd>{u.supplier}</dd></div>}
+        <div><dt>{tx("skuCode")}</dt><dd className="m">{u.itemCode}</dd></div>
+        <div><dt>{tx("brandModel")}</dt><dd>{[u.brand, u.model].filter(Boolean).join(" / ")}</dd></div>
+        {u.parts.length > 0 && <div><dt>{tx("variantAttributes")}</dt><dd className="imei-chips">{u.parts.map((p) => <span key={p.a} title={p.a}>{p.o}</span>)}</dd></div>}
+        <div><dt>{tx("status")}</dt><dd><StatusPill s={u.status} label={label(u.status)} />{u.wasReturned && <span className="imei-pill warn">{tx("returnedBefore")}</span>}</dd></div>
+        {u.supplier && <div><dt>{tx("supplier")}</dt><dd>{u.supplier}</dd></div>}
         {/* Who has it now: a customer only when it was sold; a supplier return's partner is the supplier. */}
-        {u.customer && <div><dt>{u.status === "SOLD" ? "Customer" : u.status === "RETURNED_TO_SUPPLIER" ? "Returned to" : u.status === "WRITTEN_OFF" ? "Written off" : "Issued to"}</dt><dd>{u.customer} · <Doc id={u.outDocId} no={u.outDocNo} /></dd></div>}
-        <div><dt>Warranty</dt><dd>{warranty
-          ? <>{warranty >= today ? "Active" : "Expired"} · {u.warrantyExpiry ? "Customer, until" : "Supplier, until"} {warranty}</>
+        {u.customer && <div><dt>{u.status === "SOLD" ? tx("customer") : u.status === "RETURNED_TO_SUPPLIER" ? tx("returnedTo") : u.status === "WRITTEN_OFF" ? tx("writtenOff") : tx("issuedTo")}</dt><dd>{u.customer} · <Doc id={u.outDocId} no={u.outDocNo} /></dd></div>}
+        <div><dt>{tx("warranty")}</dt><dd>{warranty
+          ? <>{warranty >= today ? tx("active") : tx("expired")} · {u.warrantyExpiry ? tx("customerUntil", { date: warranty }) : tx("supplierUntil", { date: warranty })}</>
           : "—"}</dd></div>
-        {u.notes && <div><dt>Notes</dt><dd>{u.notes}</dd></div>}
+        {u.notes && <div><dt>{tx("notes")}</dt><dd>{u.notes}</dd></div>}
       </dl>
 
-      <h4 className="imei-h">Quick actions</h4>
+      <h4 className="imei-h">{tx("quickActions")}</h4>
       <div className="imei-actions">
-        <Link href={`/imei/${u.id}`} className="imei-act"><ExternalLink size={14} /> Full record</Link>
-        <button type="button" className="imei-act" onClick={() => onTab("prices")}><Tag size={14} /> View pricing</button>
-        <button type="button" className="imei-act" onClick={() => onTab("activity")}><Layers size={14} /> View movements</button>
+        <Link href={`/imei/${u.id}`} className="imei-act"><ExternalLink size={14} /> {tx("fullRecord")}</Link>
+        <button type="button" className="imei-act" onClick={() => onTab("prices")}><Tag size={14} /> {tx("viewPricing")}</button>
+        <button type="button" className="imei-act" onClick={() => onTab("activity")}><Layers size={14} /> {tx("viewMovements")}</button>
         {d.canHold && (u.status === "IN_STOCK" || u.holdKind) && (
-          <Link href={`/imei/${u.id}#hold`} className="imei-act"><Lock size={14} /> {u.holdKind ? "Release" : "Reserve"}</Link>
+          <Link href={`/imei/${u.id}#hold`} className="imei-act"><Lock size={14} /> {u.holdKind ? tx("release") : tx("reserve")}</Link>
         )}
       </div>
     </>
@@ -278,49 +282,50 @@ function Overview({ d, label, onTab }: { d: ImeiDrawerData; label: (s: string) =
 function CostTab({ d }: { d: ImeiDrawerData }) {
   const c = d.cost!;
   const foreign = c.currency !== "MMK";
+  const tx = useTranslations("imeiInventory");
   return (
     <>
-      <h4 className="imei-h">Purchase Information</h4>
+      <h4 className="imei-h">{tx("purchaseInfo")}</h4>
       <dl className="imei-kv two">
-        <div><dt>Original purchase price</dt><dd>{c.fcPrice == null ? "—" : `${c.fcPrice.toLocaleString("en-US", { maximumFractionDigits: 2 })} ${c.currency}`}</dd></div>
-        {foreign && <div><dt>Exchange rate (at purchase)</dt><dd>{c.rate.toLocaleString("en-US", { maximumFractionDigits: 4 })} MMK / {c.currency}</dd></div>}
-        <div><dt>Converted purchase cost</dt><dd>{money(c.purchase)} MMK</dd></div>
-        <div><dt>Purchase date</dt><dd>{c.receipt?.date ?? "—"}</dd></div>
+        <div><dt>{tx("originalPrice")}</dt><dd>{c.fcPrice == null ? "—" : `${c.fcPrice.toLocaleString("en-US", { maximumFractionDigits: 2 })} ${c.currency}`}</dd></div>
+        {foreign && <div><dt>{tx("rateAtPurchase")}</dt><dd>{c.rate.toLocaleString("en-US", { maximumFractionDigits: 4 })} MMK / {c.currency}</dd></div>}
+        <div><dt>{tx("convertedCost")}</dt><dd>{money(c.purchase)} MMK</dd></div>
+        <div><dt>{tx("purchaseDate")}</dt><dd>{c.receipt?.date ?? "—"}</dd></div>
         {c.discount && <>
-          <div><dt>Supplier discount <span className="imei-muted">(information)</span></dt><dd>{c.discount.pct}% · {money(c.discount.perUnit)} MMK</dd></div>
-          <div><dt>Net supplier price <span className="imei-muted">(information)</span></dt><dd>{money(c.discount.net)} MMK</dd></div>
+          <div><dt>{tx("supplierDiscount")} <span className="imei-muted">{tx("information")}</span></dt><dd>{c.discount.pct}% · {money(c.discount.perUnit)} MMK</dd></div>
+          <div><dt>{tx("netSupplierPrice")} <span className="imei-muted">{tx("information")}</span></dt><dd>{money(c.discount.net)} MMK</dd></div>
         </>}
       </dl>
 
-      <h4 className="imei-h">Cost Breakdown <span className="imei-muted">(per unit)</span></h4>
+      <h4 className="imei-h">{tx("costBreakdown")} <span className="imei-muted">{tx("perUnit")}</span></h4>
       <table className="imei-mini">
-        <thead><tr><th>Component</th><th className="num">Amount (MMK)</th></tr></thead>
+        <thead><tr><th>{tx("component")}</th><th className="num">{tx("amountMmk")}</th></tr></thead>
         <tbody>
-          <tr><td>Purchase cost{c.discount?.credited ? <span className="imei-muted"> (FIFO, before supplier discount)</span> : null}</td><td className="num">{money(c.purchase)}</td></tr>
+          <tr><td>{tx("purchaseCost")}{c.discount?.credited ? <span className="imei-muted">{tx("beforeDiscount")}</span> : null}</td><td className="num">{money(c.purchase)}</td></tr>
           {c.landed.map((l, i) => <tr key={i}><td>{l.type}</td><td className="num">{money(l.amount)}</td></tr>)}
-          {c.landed.length === 0 && <tr><td>Landed costs</td><td className="num">0</td></tr>}
-          {Math.abs(c.other) >= 1 && <tr><td>Other adjustments <span className="imei-muted">(bill corrections)</span></td><td className="num">{money(c.other)}</td></tr>}
+          {c.landed.length === 0 && <tr><td>{tx("landedCosts")}</td><td className="num">0</td></tr>}
+          {Math.abs(c.other) >= 1 && <tr><td>{tx("otherAdjustments")} <span className="imei-muted">{tx("billCorrections")}</span></td><td className="num">{money(c.other)}</td></tr>}
         </tbody>
-        <tfoot><tr><td>Total unit cost</td><td className="num">{money(c.total)}</td></tr></tfoot>
+        <tfoot><tr><td>{tx("totalUnitCost")}</td><td className="num">{money(c.total)}</td></tr></tfoot>
       </table>
       {c.discount && (
         <p className="imei-muted" style={{ margin: "6px 0 0" }}>
           {c.discount.credited
-            ? <>The supplier&rsquo;s discount of {money(c.discount.perUnit)} MMK on this unit was credited to Purchase Discounts. It does not lower the recorded FIFO cost.</>
-            : <>The supplier&rsquo;s discount of {money(c.discount.perUnit)} MMK on this unit lowered its FIFO cost (net method).</>}
+            ? tx("discountCredited", { amount: money(c.discount.perUnit) })
+            : tx("discountNet", { amount: money(c.discount.perUnit) })}
         </p>
       )}
 
-      <h4 className="imei-h">Cost Sources</h4>
+      <h4 className="imei-h">{tx("costSources")}</h4>
       <ul className="imei-sources">
         {c.receipt && (
-          <li><FileText size={16} /><span><Doc id={c.receipt.id} no={c.receipt.no} /><small>{c.receipt.date} · {c.receipt.type === "GOODS_RECEIPT" ? "Goods receipt" : c.receipt.type.replace(/_/g, " ").toLowerCase()} · purchase cost</small></span><b>{money(c.purchase)}</b></li>
+          <li><FileText size={16} /><span><Doc id={c.receipt.id} no={c.receipt.no} /><small>{c.receipt.date} · {c.receipt.type === "GOODS_RECEIPT" ? tx("goodsReceipt") : c.receipt.type.replace(/_/g, " ").toLowerCase()} · {tx("purchaseCostLower")}</small></span><b>{money(c.purchase)}</b></li>
         )}
         {c.invoices.map((i) => (
-          <li key={i.id}><FileText size={16} /><span><Doc id={i.id} no={i.no} /><small>{i.date} · Purchase invoice</small></span><b>{money(i.amount)}</b></li>
+          <li key={i.id}><FileText size={16} /><span><Doc id={i.id} no={i.no} /><small>{i.date} · {tx("purchaseInvoice")}</small></span><b>{money(i.amount)}</b></li>
         ))}
         {c.landed.map((l, i) => (
-          <li key={`lc${i}`}><Truck size={16} /><span><Doc id={l.docId} no={l.docNo} /><small>{l.date} · {l.type} · {l.method === "EQUAL" ? "equal" : l.method === "VALUE" ? "by value" : l.method === "WEIGHT" ? "by weight" : "manual"} allocation</small></span><b>{money(l.amount)}</b></li>
+          <li key={`lc${i}`}><Truck size={16} /><span><Doc id={l.docId} no={l.docNo} /><small>{l.date} · {l.type} · {l.method === "EQUAL" ? tx("allocEqual") : l.method === "VALUE" ? tx("allocValue") : l.method === "WEIGHT" ? tx("allocWeight") : tx("allocManual")}</small></span><b>{money(l.amount)}</b></li>
         ))}
       </ul>
     </>
@@ -331,36 +336,37 @@ function PricesTab({ d }: { d: ImeiDrawerData }) {
   const cost = d.unitCost;
   const price = d.price;
   const editHref = `/items/${d.unit.itemId}/edit`;
+  const tx = useTranslations("imeiInventory");
   return (
     <>
       <div className="imei-h row">
-        <h4>Variant Price Levels</h4>
-        {d.canEditPrices && <Link href={editHref} className="imei-act"><Pencil size={13} /> Edit</Link>}
+        <h4>{tx("variantPriceLevels")}</h4>
+        {d.canEditPrices && <Link href={editHref} className="imei-act"><Pencil size={13} /> {tx("edit")}</Link>}
       </div>
-      <p className="imei-muted small">Set on the variant; every unit of it sells at these unless overridden.</p>
+      <p className="imei-muted small">{tx("pricesSub")}</p>
       <table className="imei-mini">
-        <thead><tr><th>Price level</th><th className="num">Price (MMK)</th></tr></thead>
+        <thead><tr><th>{tx("priceLevel")}</th><th className="num">{tx("priceMmk")}</th></tr></thead>
         <tbody>
           {d.prices.map((p) => (
             <tr key={p.id} className={p.name === d.priceLevel ? "sel" : undefined}>
-              <td>{p.name}{p.name === d.priceLevel && <span className="imei-muted"> · default</span>}</td>
+              <td>{p.name}{p.name === d.priceLevel && <span className="imei-muted">{tx("default")}</span>}</td>
               <td className="num">{money(p.price)}</td>
             </tr>
           ))}
         </tbody>
       </table>
 
-      <h4 className="imei-h">Price Information</h4>
+      <h4 className="imei-h">{tx("priceInfo")}</h4>
       <dl className="imei-kv">
-        <div><dt>Price source</dt><dd>Variant price level</dd></div>
-        <div><dt>IMEI-specific override</dt><dd>None</dd></div>
-        {cost != null && <div><dt>Unit cost</dt><dd>{money(cost)} MMK</dd></div>}
+        <div><dt>{tx("priceSource")}</dt><dd>{tx("variantPriceLevel")}</dd></div>
+        <div><dt>{tx("imeiOverride")}</dt><dd>{tx("none")}</dd></div>
+        {cost != null && <div><dt>{tx("unitCostLower")}</dt><dd>{money(cost)} MMK</dd></div>}
         {cost != null && price != null && <>
-          <div><dt>Estimated gross profit</dt><dd>{money(price - cost)} MMK</dd></div>
-          <div><dt>Estimated gross margin</dt><dd>{price ? pct((price - cost) / price) : "—"}</dd></div>
+          <div><dt>{tx("estGp")}</dt><dd>{money(price - cost)} MMK</dd></div>
+          <div><dt>{tx("estMargin")}</dt><dd>{price ? pct((price - cost) / price) : "—"}</dd></div>
         </>}
       </dl>
-      {!d.canEditPrices && <p className="imei-muted small"><Info size={12} /> Prices are changed by someone who manages products.</p>}
+      {!d.canEditPrices && <p className="imei-muted small"><Info size={12} /> {tx("pricesByManager")}</p>}
     </>
   );
 }
@@ -372,10 +378,11 @@ const EVENT_ICON: Record<string, typeof Package> = {
 };
 
 function ActivityTab({ d, t }: { d: ImeiDrawerData; t: ReturnType<typeof useTranslations> }) {
-  if (d.activity.length === 0) return <p className="imei-muted">Nothing has happened to this unit yet.</p>;
+  const tx = useTranslations("imeiInventory");
+  if (d.activity.length === 0) return <p className="imei-muted">{tx("noActivity")}</p>;
   return (
     <>
-      <h4 className="imei-h">Recent Activity</h4>
+      <h4 className="imei-h">{tx("recentActivity")}</h4>
       <ol className="imei-tl">
         {d.activity.map((e, i) => {
           const Icon = EVENT_ICON[e.kind] ?? FileText;
@@ -384,7 +391,7 @@ function ActivityTab({ d, t }: { d: ImeiDrawerData; t: ReturnType<typeof useTran
             <li key={i} className={e.voided ? "voided" : undefined}>
               <span className="imei-tl-ico"><Icon size={14} /></span>
               <div>
-                <p className="imei-tl-what">{title}{e.voided && " (voided)"}{e.docId && <> · <Doc id={e.docId} no={e.docNo} /></>}</p>
+                <p className="imei-tl-what">{title}{e.voided && tx("voided")}{e.docId && <> · <Doc id={e.docId} no={e.docNo} /></>}</p>
                 {e.detail && <p className="imei-muted small">{e.detail}</p>}
               </div>
               <time>{e.at.length > 10 ? new Date(e.at).toLocaleString("en-GB", { timeZone: DISPLAY_TZ, day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : e.at}</time>

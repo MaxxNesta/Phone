@@ -3,8 +3,12 @@ import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { searchRecords } from "@/lib/search";
 import { money, shortDate } from "@/lib/format";
+import { getTranslations } from "next-intl/server";
 
-export const metadata = { title: "Search" };
+export async function generateMetadata() {
+  const t = await getTranslations("search");
+  return { title: t("title") };
+}
 
 /**
  * The top bar's search. An exact IMEI or document number goes straight to
@@ -12,6 +16,7 @@ export const metadata = { title: "Search" };
  */
 export default async function SearchPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
   const user = await requireUser();
+  const t = await getTranslations("search");
   const q = ((await searchParams).q ?? "").trim();
   if (!q) redirect("/");
   const { units, docs, partners, imported } = await searchRecords(user, q);
@@ -22,11 +27,11 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
 
   return (
     <>
-      <div className="page-head hero"><h1>Search</h1><p className="page-sub">“{q}”</p></div>
-      {units.length + docs.length + partners.length + imported.length === 0 && <p className="page-sub">Nothing matches.</p>}
+      <div className="page-head hero"><h1>{t("title")}</h1><p className="page-sub">“{q}”</p></div>
+      {units.length + docs.length + partners.length + imported.length === 0 && <p className="page-sub">{t("nothing")}</p>}
       {units.length > 0 && (
         <div className="card" style={{ marginBottom: "var(--s3)" }}>
-          <div className="card-head"><h2>Handsets</h2></div>
+          <div className="card-head"><h2>{t("handsets")}</h2></div>
           <table><tbody>
             {units.map((u: any) => (
               <tr key={u.serial_id}>
@@ -39,7 +44,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
       )}
       {docs.length > 0 && (
         <div className="card" style={{ marginBottom: "var(--s3)" }}>
-          <div className="card-head"><h2>Documents</h2></div>
+          <div className="card-head"><h2>{t("documents")}</h2></div>
           <table><tbody>
             {docs.map((d: any) => (
               <tr key={d.id}>
@@ -53,7 +58,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
       )}
       {imported.length > 0 && (
         <div className="card" style={{ marginBottom: "var(--s3)" }}>
-          <div className="card-head"><h2>Imported purchase invoices</h2></div>
+          <div className="card-head"><h2>{t("imported")}</h2></div>
           <table><tbody>
             {imported.map((h: any) => (
               <tr key={h.invoice_no}>
@@ -67,14 +72,14 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
       )}
       {partners.length > 0 && (
         <div className="card">
-          <div className="card-head"><h2>Customers &amp; suppliers</h2></div>
+          <div className="card-head"><h2>{t("partners")}</h2></div>
           <table><tbody>
             {partners.map((p: any) => (
               <tr key={p.id}>
                 <td><Link href={`/partners/${p.id}`}>{p.name}</Link></td>
                 <td className="m">{p.code}</td>
-                <td>{p.is_customer ? "Customer" : "Supplier"}</td>
-                <td><Link href={`/inventory/warranty?q=${encodeURIComponent(p.name)}`}>Warranties</Link></td>
+                <td>{p.is_customer ? t("customer") : t("supplier")}</td>
+                <td><Link href={`/inventory/warranty?q=${encodeURIComponent(p.name)}`}>{t("warranties")}</Link></td>
               </tr>
             ))}
           </tbody></table>

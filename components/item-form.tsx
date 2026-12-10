@@ -89,6 +89,7 @@ export function ItemForm({
 }) {
   const f = useTranslations("itemForm");
   const c = useTranslations("common");
+  const tx = useTranslations("itemFormUi");
   const [state, formAction, pending] = useActionState<ActionResult | null, FormData>(
     action as never,
     null
@@ -213,8 +214,8 @@ export function ItemForm({
   const firstCode = prefixOk && nextNo !== null ? modelItemCode(prefix, nextNo) : "";
   // What the code under auto numbering is called: a phone or Mac is a model with many named units;
   // a case or cable counted by quantity is simply a product (owner, 2026-12-09).
-  const codeWord = tracking === "NONE" ? "Product code" : "Model code";
-  const codeWordLow = codeWord.toLowerCase();
+  const codeWord = tracking === "NONE" ? tx("productCode") : tx("modelCode");
+  const codeWordLow = tracking === "NONE" ? tx("productCodeLow") : tx("modelCodeLow");
   const manualSingle = codeMode === "manual" && !hasVariants;
   const preview = manualSingle ? manualCode.trim().toUpperCase() : "";
 
@@ -290,7 +291,7 @@ export function ItemForm({
   // model, an accessory just by what it is.
   const typeName = nodes.find((n) => n.id === chain[0])?.name ?? "";
   const accessory = /accessor/i.test(typeName);
-  const nameLabel = accessory ? "Product name" : typeName ? `${typeName} model` : "Product name";
+  const nameLabel = accessory ? tx("productName") : typeName ? tx("typeModel", { type: typeName }) : tx("productName");
   const namePlaceholder = accessory ? "20W USB-C Power Adapter"
     : NAME_EXAMPLE[typeName.toLowerCase()] ?? (typeName ? `${typeName} …` : "iPhone 18");
 
@@ -301,19 +302,19 @@ export function ItemForm({
 
   /** Where the person is, at a glance; each step jumps to its section. */
   const steps = [
-    { id: "pf-info", label: "Product information", done: infoDone },
-    { id: "pf-codes", label: "Item codes", done: codesDone },
-    ...(stocked ? [{ id: "pf-tracking", label: serial ? "Traceability" : "Warranty", done: true }] : []),
+    { id: "pf-info", label: tx("productInfo"), done: infoDone },
+    { id: "pf-codes", label: tx("itemCodes"), done: codesDone },
+    ...(stocked ? [{ id: "pf-tracking", label: serial ? tx("traceability") : tx("warranty"), done: true }] : []),
     ...(hasVariants ? [
-      { id: "pf-variants", label: "Variants", done: plan.kept.length > 0 },
-      { id: "pf-review", label: "Review", done: plan.ready && plan.kept.length > 0 },
+      { id: "pf-variants", label: tx("variants"), done: plan.kept.length > 0 },
+      { id: "pf-review", label: tx("review"), done: plan.ready && plan.kept.length > 0 },
     ] : []),
   ];
 
   const saveButton = (
     <button type="submit" className="pf2-save" disabled={!canSave}>
-      {pending ? "Saving…" : hasVariants && plan.kept.length > 0
-        ? `Save ${plan.kept.length} ${plan.kept.length === 1 ? "variant" : "variants"}` : "Save product"}
+      {pending ? tx("saving") : hasVariants && plan.kept.length > 0
+        ? tx("saveVariants", { n: plan.kept.length }) : tx("saveProduct")}
     </button>
   );
 
@@ -344,7 +345,7 @@ export function ItemForm({
           {!canSave && !pending && missing.length > 0 && (
             <span className="pf2-missing">{f("stillNeeded", { list: missing.join(" · ") })}</span>
           )}
-          <Link href={returnTo} className="btn ghost">Cancel</Link>
+          <Link href={returnTo} className="btn ghost">{c("cancel")}</Link>
           <button type="button" className="btn ghost" onClick={saveDraft}
                   disabled={draftPending || pending || (!itemName.trim() && chain.length === 0)}>
             {draftPending ? f("savingDraft") : f("saveDraft")}
@@ -368,18 +369,16 @@ export function ItemForm({
             <div className="pf2-head">
               <span className="pf2-step">1</span>
               <div className="pf2-title">
-                <h2>Product information</h2>
-                <HelpHint label="About product information">
-                  The category decides how the product is filed and tracked; the name is what appears on
-                  receipts and in search. Turn on variants when the product comes in configurations — storage,
-                  colour, region — that are each stocked and priced on their own.
+                <h2>{tx("productInfo")}</h2>
+                <HelpHint label={tx("aboutInfo")}>
+                  {tx("aboutInfoText")}
                 </HelpHint>
               </div>
               <label className="pf2-toggle" htmlFor="has_variants">
                 <input id="has_variants" type="checkbox" role="switch" checked={hasVariants}
                   onChange={(e) => setHasVariants(e.target.checked)} />
                 <span className="track" aria-hidden="true" />
-                <span>This product comes in variants</span>
+                <span>{tx("hasVariants")}</span>
               </label>
             </div>
             <div className="pf2-body pf2-info">
@@ -387,9 +386,9 @@ export function ItemForm({
               <div className="pf2-fields">
                 {selects.map((sel) => (
                   <div className="field" key={sel.depth}>
-                    <label htmlFor={`lvl-${sel.depth}`}>{sel.depth === 0 ? "Category" : "Sub category"}<b>*</b></label>
+                    <label htmlFor={`lvl-${sel.depth}`}>{sel.depth === 0 ? c("category") : c("subCategory")}<b>*</b></label>
                     <select id={`lvl-${sel.depth}`} value={sel.value} onChange={(e) => pick(sel.depth, e.target.value)}>
-                      <option value="">{sel.depth === 0 ? "Choose…" : "— file directly here —"}</option>
+                      <option value="">{sel.depth === 0 ? tx("choose") : tx("fileHere")}</option>
                       {sel.options.map((o) => (
                         <option key={o.id} value={o.id}>{o.segment} · {o.name}</option>
                       ))}
@@ -407,10 +406,10 @@ export function ItemForm({
                           value={newBrandName}
                           onChange={(e) => setNewBrandName(e.target.value)}
                           onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (newBrandName.trim()) setAskBrand(true); } }}
-                          placeholder="Brand name"
+                          placeholder={tx("brandName")}
                         />
                         <button type="button" className="tiny" disabled={brandPending || !newBrandName.trim()} onClick={() => setAskBrand(true)}>
-                          {brandPending ? "Saving…" : "Add"}
+                          {brandPending ? tx("saving") : tx("add")}
                         </button>
                         <button type="button" className="ghost tiny" onClick={() => { setAddingBrand(false); setBrandError(null); }}>
                           {c("cancel")}
@@ -423,14 +422,14 @@ export function ItemForm({
                   ) : (
                     <span className="pf2-inline">
                       <select id="brand_select" value={brandId} onChange={(e) => setBrandId(e.target.value)}>
-                        <option value="">— none —</option>
+                        <option value="">{tx("noneOption")}</option>
                         {brandList.map((b) => (
                           <option key={b.id} value={b.id}>{b.name}</option>
                         ))}
                       </select>
                       {canAddBrand && (
                         <button type="button" className="ghost tiny" onClick={() => setAddingBrand(true)}>
-                          <Plus size={13} aria-hidden="true" /> New brand
+                          <Plus size={13} aria-hidden="true" /> {tx("newBrand")}
                         </button>
                       )}
                     </span>
@@ -444,13 +443,13 @@ export function ItemForm({
                 </div>
 
                 <div className="field">
-                  <label htmlFor="name_my">Name (Burmese)</label>
-                  <input id="name_my" name="name_my" type="text" placeholder={itemName || "Optional"} defaultValue={d?.nameMy ?? ""} />
+                  <label htmlFor="name_my">{tx("nameMy")}</label>
+                  <input id="name_my" name="name_my" type="text" placeholder={itemName || tx("optional")} defaultValue={d?.nameMy ?? ""} />
                 </div>
 
                 <div className="field">
-                  <label htmlFor="base_uom_id">Base unit
-                    <HelpHint label="About the base unit">Stock is always counted in this unit, and it cannot be changed once the product is saved.</HelpHint>
+                  <label htmlFor="base_uom_id">{tx("baseUnit")}
+                    <HelpHint label={tx("aboutBaseUnit")}>{tx("baseUnitHint")}</HelpHint>
                   </label>
                   <select id="base_uom_id" name="base_uom_id" required value={baseUomId}
                           onChange={(e) => setBaseUomId(e.target.value)}>
@@ -461,8 +460,8 @@ export function ItemForm({
                 </div>
 
                 <div className="field">
-                  <label htmlFor="sale_price">Default retail price
-                    <HelpHint label="About the default price">Optional. With variants, they all start at this price; set each one’s own price after saving.</HelpHint>
+                  <label htmlFor="sale_price">{tx("defaultPrice")}
+                    <HelpHint label={tx("aboutDefaultPrice")}>{tx("defaultPriceHint")}</HelpHint>
                   </label>
                   <span className="pf2-money">
                     <span>MMK</span>
@@ -479,9 +478,9 @@ export function ItemForm({
 
                 {retail ? (
                   <div className="pf2-wide">
-                    <div className="pf2-seg" role="radiogroup" aria-label="Kind">
-                      {([[true, "Product", "Stock is counted and sold from the shelf"], [false, "Service or charge", "No stock, e.g. Error Fee or screen wipe"]] as const).map(([v, label, sub]) => (
-                        <button key={label} type="button" role="radio" aria-checked={stocked === v}
+                    <div className="pf2-seg" role="radiogroup" aria-label={tx("kind")}>
+                      {([[true, tx("kindProduct"), tx("kindProductSub")], [false, tx("kindService"), tx("kindServiceSub")]] as const).map(([v, label, sub]) => (
+                        <button key={String(v)} type="button" role="radio" aria-checked={stocked === v}
                           className={`pf2-option${stocked === v ? " on" : ""}`} onClick={() => setStocked(v)}>
                           <span className="pf2-radio" aria-hidden="true" />
                           <span className="txt"><strong>{label}</strong><span>{sub}</span></span>
@@ -505,19 +504,19 @@ export function ItemForm({
             <div className="pf2-head">
               <span className="pf2-step">2</span>
               <div className="pf2-title">
-                <h2>Item code assignment</h2>
-                <HelpHint label="About item codes">
+                <h2>{tx("codeAssignment")}</h2>
+                <HelpHint label={tx("aboutCodes")}>
                   {hasVariants
-                    ? `Each variant gets its own item code. Auto numbers them under one ${codeWordLow} from the next free number; manual lets you type each one, for example to keep the codes you used before.`
-                    : `Auto gives the product the next free number under a ${codeWordLow}; manual keeps exactly the code you type.`}
+                    ? tx("aboutCodesVariants", { word: codeWordLow })
+                    : tx("aboutCodesSingle", { word: codeWordLow })}
                 </HelpHint>
               </div>
             </div>
             <div className="pf2-body">
-              <div className="pf2-seg" role="radiogroup" aria-label="Item code assignment">
+              <div className="pf2-seg" role="radiogroup" aria-label={tx("codeAssignment")}>
                 {([
-                  ["model", Sparkles, "Auto-assign codes", hasVariants ? `One ${codeWordLow}; every variant numbered from the next free number.` : `The next free number under a ${codeWordLow}.`],
-                  ["manual", PenLine, "Assign manually", hasVariants ? "Type a unique item code for each variant." : "Type the item code yourself."],
+                  ["model", Sparkles, tx("auto"), hasVariants ? tx("autoVariants", { word: codeWordLow }) : tx("autoSingle", { word: codeWordLow })],
+                  ["manual", PenLine, tx("manual"), hasVariants ? tx("manualVariants") : tx("manualSingle")],
                 ] as const).map(([mode, Icon, title, desc]) => (
                   <button key={mode} type="button" role="radio" aria-checked={codeMode === mode}
                     className={`pf2-option${codeMode === mode ? " on" : ""}`} onClick={() => setCodeMode(mode)}>
@@ -531,35 +530,33 @@ export function ItemForm({
               {codeMode === "model" ? (
                 <div className="field pf2-codefield">
                   <label htmlFor="model_code_input">{codeWord}<b>*</b>
-                    <HelpHint label="How auto codes work">
-                      Type a short {codeWordLow}, such as VT. The {hasVariants ? "variants are" : "product is"} numbered
-                      under it from the next number nobody has used: VT001, VT002… The numbers are taken again when you
-                      save, so two people saving at once never share one.
+                    <HelpHint label={tx("howAuto")}>
+                      {hasVariants ? tx("howAutoVariants", { word: codeWordLow }) : tx("howAutoSingle", { word: codeWordLow })}
                     </HelpHint>
                   </label>
                   <input id="model_code_input" type="text" value={modelCode} placeholder={groupCode || "IPC"}
                     onChange={(e) => setModelCode(e.target.value)} style={{ textTransform: "uppercase" }}
                     aria-invalid={prefix && !prefixOk ? true : undefined} />
                   <span className="hint">
-                    {!prefix ? `Type a ${codeWordLow}, e.g. VT.` : !prefixOk ? "Letters and digits only."
-                      : firstCode ? <>First code will be <strong>{firstCode}</strong></> : "Checking the next number…"}
+                    {!prefix ? tx("typeCode", { word: codeWordLow }) : !prefixOk ? tx("lettersDigits")
+                      : firstCode ? tx.rich("firstCode", { code: firstCode, strong: (ch) => <strong>{ch}</strong> }) : tx("checking")}
                   </span>
                 </div>
               ) : manualSingle ? (
                 <div className="field pf2-codefield">
-                  <label htmlFor="item_code_input">Item code<b>*</b>
-                    <HelpHint label="About manual codes">The whole code, kept exactly as typed — no category prefix is added.</HelpHint>
+                  <label htmlFor="item_code_input">{tx("itemCode")}<b>*</b>
+                    <HelpHint label={tx("aboutManual")}>{tx("aboutManualText")}</HelpHint>
                   </label>
                   <input id="item_code_input" type="text" value={manualCode} placeholder="ADP01"
                     onChange={(e) => setManualCode(e.target.value)} style={{
                       textTransform: "uppercase", ...(takenBy ? { borderColor: "var(--bad)" } : {}) }}
                     aria-invalid={takenBy ? true : undefined} />
                   {takenBy
-                    ? <span className="hint" role="alert" style={{ color: "var(--bad)" }}>{preview} is already used by {takenBy}.</span>
-                    : <span className="hint">Kept exactly as typed.</span>}
+                    ? <span className="hint" role="alert" style={{ color: "var(--bad)" }}>{tx("takenBy", { code: preview, by: takenBy })}</span>
+                    : <span className="hint">{tx("keptAsTyped")}</span>}
                 </div>
               ) : (
-                <p className="hint pf2-note">Type each variant’s code in the Variant preview.</p>
+                <p className="hint pf2-note">{tx("typeEachCode")}</p>
               )}
             </div>
           </section>
@@ -569,20 +566,19 @@ export function ItemForm({
             <div className="pf2-head">
               <span className="pf2-step">3</span>
               <div className="pf2-title">
-                <h2>{serial ? "Traceability" : "Warranty"}</h2>
-                {serial && <HelpHint label="About traceability">
-                  How each unit is told apart in stock. IMEI and serial number name every unit, so a sale,
-                  a return or a warranty claim points at one phone; quantity only counts them.
+                <h2>{serial ? tx("traceability") : tx("warranty")}</h2>
+                {serial && <HelpHint label={tx("aboutTrace")}>
+                  {tx("aboutTraceText")}
                 </HelpHint>}
               </div>
               {!showWarranty && (
                 <button type="button" className="pf2-link" onClick={() => setShowWarranty(true)}>
-                  <Plus size={13} aria-hidden="true" /> Add warranty
+                  <Plus size={13} aria-hidden="true" /> {tx("addWarranty")}
                 </button>
               )}
             </div>
             <div className="pf2-body">
-              {serial && <div className="pf2-seg four" role="radiogroup" aria-label="Tracked by">
+              {serial && <div className="pf2-seg four" role="radiogroup" aria-label={tx("trackedBy")}>
                 {TRACKING.map((t) => {
                   const Icon = t.v === "IMEI" ? Smartphone : t.v === "SERIAL" ? Barcode : t.v === "OPTIONAL" ? ScanLine : Boxes;
                   return (
@@ -591,8 +587,8 @@ export function ItemForm({
                       onClick={() => setTrackOverride({ root: chain[0] ?? "", v: t.v })}>
                       <span className="pf2-radio" aria-hidden="true" />
                       <Icon size={17} aria-hidden="true" />
-                      <span className="txt"><strong>{t.label}</strong><span>{t.v === "IMEI" ? "Each unit has an IMEI" : t.v === "SERIAL" ? "Each unit has a serial"
-                        : t.v === "OPTIONAL" ? "Record serials when available, e.g. Apple Watch" : "Counted, not named"}</span></span>
+                      <span className="txt"><strong>{t.v === "IMEI" ? "IMEI" : t.v === "SERIAL" ? tx("trackSerial") : t.v === "OPTIONAL" ? tx("trackOptional") : tx("trackQty")}</strong><span>{t.v === "IMEI" ? tx("trackImeiSub") : t.v === "SERIAL" ? tx("trackSerialSub")
+                        : t.v === "OPTIONAL" ? tx("trackOptionalSub") : tx("trackQtySub")}</span></span>
                     </button>
                   );
                 })}
@@ -601,13 +597,13 @@ export function ItemForm({
               {showWarranty && (
                 <div className="pf2-fields" style={{ marginTop: 10 }}>
                   <div className="field">
-                    <label htmlFor="warranty_months">Customer warranty (months)
-                      <HelpHint label="About customer warranty">Copied onto each sale; leave blank for none.</HelpHint>
+                    <label htmlFor="warranty_months">{tx("customerWarranty")}
+                      <HelpHint label={tx("aboutCustomerWarranty")}>{tx("customerWarrantyHint")}</HelpHint>
                     </label>
                     <input id="warranty_months" name="warranty_months" type="number" min="0" max="120" defaultValue={d?.warrantyMonths ?? ""} />
                   </div>
                   <div className="field">
-                    <label htmlFor="supplier_warranty_months">Supplier warranty (months)</label>
+                    <label htmlFor="supplier_warranty_months">{tx("supplierWarranty")}</label>
                     <input id="supplier_warranty_months" name="supplier_warranty_months" type="number" min="0" max="120" defaultValue={d?.supplierWarrantyMonths ?? ""} />
                   </div>
                 </div>
@@ -615,10 +611,10 @@ export function ItemForm({
 
               <div className="pf2-fields" style={{ marginTop: 10 }}>
                   <div className="field">
-                    <label htmlFor="weight_kg">Weight (kg)
-                      <HelpHint label="About weight">Optional. Used when freight is split by weight; every variant gets it.</HelpHint>
+                    <label htmlFor="weight_kg">{tx("weight")}
+                      <HelpHint label={tx("aboutWeight")}>{tx("weightHint")}</HelpHint>
                     </label>
-                    <input id="weight_kg" name="weight_kg" type="number" inputMode="decimal" min="0" step="any" placeholder="e.g. 0.2" defaultValue={d?.weightKg ?? ""} />
+                    <input id="weight_kg" name="weight_kg" type="number" inputMode="decimal" min="0" step="any" placeholder={tx("weightPh")} defaultValue={d?.weightKg ?? ""} />
                   </div>
               </div>
 
@@ -653,10 +649,9 @@ export function ItemForm({
               <div className="pf2-head">
                 <span className="pf2-step">4</span>
                 <div className="pf2-title">
-                  <h2>Variants</h2>
-                  <HelpHint label="About variants">
-                    Pick the values this product comes in. Every combination becomes its own stocked item with its
-                    own code, price and barcode; drop any combination you do not sell in the preview.
+                  <h2>{tx("variants")}</h2>
+                  <HelpHint label={tx("aboutVariants")}>
+                    {tx("aboutVariantsText")}
                   </HelpHint>
                 </div>
               </div>

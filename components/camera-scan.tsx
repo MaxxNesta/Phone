@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Camera, X } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { imeiCheckOk, imeiFromImeisv } from "@/lib/imei";
 import type { Worker as OcrWorker } from "tesseract.js";
 
@@ -57,10 +58,11 @@ export function CameraScan({ pairs, onAdd, onClose }: {
   onAdd: (found: FoundPhone[]) => void;
   onClose: () => void;
 }) {
+  const t = useTranslations("cameraScan");
   const dlg = useRef<HTMLDialogElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   const [found, setFound] = useState<FoundPhone[]>([]);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [problem, setProblem] = useState<"blocked" | "noCamera" | "failed" | null>(null);
   const [reading, setReading] = useState(false);
 
   useEffect(() => {
@@ -78,9 +80,7 @@ export function CameraScan({ pairs, onAdd, onClose }: {
     };
     const why = (e: unknown) => {
       const name = (e as { name?: string })?.name;
-      setProblem(name === "NotAllowedError" ? "The camera is blocked. Allow camera access for this site in the browser's settings, then try again."
-        : name === "NotFoundError" ? "This device has no camera."
-        : "The camera could not start. Close other apps using it and try again.");
+      setProblem(name === "NotAllowedError" ? "blocked" : name === "NotFoundError" ? "noCamera" : "failed");
     };
 
     (async () => {
@@ -155,18 +155,18 @@ export function CameraScan({ pairs, onAdd, onClose }: {
   return (
     <dialog ref={dlg} className="camscan" aria-labelledby="camscan-title" onCancel={(e) => { e.preventDefault(); onClose(); }}>
       <div className="camscan-head">
-        <Camera size={17} aria-hidden="true" /><strong id="camscan-title">Scan IMEI barcodes</strong>
-        <button type="button" className="camscan-x" aria-label="Close the camera" onClick={onClose}><X size={18} aria-hidden="true" /></button>
+        <Camera size={17} aria-hidden="true" /><strong id="camscan-title">{t("title")}</strong>
+        <button type="button" className="camscan-x" aria-label={t("close")} onClick={onClose}><X size={18} aria-hidden="true" /></button>
       </div>
       <div className="camscan-view">
-        <video ref={video} playsInline muted autoPlay aria-label="Camera" />
+        <video ref={video} playsInline muted autoPlay aria-label={t("camera")} />
         <span className="camscan-frame" aria-hidden="true" />
-        {problem && <p className="camscan-problem" role="alert">{problem}</p>}
+        {problem && <p className="camscan-problem" role="alert">{problem === "blocked" ? t("blocked") : problem === "noCamera" ? t("noCamera") : t("failed")}</p>}
       </div>
       <p className="camscan-hint" aria-live="polite">
-        {n ? `${n} phone${n === 1 ? "" : "s"} found. Keep going, box by box.`
-          : reading ? "Hold the barcode, or the IMEI number itself, inside the frame. Printed numbers are read too."
-          : "Hold the barcodes on the box inside the frame. Serial numbers and other codes are skipped."}
+        {n ? t("found", { n })
+          : reading ? t("hintReading")
+          : t("hint")}
       </p>
       {n > 0 && (
         <ul className="camscan-found">
@@ -174,8 +174,8 @@ export function CameraScan({ pairs, onAdd, onClose }: {
         </ul>
       )}
       <div className="camscan-actions">
-        <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
-        <button type="button" className="btn primary" disabled={!n} onClick={() => onAdd(found)}>Add {n || ""} {n === 1 ? "phone" : "phones"}</button>
+        <button type="button" className="btn ghost" onClick={onClose}>{t("cancel")}</button>
+        <button type="button" className="btn primary" disabled={!n} onClick={() => onAdd(found)}>{n ? t("addN", { n }) : t("add")}</button>
       </div>
     </dialog>
   );

@@ -51,6 +51,7 @@ export default async function Stock({
   const { location, zeros, group, view, product } = sp;
   const t = await getTranslations("inventory");
   const c = await getTranslations("common");
+  const tx = await getTranslations("itemsStock");
   const showZeros = zeros === "1";
   const company = await getCompany();
   if (!company) return <div className="empty">{c("noCompany")}</div>;
@@ -283,7 +284,7 @@ export default async function Stock({
   const anyConsigned = stocked.some((i) => i.consignedQty > 0);
   const multiBrand = (await getBrandsInUse(company.id)).length > 1;
   const STOCK_COLUMNS = anyConsigned ? 10 : 9;
-  const STATUS = { IN: "In stock", LOW: "Low stock", OUT: "Out of stock" } as const;
+  const STATUS = { IN: tx("inStock"), LOW: c("lowStock"), OUT: c("outOfStock") } as const;
 
   /*
    * Searched, filtered, sorted and cut to one page here, so the browser gets
@@ -373,12 +374,12 @@ export default async function Stock({
           options={[{ value: "", label: t("stk.allWarehouses") },
                     ...reorderableLocations.map((l) => ({ value: l.id, label: l.name || l.code }))]} />
       )}
-      <ParamSelect param="zeros" label="Stock" keep={keep} value={showZeros ? "1" : ""}
-        options={[{ value: "", label: "In stock" }, { value: "1", label: "All items" }]} />
+      <ParamSelect param="zeros" label={tx("stock")} keep={keep} value={showZeros ? "1" : ""}
+        options={[{ value: "", label: tx("inStock") }, { value: "1", label: tx("allItems") }]} />
     </>
   );
   const viewSwitch = hasVariants && (
-    <div className="seg" role="group" aria-label="View">
+    <div className="seg" role="group" aria-label={tx("view")}>
       {([["list", t("stk.viewList")], ["grouped", t("stk.viewGrouped")],
          ["matrix", t("stk.viewMatrix")]] as const).map(([key, label]) => {
         if (key !== "list" && !views) return <PackageLocked key={key} feature="stock_views" label={label} className="seg-locked" />;
@@ -419,18 +420,18 @@ export default async function Stock({
       <section className="card ax-top">
         <div className="ax-sum">
           <div className="ax-sum-main">
-            <span className="page-sub">{seeCost ? t("stk.stockValue") : "Units on hand"}{allLocations ? "" : t("stk.atThisWarehouse")}</span>
-            <span className="ax-big">{seeCost ? money(totalValue) : qty(totalOnHand)}<small>{seeCost ? "MMK" : "units"}</small></span>
+            <span className="page-sub">{seeCost ? t("stk.stockValue") : tx("unitsOnHand")}{allLocations ? "" : t("stk.atThisWarehouse")}</span>
+            <span className="ax-big">{seeCost ? money(totalValue) : qty(totalOnHand)}<small>{seeCost ? "MMK" : tx("units")}</small></span>
           </div>
           <div className="ax-facts">
-            {seeCost && <span><small>Units on hand</small><b>{qty(totalOnHand)}</b></span>}
+            {seeCost && <span><small>{tx("unitsOnHand")}</small><b>{qty(totalOnHand)}</b></span>}
             <span><small>{t("stk.incoming")} <HelpHint label={t("stk.incoming")}>{t("stk.incomingPairs", { n: incoming.length })}</HelpHint></small><b>{qty(stocked.reduce((s2, i) => s2 + i.incomingQty, 0))}</b></span>
             <span><small>{t("stk.reserved")} <HelpHint label={t("stk.reserved")}>{t("stk.reservedPairs", { n: reserved.length })}</HelpHint></small><b>{qty(stocked.reduce((s2, i) => s2 + i.reservedQty, 0))}</b></span>
             <span><small>{t("stk.consigned")}</small><b><Link href="/inventory/consignment" className="inv-factlink">{qty(stocked.reduce((s2, i) => s2 + i.consignedQty, 0))}</Link></b></span>
           </div>
         </div>
-        <nav className="stk-tiles" aria-label="Show">
-          {([["", "All items", stocked.filter((i) => i.onHand !== 0).length],
+        <nav className="stk-tiles" aria-label={tx("show")}>
+          {([["", tx("allItems"), stocked.filter((i) => i.onHand !== 0).length],
              ["IN", STATUS.IN, stocked.filter((i) => i.status === "IN" && i.onHand !== 0).length],
              ...(alerts ? [["LOW", STATUS.LOW, stocked.filter((i) => i.status === "LOW").length] as const] : []),
              ["OUT", STATUS.OUT, stocked.filter((i) => i.status === "OUT").length]] as const).map(([key, label, n]) => {
@@ -456,40 +457,40 @@ export default async function Stock({
           <div className="card-head">
             <h2>{t("stk.position")}</h2>
             <span className="page-sub">
-              {t("stk.itemsInStock", { n: visible.length })} · {qty(totalOnHand)} units
+              {t("stk.itemsInStock", { n: visible.length })} · {tx("nUnits", { n: qty(totalOnHand) })}
               {!allLocations && ` · ${reorderableLocations.find((l) => l.id === selectedLocationId)?.name ?? ""}`}
             </span>
           </div>
           <StockTable
             rows={rows}
             emptyLabel={showZeros ? t("stk.noStockedItems") : t("stk.nothingInStock")}
-            searchPlaceholder="Search product, SKU, barcode…"
+            searchPlaceholder={tx("searchPh")}
             defaultSort={{ key: "name", dir: "asc" }}
             server={{ total: matched.length, page: pageNo, pageSize, q: sp.q ?? "",
                       sort: sp.sort ? { key: sortKey, dir: sortDir } : null, filters: chosen }}
             toolbarStart={scopeControls}
             toolbarEnd={viewSwitch}
             filters={[
-              { key: "status", allLabel: "All status", label: "Status",
+              { key: "status", allLabel: tx("allStatus"), label: c("status"),
                 options: ((alerts ? ["IN", "LOW", "OUT"] : ["IN", "OUT"]) as ("IN" | "LOW" | "OUT")[]).map((s) => ({ value: s, label: STATUS[s] })) },
-              { key: "category", allLabel: "All categories", label: c("category"), more: true,
+              { key: "category", allLabel: tx("allCategories"), label: c("category"), more: true,
                 options: facetOptions(visible.map((i) => i.parent_group_name ?? i.group_name)) },
-              ...(multiBrand ? [{ key: "brand", allLabel: "All brands", label: c("brand"), more: true,
+              ...(multiBrand ? [{ key: "brand", allLabel: tx("allBrands"), label: c("brand"), more: true,
                 options: facetOptions(visible.map((i) => i.brand_name)) }] : []),
-              ...(anyConsigned ? [{ key: "ownership", allLabel: "All ownership", label: t("stk.colOwnership"), more: true,
+              ...(anyConsigned ? [{ key: "ownership", allLabel: tx("allOwnership"), label: t("stk.colOwnership"), more: true,
                 options: [{ value: "owned", label: t("stk.companyOwned") }, { value: "consigned", label: t("stk.consignment") }] }] : []),
             ]}
             columns={[
               { key: "expand", label: "" },
               { key: "code", label: "SKU", sortable: true },
-              { key: "name", label: "Product", sortable: true },
+              { key: "name", label: c("product"), sortable: true },
               { key: "onHand", label: t("onHand"), sortable: true, align: "r" },
               ...(anyConsigned
                 ? [{ key: "consignedQty", label: t("stk.consigned"), sortable: true, align: "r" as const }]
                 : []),
               { key: "reservedQty", label: t("stk.reserved"), sortable: true, align: "r" },
               { key: "available", label: t("stk.colAvailable"), sortable: true, align: "r" },
-              ...(seeCost ? [{ key: "avg_cost", label: "Avg. cost", sortable: true, align: "r" as const },
+              ...(seeCost ? [{ key: "avg_cost", label: tx("avgCost"), sortable: true, align: "r" as const },
                 { key: "value_on_hand", label: t("stk.colValue"), sortable: true, align: "r" as const }] : []),
               { key: "status", label: c("status"), sortable: true },
             ]}
@@ -536,7 +537,7 @@ export default async function Stock({
             <h2 id="low-stock">{t("stk.lowTitle")}</h2>
             <span className="page-sub">{t("stk.lowSub")}</span>
           </div>
-          {lowStock.length === 0 ? <div className="empty">Nothing is below its reorder point.</div> : (
+          {lowStock.length === 0 ? <div className="empty">{tx("nothingLow")}</div> : (
             <div className="tablewrap">
               <table>
                 <thead>

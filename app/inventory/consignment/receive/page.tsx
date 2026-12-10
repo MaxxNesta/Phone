@@ -1,3 +1,4 @@
+import { getTranslations } from "next-intl/server";
 import { todayLocal } from "@/lib/format";
 import { getCompany, getConsignmentAgreements, getLocations } from "@/lib/queries";
 import { sql } from "@/lib/db";
@@ -6,7 +7,8 @@ import { ConsignmentReceiveForm } from "@/components/consignment-receive-form";
 
 export default async function ReceiveConsignmentPage() {
   const company = await getCompany();
-  if (!company) return <div className="empty">No company found.</div>;
+  const tc = await getTranslations("common");
+  if (!company) return <div className="empty">{tc("noCompany")}</div>;
 
   const [agreements, allLocations, items] = await Promise.all([
     getConsignmentAgreements(company.id) as any,

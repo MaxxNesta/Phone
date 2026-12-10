@@ -13,6 +13,7 @@ export default async function StockTransfers() {
   const user = await requirePermission("inventory.manage");
   const t = await getTranslations("inventory");
   const n = await getTranslations("nav");
+  const tx = await getTranslations("inventoryTransfer");
   const locs = await seenLocations();
   const rows = await sql`
     select d.id, d.doc_no, to_char(d.doc_date, 'YYYY-MM-DD') as doc_date, d.status, d.memo, d.reference,
@@ -62,12 +63,12 @@ export default async function StockTransfers() {
       <div className="card">
         <DataTable
           rows={data}
-          emptyLabel="No stock transfers yet."
+          emptyLabel={tx("empty")}
           searchPlaceholder="Search number, warehouse, description…"
           defaultSort={{ key: "date", dir: "desc" }}
           filters={[
-            { key: "from", allLabel: "From any warehouse", options: names("from_name") },
-            { key: "to", allLabel: "To any warehouse", options: names("to_name") },
+            { key: "from", allLabel: tx("fromAny"), options: names("from_name") },
+            { key: "to", allLabel: tx("toAny"), options: names("to_name") },
             { key: "status", allLabel: "Any status", options: [{ value: "POSTED", label: "Posted" }, { value: "REVERSED", label: "Voided" }] },
           ]}
           columns={[

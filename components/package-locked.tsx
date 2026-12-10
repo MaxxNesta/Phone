@@ -1,6 +1,7 @@
 "use client";
 
 import { Lock } from "lucide-react";
+import { useTranslations } from "next-intl";
 
 /**
  * A control the company's package does not include: shown, with a lock, and
@@ -8,9 +9,10 @@ import { Lock } from "lucide-react";
  * instead of doing anything. The page enforces the same rule on the server.
  */
 export function PackageLocked({ feature, label, className }: { feature: string; label: string; className?: string }) {
+  const t = useTranslations("packageLocked");
   return (
-    <button type="button" className={className} title="Standard and Advanced packages" aria-label={`${label}: not in this package`}
-      onClick={() => window.dispatchEvent(new CustomEvent("erp:denied", { detail: `Not in this package (package ${feature}).` }))}>
+    <button type="button" className={className} title={t("title")} aria-label={t("aria", { label })}
+      onClick={() => window.dispatchEvent(new CustomEvent("erp:denied", { detail: t("denied", { feature }) }))}>
       <Lock size={12} aria-hidden="true" /> {label}
     </button>
   );

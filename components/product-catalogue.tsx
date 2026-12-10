@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import type { CatalogueModel } from "@/lib/catalogue";
 
@@ -20,7 +21,6 @@ const TRACK: Record<string, [string, string]> = {
 const short = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(2).replace(/\.?0+$/, "")}M` : n >= 1e3 ? `${Math.round(n / 1e3)}K` : String(n));
 const full = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 0 });
 const priceHref = (code: string) => `/items/prices?q=${encodeURIComponent(code)}`;
-const GAP: Record<string, string> = { price: "Price", barcode: "Barcode", photo: "Photo" };
 
 type Props = {
   models: CatalogueModel[]; levels: string[]; matched: number; page: number; pages: number;
@@ -34,6 +34,9 @@ type Props = {
 };
 
 export function ProductCatalogue({ models, levels, matched, page, pages, totals, categories, brands, sp, photosOn, tools, index }: Props) {
+  const t = useTranslations("productCatalogue");
+  const trackName = (k: string) => (k === "SERIAL" ? t("trackSerial") : k === "Serial" ? t("trackSerial") : k === "Optional serial" ? t("trackOptionalSerial") : k === "Quantity" ? t("trackQty") : k);
+  const gapName = (g: string) => (g === "price" ? t("priceGap") : g === "barcode" ? t("gapBarcode") : g === "photo" ? t("gapPhoto") : g);
   const router = useRouter();
   const [busy, start] = useTransition();
   const [pick, setPick] = useState<string | null>(models[0]?.id ?? null);
@@ -106,43 +109,43 @@ export function ProductCatalogue({ models, levels, matched, page, pages, totals,
   return (
     <div className={`pc${busy ? " pc-busy" : ""}`}>
       <div className="pc-line">
-        <span><b>{totals.products.toLocaleString("en-US")}</b> products</span><i />
-        <span><b>{totals.models.toLocaleString("en-US")}</b> models</span><i />
-        <span><b>{totals.tracked.toLocaleString("en-US")}</b> by IMEI or serial</span><i />
-        <span><b>{totals.byQty.toLocaleString("en-US")}</b> by quantity</span>
+        <span>{t.rich("lineProducts", { n: totals.products.toLocaleString("en-US"), b: (c) => <b>{c}</b> })}</span><i />
+        <span>{t.rich("lineModels", { n: totals.models.toLocaleString("en-US"), b: (c) => <b>{c}</b> })}</span><i />
+        <span>{t.rich("lineTracked", { n: totals.tracked.toLocaleString("en-US"), b: (c) => <b>{c}</b> })}</span><i />
+        <span>{t.rich("lineQty", { n: totals.byQty.toLocaleString("en-US"), b: (c) => <b>{c}</b> })}</span>
         {totals.needSetup > 0 && (
           <button type="button" className={`pc-need${sp.setup === "1" ? " on" : ""}`} onClick={() => nav({ setup: sp.setup === "1" ? null : "1" })}>
-            {totals.needSetup} {totals.needSetup === 1 ? "model needs" : "models need"} setting up
+            {t("needSetup", { n: totals.needSetup })}
           </button>
         )}
       </div>
 
       <div className="pc-grid">
-        <aside className="pc-rail" aria-label="Categories">
-          <span className="pc-rail-h">Categories</span>
-          <button type="button" className={!sp.category ? "on" : undefined} onClick={() => nav({ category: null })}>All products<em>{totals.products}</em></button>
+        <aside className="pc-rail" aria-label={t("categories")}>
+          <span className="pc-rail-h">{t("categories")}</span>
+          <button type="button" className={!sp.category ? "on" : undefined} onClick={() => nav({ category: null })}>{t("allProducts")}<em>{totals.products}</em></button>
           {categories.map((c) => (
             <button key={c.id} type="button" className={sp.category === c.id ? "on" : undefined} onClick={() => nav({ category: c.id })}>{c.name}<em>{c.n}</em></button>
           ))}
           {brands.length > 1 && <>
-            <span className="pc-rail-h">Brands</span>
+            <span className="pc-rail-h">{t("brands")}</span>
             {[...brands].sort((x, y) => y.n - x.n).slice(0, allBrands ? undefined : 8).map((b) => (
               <button key={b.name} type="button" className={text === b.name ? "on" : undefined} onClick={() => setText(text === b.name ? "" : b.name)}>{b.name}<em>{b.n}</em></button>
             ))}
-            {brands.length > 8 && <button type="button" className="pc-more" onClick={() => setAllBrands(!allBrands)}>{allBrands ? "Fewer" : `${brands.length - 8} more`}</button>}
+            {brands.length > 8 && <button type="button" className="pc-more" onClick={() => setAllBrands(!allBrands)}>{allBrands ? t("fewer") : t("more", { n: brands.length - 8 })}</button>}
           </>}
           {totals.hidden > 0 && <>
-            <span className="pc-rail-h">Hidden</span>
-            <button type="button" className={sp.show === "hidden" ? "on" : undefined} onClick={() => nav({ show: sp.show === "hidden" ? null : "hidden" })}>Hidden products<em>{totals.hidden}</em></button>
+            <span className="pc-rail-h">{t("hidden")}</span>
+            <button type="button" className={sp.show === "hidden" ? "on" : undefined} onClick={() => nav({ show: sp.show === "hidden" ? null : "hidden" })}>{t("hiddenProducts")}<em>{totals.hidden}</em></button>
           </>}
-          <Link href="/items/categories" className="pc-rail-link">Categories, brands and units are set up in Settings › Catalogue</Link>
+          <Link href="/items/categories" className="pc-rail-link">{t("railLink")}</Link>
         </aside>
 
         <section className="pc-main">
           <div className="pc-bar">
             <div className="pc-searchwrap">
               <label className="pc-search"><span aria-hidden="true">⌕</span>
-                <input value={text} placeholder="Code, name, storage, colour…" aria-label="Search products"
+                <input value={text} placeholder={t("searchPlaceholder")} aria-label={t("searchAria")}
                   role="combobox" aria-expanded={sugOpen && suggestions.length > 0} aria-controls="pc-sug" aria-autocomplete="list"
                   onChange={(e) => { setText(e.target.value); setSugOpen(true); setHi(0); }}
                   onFocus={() => setSugOpen(true)} onBlur={() => setTimeout(() => setSugOpen(false), 120)}
@@ -159,60 +162,61 @@ export function ProductCatalogue({ models, levels, matched, page, pages, totals,
                   {suggestions.map((x, i) => (
                     <li key={`${x.c}-${x.v ?? x.m}`} role="option" aria-selected={i === hi}
                       onMouseDown={(e) => { e.preventDefault(); takeSuggestion(x); }} onMouseEnter={() => setHi(i)}>
-                      <code>{x.c}</code><span>{x.n}</span>{!x.a && <em>Hidden</em>}
+                      <code>{x.c}</code><span>{x.n}</span>{!x.a && <em>{t("hidden")}</em>}
                     </li>
                   ))}
                 </ul>
               )}
             </div>
-            <span className="pc-chips" role="group" aria-label="Tracking">
-              {[["", "Any tracking"], ["IMEI", "IMEI"], ["SERIAL", "Serial"], ["OPTIONAL", "Optional"], ["NONE", "Quantity"]].map(([v, l]) => (
+            <span className="pc-chips" role="group" aria-label={t("trackingAria")}>
+              {[["", t("anyTracking")], ["IMEI", "IMEI"], ["SERIAL", t("trackSerial")], ["OPTIONAL", t("trackOptional")], ["NONE", t("trackQty")]].map(([v, l]) => (
                 <button key={v} type="button" className={(sp.tracking ?? "") === v ? "on" : undefined} onClick={() => nav({ tracking: v || null })}>{l}</button>
               ))}
             </span>
-            <span className="pc-chips" role="group" aria-label="View">
-              <button type="button" className={view === "list" ? "on" : undefined} onClick={() => nav({ view: null })}>List</button>
-              <button type="button" className={view === "cards" ? "on" : undefined} onClick={() => nav({ view: "cards" })}>Cards</button>
+            <span className="pc-chips" role="group" aria-label={t("viewAria")}>
+              <button type="button" className={view === "list" ? "on" : undefined} onClick={() => nav({ view: null })}>{t("viewList")}</button>
+              <button type="button" className={view === "cards" ? "on" : undefined} onClick={() => nav({ view: "cards" })}>{t("viewCards")}</button>
             </span>
             <span className="pc-tools">{tools}</span>
           </div>
 
           {view === "list" ? (
             <div className="pc-list">
-              <div className="pc-cols"><span>Model</span><span>Tracking</span><span className="r">Selling price · {levels[0] ?? "—"}</span><span>Set up</span></div>
+              <div className="pc-cols"><span>{t("colModel")}</span><span>{t("colTracking")}</span><span className="r">{t("colPrice", { level: levels[0] ?? "—" })}</span><span>{t("colSetup")}</span></div>
               {models.map((x) => {
                 const many = x.isModel && x.variants.length > 0;
                 const isOpen = !!open[x.id];
-                const [tl, tc] = TRACK[x.tracking] ?? [x.tracking, "t-qty"];
+                const [tk, tc] = TRACK[x.tracking] ?? [x.tracking, "t-qty"];
+                const tl = trackName(tk);
                 const firstCode = x.variants[0]?.code ?? x.code;
                 return (
                   <div key={x.id} className={`pc-fam${pick === x.id ? " on" : ""}`}>
                     <div className="pc-row" role="button" tabIndex={0} onClick={() => choose(x.id)} onKeyDown={(e) => { if (e.key === "Enter") choose(x.id); }}>
                       <span className="pc-name">
                         {many ? (
-                          <button type="button" className="pc-fold" aria-expanded={isOpen} aria-label={isOpen ? "Fold variants" : "Show variants"}
+                          <button type="button" className="pc-fold" aria-expanded={isOpen} aria-label={isOpen ? t("foldVariants") : t("showVariants")}
                             onClick={(e) => { e.stopPropagation(); setOpen({ ...open, [x.id]: !isOpen }); }}>{isOpen ? "▾" : "▸"}</button>
-                        ) : <input type="checkbox" className="bulk-pick pc-pick" value={x.variants[0]?.id ?? x.id} aria-label={`Select ${x.name}`} onClick={(e) => e.stopPropagation()} />}
+                        ) : <input type="checkbox" className="bulk-pick pc-pick" value={x.variants[0]?.id ?? x.id} aria-label={t("selectRow", { name: x.name })} onClick={(e) => e.stopPropagation()} />}
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <span className="pc-thumb">{x.photo ? <img src={x.photo} alt="" /> : null}</span>
-                        <span className="pc-nm"><b>{x.name}</b><small>{[x.brand, x.category, many ? `${x.variants.length} variants` : x.code].filter(Boolean).join(" · ")}</small></span>
+                        <span className="pc-nm"><b>{x.name}</b><small>{[x.brand, x.category, many ? t("variantsN", { n: x.variants.length }) : x.code].filter(Boolean).join(" · ")}</small></span>
                       </span>
                       <span><span className={`pc-trk ${tc}`}>{tl}</span></span>
-                      <span className="r num">{range(x) ?? <Link className="pc-miss" href={priceHref(firstCode)} onClick={(e) => e.stopPropagation()}>Set price →</Link>}</span>
+                      <span className="r num">{range(x) ?? <Link className="pc-miss" href={priceHref(firstCode)} onClick={(e) => e.stopPropagation()}>{t("setPrice")}</Link>}</span>
                       <span className="pc-gaps">{x.gaps.length ? x.gaps.map((g) => g === "price"
-                        ? <Link key={g} className="pc-gap" href={priceHref(firstCode)} onClick={(e) => e.stopPropagation()}>Price →</Link>
-                        : <span key={g} className="pc-gap">{GAP[g]}</span>) : <span className="pc-ok">Ready</span>}</span>
+                        ? <Link key={g} className="pc-gap" href={priceHref(firstCode)} onClick={(e) => e.stopPropagation()}>{t("priceGap")}</Link>
+                        : <span key={g} className="pc-gap">{gapName(g)}</span>) : <span className="pc-ok">{t("ready")}</span>}</span>
                     </div>
                     {many && isOpen && x.variants.map((v) => (
                       <div key={v.id} id={`pv-${v.id}`} className={`pc-var${v.active ? "" : " off"}${hit === v.id ? " hit" : ""}`}>
                         <span className="pc-vname">
-                          <input type="checkbox" className="bulk-pick pc-pick" value={v.id} aria-label={`Select ${v.name}`} />
+                          <input type="checkbox" className="bulk-pick pc-pick" value={v.id} aria-label={t("selectRow", { name: v.name })} />
                           <Link href={`/items/${v.id}/edit`}><code>{v.code}</code></Link>
                           {v.options.map((o) => <span key={o} className="pc-tag">{o}</span>)}
-                          {!v.active && <span className="pc-hidden">Hidden</span>}
+                          {!v.active && <span className="pc-hidden">{t("hidden")}</span>}
                         </span>
-                        <span className="r num">{v.prices[0] != null ? full(v.prices[0]) : <Link className="pc-miss" href={priceHref(v.code)}>Set price →</Link>}</span>
-                        <span className="pc-gaps">{!v.barcode && v.active && <span className="pc-gap">Barcode</span>}</span>
+                        <span className="r num">{v.prices[0] != null ? full(v.prices[0]) : <Link className="pc-miss" href={priceHref(v.code)}>{t("setPrice")}</Link>}</span>
+                        <span className="pc-gaps">{!v.barcode && v.active && <span className="pc-gap">{t("gapBarcode")}</span>}</span>
                       </div>
                     ))}
                   </div>
@@ -224,53 +228,53 @@ export function ProductCatalogue({ models, levels, matched, page, pages, totals,
               {models.map((x) => (
                 <button key={x.id} type="button" className={`pc-card${pick === x.id ? " on" : ""}`} onClick={() => choose(x.id)}>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <span className="pc-pic">{x.photo ? <img src={x.photo} alt="" /> : <small>{photosOn ? "No photo yet" : ""}</small>}</span>
+                  <span className="pc-pic">{x.photo ? <img src={x.photo} alt="" /> : <small>{photosOn ? t("noPhoto") : ""}</small>}</span>
                   <b>{x.name}</b>
-                  <small>{x.isModel ? `${x.variants.length} variants` : x.code} · {(TRACK[x.tracking] ?? [x.tracking])[0]}</small>
-                  <span className="pc-card-p">{range(x) ? `from ${range(x)!.split(" –")[0]}` : <em className="pc-miss">No price</em>}</span>
+                  <small>{x.isModel ? t("variantsN", { n: x.variants.length }) : x.code} · {trackName((TRACK[x.tracking] ?? [x.tracking])[0])}</small>
+                  <span className="pc-card-p">{range(x) ? t("fromPrice", { price: range(x)!.split(" –")[0] }) : <em className="pc-miss">{t("noPrice")}</em>}</span>
                 </button>
               ))}
             </div>
           )}
-          {models.length === 0 && <p className="pc-none">Nothing matches.</p>}
+          {models.length === 0 && <p className="pc-none">{t("nothing")}</p>}
           {pages > 1 && (
             <div className="pc-pager">
-              {page > 1 && <button type="button" className="pl-ghost" onClick={() => nav({ page: page > 2 ? String(page - 1) : null })}>Previous</button>}
-              <span>Page {page} of {pages} · {matched} models</span>
-              {page < pages && <button type="button" className="pl-ghost" onClick={() => nav({ page: String(page + 1) })}>Next</button>}
+              {page > 1 && <button type="button" className="pl-ghost" onClick={() => nav({ page: page > 2 ? String(page - 1) : null })}>{t("previous")}</button>}
+              <span>{t("pageOf", { page, pages, matched })}</span>
+              {page < pages && <button type="button" className="pl-ghost" onClick={() => nav({ page: String(page + 1) })}>{t("next")}</button>}
             </div>
           )}
         </section>
 
         <aside className="pc-side">
-          {sheet && <button type="button" className="pc-scrim" aria-label="Close" onClick={() => setSheet(false)} />}
+          {sheet && <button type="button" className="pc-scrim" aria-label={t("close")} onClick={() => setSheet(false)} />}
           {m && (
             <section className={`pc-panel${sheet ? " up" : ""}`} aria-label={m.name}>
-              <button type="button" className="pc-grab" aria-label="Close" onClick={() => setSheet(false)}><i /></button>
+              <button type="button" className="pc-grab" aria-label={t("close")} onClick={() => setSheet(false)}><i /></button>
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              {(m.photo || photosOn) && <span className="pc-pic lg">{m.photo ? <img src={m.photo} alt="" /> : <small>No photo yet</small>}</span>}
-              <div><h2>{m.name}</h2><p className="pc-sub">{[m.brand, m.category, (TRACK[m.tracking] ?? [m.tracking])[0]].filter(Boolean).join(" · ")}</p></div>
+              {(m.photo || photosOn) && <span className="pc-pic lg">{m.photo ? <img src={m.photo} alt="" /> : <small>{t("noPhoto")}</small>}</span>}
+              <div><h2>{m.name}</h2><p className="pc-sub">{[m.brand, m.category, trackName((TRACK[m.tracking] ?? [m.tracking])[0])].filter(Boolean).join(" · ")}</p></div>
               <div className="pc-check">
-                {([["Category", true, null],
-                  [m.isModel ? "Selling price on every variant" : "Selling price", !m.gaps.includes("price"), priceHref(m.variants[0]?.code ?? m.code)],
-                  ...(photosOn ? [["Photo", !m.gaps.includes("photo"), null]] : []),
-                  [m.isModel ? "Barcode on every variant" : "Barcode", !m.gaps.includes("barcode"), null]] as [string, boolean, string | null][]).map(([l, ok, href]) => (
-                  <span key={l} className={ok ? "ok" : "no"}><i aria-hidden="true">{ok ? "✓" : "!"}</i>{l}{!ok && href && <Link href={href}>Set in Price levels →</Link>}</span>
+                {([[t("checkCategory"), true, null],
+                  [m.isModel ? t("checkPriceModel") : t("checkPrice"), !m.gaps.includes("price"), priceHref(m.variants[0]?.code ?? m.code)],
+                  ...(photosOn ? [[t("gapPhoto"), !m.gaps.includes("photo"), null]] : []),
+                  [m.isModel ? t("checkBarcodeModel") : t("checkBarcode"), !m.gaps.includes("barcode"), null]] as [string, boolean, string | null][]).map(([l, ok, href]) => (
+                  <span key={l} className={ok ? "ok" : "no"}><i aria-hidden="true">{ok ? "✓" : "!"}</i>{l}{!ok && href && <Link href={href}>{t("setInLevels")}</Link>}</span>
                 ))}
               </div>
-              <div className="pc-ph"><b>Prices today</b><Link href={priceHref(m.isModel ? m.code : m.variants[0]?.code ?? m.code)}>Set in Price levels →</Link></div>
+              <div className="pc-ph"><b>{t("pricesToday")}</b><Link href={priceHref(m.isModel ? m.code : m.variants[0]?.code ?? m.code)}>{t("setInLevels")}</Link></div>
               <table className="pc-tbl">
-                <thead><tr><th>{m.isModel ? "Variant" : "Unit"}</th>{levels.map((l) => <th key={l} className="r">{l}</th>)}</tr></thead>
+                <thead><tr><th>{m.isModel ? t("thVariant") : t("thUnit")}</th>{levels.map((l) => <th key={l} className="r">{l}</th>)}</tr></thead>
                 <tbody>{m.variants.filter((v) => v.active).slice(0, 8).map((v) => (
-                  <tr key={v.id}><td>{m.isModel ? <><code>{v.code}</code> {v.options.slice(0, 3).join(" · ")}</> : "Base unit"}</td>
+                  <tr key={v.id}><td>{m.isModel ? <><code>{v.code}</code> {v.options.slice(0, 3).join(" · ")}</> : t("baseUnit")}</td>
                     {v.prices.map((p, i) => <td key={i} className="r num">{p != null ? short(p) : <em className="pc-miss">—</em>}</td>)}</tr>
                 ))}</tbody>
               </table>
-              {m.isModel && m.variants.filter((v) => v.active).length > 8 && <p className="pc-only">The first 8 of {m.variants.filter((v) => v.active).length} variants; every one is in the editor.</p>}
-              <p className="pc-only">Prices change only in Price levels, so every price keeps its date and history.</p>
+              {m.isModel && m.variants.filter((v) => v.active).length > 8 && <p className="pc-only">{t("firstN", { n: m.variants.filter((v) => v.active).length })}</p>}
+              <p className="pc-only">{t("pricesOnly")}</p>
               <div className="pc-acts">
-                <Link href={editHref(m)} className="pc-black">Edit {m.isModel ? "model" : "product"}</Link>
-                <Link href={`/items/stock?q=${encodeURIComponent(m.isModel ? m.name : m.code)}`} className="pl-ghost pc-ghost">Stock &amp; IMEIs →</Link>
+                <Link href={editHref(m)} className="pc-black">{m.isModel ? t("editModel") : t("editProduct")}</Link>
+                <Link href={`/items/stock?q=${encodeURIComponent(m.isModel ? m.name : m.code)}`} className="pl-ghost pc-ghost">{t("stockImeis")}</Link>
               </div>
             </section>
           )}

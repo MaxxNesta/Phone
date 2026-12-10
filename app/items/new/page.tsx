@@ -15,7 +15,8 @@ export default async function NewItem({ searchParams }: { searchParams: Promise<
   // The layout already read the company; this is that same cached read.
   const co = await getCompany();
   const t = await getTranslations("items");
-  if (!co) return <div className="empty">No company found.</div>;
+  const c = await getTranslations("common");
+  if (!co) return <div className="empty">{c("noCompany")}</div>;
   // Carrying on with an unfinished product (item_draft, 0263); a draft that is gone starts a blank form.
   const draftParam = (await searchParams).draft;
   const draft = isUuid(draftParam) ? await itemDraft(co.id, draftParam as string) : null;

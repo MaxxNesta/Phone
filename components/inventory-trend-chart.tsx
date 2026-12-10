@@ -4,6 +4,7 @@ import {
   ResponsiveContainer, ComposedChart, Area, Bar, XAxis, YAxis, CartesianGrid, Tooltip, LabelList,
 } from "recharts";
 import { money } from "@/lib/format";
+import { useTranslations } from "next-intl";
 
 export type InvPoint = { month: string; value: number; received: number; cogs: number };
 
@@ -21,14 +22,15 @@ const monthOf = (ym: string, long = false) => {
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function Tip({ active, payload }: any) {
+  const t = useTranslations("inventoryTrendChart");
   if (!active || !payload?.length) return null;
   const p = payload[0].payload as InvPoint;
   return (
     <div className="combo-tip">
-      <div className="combo-tip-day">End of {monthOf(p.month, true)}</div>
-      <div><i style={{ background: "var(--chart-1)" }} />Stock value <b>{money(p.value)}</b></div>
-      <div><i style={{ background: IN }} />Stock in <b>{money(p.received)}</b></div>
-      <div><i style={{ background: OUT }} />Cost of sales <b>{money(p.cogs)}</b></div>
+      <div className="combo-tip-day">{t("endOf", { month: monthOf(p.month, true) })}</div>
+      <div><i style={{ background: "var(--chart-1)" }} />{t("stockValue")} <b>{money(p.value)}</b></div>
+      <div><i style={{ background: IN }} />{t("stockIn")} <b>{money(p.received)}</b></div>
+      <div><i style={{ background: OUT }} />{t("costOfSales")} <b>{money(p.cogs)}</b></div>
     </div>
   );
 }
@@ -40,6 +42,7 @@ function Tip({ active, payload }: any) {
  * it ran stock down.
  */
 export function InventoryTrendChart({ data, height = 260 }: { data: InvPoint[]; height?: number }) {
+  const t = useTranslations("inventoryTrendChart");
   const flows = Math.max(1, ...data.flatMap((d) => [d.received, d.cogs]));
   const last = data.length - 1;
   return (
@@ -73,9 +76,9 @@ export function InventoryTrendChart({ data, height = 260 }: { data: InvPoint[]; 
         </ComposedChart>
       </ResponsiveContainer>
       <div className="combo-key" aria-hidden="true">
-        <span><i style={{ background: "var(--chart-1)" }} />Stock value at month end</span>
-        <span><i style={{ background: IN }} />Stock in</span>
-        <span><i style={{ background: OUT }} />Cost of sales</span>
+        <span><i style={{ background: "var(--chart-1)" }} />{t("valueMonthEnd")}</span>
+        <span><i style={{ background: IN }} />{t("stockIn")}</span>
+        <span><i style={{ background: OUT }} />{t("costOfSales")}</span>
       </div>
     </>
   );

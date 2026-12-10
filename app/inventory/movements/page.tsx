@@ -10,7 +10,7 @@ import { AutoApply } from "@/components/auto-apply";
 import { requireUser, can } from "@/lib/auth";
 import { todayLocal } from "@/lib/format";
 import { getTranslations } from "next-intl/server";
-import { KINDS, KIND_LABEL, bucketFor, movementFlow, movementList, movementMonths, type MoveKind, type MoveFilter } from "@/lib/movements";
+import { KINDS, bucketFor, movementFlow, movementList, movementMonths, type MoveKind, type MoveFilter } from "@/lib/movements";
 
 /**
  * Stock movements (2026-12-06, owner-approved preview): what came in and went
@@ -36,6 +36,10 @@ export default async function StockMovements({ searchParams }: { searchParams: P
   const sp = await searchParams;
   const t = await getTranslations("inventory");
   const c = await getTranslations("common");
+  const tx = await getTranslations("inventoryMovements");
+  const KIND_LABEL: Record<MoveKind, string> = {
+    received: tx("kindReceived"), sold: tx("kindSold"), returned: tx("kindReturned"), transfer: tx("kindTransfer"), counted: tx("kindCounted"), cost: tx("kindCost"),
+  };
   const company = await getCompany();
   const seeCost = can(await requireUser(), "cost.view");
   if (!company) return <div className="empty">{c("noCompany")}</div>;
@@ -65,7 +69,7 @@ export default async function StockMovements({ searchParams }: { searchParams: P
   const to = asDate(sp.to) ?? (custom ? today : allTime ? months[0]?.last ?? today : lastDay(latest));
   const day = asDate(sp.day);
   const wholeMonth = !sp.from && !sp.to ? !allTime : from.endsWith("-01") && to === lastDay(from.slice(0, 7));
-  const periodLabel = allTime && !sp.from ? "All time" : wholeMonth ? monthName(from.slice(0, 7)) : `${dayName(from)} – ${dayName(to)}`;
+  const periodLabel = allTime && !sp.from ? tx("allTime") : wholeMonth ? monthName(from.slice(0, 7)) : `${dayName(from)} – ${dayName(to)}`;
 
   const href = (over: Partial<Record<keyof Search, string | null>>) => {
     const p = new URLSearchParams();
@@ -101,11 +105,11 @@ export default async function StockMovements({ searchParams }: { searchParams: P
   const focus = day ? flows.get(day) : null;
   const sumIn = [...flows.values()].reduce((s, b) => s + b.inn, 0), sumOut = [...flows.values()].reduce((s, b) => s + b.out, 0);
   const cards: { k: MoveKind; n: number; note: string }[] = [
-    { k: "received", n: byKind.received.inn - byKind.received.out, note: "units in" },
-    { k: "sold", n: byKind.sold.out - byKind.sold.inn, note: byKind.sold.inn ? `units out · ${units(byKind.sold.inn)} voided back` : "units out" },
-    { k: "returned", n: byKind.returned.inn + byKind.returned.out, note: `${units(byKind.returned.inn)} back in · ${units(byKind.returned.out)} to suppliers` },
-    { k: "transfer", n: byKind.transfer.inn, note: "units moved between places" },
-    { k: "counted", n: byKind.counted.inn - byKind.counted.out, note: "units, counts and write-offs" },
+    { k: "received", n: byKind.received.inn - byKind.received.out, note: tx("noteIn") },
+    { k: "sold", n: byKind.sold.out - byKind.sold.inn, note: byKind.sold.inn ? tx("noteOutVoided", { n: units(byKind.sold.inn) }) : tx("noteOut") },
+    { k: "returned", n: byKind.returned.inn + byKind.returned.out, note: tx("noteReturned", { back: units(byKind.returned.inn), out: units(byKind.returned.out) }) },
+    { k: "transfer", n: byKind.transfer.inn, note: tx("noteTransfer") },
+    { k: "counted", n: byKind.counted.inn - byKind.counted.out, note: tx("noteCounted") },
   ];
   const tick = (b: string, i: number) => bucket === "day" ? (Number(b.slice(8)) % 7 === 1 ? String(Number(b.slice(8))) : "")
     : bucket === "week" ? (i % 4 === 0 ? dayName(b, false).replace(/ \w+$/, (m) => m.slice(0, 4)) : "") : new Date(`${b}T00:00:00Z`).toLocaleDateString("en-GB", { month: "short", timeZone: "UTC" });
@@ -125,15 +129,15 @@ export default async function StockMovements({ searchParams }: { searchParams: P
       <DetailsCloser selector="details.mv-when" />
       <header className="mv-head">
         <div>
-          <h1>Stock movements</h1>
-          <p>Every unit in and out: received, sold, returned, moved between places and counted.</p>
+          <h1>{tx("title")}</h1>
+          <p>{tx("sub")}</p>
         </div>
         <div className="mv-headr">
           <BranchScope />
           <details className="mv-when">
-            <summary><small>When</small>{periodLabel}</summary>
+            <summary><small>{tx("when")}</small>{periodLabel}</summary>
             <div className="mv-whenpop">
-              <Link href={href({ period: "all", from: null, to: null, day: null, page: null })} className={allTime && !sp.from ? "on" : undefined}>All time</Link>
+              <Link href={href({ period: "all", from: null, to: null, day: null, page: null })} className={allTime && !sp.from ? "on" : undefined}>{tx("allTime")}</Link>
               {months.slice(0, 12).map((m) => (
                 <Link key={m.m} href={href({ from: `${m.m}-01`, to: lastDay(m.m), period: null, day: null, page: null })}
                   className={wholeMonth && from.startsWith(m.m) ? "on" : undefined}>{monthName(m.m)}</Link>
@@ -141,9 +145,9 @@ export default async function StockMovements({ searchParams }: { searchParams: P
               <form method="get" action="/inventory/movements" className="mv-range">
                 {selected && <input type="hidden" name="item" value={selected.id} />}
                 {category && <input type="hidden" name="category" value={category.id} />}
-                <label><span>From</span><input type="date" name="from" defaultValue={from} /></label>
-                <label><span>To</span><input type="date" name="to" defaultValue={to} /></label>
-                <button type="submit" className="btn">Show</button>
+                <label><span>{tx("from")}</span><input type="date" name="from" defaultValue={from} /></label>
+                <label><span>{tx("to")}</span><input type="date" name="to" defaultValue={to} /></label>
+                <button type="submit" className="btn">{tx("show")}</button>
               </form>
             </div>
           </details>
@@ -156,11 +160,11 @@ export default async function StockMovements({ searchParams }: { searchParams: P
           <div className="mv-flowhead">
             <div>
               <span className="mv-k">{day ? dayName(day) : periodLabel}{selected ? ` · ${selected.code}` : ""}</span>
-              <b className="mv-big">+{units(focus ? focus.inn : sumIn)} <i>/</i> −{units(focus ? focus.out : sumOut)}<small>units in / out</small></b>
+              <b className="mv-big">+{units(focus ? focus.inn : sumIn)} <i>/</i> −{units(focus ? focus.out : sumOut)}<small>{tx("unitsInOut")}</small></b>
             </div>
             <div className="mv-legend">
-              <span><i className="in" />In</span><span><i className="out" />Out</span>
-              {day && <Link href={href({ day: null, page: null })} className="pl-ghost ci-btn">Whole {wholeMonth ? "month" : "period"}</Link>}
+              <span><i className="in" />{tx("in")}</span><span><i className="out" />{tx("out")}</span>
+              {day && <Link href={href({ day: null, page: null })} className="pl-ghost ci-btn">{wholeMonth ? tx("wholeMonth") : tx("wholePeriod")}</Link>}
             </div>
           </div>
           <div className="mv-bars" style={{ gridTemplateColumns: `repeat(${buckets.length}, minmax(0, 1fr))` }}>
@@ -168,8 +172,8 @@ export default async function StockMovements({ searchParams }: { searchParams: P
               const v = flows.get(b)!;
               return (
                 <Link key={b} href={barHref(b)} scroll={false} className={`mv-day${day === b ? " on" : ""}`}
-                  title={`${bucket === "day" ? dayName(b) : bucket === "week" ? `Week of ${dayName(b)}` : monthName(b.slice(0, 7))}: +${units(v.inn)} in, −${units(v.out)} out`}
-                  aria-label={`${b}: ${units(v.inn)} in, ${units(v.out)} out`}>
+                  title={tx("barTitle", { when: bucket === "day" ? dayName(b) : bucket === "week" ? tx("weekOf", { day: dayName(b) }) : monthName(b.slice(0, 7)), inn: units(v.inn), out: units(v.out) })}
+                  aria-label={tx("barAria", { when: b, inn: units(v.inn), out: units(v.out) })}>
                   <span className="mv-up"><i style={{ height: `${(v.inn / max) * 100}%` }} /></span>
                   <span className="mv-dn"><i style={{ height: `${(v.out / max) * 100}%` }} /></span>
                   <small>{tick(b, i)}</small>
@@ -186,26 +190,26 @@ export default async function StockMovements({ searchParams }: { searchParams: P
             </Link>
           ))}
           <Link href={href({ kind: kind === "cost" ? null : "cost", page: null })} scroll={false} className={`mv-card k-cost${kind === "cost" ? " on" : ""}`}>
-            <small>Cost changes</small><b>{units(byKind.cost.n)}</b><span>value only: landed cost, bill price</span>
+            <small>{tx("kindCost")}</small><b>{units(byKind.cost.n)}</b><span>{tx("costNote")}</span>
           </Link>
         </div>
       </section>
 
       <section className="mv-list">
         <div className="mv-bar">
-          <nav className="mv-chips" aria-label="Kind">
-            <Link href={href({ kind: null, page: null })} className={!kind ? "on" : undefined} scroll={false}>All units</Link>
+          <nav className="mv-chips" aria-label={tx("kindAria")}>
+            <Link href={href({ kind: null, page: null })} className={!kind ? "on" : undefined} scroll={false}>{tx("allUnits")}</Link>
             {KINDS.map((k) => <Link key={k} href={href({ kind: k, page: null })} className={kind === k ? "on" : undefined} scroll={false}>{KIND_LABEL[k]}</Link>)}
           </nav>
           <form method="get" action="/inventory/movements" className="mv-search">
             {Object.entries({ item: selected?.id, category: category?.id, from: sp.from, to: sp.to, period: sp.period, kind, day, cond })
               .filter(([, v]) => v).map(([k, v]) => <input key={k} type="hidden" name={k} value={v!} />)}
             <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="6" /><path d="M14 14l4 4" /></svg>
-            <input name="q" type="search" defaultValue={q ?? ""} placeholder="Product code, name, document or batch…" aria-label="Search movements" />
+            <input name="q" type="search" defaultValue={q ?? ""} placeholder={tx("searchPh")} aria-label={tx("searchAria")} />
           </form>
-          <nav className="mv-chips" aria-label="Condition">
-            <Link href={href({ cond: null, page: null })} className={!cond ? "on" : undefined} scroll={false}>Good and defective</Link>
-            <Link href={href({ cond: "DEFECTIVE", page: null })} className={cond === "DEFECTIVE" ? "on" : undefined} scroll={false}>Defective only</Link>
+          <nav className="mv-chips" aria-label={tx("condAria")}>
+            <Link href={href({ cond: null, page: null })} className={!cond ? "on" : undefined} scroll={false}>{tx("goodAndDefective")}</Link>
+            <Link href={href({ cond: "DEFECTIVE", page: null })} className={cond === "DEFECTIVE" ? "on" : undefined} scroll={false}>{tx("defectiveOnly")}</Link>
           </nav>
         </div>
         <div className="mv-bar">
@@ -216,35 +220,35 @@ export default async function StockMovements({ searchParams }: { searchParams: P
             {Object.entries({ item: selected?.id, from: sp.from, to: sp.to, period: sp.period, cond })
               .filter(([, v]) => v).map(([k, v]) => <input key={k} type="hidden" name={k} value={v!} />)}
             <AutoApply />
-            <select name="category" defaultValue={category?.id ?? ""} aria-label="Category">
-              <option value="">All categories</option>
+            <select name="category" defaultValue={category?.id ?? ""} aria-label={c("category")}>
+              <option value="">{tx("allCategories")}</option>
               {categories.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
             </select>
           </form>
-          {(filtered || selected) && <Link href={`/inventory/movements${sp.from || sp.to || sp.period ? `?${new URLSearchParams(Object.entries({ from: sp.from, to: sp.to, period: sp.period }).filter(([, v]) => v) as [string, string][])}` : ""}`} className="mv-clear">Clear filters</Link>}
-          <span className="mv-count">{total.toLocaleString("en-US")} {total === 1 ? "movement" : "movements"}</span>
+          {(filtered || selected) && <Link href={`/inventory/movements${sp.from || sp.to || sp.period ? `?${new URLSearchParams(Object.entries({ from: sp.from, to: sp.to, period: sp.period }).filter(([, v]) => v) as [string, string][])}` : ""}`} className="mv-clear">{c("clearFilters")}</Link>}
+          <span className="mv-count">{total === 1 ? tx("countOne") : tx("count", { shown: total.toLocaleString("en-US") })}</span>
         </div>
 
         {selected && (
-          <p className="mv-card-note">Stock card for <b>{selected.code} · {selected.name}</b>, oldest first. On hand on {dayName(from)}: <b>{qty(String(opening))}</b>.</p>
+          <p className="mv-card-note">{tx.rich("stockCard", { item: `${selected.code} · ${selected.name}`, day: dayName(from), qty: qty(String(opening)), b: (ch) => <b>{ch}</b> })}</p>
         )}
 
         {groups.length === 0 ? (
-          <div className="mv-empty">{q || filtered ? "No movements match." : "Nothing moved in this period."}</div>
+          <div className="mv-empty">{q || filtered ? tx("noMatch") : tx("nothingMoved")}</div>
         ) : groups.map((g) => {
           const inn = g.rows.reduce((s, r) => s + (r.qty > 0 && r.kind !== "transfer" ? r.qty : 0), 0);
           const out = g.rows.reduce((s, r) => s + (r.qty < 0 && r.kind !== "transfer" ? -r.qty : 0), 0);
           return (
             <div key={g.d} className="mv-dayg">
-              <div className="mv-dayh">{dayName(g.d)}<em>{units(inn)} in · {units(out)} out</em></div>
+              <div className="mv-dayh">{dayName(g.d)}<em>{tx("dayInOut", { inn: units(inn), out: units(out) })}</em></div>
               {g.rows.map((r) => (
                 <div key={r.id} className={`mv-row${selected ? " bal" : ""}${seeCost ? "" : " nocost"}`}>
-                  <span className={`mv-kind ${KCLASS[r.kind]}`}>{KIND_LABEL[r.kind]}{r.reversal ? " · voided" : ""}</span>
+                  <span className={`mv-kind ${KCLASS[r.kind]}`}>{KIND_LABEL[r.kind]}{r.reversal ? tx("voided") : ""}</span>
                   <span className="mv-item"><b title={r.item_name}>{r.item_name}</b>
-                    <small><code>{r.item_code}</code>{r.batch_no ? ` · ${r.batch_no}` : ""}{r.is_quarantine && <em> · Defective</em>}</small></span>
+                    <small><code>{r.item_code}</code>{r.batch_no ? ` · ${r.batch_no}` : ""}{r.is_quarantine && <em>{tx("defective")}</em>}</small></span>
                   {r.document_id ? <Link href={`/documents/${r.document_id}`} className="mv-doc">{r.doc_no ?? r.doc_type?.replace(/_/g, " ").toLowerCase()}</Link> : <span className="mv-doc">—</span>}
                   <span className="mv-loc">{r.location_code}</span>
-                  <span className={`mv-qty ${r.qty > 0 ? "in" : r.qty < 0 ? "out" : ""}`}>{r.qty > 0 ? "+" : r.qty < 0 ? "−" : ""}{r.qty === 0 ? "value" : qty(String(Math.abs(r.qty)))}</span>
+                  <span className={`mv-qty ${r.qty > 0 ? "in" : r.qty < 0 ? "out" : ""}`}>{r.qty > 0 ? "+" : r.qty < 0 ? "−" : ""}{r.qty === 0 ? tx("value") : qty(String(Math.abs(r.qty)))}</span>
                   {seeCost && <span className="mv-cost">{money(String(r.qty === 0 ? r.total_cost : r.unit_cost))}</span>}
                   {selected && <span className="mv-bal">{qty(String(opening + r.run))}</span>}
                 </div>
@@ -254,10 +258,10 @@ export default async function StockMovements({ searchParams }: { searchParams: P
         })}
 
         {total > PAGE && (
-          <nav className="mv-pager" aria-label="Pages">
-            {page > 1 ? <Link href={href({ page: String(page - 1) })}>← {selected ? "Earlier" : "Newer"}</Link> : <span />}
-            <span>{units((page - 1) * PAGE + 1)}–{units(Math.min(total, page * PAGE))} of {units(total)}</span>
-            {page * PAGE < total ? <Link href={href({ page: String(page + 1) })}>{selected ? "Later" : "Older"} →</Link> : <span />}
+          <nav className="mv-pager" aria-label={c("pages")}>
+            {page > 1 ? <Link href={href({ page: String(page - 1) })}>← {selected ? tx("earlier") : tx("newer")}</Link> : <span />}
+            <span>{c("pageRange", { from: units((page - 1) * PAGE + 1), to: units(Math.min(total, page * PAGE)), total: units(total) })}</span>
+            {page * PAGE < total ? <Link href={href({ page: String(page + 1) })}>{selected ? tx("later") : tx("older")} →</Link> : <span />}
           </nav>
         )}
       </section>

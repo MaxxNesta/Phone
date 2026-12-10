@@ -5,6 +5,7 @@ import { money, qty as fmtQty } from "@/lib/format";
 import type { ActionResult } from "@/lib/actions";
 import { PartnerPicker } from "./partner-picker";
 import { useNotice } from "@/components/toast";
+import { useTranslations } from "next-intl";
 
 type Batch = {
   item_id: string; item_code: string; item_name: string;
@@ -32,6 +33,7 @@ export function ConsignmentSaleForm({
   action: (prev: unknown, fd: FormData) => Promise<ActionResult>;
 }) {
   // One key per form: a double click or a retried request posts once.
+  const t = useTranslations("consignmentSaleForm");
   const [attemptKey] = useState(() => crypto.randomUUID());
   const [state, formAction, pending] = useActionState<ActionResult | null, FormData>(action as never, null);
   useNotice(state);
@@ -94,21 +96,21 @@ export function ConsignmentSaleForm({
       <input type="hidden" name="location_id" value={locationId} />
       <div className="erp-sheet-page" style={{ maxWidth: 820 }}>
         <div className="erp-doc-title">
-          <h1 style={{ fontSize: "var(--t-xl)" }}>Consignment Sale</h1>
+          <h1 style={{ fontSize: "var(--t-xl)" }}>{t("title")}</h1>
         </div>
 
         <div className="erp-fields">
           <div>
-            <label style={{ display: "block", fontSize: "var(--erp-text-sm)", color: "var(--erp-fg-muted)" }}>Customer</label>
+            <label style={{ display: "block", fontSize: "var(--erp-text-sm)", color: "var(--erp-fg-muted)" }}>{t("customer")}</label>
             <PartnerPicker
               partners={customers as never}
               value={partnerId}
-              placeholder="Type a customer…"
+              placeholder={t("customerPh")}
               onPick={setPartnerId}
             />
           </div>
           <div>
-            <label style={{ display: "block", fontSize: "var(--erp-text-sm)", color: "var(--erp-fg-muted)" }}>Warehouse</label>
+            <label style={{ display: "block", fontSize: "var(--erp-text-sm)", color: "var(--erp-fg-muted)" }}>{t("warehouse")}</label>
             {locations.length === 1 ? (
               <span className="fixedfield">{locations[0].code} · {locations[0].name}</span>
             ) : (
@@ -119,41 +121,41 @@ export function ConsignmentSaleForm({
             )}
           </div>
           <div>
-            <label style={{ display: "block", fontSize: "var(--erp-text-sm)", color: "var(--erp-fg-muted)" }}>Date</label>
+            <label style={{ display: "block", fontSize: "var(--erp-text-sm)", color: "var(--erp-fg-muted)" }}>{t("date")}</label>
             <input name="doc_date" type="date" value={docDate} onChange={(e) => setDocDate(e.target.value)} required />
           </div>
         </div>
 
         {batches.length === 0 ? (
           <div style={{ padding: "1rem", color: "var(--warn)" }}>
-            No consigned stock on hand at this warehouse. Receive some first.
+            {t("noStock")}
           </div>
         ) : (
           <>
-            <div className="erp-tabs"><span className="erp-tab here">Items</span></div>
+            <div className="erp-tabs"><span className="erp-tab here">{t("items")}</span></div>
             {rows.map((r) => (
               <div key={r.line.key} style={{ border: "1px solid var(--erp-border)", borderRadius: "var(--erp-radius)",
                                               padding: "0.75rem", margin: "0.6rem 0" }}>
                 <div style={{ display: "flex", gap: "0.6rem", flexWrap: "wrap", alignItems: "flex-end" }}>
                   <div style={{ flex: 2, minWidth: 200 }}>
-                    <label style={{ display: "block", fontSize: "var(--erp-text-xs)", color: "var(--erp-fg-muted)" }}>Item</label>
+                    <label style={{ display: "block", fontSize: "var(--erp-text-xs)", color: "var(--erp-fg-muted)" }}>{t("item")}</label>
                     <select value={r.line.itemId}
                             onChange={(e) => {
                               const opts = byItem.get(e.target.value) ?? [];
                               setLine(r.line.key, { itemId: e.target.value, batchKey: opts[0] ? batchKey(opts[0]) : "", qty: "" });
                             }}>
-                      <option value="">Choose an item…</option>
+                      <option value="">{t("chooseItem")}</option>
                       {items.map((it) => <option key={it.id} value={it.id}>{it.code} · {it.name}</option>)}
                     </select>
                   </div>
 
                   {r.options.length > 1 && (
                     <div style={{ flex: 2, minWidth: 220 }}>
-                      <label style={{ display: "block", fontSize: "var(--erp-text-xs)", color: "var(--erp-fg-muted)" }}>Consignor</label>
+                      <label style={{ display: "block", fontSize: "var(--erp-text-xs)", color: "var(--erp-fg-muted)" }}>{t("consignor")}</label>
                       <select value={r.line.batchKey} onChange={(e) => setLine(r.line.key, { batchKey: e.target.value, qty: "" })}>
                         {r.options.map((b) => (
                           <option key={batchKey(b)} value={batchKey(b)}>
-                            {b.consignor_name} — {fmtQty(Number(b.on_hand))} on hand
+                            {b.consignor_name} — {t("onHand", { n: fmtQty(Number(b.on_hand)) })}
                           </option>
                         ))}
                       </select>
@@ -162,7 +164,7 @@ export function ConsignmentSaleForm({
 
                   <div>
                     <label style={{ display: "block", fontSize: "var(--erp-text-xs)", color: "var(--erp-fg-muted)" }}>
-                      Quantity {r.batch && <span>(max {fmtQty(Number(r.batch.on_hand))})</span>}
+                      {t("quantity")} {r.batch && <span>{t("max", { n: fmtQty(Number(r.batch.on_hand)) })}</span>}
                     </label>
                     <input type="number" min="0" step="0.01" value={r.line.qty}
                            onChange={(e) => setLine(r.line.key, { qty: e.target.value })}
@@ -170,30 +172,30 @@ export function ConsignmentSaleForm({
                                     borderColor: r.batch && r.q > Number(r.batch.on_hand) ? "var(--bad)" : undefined }} />
                   </div>
                   <div>
-                    <label style={{ display: "block", fontSize: "var(--erp-text-xs)", color: "var(--erp-fg-muted)" }}>Selling price</label>
+                    <label style={{ display: "block", fontSize: "var(--erp-text-xs)", color: "var(--erp-fg-muted)" }}>{t("sellingPrice")}</label>
                     <input type="number" min="0" step="0.01" value={r.line.unitPrice}
                            onChange={(e) => setLine(r.line.key, { unitPrice: e.target.value })}
                            style={{ width: 110, textAlign: "right" }} />
                   </div>
                   {lines.length > 1 && (
-                    <button type="button" className="erp-btn" onClick={() => removeLine(r.line.key)}>Remove</button>
+                    <button type="button" className="erp-btn" onClick={() => removeLine(r.line.key)}>{t("remove")}</button>
                   )}
                 </div>
 
                 {r.batch && r.q > 0 && r.price > 0 && (
                   <div style={{ marginTop: "0.6rem", paddingTop: "0.6rem", borderTop: "1px dashed var(--erp-border)",
                                 display: "grid", gridTemplateColumns: "1fr auto", gap: "0.15rem 1.5rem", fontSize: "var(--erp-text-sm)" }}>
-                    <span style={{ color: "var(--erp-fg-muted)" }}>Settlement</span>
+                    <span style={{ color: "var(--erp-fg-muted)" }}>{t("settlement")}</span>
                     <span>
                       {r.batch.pricing_method === "PERCENTAGE"
-                        ? `${Number(r.batch.pricing_value)}% of selling price`
-                        : `Fixed ${money(r.batch.pricing_value)}/unit`}
+                        ? t("pctOfPrice", { v: Number(r.batch.pricing_value) })
+                        : t("fixedPerUnit", { v: money(r.batch.pricing_value) })}
                     </span>
-                    <span style={{ color: "var(--erp-fg-muted)" }}>Customer pays</span>
+                    <span style={{ color: "var(--erp-fg-muted)" }}>{t("customerPays")}</span>
                     <span className="erp-num" style={{ fontFamily: "var(--erp-font-mono)" }}>{money(r.customerSale)}</span>
-                    <span style={{ color: "var(--erp-fg-muted)" }}>Owed to {r.batch.consignor_name}</span>
+                    <span style={{ color: "var(--erp-fg-muted)" }}>{t("owedTo", { name: r.batch.consignor_name })}</span>
                     <span className="erp-num" style={{ fontFamily: "var(--erp-font-mono)" }}>{money(r.consignorAmount)}</span>
-                    <strong>Your margin</strong>
+                    <strong>{t("yourMargin")}</strong>
                     <strong className="erp-num" style={{ fontFamily: "var(--erp-font-mono)", color: "var(--erp-brand)" }}>
                       {money(r.margin)}
                     </strong>
@@ -201,20 +203,20 @@ export function ConsignmentSaleForm({
                 )}
                 {r.batch && r.q > Number(r.batch.on_hand) && (
                   <div style={{ color: "var(--bad)", fontSize: "var(--erp-text-sm)", marginTop: "0.4rem" }}>
-                    Only {fmtQty(Number(r.batch.on_hand))} of this consignor&rsquo;s stock is on hand.
+                    {t("onlyN", { n: fmtQty(Number(r.batch.on_hand)) })}
                   </div>
                 )}
               </div>
             ))}
 
-            <button type="button" className="erp-btn" onClick={addLine}>+ Add another item</button>
+            <button type="button" className="erp-btn" onClick={addLine}>+ {t("addItem")}</button>
 
             <div className="erp-foot">
               <div />
               <dl className="erp-totals">
-                <dt>Customer total</dt><dd>{money(totalSale)}</dd>
-                <dt>Owed to consignors</dt><dd>{money(totalSettlement)}</dd>
-                <dt className="grand">Your margin</dt><dd className="grand">{money(totalMargin)}</dd>
+                <dt>{t("customerTotal")}</dt><dd>{money(totalSale)}</dd>
+                <dt>{t("owedToConsignors")}</dt><dd>{money(totalSettlement)}</dd>
+                <dt className="grand">{t("yourMargin")}</dt><dd className="grand">{money(totalMargin)}</dd>
               </dl>
             </div>
           </>
@@ -223,7 +225,7 @@ export function ConsignmentSaleForm({
         <div className="erp-foot" style={{ justifyContent: "flex-end" }}>
           {state && "error" in state && <span style={{ color: "var(--bad)", marginRight: "auto" }}>{state.error}</span>}
           <button type="submit" className="erp-btn erp-btn-primary" disabled={pending || !canSubmit}>
-            {pending ? "Posting…" : "Post Consignment Sale"}
+            {pending ? t("posting") : t("post")}
           </button>
         </div>
       </div>

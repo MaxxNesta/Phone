@@ -2,6 +2,7 @@
 
 import { useActionState, useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { Camera, Check, ChevronDown, ChevronRight, CloudOff, LoaderCircle, RotateCcw, Minus, Plus, AlertTriangle, Cloud } from "lucide-react";
 import { lookupKeys } from "@/lib/imei";
 import { notify } from "@/components/toast";
@@ -28,26 +29,27 @@ const uid = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Ma
 /* ------------------------------------------------------------- start --- */
 
 export function StartCount({ locations, groups, canManage }: { locations: { id: string; name: string }[]; groups: { id: string; name: string }[]; canManage: boolean }) {
+  const t = useTranslations("stockCount");
   const [state, action, pending] = useActionState(startCount, null);
   const [group, setGroup] = useState("");
   useEffect(() => { if (state?.error) notify("error", state.error); }, [state]);
   return (
     <form action={action} className="stc-card stc-start">
-      <div className="stc-card-h"><b>Start a count</b></div>
-      <label className="stc-f"><span>Where</span>
+      <div className="stc-card-h"><b>{t("startTitle")}</b></div>
+      <label className="stc-f"><span>{t("where")}</span>
         <select name="location_id" defaultValue={locations[0]?.id} required>{locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select></label>
-      <div className="stc-f"><span>What to count</span>
+      <div className="stc-f"><span>{t("whatToCount")}</span>
         <input type="hidden" name="item_group_id" value={group} />
         <div className="stc-chips">
-          <button type="button" className={group === "" ? "on" : ""} onClick={() => setGroup("")}>Everything here</button>
+          <button type="button" className={group === "" ? "on" : ""} onClick={() => setGroup("")}>{t("everythingHere")}</button>
           {groups.map((g) => <button type="button" key={g.id} className={group === g.id ? "on" : ""} onClick={() => setGroup(g.id)}>{g.name}</button>)}
         </div></div>
       {canManage ? (
         <label className="stc-toggle"><input type="checkbox" name="blind" />
-          <span><b>Blind count</b><small>Staff counting do not see what the books expect, only what they scanned. Staff who start a count always count blind.</small></span></label>
-      ) : <p className="stc-fine">You count blind: the screen shows what you scanned, and the manager sees the difference.</p>}
-      <button className="stc-btn wide" disabled={pending}>{pending ? "Starting…" : "Start counting"}</button>
-      <p className="stc-fine">Sales keep working while you count. A phone sold during the count drops off by itself when the count is sent.</p>
+          <span><b>{t("blindCount")}</b><small>{t("blindHint")}</small></span></label>
+      ) : <p className="stc-fine">{t("youBlind")}</p>}
+      <button className="stc-btn wide" disabled={pending}>{pending ? t("starting") : t("startBtn")}</button>
+      <p className="stc-fine">{t("salesKeep")}</p>
     </form>
   );
 }
@@ -58,6 +60,7 @@ export function CountScreen({ count, items, expected, initial, hideSystem, me }:
   count: { id: string; count_no: string; location_name: string; scope: string };
   items: Item[]; expected: { serial: string; item_id: string }[]; initial: State; hideSystem: boolean; me: string;
 }) {
+  const t = useTranslations("stockCount");
   const router = useRouter();
   const key = `stc-queue-${count.id}`;
   const [server, setServer] = useState<State>(initial);
@@ -140,9 +143,9 @@ export function CountScreen({ count, items, expected, initial, hideSystem, me }:
   useEffect(() => { input.current?.focus(); }, []);
 
   function judged(kind: ScanKind, note: string | null, serial: string | null, item: string | null): Last {
-    if (kind === "ELSEWHERE") return { tone: "warn", title: note ?? "Booked somewhere else", sub: `${item ?? "Phone"}. Put it aside: a transfer fixes it.`, code: serial ?? undefined };
-    if (kind === "UNKNOWN") return { tone: "bad", title: "Not in the books here", sub: `${note ?? ""}${item ? ` · ${item}` : ""}. Put it aside for the manager.`, code: serial ?? undefined };
-    return { tone: "ok", title: item ?? "Counted", sub: "" };
+    if (kind === "ELSEWHERE") return { tone: "warn", title: note ?? t("bookedElsewhere"), sub: t("elsewhereSub", { item: item ?? t("phoneWord") }), code: serial ?? undefined };
+    if (kind === "UNKNOWN") return { tone: "bad", title: t("notInBooksHere"), sub: t("unknownSub", { what: `${note ?? ""}${item ? ` · ${item}` : ""}` }), code: serial ?? undefined };
+    return { tone: "ok", title: item ?? t("counted"), sub: "" };
   }
 
   const scan = (raw: string) => {
@@ -155,7 +158,7 @@ export function CountScreen({ count, items, expected, initial, hideSystem, me }:
       const it = byId.get(exp.get(hit)!.item_id);
       if (found.has(hit)) { setLast({ tone: "again", title: "Already counted", sub: it?.name ?? "", code: hit }); navigator.vibrate?.([50, 40, 50]); return; }
       save([...queue, { clientId: uid(), value: hit, at: new Date().toISOString() }]);
-      setLast({ tone: "ok", title: it?.model ?? "Counted", sub: `${it?.name ?? ""}${hideSystem ? "" : ` · ${found.size + 1} of ${expected.length}`}`, code: hit });
+      setLast({ tone: "ok", title: it?.model ?? t("counted"), sub: `${it?.name ?? ""}${hideSystem ? "" : ` · ${found.size + 1} of ${expected.length}`}`, code: hit });
       navigator.vibrate?.(30);
       return;
     }
@@ -167,10 +170,10 @@ export function CountScreen({ count, items, expected, initial, hideSystem, me }:
       navigator.vibrate?.(30);
       return;
     }
-    if (server.extra.some((x) => keys.includes(x.serial))) { setLast({ tone: "again", title: "Already scanned", sub: "Set aside earlier for the manager.", code: v }); return; }
+    if (server.extra.some((x) => keys.includes(x.serial))) { setLast({ tone: "again", title: t("alreadyScanned"), sub: t("setAside"), code: v }); return; }
     const waitId = uid();
     save([...queue, { clientId: waitId, value: v, at: new Date().toISOString() }]);
-    setLast({ tone: "wait", title: online ? "Checking…" : "Saved on this phone", sub: online ? "Looking this up in the books." : "It is checked when the signal is back.", code: v, waitId });
+    setLast({ tone: "wait", title: online ? t("checking") : t("savedOnPhone"), sub: online ? t("lookingUp") : t("checkedLater"), code: v, waitId });
     navigator.vibrate?.([60, 40, 60]);
   };
   const bump = (id: string, d: number) => save([...queue, { clientId: uid(), value: "", itemId: id, qty: d, at: new Date().toISOString() }]);
@@ -204,9 +207,9 @@ export function CountScreen({ count, items, expected, initial, hideSystem, me }:
     location.reload();
   });
 
-  const cloud = !online ? <span className="stc-cloud off"><CloudOff size={14} /> {queue.length} on this phone</span>
-    : queue.length || sending ? <span className="stc-cloud"><LoaderCircle size={14} className="spin" /> Sending</span>
-    : <span className="stc-cloud ok"><Cloud size={14} /> Saved</span>;
+  const cloud = !online ? <span className="stc-cloud off"><CloudOff size={14} /> {t("onPhone", { n: queue.length })}</span>
+    : queue.length || sending ? <span className="stc-cloud"><LoaderCircle size={14} className="spin" /> {t("sending")}</span>
+    : <span className="stc-cloud ok"><Cloud size={14} /> {t("saved")}</span>;
 
   return (
     <div className="stc count">
@@ -222,8 +225,8 @@ export function CountScreen({ count, items, expected, initial, hideSystem, me }:
             </div>
             <form onSubmit={(e) => { e.preventDefault(); scan(q); }} className="stc-input">
               <input ref={input} value={q} onChange={(e) => setQ(e.target.value)} autoComplete="off" autoCapitalize="off" spellCheck={false}
-                enterKeyHint="done" placeholder="Scan an IMEI or barcode" aria-label="Scan an IMEI or barcode" />
-              <button type="button" className="stc-cam" aria-label="Scan with the camera" onClick={() => setCam(true)}><Camera size={20} /></button>
+                enterKeyHint="done" placeholder={t("scanPlaceholder")} aria-label={t("scanPlaceholder")} />
+              <button type="button" className="stc-cam" aria-label={t("scanCamera")} onClick={() => setCam(true)}><Camera size={20} /></button>
             </form>
             {cam && <CameraScan pairs={false} onClose={() => setCam(false)} onAdd={(f) => { setCam(false); for (const x of f) scan(x.imei); }} />}
             {last ? (
@@ -231,22 +234,22 @@ export function CountScreen({ count, items, expected, initial, hideSystem, me }:
                 <span className="stc-last-i">{last.tone === "ok" ? <Check size={20} /> : last.tone === "again" ? <RotateCcw size={18} /> : last.tone === "wait" ? <LoaderCircle size={18} className="spin" /> : <AlertTriangle size={18} />}</span>
                 <span><b>{last.title}</b>{last.sub && <small>{last.sub}</small>}{last.code && <code>{last.code}</code>}</span>
               </div>
-            ) : <p className="stc-fine c">Point the scanner at the IMEI barcode on the box. Every scan shows here.</p>}
+            ) : <p className="stc-fine c">{t("pointScanner")}</p>}
             {server.people.length > 1 && <p className="stc-fine c">{server.people.map((p) => `${p.name} ${p.n}`).join(" · ")}</p>}
           </section>
         </div>
         <div className="stc-right">
           <section className="stc-card stc-lists">
             <div className="stc-tabs" role="tablist">
-              {([["book", hideSystem ? "Counted" : "System vs counted", counted], ...(hideSystem ? [] : [["missing", "Missing", missing.length]]),
-                 ["extra", "Extra", server.extra.length], ["qty", "Accessories", qtyRows.length]] as [typeof tab, string, number][])
+              {([["book", hideSystem ? t("counted") : t("tabBook"), counted], ...(hideSystem ? [] : [["missing", t("tabMissing"), missing.length]]),
+                 ["extra", t("tabExtra"), server.extra.length], ["qty", t("tabAccessories"), qtyRows.length]] as [typeof tab, string, number][])
                 .map(([k, l, n]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{l}<i className={k === "extra" && n ? "warn" : ""}>{n}</i></button>)}
             </div>
             {tab === "book" && (
               <div className="stc-tablewrap"><table className="stc-table">
-                <thead><tr><th>Product</th>{!hideSystem && <th className="n"><span className="lg">In system</span><span className="sm">System</span></th>}<th className="n">Counted</th>{!hideSystem && <th className="n"><span className="lg">Difference</span><span className="sm">Diff</span></th>}</tr></thead>
+                <thead><tr><th>{t("colProduct")}</th>{!hideSystem && <th className="n"><span className="lg">{t("inSystem")}</span><span className="sm">{t("system")}</span></th>}<th className="n">{t("counted")}</th>{!hideSystem && <th className="n"><span className="lg">{t("difference")}</span><span className="sm">{t("diff")}</span></th>}</tr></thead>
                 <tbody>
-                  {rows.length === 0 && qtyRows.length === 0 && <tr><td colSpan={4} className="stc-empty">Nothing here yet.</td></tr>}
+                  {rows.length === 0 && qtyRows.length === 0 && <tr><td colSpan={4} className="stc-empty">{t("nothingYet")}</td></tr>}
                   {rows.map((g) => [
                     <tr key={g.model}>
                       <td><button className="stc-tw" aria-expanded={open.includes(g.model)} onClick={() => setOpen((o) => o.includes(g.model) ? o.filter((x) => x !== g.model) : [...o, g.model])}>
@@ -256,12 +259,12 @@ export function CountScreen({ count, items, expected, initial, hideSystem, me }:
                     ...(open.includes(g.model) ? g.kids.map((k) => <tr key={g.model + k.name} className="kid"><td><span className="stc-tk">{k.name}</span></td>
                       {!hideSystem && <td className="n">{k.system}</td>}<td className="n">{k.counted}</td>{!hideSystem && <Diff d={k.counted - k.system} />}</tr>) : []),
                   ])}
-                  {unknown > 0 && <tr><td><b>Not in the books</b><small>IMEIs no purchase recorded</small></td>{!hideSystem && <td className="n">0</td>}<td className="n"><b>{unknown}</b></td>{!hideSystem && <Diff d={unknown} />}</tr>}
-                  {qtyRows.length > 0 && <tr className="sep"><td colSpan={4}>Accessories</td></tr>}
+                  {unknown > 0 && <tr><td><b>{t("notInBooks")}</b><small>{t("noPurchase")}</small></td>{!hideSystem && <td className="n">0</td>}<td className="n"><b>{unknown}</b></td>{!hideSystem && <Diff d={unknown} />}</tr>}
+                  {qtyRows.length > 0 && <tr className="sep"><td colSpan={4}>{t("tabAccessories")}</td></tr>}
                   {qtyRows.map((r) => <tr key={r.id}><td><b>{r.name}</b></td>{!hideSystem && <td className="n">{n0(r.system)}</td>}<td className="n"><b>{n0(r.counted)}</b></td>{!hideSystem && <Diff d={r.counted - r.system} />}</tr>)}
                 </tbody>
               </table></div>)}
-            {tab === "missing" && (missing.length === 0 ? <p className="stc-empty">Everything the books expect here is counted.</p> :
+            {tab === "missing" && (missing.length === 0 ? <p className="stc-empty">{t("allCounted")}</p> :
               groupBy(missing, (e) => byId.get(e.item_id)?.model ?? "Other").map(([model, us]) => (
                 <div key={model} className="stc-group">
                   <button className="stc-group-h" aria-expanded={open.includes("m:" + model)} onClick={() => setOpen((o) => o.includes("m:" + model) ? o.filter((x) => x !== "m:" + model) : [...o, "m:" + model])}>
@@ -270,25 +273,25 @@ export function CountScreen({ count, items, expected, initial, hideSystem, me }:
                   </button>
                   {open.includes("m:" + model) && us.map((u) => <div key={u.serial} className="stc-unit"><span><small>{byId.get(u.item_id)?.name}</small><code>{u.serial}</code></span></div>)}
                 </div>)))}
-            {tab === "extra" && (server.extra.length === 0 ? <p className="stc-empty">Nothing unexpected so far.</p> : server.extra.map((x) => (
-              <div key={x.serial} className="stc-unit"><span><b>{x.item ?? "Unknown phone"}</b><small>{x.kind === "ELSEWHERE" ? "In stock at another place" : "Not in stock in the books"}</small><code>{x.serial}</code></span>
-                <em className="stc-pill warn">Put aside</em></div>)))}
+            {tab === "extra" && (server.extra.length === 0 ? <p className="stc-empty">{t("nothingUnexpected")}</p> : server.extra.map((x) => (
+              <div key={x.serial} className="stc-unit"><span><b>{x.item ?? t("unknownPhone")}</b><small>{x.kind === "ELSEWHERE" ? t("stockElsewhere") : t("notInStock")}</small><code>{x.serial}</code></span>
+                <em className="stc-pill warn">{t("putAside")}</em></div>)))}
             {tab === "qty" && <QtyList items={qtyItems} qtyOf={qtyOf} bump={bump} hideSystem={hideSystem} />}
           </section>
         </div>
       </div>
       <footer className="stc-foot">
-        <span><b>{n0(found.size)}</b> phones · <b>{n0(qtyRows.reduce((a, r) => a + r.counted, 0))}</b> accessories</span>
-        <button className="stc-btn" onClick={() => setFinishing(true)}>Finish & send</button>
+        <span>{t.rich("footTotals", { p: n0(found.size), a: n0(qtyRows.reduce((a, r) => a + r.counted, 0)), b: (c) => <b>{c}</b> })}</span>
+        <button className="stc-btn" onClick={() => setFinishing(true)}>{t("finishSend")}</button>
       </footer>
       {finishing && (
-        <div className="stc-sheet" role="dialog" aria-modal="true" aria-label="Send the count">
+        <div className="stc-sheet" role="dialog" aria-modal="true" aria-label={t("sendAria")}>
           <div className="stc-sheet-b">
-            <h2>Send {count.count_no}?</h2>
-            <p className="stc-fine">Scanning stops for everyone. The books are compared with everything counted, and the manager settles the difference.{hideSystem ? "" : ` ${missing.length} missing, ${server.extra.length} extra so far.`}</p>
-            <label className="stc-f"><span>Note for the manager</span><textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Two boxes at the shop window, recounted" /></label>
-            <div className="stc-sheet-f"><button className="stc-btn ghost" onClick={() => setFinishing(false)}>Keep counting</button>
-              <button className="stc-btn" disabled={busy} onClick={finish}>{busy ? "Sending…" : "Send"}</button></div>
+            <h2>{t("sendQ", { no: count.count_no })}</h2>
+            <p className="stc-fine">{t("sendBody")}{hideSystem ? "" : ` ${t("sendSoFar", { m: missing.length, e: server.extra.length })}`}</p>
+            <label className="stc-f"><span>{t("noteLabel")}</span><textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder={t("notePlaceholder")} /></label>
+            <div className="stc-sheet-f"><button className="stc-btn ghost" onClick={() => setFinishing(false)}>{t("keepCounting")}</button>
+              <button className="stc-btn" disabled={busy} onClick={finish}>{busy ? t("sendingDots") : t("send")}</button></div>
           </div>
         </div>)}
     </div>
@@ -300,12 +303,13 @@ function Diff({ d }: { d: number }) {
 }
 
 function QtyList({ items, qtyOf, bump, hideSystem }: { items: Item[]; qtyOf: (id: string) => number; bump: (id: string, d: number) => void; hideSystem: boolean }) {
+  const t = useTranslations("stockCount");
   const [f, setF] = useState("");
   const shown = items.filter((i) => (f ? (i.name + " " + i.codes.join(" ")).toLowerCase().includes(f.toLowerCase()) : i.system || qtyOf(i.id))).slice(0, 60);
   return (
     <>
-      <input className="stc-filter" value={f} onChange={(e) => setF(e.target.value)} placeholder="Find an accessory to count by hand" aria-label="Find an accessory" />
-      {shown.length === 0 && <p className="stc-empty">{f ? "No accessory matches." : "Scan an accessory's barcode, or find it above."}</p>}
+      <input className="stc-filter" value={f} onChange={(e) => setF(e.target.value)} placeholder={t("findAccessoryPh")} aria-label={t("findAccessoryAria")} />
+      {shown.length === 0 && <p className="stc-empty">{f ? t("noAccessoryMatch") : t("scanAccessory")}</p>}
       {shown.map((i) => {
         const v = qtyOf(i.id);
         return (
@@ -313,7 +317,7 @@ function QtyList({ items, qtyOf, bump, hideSystem }: { items: Item[]; qtyOf: (id
             <span><b>{i.name}</b><small>{hideSystem ? "" : `${n0(i.system)} in system`}</small></span>
             <span className="stc-step">
               <button type="button" onClick={() => v > 0 && bump(i.id, -1)} aria-label={`One less ${i.name}`}><Minus size={16} /></button>
-              <input inputMode="numeric" value={v} aria-label={`${i.name} counted`} onChange={(e) => { const t = Number(e.target.value.replace(/\D/g, "")) || 0; if (t !== v) bump(i.id, t - v); }} />
+              <input inputMode="numeric" value={v} aria-label={`${i.name} counted`} onChange={(e) => { const nv = Number(e.target.value.replace(/\D/g, "")) || 0; if (nv !== v) bump(i.id, nv - v); }} />
               <button type="button" onClick={() => bump(i.id, 1)} aria-label={`One more ${i.name}`}><Plus size={16} /></button>
             </span>
           </div>);
@@ -325,11 +329,12 @@ function QtyList({ items, qtyOf, bump, hideSystem }: { items: Item[]; qtyOf: (id
 /* --------------------------------------------------------- settling --- */
 
 export function ReasonPick({ countId, lineId, value, options, labels, disabled }: { countId: string; lineId: string; value: string; options: string[]; labels: Record<string, string>; disabled?: boolean }) {
+  const t = useTranslations("stockCount");
   const router = useRouter();
   const [v, setV] = useState(value);
   const [busy, start] = useTransition();
   return (
-    <select className="stc-reason" value={v} disabled={disabled || busy} aria-label="What happened"
+    <select className="stc-reason" value={v} disabled={disabled || busy} aria-label={t("whatHappened")}
       onChange={(e) => { const nv = e.target.value; setV(nv); start(async () => { const r = await setReason(countId, lineId, nv); if ("error" in r) { notify("error", r.error); setV(value); } else router.refresh(); }); }}>
       {options.map((o) => <option key={o} value={o}>{labels[o]}</option>)}
     </select>

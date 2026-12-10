@@ -18,6 +18,7 @@ export default async function Units() {
   const t = await getTranslations("units");
   const c = await getTranslations("common");
   const cat = await getTranslations("categories");
+  const tx = await getTranslations("itemsUnits");
   if (!co) return <div className="empty">{c("noCompany")}</div>;
   const packsOn = unitPacksOn(co);
   const canSwitch = can((await currentUser())!, "settings.manage");
@@ -146,19 +147,19 @@ export default async function Units() {
           <div className="card">
             <div className="card-head">
               <h2>{UOM.conversions}</h2>
-              <span className="page-sub">What each pack holds, parent to child, down to the unit stock is counted in</span>
+              <span className="page-sub">{tx("convSub")}</span>
             </div>
             {conv.length === 0 ? (
-              <div className="empty">No product has a pack yet. Add one under the product&apos;s Pack sizes.</div>
+              <div className="empty">{tx("convEmpty")}</div>
             ) : (
               <DataTable
                 rows={conv}
-                emptyLabel="No conversion matches"
-                searchPlaceholder="Search product or unit"
+                emptyLabel={tx("convNoMatch")}
+                searchPlaceholder={tx("convSearch")}
                 defaultSort={{ key: "item", dir: "asc" }}
                 csvFilename="unit-conversions.csv"
                 columns={[
-                  { key: "item", label: "Product", sortable: true },
+                  { key: "item", label: c("product"), sortable: true },
                   { key: "parent", label: "ကြီး · Parent", sortable: true },
                   { key: "holds", label: UOM.factor, sortable: true, align: "r" },
                   { key: "child", label: "ငယ် · Child", sortable: true },

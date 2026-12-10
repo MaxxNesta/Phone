@@ -3,6 +3,7 @@
 import { Fragment, useState } from "react";
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { money } from "@/lib/format";
 
 /** One variant's units, as phoneStockGrouped (lib/phone.ts) returns them. */
@@ -28,6 +29,7 @@ export function ImeiGroups({ rows, showCost, listQuery }: {
   /** The list view's query string (filters kept); a variant adds its item code as q. */
   listQuery: string;
 }) {
+  const t = useTranslations("imeiGroups");
   const listHref = (code: string) => {
     const q = new URLSearchParams(listQuery);
     q.set("q", code);
@@ -54,24 +56,24 @@ export function ImeiGroups({ rows, showCost, listQuery }: {
   const units = models.reduce((t, m) => t + m.units, 0);
   const name = (v: ImeiGroupRow) => [v.storage, v.colour].filter(Boolean).join(" · ") || v.item_name;
 
-  if (!models.length) return <div className="empty">No units match.</div>;
+  if (!models.length) return <div className="empty">{t("noMatch")}</div>;
   return (
     <>
       <div className="imei-groups-bar">
-        <span className="page-sub">{units.toLocaleString("en-US")} units in {models.length} model{models.length === 1 ? "" : "s"}</span>
+        <span className="page-sub">{t("unitsInModels", { units: units.toLocaleString("en-US"), n: models.length })}</span>
         <button type="button" className="btn ghost" onClick={() => setOpen(allOpen ? new Set() : new Set(models.map((m) => m.model)))}>
-          {allOpen ? "Collapse all" : "Expand all"}
+          {allOpen ? t("collapseAll") : t("expandAll")}
         </button>
       </div>
       <div className="ax-wrap">
         <table className="ax-table">
           <thead>
             <tr>
-              <th>Product</th>
-              <th className="r">Units</th>
-              <th className="r ax-band">Reserved</th>
-              <th className="r ax-band">Age</th>
-              {showCost && <th className="r">Cost</th>}
+              <th>{t("colProduct")}</th>
+              <th className="r">{t("colUnits")}</th>
+              <th className="r ax-band">{t("colReserved")}</th>
+              <th className="r ax-band">{t("colAge")}</th>
+              {showCost && <th className="r">{t("colCost")}</th>}
             </tr>
           </thead>
           <tbody>
@@ -82,14 +84,14 @@ export function ImeiGroups({ rows, showCost, listQuery }: {
                   <tr className="ax-p" onClick={() => toggle(m.model)}>
                     <td>
                       <span className="ax-who">
-                        <button type="button" className="ax-exp" aria-expanded={isOpen} aria-label={`${isOpen ? "Hide" : "Show"} ${m.model}`}
+                        <button type="button" className="ax-exp" aria-expanded={isOpen} aria-label={isOpen ? t("hide", { name: m.model }) : t("show", { name: m.model })}
                           onClick={(e) => { e.stopPropagation(); toggle(m.model); }}><ChevronRight size={14} aria-hidden="true" /></button>
-                        <span><strong>{m.model}</strong><small>{m.vars.length} variant{m.vars.length === 1 ? "" : "s"}</small></span>
+                        <span><strong>{m.model}</strong><small>{t("variants", { n: m.vars.length })}</small></span>
                       </span>
                     </td>
                     <td className="r ax-num ax-total">{m.units.toLocaleString("en-US")}</td>
                     <td className="r ax-band ax-num">{m.vars.reduce((t, v) => t + v.reserved, 0) || <span className="ax-nil">—</span>}</td>
-                    <td className="r ax-band"><span className="imei-age"><i style={{ background: ageColour(m.avg) }} />avg {m.avg} d<small>oldest {m.oldest} d</small></span></td>
+                    <td className="r ax-band"><span className="imei-age"><i style={{ background: ageColour(m.avg) }} />{t("avgDays", { n: m.avg })}<small>{t("oldestDays", { n: m.oldest })}</small></span></td>
                     {showCost && <td className="r ax-num ax-total">{money(m.cost)}</td>}
                   </tr>
                   {isOpen && m.vars.map((v) => (
@@ -97,12 +99,12 @@ export function ImeiGroups({ rows, showCost, listQuery }: {
                       <td>
                         <span className="ax-doc">
                           <Link href={listHref(v.item_code)}>{name(v)}</Link>
-                          <small>{v.item_code}{v.used ? ` · ${v.used} secondhand` : ""}{v.quarantine ? ` · ${v.quarantine} in quarantine` : ""}</small>
+                          <small>{v.item_code}{v.used ? t("secondhand", { n: v.used }) : ""}{v.quarantine ? t("inQuarantine", { n: v.quarantine }) : ""}</small>
                         </span>
                       </td>
                       <td className="r ax-num">{v.units.toLocaleString("en-US")}</td>
                       <td className="r ax-band ax-num">{v.reserved || <span className="ax-nil">—</span>}</td>
-                      <td className="r ax-band"><span className="imei-age"><i style={{ background: ageColour(v.avg_age) }} />avg {v.avg_age} d<small>oldest {v.oldest} d</small></span></td>
+                      <td className="r ax-band"><span className="imei-age"><i style={{ background: ageColour(v.avg_age) }} />{t("avgDays", { n: v.avg_age })}<small>{t("oldestDays", { n: v.oldest })}</small></span></td>
                       {showCost && <td className="r ax-num">{money(v.cost)}</td>}
                     </tr>
                   ))}

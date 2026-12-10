@@ -16,7 +16,8 @@ import { sql } from "@/lib/db";
 import { CustomerScope } from "@/components/customer-scope";
 
 export async function generateMetadata() {
-  return { title: "IMEI Inventory" };
+  const tm = await getTranslations("inventoryPhones");
+  return { title: tm("title") };
 }
 
 const STATUSES = ["IN_STOCK", "QUARANTINE", "OUT_FOR_DELIVERY", "RESERVED", "REPAIR", "SOLD", "RETURNED_TO_SUPPLIER", "WRITTEN_OFF"];
@@ -32,6 +33,7 @@ export default async function PhoneStock({ searchParams }: { searchParams: Promi
   const user = await requirePermission("inventory.view");
   const t = await getTranslations("inventory");
   const c = await getTranslations("common");
+  const tx = await getTranslations("inventoryPhones");
   const label = (s: string) => (t.has(`status.${s}`) ? t(`status.${s}`) : s);
   const sp = await searchParams;
   const page = Math.max(1, Math.floor(Number(sp.page)) || 1);
@@ -85,7 +87,7 @@ export default async function PhoneStock({ searchParams }: { searchParams: Promi
         <span className="imei-kpi-value">{value.toLocaleString("en-US")}</span>
       </span>
       {of !== undefined && (
-        <span className="imei-kpi-share" title={`${(of * 100).toFixed(1)}% of all units`}>
+        <span className="imei-kpi-share" title={tx("shareOfAll", { pct: (of * 100).toFixed(1) })}>
           {(of * 100).toFixed(1)}%
           <span className="imei-kpi-bar"><span style={{ width: `${Math.min(100, of * 100)}%` }} /></span>
         </span>
@@ -96,14 +98,14 @@ export default async function PhoneStock({ searchParams }: { searchParams: Promi
   return (
     <>
       <div className="page-head">
-        <h1>IMEI Inventory <HelpHint label="About IMEI Inventory">All serialized items with cost and status.</HelpHint></h1>
+        <h1>{tx("title")} <HelpHint label={tx("aboutLabel")}>{tx("aboutText")}</HelpHint></h1>
         <BranchScope />
         {can(user, "inventory.manage") && (
           <div className="head-actions"><Link className="btn" href="/purchases/receive/new">{t("ph.receive")}</Link></div>
         )}
       </div>
 
-      {soldTo && f.customerId && <CustomerScope id={f.customerId} name={soldTo.name} what="Phones sold to" clearHref="/inventory/phones" />}
+      {soldTo && f.customerId && <CustomerScope id={f.customerId} name={soldTo.name} what={tx("soldTo")} clearHref="/inventory/phones" />}
 
       {/* One card for the headline figures, with the status as tiles that filter (2026-12-04). */}
       {/* The shop-wide stock figures say nothing about one customer, so they step aside when the list is theirs. */}
@@ -111,19 +113,19 @@ export default async function PhoneStock({ searchParams }: { searchParams: Promi
       <section className="card ax-top">
         <div className="ax-sum">
           <div className="ax-sum-main">
-            <span className="page-sub">Phones and devices on hand</span>
-            <span className="ax-big">{(k.available + k.reserved + k.quarantine).toLocaleString("en-US")}<small>units</small></span>
+            <span className="page-sub">{tx("onHand")}</span>
+            <span className="ax-big">{(k.available + k.reserved + k.quarantine).toLocaleString("en-US")}<small>{tx("units")}</small></span>
           </div>
           <div className="ax-facts">
-            {k.available_used > 0 && <span><small>Secondhand in stock</small><b>{k.available_used.toLocaleString("en-US")}</b></span>}
-            <span><small>Sold, all time</small><b>{k.sold.toLocaleString("en-US")}</b></span>
-            <span><small>All IMEIs</small><b>{k.total.toLocaleString("en-US")}</b></span>
+            {k.available_used > 0 && <span><small>{tx("secondhandInStock")}</small><b>{k.available_used.toLocaleString("en-US")}</b></span>}
+            <span><small>{tx("soldAllTime")}</small><b>{k.sold.toLocaleString("en-US")}</b></span>
+            <span><small>{tx("allImeis")}</small><b>{k.total.toLocaleString("en-US")}</b></span>
           </div>
         </div>
-        <nav className="stk-tiles" aria-label="Status">
+        <nav className="stk-tiles" aria-label={c("status")}>
           {([["IN_STOCK", label("IN_STOCK"), k.available], ["RESERVED", label("RESERVED"), k.reserved],
              ...(k.quarantine > 0 ? [["QUARANTINE", label("QUARANTINE"), k.quarantine] as const] : []),
-             ["SOLD", label("SOLD"), k.sold], ["ALL", "All statuses", k.total]] as const).map(([key, text, n]) => {
+             ["SOLD", label("SOLD"), k.sold], ["ALL", tx("allStatuses"), k.total]] as const).map(([key, text, n]) => {
             const q = new URLSearchParams();
             for (const [kk, vv] of Object.entries(sp)) if (vv && !["status", "page", "unit", "tab"].includes(kk)) q.set(kk, vv);
             q.set("status", key);
@@ -144,27 +146,27 @@ export default async function PhoneStock({ searchParams }: { searchParams: Promi
           <label className="dt-search imei-search">
             <Search size={15} aria-hidden="true" />
             <input name="q" type="search" defaultValue={sp.q ?? ""} data-live autoComplete="off"
-              placeholder="Search by product, item code, IMEI or serial…" aria-label="Search units" />
+              placeholder={tx("searchPh")} aria-label={tx("searchAria")} />
           </label>
-          {multiBrand && select("brand", "All brands", facets.brands.map((v) => ({ v, l: v })), sp.brand)}
-          {select("model", "All models", facets.models.map((v) => ({ v, l: v })), sp.model)}
-          {facets.storages.length > 0 && select("storage", "All storage", facets.storages.map((v) => ({ v, l: v })), sp.storage)}
-          {facets.colours.length > 0 && select("colour", "All colours", facets.colours.map((v) => ({ v, l: v })), sp.colour)}
+          {multiBrand && select("brand", tx("allBrands"), facets.brands.map((v) => ({ v, l: v })), sp.brand)}
+          {select("model", tx("allModels"), facets.models.map((v) => ({ v, l: v })), sp.model)}
+          {facets.storages.length > 0 && select("storage", tx("allStorage"), facets.storages.map((v) => ({ v, l: v })), sp.storage)}
+          {facets.colours.length > 0 && select("colour", tx("allColours"), facets.colours.map((v) => ({ v, l: v })), sp.colour)}
           <select name="status" defaultValue={sp.status ?? (sp.q ? "ALL" : "IN_STOCK")} aria-label={c("status")}
             className={`dt-filter${(sp.status ?? "IN_STOCK") !== "ALL" ? " dt-filter-on" : ""}`}>
-            <option value="ALL">All statuses</option>
+            <option value="ALL">{tx("allStatuses")}</option>
             {STATUSES.map((s) => <option key={s} value={s}>{label(s)}</option>)}
           </select>
-          {select("condition", "New & secondhand", [{ v: "NEW", l: "New" }, { v: "USED", l: "Secondhand" }], sp.condition)}
-          {manyWarehouses && select("location", "All locations", facets.locations.map((l: any) => ({ v: l.id, l: l.name })), sp.location)}
-          {facets.suppliers.length > 1 && select("supplier", "All suppliers", facets.suppliers.map((s: any) => ({ v: s.id, l: s.name })), sp.supplier)}
+          {select("condition", tx("newAndUsed"), [{ v: "NEW", l: tx("new") }, { v: "USED", l: tx("used") }], sp.condition)}
+          {manyWarehouses && select("location", tx("allLocations"), facets.locations.map((l: any) => ({ v: l.id, l: l.name })), sp.location)}
+          {facets.suppliers.length > 1 && select("supplier", tx("allSuppliers"), facets.suppliers.map((s: any) => ({ v: s.id, l: s.name })), sp.supplier)}
           {byModel ? null : <input type="hidden" name="view" value="list" />}
           {f.customerId && <input type="hidden" name="customer" value={f.customerId} />}
           <AutoApply />
           <button className="btn ghost" data-apply>{c("filterBtn")}</button>
           <span className="dt-spacer" />
-          <div className="seg" role="group" aria-label="View">
-            {([["model", "By model"], ["list", "List"]] as const).map(([key, text]) => {
+          <div className="seg" role="group" aria-label={tx("view")}>
+            {([["model", tx("byModel")], ["list", tx("list")]] as const).map(([key, text]) => {
               const q = new URLSearchParams();
               for (const [kk, vv] of Object.entries(sp)) if (vv && !["view", "page", "unit", "tab"].includes(kk)) q.set(kk, vv);
               if (key === "list") q.set("view", "list");

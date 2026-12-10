@@ -52,6 +52,7 @@ export function PackSizes({
   initial: { uomId: string; factor: number; price?: number | null; barcode?: string | null }[];
 }) {
   const pk = useTranslations("packSizes");
+  const px = useTranslations("packSizesUi");
   const [packs, setPacks] = useState<Pack[]>(() => {
     const chain = asChain(initial);
     return initial.map((p, i) => ({ key: i, uomId: p.uomId, factor: String(chain[i].per), of: chain[i].of,
@@ -100,7 +101,7 @@ export function PackSizes({
     <span className="packgrid-qty">
       <input type="number" min="0" step="any" value={p.factor} onChange={(e) => set(p.key, { factor: e.target.value })}
              aria-label={pk("perPack")} />
-      <select value={p.of} onChange={(e) => set(p.key, { of: e.target.value })} aria-label="Counted in">
+      <select value={p.of} onChange={(e) => set(p.key, { of: e.target.value })} aria-label={px("countedIn")}>
         <option value="">{base?.code ?? pk("units")}</option>
         {innerOptions(p).map((x) => <option key={x.key} value={x.uomId}>{codeOf(x.uomId)}</option>)}
       </select>
@@ -117,35 +118,35 @@ export function PackSizes({
       <div className="pk3">
         <input type="hidden" name="packs" value={payload} />
         {packs.length > 0 ? (
-          <div className="pk3-grid" role="table" aria-label="Pack sizes">
+          <div className="pk3-grid" role="table" aria-label={px("packSizesLabel")}>
             <div className="pk3-head" role="row">
-              <span>Unit</span><span>Holds</span><span>Of</span><span>In {base?.code}</span><span>Barcode</span><span />
+              <span>{px("colUnit")}</span><span>{px("holds")}</span><span>{px("colOf")}</span><span>{px("colIn", { code: base?.code ?? "" })}</span><span>{px("barcode")}</span><span />
             </div>
             {packs.map((p) => (
               <div key={p.key} className="pk3-row" role="row">
-                <select value={p.uomId} onChange={(e) => set(p.key, { uomId: e.target.value })} aria-label="Pack unit">
-                  <option value="">Choose</option>
+                <select value={p.uomId} onChange={(e) => set(p.key, { uomId: e.target.value })} aria-label={px("packUnit")}>
+                  <option value="">{px("choose")}</option>
                   {available.map((u) => <option key={u.id} value={u.id}>{u.code}</option>)}
                 </select>
-                <input type="number" min="0" step="any" value={p.factor} onChange={(e) => set(p.key, { factor: e.target.value })} aria-label="Holds" />
-                <select value={p.of} onChange={(e) => set(p.key, { of: e.target.value })} aria-label="Counted in">
+                <input type="number" min="0" step="any" value={p.factor} onChange={(e) => set(p.key, { factor: e.target.value })} aria-label={px("holds")} />
+                <select value={p.of} onChange={(e) => set(p.key, { of: e.target.value })} aria-label={px("countedIn")}>
                   <option value="">{base?.code ?? "PCS"}</option>
                   {innerOptions(p).map((x) => <option key={x.key} value={x.uomId}>{codeOf(x.uomId)}</option>)}
                 </select>
                 <span className="pk3-total">{total(p) > 0 ? `${n4(total(p))} ${base?.code ?? ""}` : "—"}</span>
-                <input value={p.barcode} placeholder="Scan the box" onChange={(e) => set(p.key, { barcode: e.target.value })} aria-label="Pack barcode" />
-                <button type="button" className="pk3-remove" onClick={() => remove(p.key)}>Remove</button>
+                <input value={p.barcode} placeholder={px("scanBox")} onChange={(e) => set(p.key, { barcode: e.target.value })} aria-label={px("packBarcode")} />
+                <button type="button" className="pk3-remove" onClick={() => remove(p.key)}>{px("remove")}</button>
               </div>
             ))}
           </div>
         ) : <span className="pk3-none">Only {base?.code ?? "the stock unit"} so far.</span>}
         <div className="pk3-foot">
           <button type="button" className="pk3-add"
-            onClick={() => setPacks((ps) => [...ps, { key: Date.now(), uomId: "", factor: "", of: "", price: "", barcode: "" }])}>+ Pack size</button>
+            onClick={() => setPacks((ps) => [...ps, { key: Date.now(), uomId: "", factor: "", of: "", price: "", barcode: "" }])}>{px("addPack")}</button>
           {chain && <span>{chain}</span>}
         </div>
         {base && packs.some((p) => p.uomId) && (
-          <label className="ie3-field pk3-buy"><span>Bought in</span>
+          <label className="ie3-field pk3-buy"><span>{px("boughtIn")}</span>
             <select name="purchase_uom_id" value={buy} onChange={(e) => setBuy(e.target.value)}>
               <option value="">{base.code} (stock unit)</option>
               {packs.filter((p) => p.uomId).map((p) => <option key={p.key} value={p.uomId}>{codeOf(p.uomId)} of {total(p) > 0 ? n4(total(p)) : "?"} {base.code}</option>)}
@@ -169,15 +170,15 @@ export function PackSizes({
           </div>
           {packs.map((p) => (
             <div key={p.key} className="packgrid-row" role="row">
-              <select value={p.uomId} onChange={(e) => set(p.key, { uomId: e.target.value })} aria-label="Pack unit">
+              <select value={p.uomId} onChange={(e) => set(p.key, { uomId: e.target.value })} aria-label={px("packUnit")}>
                 <option value="">{pk("chooseUnit")}</option>
                 {available.map((u) => <option key={u.id} value={u.id}>{unitLabel(u)}</option>)}
               </select>
               {holds(p)}
               {priced && <input type="number" min="0" step="any" value={p.price} placeholder={pk("pricePlaceholder")}
                      onChange={(e) => set(p.key, { price: e.target.value })} aria-label={pk("packPrice")} />}
-              <input value={p.barcode} placeholder="Scan the box" onChange={(e) => set(p.key, { barcode: e.target.value })}
-                     aria-label="Pack barcode" />
+              <input value={p.barcode} placeholder={px("scanBox")} onChange={(e) => set(p.key, { barcode: e.target.value })}
+                     aria-label={px("packBarcode")} />
               <button type="button" className="ghost tiny" onClick={() => remove(p.key)}>
                 {pk("remove")}
               </button>
@@ -231,7 +232,7 @@ export function PackSizes({
             <option value="">{unitLabel(base)} · {UOM.stockUnit}</option>
             {packs.filter((p) => p.uomId).map((p) => <option key={p.key} value={p.uomId}>{codeOf(p.uomId)} of {total(p) > 0 ? n4(total(p)) : "?"} {base.code}</option>)}
           </select>
-          <span className="hint">အဝယ်များ ဤယူနစ်ဖြင့် စသည် · Purchases start in this unit</span>
+          <span className="hint">{px("purchasesStart")}</span>
         </label>
       )}
       {spareParts && base && (
@@ -258,6 +259,7 @@ export function PackLadder({ base, baseMy, packs }: {
   baseMy?: string | null;
   packs: { code: string; my?: string | null; factor: number; price?: number | null }[];
 }) {
+  const px = useTranslations("packSizesUi");
   if (packs.length === 0) return null;
   const all = [...packs, { code: base, my: baseMy, factor: 1, price: null, isBase: true }]
     .sort((a, b) => b.factor - a.factor) as { code: string; my?: string | null; factor: number; price?: number | null; isBase?: boolean }[];
@@ -278,5 +280,5 @@ export function PackLadder({ base, baseMy, packs }: {
       </div>
     );
   };
-  return <div className="ladder" aria-label="Pack sizes, largest first">{level(0)}</div>;
+  return <div className="ladder" aria-label={px("ladderLabel")}>{level(0)}</div>;
 }

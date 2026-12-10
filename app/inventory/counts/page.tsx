@@ -5,20 +5,26 @@ import { seenLocations } from "@/lib/branch-scope";
 import { listCounts } from "@/lib/stock-count";
 import { StartCount } from "@/components/stock-count";
 import { BranchScope } from "@/components/branch-scope";
+import { getTranslations } from "next-intl/server";
 
-export const metadata = { title: "Stock counts" };
+export async function generateMetadata() {
+  const t = await getTranslations("inventoryCounts");
+  return { title: t("title") };
+}
 
 /**
  * Stock counts (0261): start one, carry on with an open one, or open a sent
  * one to settle its difference. A count posts nothing; the documents that
  * settle it do (app/inventory/counts/[id]).
  */
-const STATUS: Record<string, [string, string]> = { OPEN: ["Counting", "bl"], SENT: ["To settle", "warn"], CLOSED: ["Closed", "ok"] };
+const STATUS: Record<string, [string, string]> = { OPEN: ["statusOpen", "bl"], SENT: ["statusSent", "warn"], CLOSED: ["statusClosed", "ok"] };
 const when = (d: string | Date) => new Date(d).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const short = (v: number) => (Math.abs(v) >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : Math.abs(v) >= 1e3 ? `${Math.round(v / 1e3)}K` : String(Math.round(v)));
 
 export default async function StockCounts() {
   const user = await requirePermission("inventory.count");
+  const t = await getTranslations("inventoryCounts");
+  const statusLabel: Record<string, string> = { statusOpen: t("statusOpen"), statusSent: t("statusSent"), statusClosed: t("statusClosed") };
   const locs = await seenLocations();
   const seeCost = can(user, "cost.view");
   const [locations, groups, counts] = await Promise.all([
@@ -35,34 +41,35 @@ export default async function StockCounts() {
   return (
     <div className="stc stc-page wide">
       <header className="stc-head">
-        <div><h1>Stock counts</h1>
-          <p>Scan every box on the shelf; see what is missing and what should not be there. A manager settles the difference.</p></div>
+        <div><h1>{t("title")}</h1>
+          <p>{t("sub")}</p></div>
         <BranchScope />
       </header>
       <div className="stc-two">
         <div className="stc-col">
           {open.length > 0 && (
             <section className="stc-card">
-              <div className="stc-card-h"><b>Counting now</b><small>Join from any phone; every scan says who</small></div>
+              <div className="stc-card-h"><b>{t("countingNow")}</b><small>{t("countingNowSub")}</small></div>
               {open.map((c) => (
                 <Link key={c.id} href={`/inventory/counts/${c.id}`} className="stc-row link">
-                  <span><b>{c.count_no} · {c.scope}</b><small>{c.location_name} · started {when(c.started_at)} by {c.started_by ?? "—"} · {c.scans} scans{c.people > 1 ? ` · ${c.people} people` : ""}</small></span>
-                  <em className="stc-pill bl">Continue</em>
+                  <span><b>{c.count_no} · {c.scope}</b><small>{t("openLine", { location: c.location_name, when: when(c.started_at), by: c.started_by ?? "—", scans: c.scans })}{c.people > 1 ? t("people", { n: c.people }) : ""}</small></span>
+                  <em className="stc-pill bl">{t("continue")}</em>
                 </Link>))}
             </section>)}
           {locations.length ? <StartCount locations={locations} groups={groups} canManage={can(user, "inventory.manage")} />
-            : <section className="stc-card"><p className="stc-empty">No warehouse in your branch to count.</p></section>}
+            : <section className="stc-card"><p className="stc-empty">{t("noWarehouse")}</p></section>}
         </div>
         <section className="stc-card stc-col">
-          <div className="stc-card-h"><b>All counts</b><small>{counts.length} so far</small></div>
-          {counts.length === 0 && <p className="stc-empty">No counts yet. Start one, scan, and the difference shows here.</p>}
+          <div className="stc-card-h"><b>{t("allCounts")}</b><small>{t("soFar", { n: counts.length })}</small></div>
+          {counts.length === 0 && <p className="stc-empty">{t("empty")}</p>}
           {counts.map((c) => {
-            const [label, tone] = STATUS[c.status];
+            const [labelKey, tone] = STATUS[c.status];
+            const label = statusLabel[labelKey];
             return (
               <Link key={c.id} href={`/inventory/counts/${c.id}`} className="stc-row link">
                 <span><b>{c.count_no} · {c.scope}</b>
-                  <small>{c.location_name} · {when(c.started_at)} · {c.started_by ?? "—"}{c.blind ? " · blind" : ""}
-                    {c.status !== "OPEN" && ` · ${c.differences ? `${c.differences} difference${c.differences === 1 ? "" : "s"}` : "no differences"}`}
+                  <small>{c.location_name} · {when(c.started_at)} · {c.started_by ?? "—"}{c.blind ? t("blind") : ""}
+                    {c.status !== "OPEN" && ` · ${c.differences ? t("differences", { n: c.differences }) : t("noDifferences")}`}
                     {seeCost && c.status !== "OPEN" && c.value ? ` · ${c.value < 0 ? "−" : "+"}${short(Math.abs(c.value))} MMK` : ""}</small></span>
                 <em className={`stc-pill ${tone}`}>{label}{c.status === "SENT" && c.to_settle ? ` · ${c.to_settle}` : ""}</em>
               </Link>);

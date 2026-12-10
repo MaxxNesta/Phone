@@ -10,6 +10,7 @@ import { ItemPhotoRow, type PhotoInfo } from "./item-photo-row";
 import { HelpHint } from "./help-hint";
 import { VariantTable } from "./variant-table";
 import { useNotice } from "@/components/toast";
+import { useTranslations } from "next-intl";
 
 export type EditorVariant = {
   id: string; code: string; name: string; nameCustom: boolean; barcode: string; isActive: boolean; weightKg: string;
@@ -94,6 +95,7 @@ export function ItemEditor({ item, action, tracking, photosOn }: {
 }) {
   const router = useRouter();
   const [state, formAction, pending] = useActionState<ActionResult | null, FormData>(action as never, null);
+  const t = useTranslations("itemEditor");
   useNotice(state);
   const isModel = item.isModel;
   const variantCount = item.variants.length;
@@ -118,12 +120,12 @@ export function ItemEditor({ item, action, tracking, photosOn }: {
   // What is still missing before it sells cleanly (the same rules as the Products list).
   const live = item.variants.filter((v) => v.isActive);
   const checks: [string, boolean, ReactNode?][] = [
-    ["Category", true],
-    [isModel ? "Selling price on every variant" : "Selling price",
+    [t("category"), true],
+    [isModel ? t("priceEveryVariant") : t("sellingPrice"),
       isModel ? live.every((v) => v.prices[0] !== "") : (item.levels[0]?.price ?? "") !== "",
-      <Link key="p" href={priceHref}>Set in Price levels →</Link>],
-    ...(photosOn ? [["Photo", isModel ? Boolean(item.ownPhoto) || live.every((v) => v.photo) : Boolean(item.ownPhoto)] as [string, boolean]] : []),
-    [isModel ? "Barcode on every variant" : "Barcode", isModel ? live.every((v) => v.barcode) : f.barcode.trim() !== ""],
+      <Link key="p" href={priceHref}>{t("setInLevels")} →</Link>],
+    ...(photosOn ? [[t("photo"), isModel ? Boolean(item.ownPhoto) || live.every((v) => v.photo) : Boolean(item.ownPhoto)] as [string, boolean]] : []),
+    [isModel ? t("barcodeEveryVariant") : t("barcode"), isModel ? live.every((v) => v.barcode) : f.barcode.trim() !== ""],
   ];
   const units = [{ id: "", code: item.uom, factor: 1 },
     ...[...item.packs].sort((a, b) => a.factor - b.factor)
@@ -148,58 +150,58 @@ export function ItemEditor({ item, action, tracking, photosOn }: {
 
         <header className="ie3-head">
           <div>
-            <span className="ie4-kind">{isModel ? `Model · ${variantCount} variants` : "Product"}</span>
-            <h1>{f.name || "Untitled"} <span className={`ie3-badge${f.active ? "" : " off"}`}>{f.active ? "Active" : "Inactive"}</span></h1>
+            <span className="ie4-kind">{isModel ? t("modelKind", { n: variantCount }) : t("product")}</span>
+            <h1>{f.name || t("untitled")} <span className={`ie3-badge${f.active ? "" : " off"}`}>{f.active ? t("active") : t("inactive")}</span></h1>
             <p><span className="mono">{item.code}</span> · {item.category}{item.brand ? ` · ${item.brand}` : ""}</p>
           </div>
           <div className="ie3-acts">
-            <span className="ie3-dirty" aria-live="polite">{dirty ? "Unsaved changes" : ""}</span>
-            <Link className="ie3-btn ghost" href="/products">Back to products</Link>
+            <span className="ie3-dirty" aria-live="polite">{dirty ? t("unsaved") : ""}</span>
+            <Link className="ie3-btn ghost" href="/products">{t("back")}</Link>
             <button type="button" className="ie3-btn" disabled={!dirty}
-              onClick={() => { setF(start()); setTouched(false); setResetKey((k) => k + 1); }}>Cancel</button>
+              onClick={() => { setF(start()); setTouched(false); setResetKey((k) => k + 1); }}>{t("cancel")}</button>
             <button type="submit" className="ie3-btn primary" disabled={pending || !dirty || !valid}>
-              {pending ? "Saving…" : isModel ? "Save model" : "Save product"}
+              {pending ? t("saving") : isModel ? t("saveModel") : t("saveProduct")}
             </button>
           </div>
         </header>
 
         <div className="ie4-grid">
           <div className="ie4-main">
-            <Sec title={isModel ? `Shared by all ${variantCount} variants` : "What it is"}>
+            <Sec title={isModel ? t("sharedBy", { n: variantCount }) : t("whatItIs")}>
               <div className="ie3-grid">
                 <label className="ie3-field wide">
-                  <span>{isModel ? "Model name" : "Name"}</span>
+                  <span>{isModel ? t("modelName") : t("name")}</span>
                   <input value={f.name} maxLength={200} onChange={(e) => set({ name: e.target.value })} />
                 </label>
-                {isModel ? <ReadOnly label="Model code" value={item.code} mono /> : (
+                {isModel ? <ReadOnly label={t("modelCode")} value={item.code} mono /> : (
                   <label className="ie3-field">
                     <span>SKU</span>
                     <input value={f.code} className="mono" style={{ textTransform: "uppercase" }} onChange={(e) => set({ code: e.target.value })} />
                   </label>
                 )}
                 {!isModel && (
-                  <label className="ie3-field"><span>Barcode</span>
-                    <input value={f.barcode} inputMode="numeric" className="mono" placeholder="Scan or type" onChange={(e) => set({ barcode: e.target.value })} /></label>
+                  <label className="ie3-field"><span>{t("barcode")}</span>
+                    <input value={f.barcode} inputMode="numeric" className="mono" placeholder={t("scanOrType")} onChange={(e) => set({ barcode: e.target.value })} /></label>
                 )}
-                <label className="ie3-field"><span>Name (Myanmar)</span>
-                  <input value={f.nameMy} placeholder="Optional" onChange={(e) => set({ nameMy: e.target.value })} /></label>
-                <ReadOnly label="Category" value={item.category} />
+                <label className="ie3-field"><span>{t("nameMy")}</span>
+                  <input value={f.nameMy} placeholder={t("optional")} onChange={(e) => set({ nameMy: e.target.value })} /></label>
+                <ReadOnly label={t("category")} value={item.category} />
                 <label className="ie3-field"><span>Brand</span>
                   <select value={f.brandId} onChange={(e) => set({ brandId: e.target.value })}>
-                    <option value="">None</option>
+                    <option value="">{t("none")}</option>
                     {item.brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
                   </select></label>
-                <label className="ie3-field"><span>Status</span>
+                <label className="ie3-field"><span>{t("status")}</span>
                   <select value={f.active ? "1" : "0"} onChange={(e) => set({ active: e.target.value === "1" })}>
-                    <option value="1">Active</option><option value="0">Inactive</option>
+                    <option value="1">{t("active")}</option><option value="0">{t("inactive")}</option>
                   </select></label>
               </div>
             </Sec>
 
-            <Sec key={`t${resetKey}`} title="How it is sold" sub={isModel ? `For all ${variantCount} variants` : undefined} onChange={touch}>
+            <Sec key={`t${resetKey}`} title={t("howSold")} sub={isModel ? t("forAll", { n: variantCount }) : undefined} onChange={touch}>
               <div className="ie3-grid">
                 {item.unitLocked
-                  ? <ReadOnly label="Unit" value={item.uoms.find((u) => u.id === f.uomId)?.code ?? item.uom} note="Fixed once stock has moved" />
+                  ? <ReadOnly label="Unit" value={item.uoms.find((u) => u.id === f.uomId)?.code ?? item.uom} note={t("unitFixed")} />
                   : (
                     <label className="ie3-field"><span>Unit</span>
                       <select value={f.uomId} onChange={(e) => set({ uomId: e.target.value })}>
@@ -208,8 +210,8 @@ export function ItemEditor({ item, action, tracking, photosOn }: {
                   )}
                 {!isModel && (
                   <label className="ie3-field">
-                    <span>Weight (kg) <HelpHint label="About weight">Optional. Used when freight is split by weight: a charge is shared by weight times quantity.</HelpHint></span>
-                    <input value={f.weightKg} type="number" inputMode="decimal" min="0" step="any" placeholder="e.g. 0.2"
+                    <span>{t("weight")} <HelpHint label={t("aboutWeight")}>{t("weightHint")}</HelpHint></span>
+                    <input value={f.weightKg} type="number" inputMode="decimal" min="0" step="any" placeholder={t("weightPh")}
                       onChange={(e) => set({ weightKg: e.target.value })} />
                   </label>
                 )}
@@ -218,13 +220,13 @@ export function ItemEditor({ item, action, tracking, photosOn }: {
             </Sec>
 
             {item.unitPacks && (
-              <Sec key={`u${resetKey}`} title="Units and packs" sub={`Stock is kept in ${item.uom}`} onChange={touch}>
+              <Sec key={`u${resetKey}`} title={t("unitsPacks")} sub={t("keptIn", { uom: item.uom })} onChange={touch}>
                 <PackSizes uoms={item.uoms} baseUomId={f.uomId} initial={item.packs} spareParts buyUomId={item.buyUomId} priced={false} layout="rows" />
               </Sec>
             )}
 
             {item.partNumbers && !isModel && (
-              <Sec key={`n${resetKey}`} title="Part numbers" sub="Other codes a search finds it by" onChange={touch}>
+              <Sec key={`n${resetKey}`} title={t("partNumbers")} sub={t("partNumbersSub")} onChange={touch}>
                 <PartNumbers initial={item.partNumbers} />
               </Sec>
             )}
@@ -232,19 +234,19 @@ export function ItemEditor({ item, action, tracking, photosOn }: {
 
           <aside className="ie4-side">
             <section className="ie4-card" key={`p${resetKey}`}>
-              <b>{isModel ? "Default photo" : "Photo"}</b>
+              <b>{isModel ? t("defaultPhoto") : t("photo")}</b>
               {photosOn ? (
                 <div className="ie3-body">
                   <ItemPhotoRow mode={isModel ? "model" : "plain"} shown={item.ownPhoto} own={item.ownPhoto} info={item.photoInfo} variants={variantCount} onChange={touch} />
                 </div>
-              ) : <p className="ie3-hint">Product photos are an add-on. Add <a href="/settings/plan">Product photos</a> to the package to put pictures on products.</p>}
+              ) : <p className="ie3-hint">{t.rich("photosAddon", { a: (ch) => <a href="/settings/plan">{ch}</a> })}</p>}
             </section>
 
             {!isModel && (
               <section className="ie4-card">
-                <div className="ie4-cardhead"><b>Prices today</b><Link href={priceHref}>Set in Price levels →</Link></div>
+                <div className="ie4-cardhead"><b>{t("pricesToday")}</b><Link href={priceHref}>{t("setInLevels")} →</Link></div>
                 <table className="ie3-table">
-                  <thead><tr><th>Unit</th>{item.levels.map((l) => <th key={l.id} className="r">{l.name}</th>)}</tr></thead>
+                  <thead><tr><th>{t("unit")}</th>{item.levels.map((l) => <th key={l.id} className="r">{l.name}</th>)}</tr></thead>
                   <tbody>
                     {units.map((u) => (
                       <tr key={u.id || "base"}>
@@ -257,12 +259,12 @@ export function ItemEditor({ item, action, tracking, photosOn }: {
                     ))}
                   </tbody>
                 </table>
-                <p className="ie3-hint">Read only here: prices are set, with a date and history, in Price levels.</p>
+                <p className="ie3-hint">{t("pricesReadOnly")}</p>
               </section>
             )}
 
             <section className="ie4-card">
-              <b>Set up</b>
+              <b>{t("setUp")}</b>
               <div className="ie4-check">
                 {checks.map(([label, ok, fix]) => (
                   <span key={label} className={ok ? "ok" : "no"}><i aria-hidden="true">{ok ? "✓" : "!"}</i>{label}{!ok && fix}</span>
@@ -271,7 +273,7 @@ export function ItemEditor({ item, action, tracking, photosOn }: {
             </section>
 
             {item.isStocked && (
-              <Link href={stockHref} className="ie4-stock">Stock and purchases of this {isModel ? "model" : "product"} →<small>Inventory › Stock</small></Link>
+              <Link href={stockHref} className="ie4-stock">{isModel ? t("stockOfModel") : t("stockOfProduct")} →<small>{t("stockCrumb")}</small></Link>
             )}
           </aside>
         </div>

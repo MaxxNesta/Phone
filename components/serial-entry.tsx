@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { useTranslations } from "next-intl";
 import { Camera, ChevronDown, FileUp, ScanLine, X, ChevronUp } from "lucide-react";
 import { CameraScan } from "@/components/camera-scan";
 
@@ -32,6 +33,7 @@ export function SerialEntry({ qty, value, onChange, withImei2 = false, label, su
   /** Folds the entry away; offered once every unit is named. */
   onDone?: () => void;
 }) {
+  const t = useTranslations("serialEntry");
   const [draft, setDraft] = useState("");
   const [browsing, setBrowsing] = useState(false);
   const [camera, setCamera] = useState(false);
@@ -82,7 +84,7 @@ export function SerialEntry({ qty, value, onChange, withImei2 = false, label, su
         </span>
         <span className="serialentry-tools">
           {onDone && n > 0 && !short && (
-            <button type="button" className="serialentry-done" onClick={onDone}><ChevronUp size={15} aria-hidden="true" /> Collapse</button>
+            <button type="button" className="serialentry-done" onClick={onDone}><ChevronUp size={15} aria-hidden="true" /> {t("collapse")}</button>
           )}
         </span>
       </div>
@@ -112,13 +114,13 @@ export function SerialEntry({ qty, value, onChange, withImei2 = false, label, su
           }}
           onBlur={() => { if (typed && !matches.length) add(draft); }}
         />
-        <button type="button" className="serialentry-icon" title="Scan with the camera" aria-label="Scan IMEI barcodes with the camera"
+        <button type="button" className="serialentry-icon" title={t("scanCameraTitle")} aria-label={t("scanCameraAria")}
           onClick={(e) => { e.stopPropagation(); setCamera(true); }}>
           <Camera size={15} aria-hidden="true" />
         </button>
-        <label className="serialentry-icon" title="Import a CSV of IMEIs" onClick={(e) => e.stopPropagation()}>
+        <label className="serialentry-icon" title={t("importTitle")} onClick={(e) => e.stopPropagation()}>
           <FileUp size={15} aria-hidden="true" />
-          <span className="sr-only">Import CSV</span>
+          <span className="sr-only">{t("importCsv")}</span>
           <input type="file" accept=".csv,.txt,text/csv,text/plain" hidden
             onChange={(e) => { const f = e.target.files?.[0]; if (f) importCsv(f); e.target.value = ""; }} />
         </label>
@@ -149,7 +151,7 @@ export function SerialEntry({ qty, value, onChange, withImei2 = false, label, su
             {offered.length} on this shelf <ChevronDown size={14} aria-hidden="true" />
           </button>
           {list.length > 0 && (
-            <ul className="serialentry-menu" role="listbox" aria-label="IMEIs on this shelf">
+            <ul className="serialentry-menu" role="listbox" aria-label={t("shelfAria")}>
               {list.slice(0, 40).map((s) => (
                 <li key={s}>
                   <button type="button" role="option" aria-selected={false} onMouseDown={(e) => e.preventDefault()} onClick={() => pick(s)}>

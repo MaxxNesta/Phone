@@ -49,9 +49,9 @@ const DOC_TYPES = new Set(["GOODS_RECEIPT", "PURCHASE_ORDER", "PURCHASE_INVOICE"
   "SALES_ORDER", "DELIVERY", "SALES_INVOICE", "CUSTOMER_RECEIPT", "STOCK_TRANSFER", "STOCK_ADJUSTMENT"]);
 
 const MODEL_TINT = ["#7C70D8", "#A99FEA", "#8CC5A6", "#EFC9A4", "#E4E1DA"];
-const greeting = () => {
+const greeting = (tx: Awaited<ReturnType<typeof getTranslations<"home">>>) => {
   const h = Number(new Date().toLocaleString("en-GB", { hour: "2-digit", hour12: false, timeZone: "Asia/Yangon" }));
-  return h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
+  return h < 12 ? tx("goodMorning") : h < 17 ? tx("goodAfternoon") : tx("goodEvening");
 };
 
 /**
@@ -68,6 +68,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const user = await currentUser();
   if (!user) return null;
   const t = await getTranslations("dashboard");
+  const tx = await getTranslations("home");
   // Dates in the reader's language: Burmese month names and digits under Myanmar.
   const dateLocale = (await getLocale()) === "my" ? "my-MM" : "en-GB";
   const sp = await searchParams;
@@ -102,13 +103,13 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   // The ledger checking itself: each line is a query that finds breaks, so
   // "fine" here means the query found none, not that nobody looked.
   const checks = !health ? [] : [
-    { label: "Trial balance", ok: health.trialBalance === 0,
-      value: health.trialBalance === 0 ? "Balanced" : `Off by MMK ${money(health.trialBalance)}` },
-    { label: "Journal integrity", ok: health.unbalanced === 0,
-      value: `${health.unbalanced} unbalanced entr${health.unbalanced === 1 ? "y" : "ies"}` },
-    { label: "Inventory ↔ GL", ok: health.inventoryBreaks === 0,
-      value: health.inventoryBreaks === 0 ? `Reconciled · MMK ${compact(d.stock.value)}`
-        : `${health.inventoryBreaks} break${health.inventoryBreaks === 1 ? "" : "s"}` },
+    { label: tx("trialBalance"), ok: health.trialBalance === 0,
+      value: health.trialBalance === 0 ? tx("balanced") : tx("offBy", { amount: money(health.trialBalance) }) },
+    { label: tx("journalIntegrity"), ok: health.unbalanced === 0,
+      value: tx("unbalanced", { n: health.unbalanced }) },
+    { label: tx("inventoryGl"), ok: health.inventoryBreaks === 0,
+      value: health.inventoryBreaks === 0 ? tx("reconciled", { amount: compact(d.stock.value) })
+        : tx("breaks", { n: health.inventoryBreaks }) },
   ];
   const healthy = checks.every((c) => c.ok);
 
@@ -127,19 +128,19 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const modelsTotal = d.topModels.reduce((t: number, m: any) => t + Number(m.revenue), 0);
   const models = (d.topModels as unknown as { model: string; sold: number; revenue: number }[]).slice(0, 4);
   const othersV = Math.max(0, modelsTotal - models.reduce((t, m) => t + Number(m.revenue), 0));
-  const unitWord = serials ? "Phones" : "Units";
+  const unitWord = serials ? tx("phones") : tx("units");
 
   // One thing worth a look, by rule, most pressing first.
   const lastPrev = Number(perf.before.revenue), lastNow = Number(perf.now.revenue);
   const look = d.bad.length > 0
-    ? { title: "Serial numbers and stock disagree", text: d.bad.map((b: any) => t("mismatchItem", { name: b.name, serials: b.serials, onHand: b.on_hand })).join("; "), links: [["Stock", "/items/stock"]] }
+    ? { title: tx("lookSerialsTitle"), text: d.bad.map((b: any) => t("mismatchItem", { name: b.name, serials: b.serials, onHand: b.on_hand })).join("; "), links: [[tx("stock"), "/items/stock"]] }
     : late.n > 0
-      ? { title: lastPrev > 0 && lastNow > lastPrev ? "Sales are up, collections are not" : "Money is waiting to be collected",
-          text: `${money(late.v)} MMK is past due on ${late.n} ${late.n === 1 ? "invoice" : "invoices"}, the oldest ${late.oldest} days. ${lastPrev > 0 ? `The last 30 days sold ${Math.abs(Math.round((lastNow / lastPrev - 1) * 100))}% ${lastNow >= lastPrev ? "more" : "less"} than the 30 before.` : ""}`,
-          links: [["Overdue invoices", "/sales/invoices?status=OVERDUE"], ["Receivables", "/receivables"]] }
+      ? { title: lastPrev > 0 && lastNow > lastPrev ? tx("lookSalesUp") : tx("lookMoneyWaiting"),
+          text: `${tx("lookPastDue", { amount: money(late.v), n: late.n, days: late.oldest })} ${lastPrev > 0 ? (lastNow >= lastPrev ? tx("lookMore", { pct: Math.abs(Math.round((lastNow / lastPrev - 1) * 100)) }) : tx("lookLess", { pct: Math.abs(Math.round((lastNow / lastPrev - 1) * 100)) })) : ""}`,
+          links: [[tx("overdueInvoices"), "/sales/invoices?status=OVERDUE"], [tx("receivables"), "/receivables"]] }
       : d.aged > 0
-        ? { title: `${d.aged} ${serials ? (d.aged === 1 ? "phone" : "phones") : "units"} unsold for 90 days`, text: "Stock that has not moved in three months ties up money; a price or a transfer may move it.", links: [["Stock aging", "/reports/phone-stock"]] }
-        : { title: "Nothing pressing", text: "No invoice is past due and no stock has sat unsold for 90 days.", links: [] };
+        ? { title: serials ? tx("lookAgedPhones", { n: d.aged }) : tx("lookAgedUnits", { n: d.aged }), text: tx("lookAgedText"), links: [[tx("stockAging"), "/reports/phone-stock"]] }
+        : { title: tx("lookNothing"), text: tx("lookNothingText"), links: [] };
 
   // Month-end exchange revaluation not run yet for last month (0223).
   const fxDue = can(user, "accounting.post") ? await fxRevaluationDue().catch(() => null) : null;
@@ -149,12 +150,12 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       <header className="db-head">
         <div>
           <span className="db-date">{date}</span>
-          <h1>{greeting()}{user.name ? `, ${user.name.split(/\s+/)[0]}` : ""}</h1>
+          <h1>{greeting(tx)}{user.name ? `, ${user.name.split(/\s+/)[0]}` : ""}</h1>
         </div>
         <div className="db-tools">
-          <Link href="/sales" className="db-pill">Sales</Link>
-          <Link href="/purchases" className="db-pill">Purchases</Link>
-          {can(user, "pos.sell") && <Link href="/pos" className="db-black">Open POS</Link>}
+          <Link href="/sales" className="db-pill">{tx("sales")}</Link>
+          <Link href="/purchases" className="db-pill">{tx("purchases")}</Link>
+          {can(user, "pos.sell") && <Link href="/pos" className="db-black">{tx("openPos")}</Link>}
         </div>
       </header>
       {fxDue && (
@@ -165,44 +166,44 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       <section className="db-row1">
         <article className="db-card db-dark">
           <div className="db-card-h"><span className="db-tag" aria-hidden="true">◎</span>{t("todaysSales")}<span className="db-big-r">{money(d.today.revenue)}<small>MMK</small></span></div>
-          <div className="db-sub-r">{change !== null && <em className={change >= 0 ? "up" : "dn"}>{change >= 0 ? "↑" : "↓"} {Math.abs(change)}%</em>} {change === null ? t("noSalesYesterday") : "on yesterday"} · {d.today.phones} {serials ? "phones" : "units"}</div>
-          <div className="db-matrix" role="img" aria-label="Sales, last 30 days">
+          <div className="db-sub-r">{change !== null && <em className={change >= 0 ? "up" : "dn"}>{change >= 0 ? "↑" : "↓"} {Math.abs(change)}%</em>} {change === null ? t("noSalesYesterday") : tx("onYesterday")} · {serials ? tx("nPhones", { n: d.today.phones }) : tx("nUnits", { n: d.today.phones })}</div>
+          <div className="db-matrix" role="img" aria-label={tx("salesLast30")}>
             {rows.map((s, i) => (
               <span key={s.day} className={i === rows.length - 1 ? "today" : undefined} title={`${s.day}: ${money(s.revenue)}`}>
                 {Array.from({ length: 8 }, (_, j) => <i key={j} className={j < Math.round((Number(s.revenue) / dmax) * 8) ? "on" : undefined} />)}
               </span>
             ))}
           </div>
-          <div className="db-axis-d"><span>30 days ago</span><span>Today</span></div>
+          <div className="db-axis-d"><span>{tx("daysAgo30")}</span><span>{tx("today")}</span></div>
         </article>
 
         {seeCost ? (
           <article className="db-card">
-            <div className="db-card-h"><span className="db-tag" aria-hidden="true">◎</span>{t("grossProfit")} today</div>
+            <div className="db-card-h"><span className="db-tag" aria-hidden="true">◎</span>{tx("grossProfitToday")}</div>
             <div className="db-bignum">{money(gp)}<small>MMK</small></div>
-            <div className="db-meter-row"><span className="db-up">{margin.toFixed(1)}% margin</span>{monthMargin !== null && <span><b>{monthMargin.toFixed(1)}%</b> this month</span>}</div>
-            <div className="db-meter" role="img" aria-label={`Margin ${margin.toFixed(1)}% on a scale of ${scale}%`}>
+            <div className="db-meter-row"><span className="db-up">{tx("margin", { pct: margin.toFixed(1) })}</span>{monthMargin !== null && <span>{tx.rich("thisMonthMargin", { pct: monthMargin.toFixed(1), b: (ch) => <b>{ch}</b> })}</span>}</div>
+            <div className="db-meter" role="img" aria-label={tx("marginAria", { pct: margin.toFixed(1), scale })}>
               {Array.from({ length: 40 }, (_, i) => <i key={i} className={i < Math.round((Math.max(0, margin) / scale) * 40) ? "on" : undefined} />)}
             </div>
-            <div className="db-axis-d light"><span>0%</span><span>Margin, out of {scale}%</span><span>{scale}%</span></div>
+            <div className="db-axis-d light"><span>0%</span><span>{tx("marginOutOf", { scale })}</span><span>{scale}%</span></div>
           </article>
         ) : (
           <article className="db-card">
-            <div className="db-card-h"><span className="db-tag" aria-hidden="true">◎</span>{t(serials ? "phonesSold" : "unitsSold")} today</div>
+            <div className="db-card-h"><span className="db-tag" aria-hidden="true">◎</span>{serials ? tx("phonesSoldToday") : tx("unitsSoldToday")}</div>
             <div className="db-bignum">{d.today.phones.toLocaleString("en-US")}</div>
             <div className="db-meter-row"><span>{t("yesterday", { n: d.yesterday.phones })}</span></div>
           </article>
         )}
 
         <article className="db-card">
-          <div className="db-card-h"><span className="db-tag" aria-hidden="true">◎</span>This month so far</div>
+          <div className="db-card-h"><span className="db-tag" aria-hidden="true">◎</span>{tx("monthSoFar")}</div>
           <div className="db-bignum">{money(pace.now)}<small>MMK</small></div>
           <div className="db-meter-row">
-            {paceChange !== null ? <span className={paceChange >= 0 ? "db-up" : "db-dn"}>{paceChange >= 0 ? "↑" : "↓"} {Math.abs(paceChange)}% on the same days last month</span> : <span />}
-            <span><b>{pace.sales.toLocaleString("en-US")}</b> sales</span>
+            {paceChange !== null ? <span className={paceChange >= 0 ? "db-up" : "db-dn"}>{paceChange >= 0 ? "↑" : "↓"} {tx("onSameDays", { pct: Math.abs(paceChange) })}</span> : <span />}
+            <span>{tx.rich("nSales", { n: pace.sales.toLocaleString("en-US"), b: (ch) => <b>{ch}</b> })}</span>
           </div>
           <div className="db-weeks">{pace.weeks.map((w, i) => (
-            <span key={w.week} className={i === pace.weeks.length - 1 ? "now" : undefined} title={`Week of ${w.week}: ${money(w.v)}`}>
+            <span key={w.week} className={i === pace.weeks.length - 1 ? "now" : undefined} title={tx("weekOf", { week: w.week, amount: money(w.v) })}>
               <i style={{ height: `${Math.max(6, (w.v / wmax) * 100)}%` }} />
               <small>{new Date(`${w.week}T00:00:00Z`).toLocaleDateString("en-GB", { timeZone: "UTC", day: "numeric", month: "short" })}</small>
             </span>
@@ -214,8 +215,8 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         <SalesProfitChart now={rows} before={perf.prevRows as typeof rows} showProfit={seeCost}
           reportHref={!company || planIncludes(company.plan, "sales_report") ? `/sales/reports?from=${perf.from}&to=${perf.to}` : null} />
         <article className="db-card">
-          <div className="db-card-h"><span className="db-tag" aria-hidden="true">◎</span>{unitWord} sold</div>
-          <div className="db-bignum">{weeks.reduce((t, w) => t + w.n, 0).toLocaleString("en-US")}<span className="db-sm">in 8 weeks</span></div>
+          <div className="db-card-h"><span className="db-tag" aria-hidden="true">◎</span>{serials ? tx("phonesSold") : tx("unitsSold")}</div>
+          <div className="db-bignum">{weeks.reduce((t, w) => t + w.n, 0).toLocaleString("en-US")}<span className="db-sm">{tx("in8Weeks")}</span></div>
           <PhonesWeeks weeks={weeks} label={unitWord} />
         </article>
       </section>
@@ -226,20 +227,20 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
           {models.length === 0 ? <p className="db-empty">{t(serials ? "noPhonesSold" : "nothingSold")}</p> : (
             <>
               <div className="db-leg2">
-                {models.map((m, i) => <span key={m.model} title={`${m.model}: ${m.sold} sold`}><i style={{ background: MODEL_TINT[i] }} /><span className="db-leg-n">{m.model}</span><b>{Math.round((Number(m.revenue) / Math.max(1, modelsTotal)) * 100)}%</b></span>)}
-                {othersV > 0.5 && <span><i style={{ background: MODEL_TINT[4] }} /><span className="db-leg-n">Others</span><b>{Math.round((othersV / modelsTotal) * 100)}%</b></span>}
+                {models.map((m, i) => <span key={m.model} title={tx("modelSold", { model: m.model, n: m.sold })}><i style={{ background: MODEL_TINT[i] }} /><span className="db-leg-n">{m.model}</span><b>{Math.round((Number(m.revenue) / Math.max(1, modelsTotal)) * 100)}%</b></span>)}
+                {othersV > 0.5 && <span><i style={{ background: MODEL_TINT[4] }} /><span className="db-leg-n">{tx("others")}</span><b>{Math.round((othersV / modelsTotal) * 100)}%</b></span>}
               </div>
               <div className="db-bar" aria-hidden="true">
                 {models.map((m, i) => <i key={m.model} style={{ flexGrow: Number(m.revenue), background: MODEL_TINT[i] }} />)}
                 {othersV > 0.5 && <i style={{ flexGrow: othersV, background: MODEL_TINT[4] }} />}
               </div>
-              <small className="db-foot">Share of sales value over the last 30 days</small>
+              <small className="db-foot">{tx("shareFoot")}</small>
             </>
           )}
         </article>
 
         <article className="db-card">
-          <div className="db-card-h"><span className="db-tag" aria-hidden="true">◎</span>Worth a look</div>
+          <div className="db-card-h"><span className="db-tag" aria-hidden="true">◎</span>{tx("worthALook")}</div>
           <div className="db-note">
             <b>{look.title}</b>
             <p>{look.text}</p>
@@ -248,7 +249,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         </article>
 
         <article className="db-card db-dark">
-          <div className="db-card-h"><span className="db-tag" aria-hidden="true">◎</span>Collected · last 30 days</div>
+          <div className="db-card-h"><span className="db-tag" aria-hidden="true">◎</span>{tx("collected30")}</div>
           <div className="db-gauge">
             <svg viewBox="0 0 200 110" aria-hidden="true">
               {Array.from({ length: 41 }, (_, i) => {
@@ -257,19 +258,19 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
                   stroke={collectedPct !== null && i / 40 <= collectedPct / 100 ? "#B9B0F0" : "rgba(255,255,255,.16)"} strokeWidth="2" />;
               })}
             </svg>
-            <span><b>{collectedPct === null ? "—" : `${collectedPct}%`}</b><small>{collectedPct === null ? "nothing invoiced in 30 days" : "of what was invoiced"}</small></span>
+            <span><b>{collectedPct === null ? "—" : `${collectedPct}%`}</b><small>{collectedPct === null ? tx("nothingInvoiced") : tx("ofInvoiced")}</small></span>
           </div>
-          <Link href="/receivables" className="db-sub-r center db-dark-link">{money(d.ar.owed)} MMK owed by {d.ar.customers} {d.ar.customers === 1 ? "customer" : "customers"} ↗</Link>
+          <Link href="/receivables" className="db-sub-r center db-dark-link">{tx("owedBy", { amount: money(d.ar.owed), n: d.ar.customers })} ↗</Link>
         </article>
       </section>
 
       <section className={`db-row4${health ? "" : " one"}`}>
         {health && (
           <article className="db-card">
-            <div className="db-card-h"><span className="db-tag" aria-hidden="true">◎</span>Accounting health
+            <div className="db-card-h"><span className="db-tag" aria-hidden="true">◎</span>{tx("accountingHealth")}
               <span className={`db-health-pill ${healthy ? "ok" : "bad"}`}>{healthy ? <Check size={13} aria-hidden="true" /> : <AlertTriangle size={13} aria-hidden="true" />} {healthy ? t("healthy") : t("needsAttention")}</span>
             </div>
-            <p className="db-foot">Automated checks between the operational ledgers and the general ledger</p>
+            <p className="db-foot">{tx("healthFoot")}</p>
             <div className="db-health">
               {checks.map((c) => (
                 <div key={c.label} className={`db-health-item${c.ok ? "" : " bad"}`}>
@@ -281,7 +282,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
           </article>
         )}
         <article className="db-card">
-          <div className="db-card-h"><span className="db-tag" aria-hidden="true">◎</span>Stock{lowAlerts && <Link href="/items/stock#low-stock" className="db-link">{t("viewAll")} ↗</Link>}</div>
+          <div className="db-card-h"><span className="db-tag" aria-hidden="true">◎</span>{tx("stock")}{lowAlerts && <Link href="/items/stock#low-stock" className="db-link">{t("viewAll")} ↗</Link>}</div>
           <div className="db-stockfig">
             {seeCost && <Link href="/inventory"><small>{t("inventoryValue")}</small><b>{compact(d.stock.value)}</b></Link>}
             <Link href="/reports/phone-stock"><small>{t(serials ? "agedPhones" : "agedStock")}</small><b className={d.aged ? "warn" : undefined}>{d.aged}</b></Link>
@@ -293,7 +294,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
               return (
                 <div key={l.item_id} className="db-low">
                   <span><b>{l.item_name}</b>{at > 0 && <small>{t("reorderAt", { n: at })}</small>}</span>
-                  <em className={left <= 0 ? "out" : undefined}>{left <= 0 ? "None left" : t("left", { n: left })}</em>
+                  <em className={left <= 0 ? "out" : undefined}>{left <= 0 ? tx("noneLeft") : t("left", { n: left })}</em>
                 </div>
               );
             }))}

@@ -62,6 +62,7 @@ export function ItemPhotoField({
   tile?: boolean;
 }) {
   const ph = useTranslations("photo");
+  const tx = useTranslations("itemPhotoField");
   const input = useRef<HTMLInputElement>(null);
   const [preview, setPreview] = useState<string | null>(currentSrc ?? null);
   const [picked, setPicked] = useState<string>("");
@@ -137,7 +138,7 @@ export function ItemPhotoField({
           </>
         ) : (
           <button type="button" className="pf2-link" onClick={() => input.current?.click()} disabled={busy}>
-            <ImagePlus size={15} aria-hidden="true" /> {busy ? ph("reading") : "Add photo"}
+            <ImagePlus size={15} aria-hidden="true" /> {busy ? ph("reading") : tx("addPhoto")}
           </button>
         )}
         {error && <span className="hint" style={{ color: "var(--bad)" }}>{error}</span>}

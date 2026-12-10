@@ -28,6 +28,7 @@ type Search = Record<string, string | undefined>;
 export default async function Products({ searchParams }: { searchParams: Promise<Search> }) {
   const user = await requirePermission("items.manage");
   const t = await getTranslations("products");
+  const tx = await getTranslations("productsUi");
   const sp = await searchParams;
   const company = await getCompany();
   const photosOn = hasModule(company, "product_photos");
@@ -54,7 +55,7 @@ export default async function Products({ searchParams }: { searchParams: Promise
           <p className="page-sub">{t("sub")}</p>
         </div>
         <div className="head-actions">
-          <Link className="pl-ghost ci-btn" href="/items/import">Import</Link>
+          <Link className="pl-ghost ci-btn" href="/items/import">{tx("import")}</Link>
           <Link className="btn" href="/items/new"><Plus size={14} /> {t("new")}</Link>
         </div>
       </div>

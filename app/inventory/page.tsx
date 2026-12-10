@@ -58,6 +58,7 @@ export default async function InventorySummary({ searchParams }: { searchParams:
   const user = await requirePermission("inventory.view");
   const t = await getTranslations("inventory");
   const c = await getTranslations("common");
+  const tx = await getTranslations("inventoryUi");
   const sp = await searchParams;
   const co = user.companyId;
   const seeCost = can(user, "cost.view");
@@ -235,7 +236,7 @@ export default async function InventorySummary({ searchParams }: { searchParams:
   // By top category, biggest first: value for the donut, units for the bars,
   // in the same order so a category keeps its colour across both.
   const cats = [...onHand.reduce((m, r) => {
-    const k = r.top_category ?? r.category ?? "Other";
+    const k = r.top_category ?? r.category ?? tx("other");
     const e = m.get(k) ?? { value: 0, qty: 0 };
     e.value += Number(r.value ?? 0); e.qty += Number(r.qty);
     return m.set(k, e);
@@ -245,9 +246,9 @@ export default async function InventorySummary({ searchParams }: { searchParams:
   const top = cats.slice(0, 7);
   const rest = cats.slice(7);
   const donut = [...top.map((x) => ({ id: x.name, name: x.name, revenue: x.value })),
-    ...(rest.length ? [{ id: "rest", name: `Other ${rest.length} ${rest.length === 1 ? "category" : "categories"}`, revenue: rest.reduce((s, x) => s + x.value, 0), rest: true }] : [])];
+    ...(rest.length ? [{ id: "rest", name: tx("otherCategories", { n: rest.length }), revenue: rest.reduce((s, x) => s + x.value, 0), rest: true }] : [])];
   const bars = [...top.map((x) => ({ label: x.name, value: x.qty })),
-    ...(rest.length ? [{ label: `Other ${rest.length}`, value: rest.reduce((s, x) => s + x.qty, 0) }] : [])];
+    ...(rest.length ? [{ label: tx("otherN", { n: rest.length }), value: rest.reduce((s, x) => s + x.qty, 0) }] : [])];
 
   // The table: what is on the shelf, unless asked for the whole catalogue.
   const allItems = sp.all === "1" || sp.status === "OUT";
@@ -285,7 +286,7 @@ export default async function InventorySummary({ searchParams }: { searchParams:
   const asOf = new Date().toLocaleString("en-GB", { timeZone: "Asia/Yangon", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
   const statusPill = (s: string) => (
     <span className={`inv-status ${s === "HEALTHY" ? "ok" : s === "LOW" ? "low" : "out"}`}>
-      {s === "HEALTHY" ? "In stock" : s === "LOW" ? "Low stock" : "Out of stock"}
+      {s === "HEALTHY" ? tx("inStock") : s === "LOW" ? c("lowStock") : c("outOfStock")}
     </span>
   );
   /** The Stock page's card: a quiet icon, the figure, and a "?" for the detail. */
@@ -307,24 +308,24 @@ export default async function InventorySummary({ searchParams }: { searchParams:
     <div className="inv">
       <div className="inv-head">
         <div>
-          <h1>{t("sum.title")} <HelpHint label="About Inventory Summary">Stock quantity and value by category and product model, for the branch and warehouse chosen. Each variant&apos;s own position is on the Stock page.</HelpHint></h1>
+          <h1>{t("sum.title")} <HelpHint label={tx("aboutLabel")}>{tx("aboutText")}</HelpHint></h1>
         </div>
         {/* Where: branch and warehouse, for everything on the page. */}
         <form method="get" className="inv-scope">
           <Carry sp={sp} keys={TABLE_KEYS} />
           {branchOpts.length > 1 && (
-            <select name="branch" defaultValue={branch} aria-label="Branch">
-              <option value="">All branches</option>
+            <select name="branch" defaultValue={branch} aria-label={tx("branch")}>
+              <option value="">{tx("allBranches")}</option>
               {branchOpts.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </select>
           )}
           {whOpts.length > 1 && (
-            <select name="wh" defaultValue={warehouse} aria-label="Warehouse">
-              <option value="">All warehouses</option>
+            <select name="wh" defaultValue={warehouse} aria-label={c("warehouse")}>
+              <option value="">{tx("allWarehouses")}</option>
               {whOpts.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
             </select>
           )}
-          <span className="inv-asof"><CalendarClock size={15} aria-hidden="true" /> As of {asOf}</span>
+          <span className="inv-asof"><CalendarClock size={15} aria-hidden="true" /> {tx("asOf", { when: asOf })}</span>
           <AutoApply />
           <button className="btn ghost" data-apply>{c("filterBtn")}</button>
         </form>
@@ -334,18 +335,18 @@ export default async function InventorySummary({ searchParams }: { searchParams:
       <section className="card ax-top">
         <div className="ax-sum">
           <div className="ax-sum-main">
-            <span className="page-sub">{seeCost ? "Stock on hand at cost" : "Units on hand"}</span>
-            <span className="ax-big">{seeCost ? money(totalValue) : (named + counted).toLocaleString("en-US")}<small>{seeCost ? "MMK" : "units"}</small></span>
+            <span className="page-sub">{seeCost ? tx("stockAtCost") : tx("unitsOnHand")}</span>
+            <span className="ax-big">{seeCost ? money(totalValue) : (named + counted).toLocaleString("en-US")}<small>{seeCost ? "MMK" : tx("units")}</small></span>
           </div>
           <div className="ax-facts">
-            {seeCost && <span><small>Units on hand</small><b>{(named + counted).toLocaleString("en-US")}</b>
-              {quarantine.units > 0 && <small className="inv-q">{quarantine.units.toLocaleString("en-US")} in quarantine</small>}</span>}
-            {seeCost && analysis && <span><small>Turnover <HelpHint label="Inventory turnover">Cost of goods sold in the last 90 days over the average stock value (start and now).</HelpHint></small><b>{turnover === null ? "—" : `${turnover.toFixed(1)}×`}</b></span>}
-            {seeCost && analysis && <span><small>Days to sell through <HelpHint label="Days inventory outstanding">How many days the stock lasts at the last 90 days&apos; rate of sale: 90 ÷ turnover.</HelpHint></small><b>{dio === null ? "—" : Math.round(dio).toLocaleString("en-US")}</b></span>}
-            <span><small>Models in stock</small><b>{onHand.length.toLocaleString("en-US")} <small>of {all.length.toLocaleString("en-US")}</small></b></span>
+            {seeCost && <span><small>{tx("unitsOnHand")}</small><b>{(named + counted).toLocaleString("en-US")}</b>
+              {quarantine.units > 0 && <small className="inv-q">{tx("inQuarantine", { n: quarantine.units.toLocaleString("en-US") })}</small>}</span>}
+            {seeCost && analysis && <span><small>{tx("turnover")} <HelpHint label={tx("turnoverLabel")}>{tx("turnoverHint")}</HelpHint></small><b>{turnover === null ? "—" : `${turnover.toFixed(1)}×`}</b></span>}
+            {seeCost && analysis && <span><small>{tx("dio")} <HelpHint label={tx("dioLabel")}>{tx("dioHint")}</HelpHint></small><b>{dio === null ? "—" : Math.round(dio).toLocaleString("en-US")}</b></span>}
+            <span><small>{tx("modelsInStock")}</small><b>{onHand.length.toLocaleString("en-US")} <small>{tx("ofN", { n: all.length.toLocaleString("en-US") })}</small></b></span>
             {alerts
-              ? <span><small>Low or out of stock</small><b className={alert.length ? "bad" : undefined}><Link href={lowHref} className="inv-factlink">{alert.length}</Link></b></span>
-              : <span><small>Out of stock</small><b className={out.length ? "bad" : undefined}>{out.length}</b></span>}
+              ? <span><small>{tx("lowOrOut")}</small><b className={alert.length ? "bad" : undefined}><Link href={lowHref} className="inv-factlink">{alert.length}</Link></b></span>
+              : <span><small>{c("outOfStock")}</small><b className={out.length ? "bad" : undefined}>{out.length}</b></span>}
           </div>
         </div>
       </section>
@@ -355,22 +356,22 @@ export default async function InventorySummary({ searchParams }: { searchParams:
       <section className="inv-charts inv-charts-two">
         {seeCost && (
           <div className="card inv-chart">
-            <div className="card-head"><h2>Stock value by category</h2><span className="page-sub">MMK, at cost</span>
-              <ChartTools name="stock-value-by-category" rows={[["Category", "Value (MMK)"], ...donut.map((d) => [d.name, Math.round(Number(d.revenue))])]} /></div>
-            <div className="card-body"><ShareDonut data={donut} currency="MMK" emptyLabel="Nothing in stock yet." /></div>
+            <div className="card-head"><h2>{tx("valueByCat")}</h2><span className="page-sub">{tx("mmkAtCost")}</span>
+              <ChartTools name="stock-value-by-category" rows={[[c("category"), tx("valueMmk")], ...donut.map((d) => [d.name, Math.round(Number(d.revenue))])]} /></div>
+            <div className="card-body"><ShareDonut data={donut} currency="MMK" emptyLabel={tx("nothingInStock")} /></div>
           </div>
         )}
         <div className="card inv-chart">
-          <div className="card-head"><h2>Stock quantity by category</h2><span className="page-sub">units on hand</span>
-            <ChartTools name="stock-quantity-by-category" rows={[["Category", "Units"], ...bars.map((b) => [b.label, Number(b.value)])]} /></div>
+          <div className="card-head"><h2>{tx("qtyByCat")}</h2><span className="page-sub">{tx("unitsOnHandLower")}</span>
+            <ChartTools name="stock-quantity-by-category" rows={[[c("category"), tx("unitsCol")], ...bars.map((b) => [b.label, Number(b.value)])]} /></div>
           <div className="card-body">
-            {bars.length ? <MeasureBars data={bars} format="plain" height={250} /> : <div className="empty">Nothing in stock yet.</div>}
+            {bars.length ? <MeasureBars data={bars} format="plain" height={250} /> : <div className="empty">{tx("nothingInStock")}</div>}
           </div>
         </div>
         {seeCost && (
           <div className="card inv-chart inv-trend">
-            <div className="card-head"><h2>Stock value</h2><span className="page-sub">month end, at cost · hover a month</span>
-              <ChartTools name="inventory-value-trend" rows={[["Month", "Value at month end", "Stock in", "Cost of sales", ...catLines.map((l) => l.name)],
+            <div className="card-head"><h2>{tx("stockValue")}</h2><span className="page-sub">{tx("trendSub")}</span>
+              <ChartTools name="inventory-value-trend" rows={[[tx("month"), tx("valueMonthEnd"), tx("stockIn"), tx("costOfSales"), ...catLines.map((l) => l.name)],
                 ...trendRows.map((t, i) => [t.month, Math.round(t.value), Math.round(t.received), Math.round(t.cogs), ...catLines.map((l) => Math.round(l.values[i] ?? 0))])]} /></div>
             <div className="card-body">
               <StockTrend months={trendMonths} categories={catLines} flow={trendRows.map((t) => ({ received: t.received, cogs: t.cogs }))} />
@@ -380,9 +381,9 @@ export default async function InventorySummary({ searchParams }: { searchParams:
       </section>
 
       <section className="inv-row2">
-        <Link href="/reports/phone-stock" className="card inv-aging" aria-label="Inventory aging: open the aging page">
-          <div className="card-head"><h2>Inventory aging <span className="inv-head-note">by {seeCost ? "stock value" : "units"}</span></h2>
-            <span className="inv-go-link">View aging <ArrowRight size={14} aria-hidden="true" /></span></div>
+        <Link href="/reports/phone-stock" className="card inv-aging" aria-label={tx("agingAria")}>
+          <div className="card-head"><h2>{tx("aging")} <span className="inv-head-note">{seeCost ? tx("byValue") : tx("byUnits")}</span></h2>
+            <span className="inv-go-link">{tx("viewAging")} <ArrowRight size={14} aria-hidden="true" /></span></div>
           <div className="card-body">
             <span className="ag-bar inv-aging-bar" role="img"
               aria-label={age4.map((v, i) => `${aging.rules.labels[i]} ${ageTotal ? Math.round((v / ageTotal) * 100) : 0}%`).join(", ")}>
@@ -394,7 +395,7 @@ export default async function InventorySummary({ searchParams }: { searchParams:
                   <span className="ag-key"><i className={`ag-dot ag-b${i}`} /> {aging.rules.labels[i]}</span>
                   <span className="ag-range">{ranges[i]}</span>
                   <strong>{ageTotal ? Math.round((v / ageTotal) * 100) : 0}%</strong>
-                  <small>{seeCost ? `${money(v)} MMK` : `${v.toLocaleString("en-US")} units`}</small>
+                  <small>{seeCost ? `${money(v)} MMK` : tx("nUnits", { n: v.toLocaleString("en-US") })}</small>
                 </li>
               ))}
             </ul>
@@ -405,48 +406,48 @@ export default async function InventorySummary({ searchParams }: { searchParams:
       <div className={`inv-row3${alerts ? "" : " solo"}`}>
       <section className="card inv-panel">
         <div className="inv-panel-head">
-          <h2>Product summary</h2>
-          <span className="page-sub">{shown.length.toLocaleString("en-US")} {shown.length === 1 ? "item" : "items"}</span>
+          <h2>{tx("productSummary")}</h2>
+          <span className="page-sub">{shown.length === 1 ? tx("itemsCountOne") : tx("itemsCount", { shown: shown.length.toLocaleString("en-US") })}</span>
         </div>
         {/* What: search and filters for the table alone. */}
         <form method="get" className="inv-tools">
           <Carry sp={sp} keys={["branch", "wh", "sort", "dir"]} />
           <label className="inv-search">
             <Search size={15} aria-hidden="true" />
-            <input name="q" defaultValue={sp.q ?? ""} placeholder="Search product, SKU, IMEI…" aria-label={c("search")} />
+            <input name="q" defaultValue={sp.q ?? ""} placeholder={tx("searchPh")} aria-label={c("search")} />
           </label>
           <CatalogFilterFields groups={groups as never} facets={facets} sp={sp} prefix="i" />
           <div className="field">
             <label htmlFor="is">{t("sum.stockStatus")}</label>
             <select id="is" name="status" defaultValue={sp.status ?? ""}>
               <option value="">{c("all")}</option>
-              <option value="HEALTHY">In stock</option>
-              {alerts && <option value="LOW">Low stock</option>}
-              <option value="OUT">Out of stock</option>
+              <option value="HEALTHY">{tx("inStock")}</option>
+              {alerts && <option value="LOW">{c("lowStock")}</option>}
+              <option value="OUT">{c("outOfStock")}</option>
             </select>
           </div>
           <div className="field">
-            <label htmlFor="ia">Show</label>
+            <label htmlFor="ia">{tx("show")}</label>
             <select id="ia" name="all" defaultValue={sp.all ?? ""}>
-              <option value="">On the shelf</option>
-              <option value="1">Whole catalogue</option>
+              <option value="">{tx("onShelf")}</option>
+              <option value="1">{tx("wholeCatalogue")}</option>
             </select>
           </div>
           <AutoApply />
           <button className="btn ghost" data-apply>{c("filterBtn")}</button>
           <span className="sp" />
           <a className="btn ghost inv-export" href={`/inventory/export${qsWithout(sp, ["page"])}`}>
-            <Download size={15} aria-hidden="true" /> Export
+            <Download size={15} aria-hidden="true" /> {tx("export")}
           </a>
         </form>
         <div className="tablewrap">
           <table className="inv-table">
             <thead>
               <tr>
-                <Th k="product" label="Product" /><Th k="category" label="Category" />
-                <Th k="onhand" label="On hand" num />
-                {seeCost && <Th k="value" label="Stock value (MMK)" num />}
-                <Th k="status" label="Status" /><th aria-label="Open" />
+                <Th k="product" label={c("product")} /><Th k="category" label={c("category")} />
+                <Th k="onhand" label={t("onHand")} num />
+                {seeCost && <Th k="value" label={tx("colValue")} num />}
+                <Th k="status" label={c("status")} /><th aria-label={tx("open")} />
               </tr>
             </thead>
             <tbody>
@@ -458,16 +459,16 @@ export default async function InventorySummary({ searchParams }: { searchParams:
                       <span className="prod-text">
                         <div className="prod-name clamp2" title={r.model}>{r.model}</div>
                         {/* Only a product that varies says how many it has; each one's detail is on the Stock page. */}
-                        {r.variants > 1 && <Link className="subline inv-variants" href={`/items/stock?q=${encodeURIComponent(r.model)}`}>{r.variants} variants</Link>}
+                        {r.variants > 1 && <Link className="subline inv-variants" href={`/items/stock?q=${encodeURIComponent(r.model)}`}>{tx("variants", { n: r.variants })}</Link>}
                       </span>
                     </span>
                   </td>
                   <td>{r.category}</td>
                   {/* On hand counts the quarantine bins (0218); when it does, it says so. */}
-                  <td className="num">{r.qty}{Number(r.quarantine) > 0 && <div className="subline">incl. {Number(r.quarantine).toLocaleString("en-US")} in quarantine</div>}</td>
+                  <td className="num">{r.qty}{Number(r.quarantine) > 0 && <div className="subline">{tx("inclQuarantine", { n: Number(r.quarantine).toLocaleString("en-US") })}</div>}</td>
                   {seeCost && <td className="num">{money(r.value)}</td>}
                   <td>{statusPill(r.status)}</td>
-                  <td className="inv-go"><Link href={`/items/${r.id}`} aria-label={`Open ${r.model}`}><ChevronRight size={16} aria-hidden="true" /></Link></td>
+                  <td className="inv-go"><Link href={`/items/${r.id}`} aria-label={tx("openName", { name: r.model })}><ChevronRight size={16} aria-hidden="true" /></Link></td>
                 </tr>
               ))}
               {shown.length === 0 && (
@@ -483,16 +484,16 @@ export default async function InventorySummary({ searchParams }: { searchParams:
 
         {alerts && <section className="card inv-panel inv-repl">
           <div className="inv-panel-head">
-            <h2>Low stock</h2>
+            <h2>{c("lowStock")}</h2>
             <Link href={lowHref}>{c("viewAll")}</Link>
           </div>
           <div className="inv-repl-tabs">
-            <Link href={lowHref}><span>Low stock</span><b className={alertLow.length ? "warn" : undefined}>{alertLow.length}</b></Link>
-            <Link href={lowHref}><span>Out of stock</span><b className={alertOut.length ? "bad" : undefined}>{alertOut.length}</b></Link>
+            <Link href={lowHref}><span>{c("lowStock")}</span><b className={alertLow.length ? "warn" : undefined}>{alertLow.length}</b></Link>
+            <Link href={lowHref}><span>{c("outOfStock")}</span><b className={alertOut.length ? "bad" : undefined}>{alertOut.length}</b></Link>
           </div>
           <table className="inv-mini">
             <colgroup><col style={{ width: "64%" }} /><col style={{ width: "18%" }} /><col style={{ width: "18%" }} /></colgroup>
-            <thead><tr><th>Product</th><th className="num">On hand</th><th className="num">Reorder</th></tr></thead>
+            <thead><tr><th>{c("product")}</th><th className="num">{t("onHand")}</th><th className="num">{tx("reorder")}</th></tr></thead>
             <tbody>
               {alert.slice(0, 6).map((r) => (
                 <tr key={r.item_id}>
@@ -507,7 +508,7 @@ export default async function InventorySummary({ searchParams }: { searchParams:
           {alert.length > 0 && (
             <Link href={orderHref} className="inv-repl-note">
               <AlertTriangle size={15} aria-hidden="true" />
-              <span><strong>{alert.length} product{alert.length === 1 ? " is" : "s are"} at or under the reorder point.</strong> Review and order before they run out.</span>
+              <span>{tx.rich("reorderNote", { n: alert.length, strong: (ch) => <strong>{ch}</strong> })}</span>
               <ChevronRight size={15} aria-hidden="true" />
             </Link>
           )}

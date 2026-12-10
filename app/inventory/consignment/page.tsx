@@ -12,7 +12,10 @@ import { ConsignmentHub } from "@/components/consignment-hub";
 import { ConsignmentSpace } from "@/components/consignment-space";
 import { getTranslations } from "next-intl/server";
 
-export const metadata = { title: "Consignment" };
+export async function generateMetadata() {
+  const t = await getTranslations("inventoryConsignment");
+  return { title: t("metaTitle") };
+}
 
 /**
  * The consignment space (2026-12-08): the summary from the approved preview
@@ -23,6 +26,7 @@ export const metadata = { title: "Consignment" };
 export default async function ConsignmentPage() {
   const user = await requirePermission("inventory.view");
   const c = await getTranslations("common");
+  const t = await getTranslations("inventoryConsignment");
   const company = await getCompany();
   if (!company) return <div className="empty">{c("noCompany")}</div>;
 
@@ -45,8 +49,8 @@ export default async function ConsignmentPage() {
         seeMoney={can(user, "cost.view")} canPay={can(user, "accounting.view")} />
       <div id="agreements" className="csg csg-agreements">
         <section className="csg-card">
-          <div className="csg-card-h"><span className="csg-card-t">Agreements</span>
-            <span className="csg-sub">What you pay each consignor for each product. A new product can be made here.</span></div>
+          <div className="csg-card-h"><span className="csg-card-t">{t("agreements")}</span>
+            <span className="csg-sub">{t("agreementsSub")}</span></div>
           <ConsignmentHub
             agreementsOnly
             agreements={agreements}

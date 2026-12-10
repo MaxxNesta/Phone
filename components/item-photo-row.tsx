@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { shrink } from "./item-photo-field";
+import { useTranslations } from "next-intl";
 
 export type PhotoInfo = {
   /** The model's name: whose photo a variant falls back to. */
@@ -32,6 +33,7 @@ export function ItemPhotoRow({ mode, shown, own, info, variants, onChange }: {
   variants: number;
   onChange: () => void;
 }) {
+  const t = useTranslations("itemPhotoRow");
   const input = useRef<HTMLInputElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const [picked, setPicked] = useState("");
@@ -46,13 +48,13 @@ export function ItemPhotoRow({ mode, shown, own, info, variants, onChange }: {
 
   async function take(file: File | undefined) {
     if (!file) return;
-    if (!file.type.startsWith("image/")) { setError("That file is not a photo."); return; }
+    if (!file.type.startsWith("image/")) { setError(t("notPhoto")); return; }
     setError(null);
     try {
       const data = await shrink(file);
       if (mode === "plain") { setPicked(data); setRemoved(false); onChange(); return; }
       setPending(data); setAsk("set"); dialog.current?.showModal();
-    } catch { setError("That photo could not be read."); }
+    } catch { setError(t("unreadable")); }
     finally { if (input.current) input.current.value = ""; }
   }
   const confirm = () => {
@@ -66,8 +68,8 @@ export function ItemPhotoRow({ mode, shown, own, info, variants, onChange }: {
   };
 
   const title = ask === "remove"
-    ? (mode === "variant" ? `Go back to ${info.modelName}'s photo?` : "Remove the photo?")
-    : mode === "model" ? "Use this photo for all variants?" : `Use this photo for ${colour}?`;
+    ? (mode === "variant" ? t("askBack", { model: info.modelName }) : t("askRemove"))
+    : mode === "model" ? t("askAll") : t("askColour", { colour: colour ?? "" });
   const others = info.colours.filter(Boolean);
 
   return (
@@ -82,28 +84,28 @@ export function ItemPhotoRow({ mode, shown, own, info, variants, onChange }: {
       {preview
         // eslint-disable-next-line @next/next/no-img-element
         ? <span className={`ie3-shot${inherits ? " faded" : ""}`}><img src={preview} alt="" /></span>
-        : <span className="ie3-shot empty" aria-label="No photo" />}
+        : <span className="ie3-shot empty" aria-label={t("noPhoto")} />}
       <div className="ie3-photo-text">
         {mode === "model" && <>
-          <strong>{preview ? `Default photo for all ${variants} variants` : "No photo yet"}</strong>
+          <strong>{preview ? t("defaultForAll", { n: variants }) : t("noPhotoYet")}</strong>
           <span>{others.length
-            ? `${others.join(", ")} ${others.length === 1 ? "has its own photo and keeps it" : "have their own photos and keep them"}; the others show this one.`
-            : "Every variant shows it until its colour gets its own."}</span>
+            ? (others.length === 1 ? t("othersOne", { list: others.join(", ") }) : t("othersMany", { list: others.join(", ") }))
+            : t("everyVariant")}</span>
         </>}
         {mode === "variant" && (inherits ? <>
-          <strong>{preview ? `Using ${info.modelName}'s photo` : "No photo yet"}</strong>
-          <span>Upload one to give {colour} its own, for every {colour} variant.</span>
+          <strong>{preview ? t("usingModel", { model: info.modelName }) : t("noPhotoYet")}</strong>
+          <span>{t("uploadToGive", { colour: colour ?? "" })}</span>
         </> : <>
-          <strong>{colour}&apos;s own photo</strong>
-          <span>Shown for every {colour} variant instead of {info.modelName}&apos;s photo.</span>
+          <strong>{t("ownPhoto", { colour: colour ?? "" })}</strong>
+          <span>{t("shownFor", { colour: colour ?? "", model: info.modelName })}</span>
         </>)}
-        {mode === "plain" && <span>Shown on the till and in search. PNG, JPEG or WebP.</span>}
+        {mode === "plain" && <span>{t("plainHint")}</span>}
         <div className="ie3-photo-acts">
           <button type="button" className="ie3-btn" onClick={() => input.current?.click()}>
-            {mode === "variant" ? `Upload photo for ${colour}` : preview ? "Change photo" : "Upload photo"}
+            {mode === "variant" ? t("uploadFor", { colour: colour ?? "" }) : preview ? t("change") : t("upload")}
           </button>
-          {mode === "variant" && !inherits && <button type="button" className="ie3-btn ghost" onClick={askRemove}>Use {info.modelName}&apos;s photo</button>}
-          {mode !== "variant" && (own || picked) && !removed && <button type="button" className="ie3-btn ghost" onClick={askRemove}>Remove</button>}
+          {mode === "variant" && !inherits && <button type="button" className="ie3-btn ghost" onClick={askRemove}>{t("useModel", { model: info.modelName })}</button>}
+          {mode !== "variant" && (own || picked) && !removed && <button type="button" className="ie3-btn ghost" onClick={askRemove}>{t("remove")}</button>}
         </div>
         {error && <span className="ie3-error">{error}</span>}
       </div>
@@ -112,27 +114,27 @@ export function ItemPhotoRow({ mode, shown, own, info, variants, onChange }: {
         onClick={(e) => { if (e.target === e.currentTarget) e.currentTarget.close(); }}>
         <div className="pl3-dialog-head">
           <div><h2>{title}</h2></div>
-          <button type="button" className="pl3-x" aria-label="Close" onClick={() => dialog.current?.close()}>×</button>
+          <button type="button" className="pl3-x" aria-label={t("close")} onClick={() => dialog.current?.close()}>×</button>
         </div>
         <div className="pl3-dialog-body ie3-dialog-body">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           {ask === "set" && pending && <span className="ie3-shot"><img src={pending} alt="" /></span>}
           {ask === "set" && mode === "model" && <>
-            <p>{info.modelName} and its {variants} variants show this photo: on the till, in search and on every list.</p>
+            <p>{t("modelShows", { model: info.modelName, n: variants })}</p>
             {others.length > 0 && (
               <label className="pl3-check"><input type="checkbox" checked={replaceAll} onChange={(e) => setReplaceAll(e.target.checked)} />
-                <span>Also replace {others.join(", ")}&apos;s own photo{others.length === 1 ? "" : "s"}</span></label>
+                <span>{others.length === 1 ? t("alsoReplaceOne", { list: others.join(", ") }) : t("alsoReplaceMany", { list: others.join(", ") })}</span></label>
             )}
           </>}
-          {ask === "set" && mode === "variant" && <p>Every {colour} variant{info.scope && info.scope.count > 1 ? ` (${info.scope.count})` : ""} shows this photo instead of {info.modelName}&apos;s. Other colours keep theirs.</p>}
-          {ask === "remove" && mode === "variant" && <p>{colour}&apos;s own photo is removed. Every {colour} variant shows {info.modelName}&apos;s photo again.</p>}
-          {ask === "remove" && mode === "model" && <p>Variants without a colour photo of their own will show no photo.</p>}
-          <p className="pl3-hint">Kept when you save.</p>
+          {ask === "set" && mode === "variant" && <p>{t("everyColour", { colour: colour ?? "", count: info.scope && info.scope.count > 1 ? ` (${info.scope.count})` : "", model: info.modelName })}</p>}
+          {ask === "remove" && mode === "variant" && <p>{t("colourRemoved", { colour: colour ?? "", model: info.modelName })}</p>}
+          {ask === "remove" && mode === "model" && <p>{t("noColourPhoto")}</p>}
+          <p className="pl3-hint">{t("keptOnSave")}</p>
         </div>
         <div className="pl3-dialog-foot">
-          <button type="button" className="pl3-btn" onClick={() => dialog.current?.close()}>Cancel</button>
+          <button type="button" className="pl3-btn" onClick={() => dialog.current?.close()}>{t("cancel")}</button>
           <button type="button" className="pl3-btn primary" style={{ marginLeft: 8 }} onClick={confirm}>
-            {ask === "remove" ? (mode === "variant" ? `Remove ${colour} photo` : "Remove photo") : mode === "model" ? "Use for all variants" : `Use for ${colour}`}
+            {ask === "remove" ? (mode === "variant" ? t("removeColour", { colour: colour ?? "" }) : t("removePhoto")) : mode === "model" ? t("useAll") : t("useFor", { colour: colour ?? "" })}
           </button>
         </div>
       </dialog>

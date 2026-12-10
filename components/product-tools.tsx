@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Columns3, Download } from "lucide-react";
+import { useTranslations } from "next-intl";
 
 type Col = { key: string; label: string };
 const KEY = "cols:products";
@@ -12,6 +13,7 @@ const KEY = "cols:products";
  * copy. Price levels start hidden; a saved choice wins.
  */
 export function ProductColumns({ columns, defaultHidden }: { columns: Col[]; defaultHidden: string[] }) {
+  const t = useTranslations("productTools");
   const [open, setOpen] = useState(false);
   const [hidden, setHidden] = useState<string[]>(defaultHidden);
   useEffect(() => {
@@ -23,13 +25,13 @@ export function ProductColumns({ columns, defaultHidden }: { columns: Col[]; def
     <div className="dt-cols">
       <style>{css}</style>
       <button type="button" className="dt-tool" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <Columns3 size={15} aria-hidden="true" /> Columns
+        <Columns3 size={15} aria-hidden="true" /> {t("columns")}
         {hidden.length > 0 && <span className="dt-cols-n">{hidden.length} hidden</span>}
       </button>
       {open && (
         <>
           <div className="dt-cols-scrim" onClick={() => setOpen(false)} aria-hidden="true" />
-          <div className="dt-cols-menu" role="group" aria-label="Columns shown">
+          <div className="dt-cols-menu" role="group" aria-label={t("columnsShown")}>
             {columns.map((c) => (
               <label key={c.key} className="dt-cols-item">
                 <input type="checkbox" checked={!hidden.includes(c.key)}
@@ -38,7 +40,7 @@ export function ProductColumns({ columns, defaultHidden }: { columns: Col[]; def
               </label>
             ))}
             {hidden.length > 0 && (
-              <button type="button" className="ghost tiny dt-cols-reset" onClick={() => save([])}>Show all</button>
+              <button type="button" className="ghost tiny dt-cols-reset" onClick={() => save([])}>{t("showAll")}</button>
             )}
           </div>
         </>
@@ -49,6 +51,7 @@ export function ProductColumns({ columns, defaultHidden }: { columns: Col[]; def
 
 /** Export with the columns chosen here, for everything the filters leave (every page). */
 export function ProductExport({ columns, total }: { columns: Col[]; total: number }) {
+  const t = useTranslations("productTools");
   const [open, setOpen] = useState(false);
   const [on, setOn] = useState<string[]>(() => columns.map((c) => c.key));
   const href = () => {
@@ -60,13 +63,13 @@ export function ProductExport({ columns, total }: { columns: Col[]; total: numbe
   return (
     <div className="dt-cols">
       <button type="button" className="dt-tool" aria-expanded={open} onClick={() => setOpen(!open)} disabled={total === 0}>
-        <Download size={15} aria-hidden="true" /> Export
+        <Download size={15} aria-hidden="true" /> {t("export")}
       </button>
       {open && (
         <>
           <div className="dt-cols-scrim" onClick={() => setOpen(false)} aria-hidden="true" />
-          <div className="dt-cols-menu" role="group" aria-label="Columns to export">
-            <strong className="dt-cols-title">Columns to export</strong>
+          <div className="dt-cols-menu" role="group" aria-label={t("columnsToExport")}>
+            <strong className="dt-cols-title">{t("columnsToExport")}</strong>
             {columns.map((c) => (
               <label key={c.key} className="dt-cols-item">
                 <input type="checkbox" checked={on.includes(c.key)}

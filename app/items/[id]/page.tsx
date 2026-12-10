@@ -43,6 +43,7 @@ export default async function ItemPage({
   const pk = await getTranslations("packSizes");
   const f = await getTranslations("itemForm");
   const it = await getTranslations("items");
+  const tx = await getTranslations("itemsId");
   if (!company) return <div className="empty">{c("noCompany")}</div>;
 
   const [item] = (await sql`
@@ -198,10 +199,10 @@ export default async function ItemPage({
             {item.tracks_batch && <span className="pill">{t("batches")}</span>}{" "}
             {item.tracks_expiry && <span className="pill">{t("expiry")}</span>}
           </dd></div>}
-          {partNos.length > 0 && <div className="idt-wide"><dt>Part numbers</dt><dd>
+          {partNos.length > 0 && <div className="idt-wide"><dt>{tx("partNumbers")}</dt><dd>
             {partNos.map((p) => (
               <span key={p.kind + p.part_no} className="idt-part"><span className="code">{p.part_no}</span>
-                <span className="subline"> {p.kind === "OEM" ? "OEM" : p.kind === "SUPPLIER" ? "Supplier code" : "Equivalent"}{p.maker ? ` · ${p.maker}` : ""}</span></span>
+                <span className="subline"> {p.kind === "OEM" ? "OEM" : p.kind === "SUPPLIER" ? tx("supplierCode") : tx("equivalent")}{p.maker ? ` · ${p.maker}` : ""}</span></span>
             ))}
           </dd></div>}
         </dl>

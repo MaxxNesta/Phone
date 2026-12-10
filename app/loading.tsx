@@ -1,11 +1,14 @@
+import { getTranslations } from "next-intl/server";
+
 /**
  * Shown the instant a page is asked for, while the server builds it: the
  * sidebar stays, the content area sketches a heading, a row of figures and a
  * table. Every route shares it, so navigation never looks frozen.
  */
-export default function Loading() {
+export default async function Loading() {
+  const t = await getTranslations("loading");
   return (
-    <div className="skel-page" role="status" aria-label="Loading">
+    <div className="skel-page" role="status" aria-label={t("label")}>
       <div className="skel skel-title" />
       <div className="skel skel-sub" />
       <div className="skel-kpis">

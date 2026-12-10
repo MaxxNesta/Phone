@@ -17,6 +17,7 @@ export default async function StockAdjustments() {
   const user = await requirePermission("inventory.manage");
   const t = await getTranslations("inventory");
   const n = await getTranslations("nav");
+  const tx = await getTranslations("inventoryAdjustments");
   const seeCost = can(user, "cost.view");
   const locs = await seenLocations();
   const rows = await sql`
@@ -68,7 +69,7 @@ export default async function StockAdjustments() {
       <div className="card">
         <DataTable
           rows={data}
-          emptyLabel="No stock adjustments yet."
+          emptyLabel={tx("empty")}
           searchPlaceholder="Search number, description, reference…"
           defaultSort={{ key: "date", dir: "desc" }}
           filters={[
