@@ -53,7 +53,7 @@ check("unpaid invoices less paid ahead = net", a.results[2].unpaid_invoices - a.
 check("aging rows are all 90 days or older", a.results[0].rows.every((r: any) => r.oldest_days >= 90), `${a.results[0].lines} lines`);
 check("the owner sees cost", "value_at_cost" in a.results[0]);
 check("the key travels only in the header", !JSON.stringify(sent.map((s) => s.body)).includes("test-key"));
-check("every lookup offered to the owner", a.tools.length === 9, a.tools.join(","));
+check("every lookup offered to the owner", a.tools.length === 10, a.tools.join(","));
 check("how_to returns known sections only, from the manual and the rules", a.results[3].sections?.map((x: any) => x.id).join() === "s7,r1" && a.results[3].sections.every((x: any) => x.text.length > 100));
 check("ends with done", a.events.at(-1)?.t === "done");
 

@@ -9,6 +9,9 @@ import { shapeIncome } from "../app/finance/income-statement/data";
 import { todayLocal } from "./format";
 import { planIncludes, type Feature, type Plan } from "./plans";
 import { GUIDE, guideIndex } from "./assistant-guide";
+import { setupCheck } from "./setup-check";
+import { getCompany } from "./queries";
+import { hasModule } from "./plans";
 
 /**
  * The AI assistant (add-on ai_assistant, 2026-12-04): a chat model that
@@ -74,6 +77,24 @@ const TOOLS: Tool[] = [
     step: () => ({ key: "menu", vars: {} }),
     href: () => "",
     run: async (_a, c) => ({ pages: c.menu }),
+  },
+  {
+    name: "setup_check",
+    description: "Checks the shop's master data for set-up mistakes: phones without IMEI tracking, an IMEI used as a product code or barcode, the shop's own furniture or equipment set up as a product for sale, junk product names, products with no price, not-for-sale categories with no account, fixed assets with a too-short life or missing from the books. Each problem comes with what is wrong, how to fix it, up to 8 examples and the manual sections (how_to ids) that explain the fix. Use for 'is anything wrong in my setup', 'check my products', 'what should I fix'.",
+    parameters: { type: "object", properties: {} },
+    perm: "inventory.view",
+    step: () => ({ key: "setup", vars: {} }),
+    href: () => "",
+    run: async (_a, c) => {
+      const r = await setupCheck(c.co, {
+        products: true,
+        assets: can(c.user, "accounting.view") && hasModule(await getCompany(), "fixed_assets"),
+        locs: c.locs,
+      });
+      // Section names, not ids: the model quoted ids back ("see r1") when it had them.
+      const named = (ids?: string[]) => (ids ?? []).map((id) => GUIDE.find((g) => g.id === id)).filter(Boolean).map((g) => g!.en ?? g!.title);
+      return { ...r, problems: r.problems.map(({ manual, ...p }) => ({ ...p, manual_sections: named(manual) })) };
+    },
   },
   {
     name: "stock_on_hand",
@@ -264,10 +285,11 @@ function systemPrompt(user: SessionUser, cost: boolean, company: string, barred:
       ? `The person's screen when they asked (read by the app, not typed by them; use it, never quote it back whole):\n${screen}`
       : "The app did not send what is on the person's screen.",
     "Be brief: the answer first, in one or two sentences, then at most 8 short lines starting with '- ' if a list helps. Plain text only: no tables, no **bold**, no # headings. Amounts with thousands separators, e.g. 12,450,000 MMK; large totals may also be shown as 12.45M.",
-    "Never show section ids (s1, r1), lookup names (how_to, menu) or page addresses (/hr) to the person: they are for you.",
+    "Never show section ids (s1, r1), lookup or check names (how_to, menu, phone_not_tracked) or page addresses (/hr) to the person: they are for you. Describe a problem in plain words.",
     lang === "my"
       ? "Write this answer in Myanmar, every line, using the Myanmar menu names."
       : "Write this answer in English, every line, even though the screen, menu or manual may be in Myanmar. Use the English menu names (the ones in [brackets]).",
+    "For setup_check results: list each problem with its count and a few example codes and names, then its how_to_fix. how_to_fix is the authority: never replace or contradict it with other steps. Only when it lists manual_sections, read them with how_to for extra detail. If problems is empty, say the checks it ran found nothing.",
     "Last and most important: for a task the manual (how_to) does not cover, the whole answer is two lines: where its page is (the menu path), and that the manual does not cover its steps yet. Add nothing else: no steps, no other pages, no vouchers or journals to try.",
   ].join("\n");
 }
