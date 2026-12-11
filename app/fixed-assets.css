@@ -138,3 +138,7 @@
 @media (max-width: 640px) { .ob-fa { padding: 4px 14px 14px; } .ob-fa .fpx-figs.ob-fa-figs { grid-template-columns: minmax(0, 1fr); } }
 .ob-fa-table td:first-child { white-space: normal; min-width: 240px; }
 .ob-fa-table td.ob-fa-how { white-space: normal; }
+.ob-fa button.fa-mgr-card { font: inherit; text-align: left; cursor: pointer; width: 100%; }
+.ob-fa button.fa-mgr-card:hover { border-color: var(--line); }
+.ob-fa button.fa-mgr-card.on { border-color: var(--ink); background: var(--surface); }
+.ob-fa button.fa-mgr-card:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }

@@ -76,6 +76,9 @@ try {
   const [dep] = await sql`select to_char(period_month, 'YYYY-MM') as m, amount from fa_depreciation where asset_id = ${a1.id} and source = 'OPENING'`;
   check("the depreciation is linked as the opening figure to August", dep?.m === "2026-08" && n(dep.amount) === 520000, `${dep?.m} ${dep?.amount}`);
 
+  const [ev] = await sql`select count(*)::int as n from fa_event where asset_id = ${a1.id} and event_type = 'HISTORY_LINKED'
+                           and jsonb_typeof(detail) = 'object' and detail->>'opening' = 'true'`;
+  check("each link leaves its history on the asset", ev.n === 2, String(ev.n));
   const [s1] = await loadSchedules(co.id, { assetId: a1.id });
   const sep = s1.rows.find((r) => r.month === "2026-09");
   check("September carries on from there: 30,000", sep && n(sep.amount) / 10000 === 30000, String(sep && n(sep.amount) / 10000));

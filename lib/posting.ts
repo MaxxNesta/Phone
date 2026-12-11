@@ -12794,21 +12794,25 @@ export async function postOpeningBatch(input: OpeningBatchInput, outer?: Transac
     if (faLinks.length) {
       const through = `${openingThrough(input.cutoverDate)}-01`;
       const actor = currentActor();
-      for (const l of faLinks) {
-        const [jl] = await tx`select id from journal_line
-                               where journal_entry_id = ${entryByBranch.get(l.branchId) ?? null} and account_id = ${l.accountId}`;
-        if (!jl) throw new Error("An asset's opening line was not posted");
-        if (l.kind === "ACQUISITION") {
-          await tx`insert into fa_journal_link (company_id, asset_id, journal_line_id, kind, amount, created_by)
-                   values (${companyId}, ${l.assetId}, ${jl.id}, 'ACQUISITION', ${l.amount}, ${actor})`;
-        } else {
-          await tx`insert into fa_depreciation (company_id, asset_id, period_month, source, amount, journal_line_id, is_link, created_by, note)
-                   values (${companyId}, ${l.assetId}, ${through}, 'OPENING', ${l.amount}, ${jl.id}, true, ${actor}, 'Opening balances')`;
-        }
-        await tx`insert into fa_event (company_id, asset_id, event_type, event_date, created_by, detail)
-                 values (${companyId}, ${l.assetId}, 'HISTORY_LINKED', ${docDate}, ${actor},
-                         ${tx.json({ line: jl.id, kind: l.kind, month: l.kind === "OPENING" ? through.slice(0, 7) : null, amount: String(l.amount), opening: true })})`;
-      }
+      // One read for every line, then three bulk inserts: no query per asset.
+      const lines = await tx`select id, journal_entry_id, account_id from journal_line
+                              where journal_entry_id = any(${[...entryByBranch.values()]})`;
+      const lineOf = new Map(lines.map((r) => [`${r.journal_entry_id}|${r.account_id}`, r.id as string]));
+      const rows = faLinks.map((l) => {
+        const id = lineOf.get(`${entryByBranch.get(l.branchId)}|${l.accountId}`);
+        if (!id) throw new Error("An asset's opening line was not posted");
+        return { ...l, lineId: id };
+      });
+      const acq = rows.filter((r) => r.kind === "ACQUISITION").map((r) => ({
+        company_id: companyId, asset_id: r.assetId, journal_line_id: r.lineId, kind: "ACQUISITION", amount: r.amount, created_by: actor }));
+      const dep = rows.filter((r) => r.kind === "OPENING").map((r) => ({
+        company_id: companyId, asset_id: r.assetId, period_month: through, source: "OPENING", amount: r.amount,
+        journal_line_id: r.lineId, is_link: true, created_by: actor, note: "Opening balances" }));
+      if (acq.length) await tx`insert into fa_journal_link ${tx(acq)}`;
+      if (dep.length) await tx`insert into fa_depreciation ${tx(dep)}`;
+      await tx`insert into fa_event ${tx(rows.map((r) => ({
+        company_id: companyId, asset_id: r.assetId, event_type: "HISTORY_LINKED", event_date: docDate, created_by: actor,
+        detail: tx.json({ line: r.lineId, kind: r.kind, month: r.kind === "OPENING" ? through.slice(0, 7) : null, amount: String(r.amount), opening: true }) })))}`;
     }
 
     return { batchId: batch.id as string, docDate, documents };

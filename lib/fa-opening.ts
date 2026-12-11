@@ -21,8 +21,11 @@ export async function openingAssets(co: string): Promise<{
   const [loaded, cats, onLedger, drafts] = await Promise.all([
     loadSchedules(co),
     sql`select id, asset_account_id, accum_account_id from fa_category where company_id = ${co}`,
-    sql`select asset_id from fa_journal_link where company_id = ${co}
-        union select asset_id from fa_depreciation where company_id = ${co} and journal_line_id is not null`,
+    // From the company's assets (indexed by company), each checked on its asset-id indexes.
+    sql`select f.id as asset_id from fixed_asset f
+         where f.company_id = ${co}
+           and (exists (select 1 from fa_journal_link l where l.asset_id = f.id)
+                or exists (select 1 from fa_depreciation d where d.asset_id = f.id and d.journal_line_id is not null))`,
     sql`select id, code, name from fixed_asset where company_id = ${co} and status = 'DRAFT' order by code`,
   ]);
   const cat = new Map((cats as any[]).map((c) => [c.id as string, c]));

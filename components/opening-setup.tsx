@@ -187,6 +187,8 @@ export function OpeningSetup({
   const [others, setOthers] = useState<AccountRow[]>([blankAccount(1)]);
   const [profit, setProfit] = useState<Profit>({ kind: "profit", amount: "", locationId: firstBranch });
   const [restored, setRestored] = useState(false);
+  /** The category whose assets are listed on the fixed assets step: one at a time, none to start. */
+  const [faOpen, setFaOpen] = useState<string | null>(null);
   const loaded = useRef(false);
 
   // The draft in this browser: read once after mounting (never during render,
@@ -472,14 +474,16 @@ export function OpeningSetup({
         </div>
       );
     }
-    const groups = new Map<string, { category: string; branch: string; n: number; cost: number; acc: number }>();
+    const groupOf = (a: OpeningAsset) => `${a.categoryId}|${a.branchId}`;
+    const groups = new Map<string, { key: string; category: string; branch: string; n: number; cost: number; acc: number }>();
     for (const { a, acc } of faIn) {
-      const k = `${a.categoryId}|${a.branchId}`;
-      const g = groups.get(k) ?? { category: a.category, branch: a.branch, n: 0, cost: 0, acc: 0 };
+      const k = groupOf(a);
+      const g = groups.get(k) ?? { key: k, category: a.category, branch: a.branch, n: 0, cost: 0, acc: 0 };
       g.n += 1; g.cost += a.cost; g.acc += acc;
       groups.set(k, g);
     }
     const nbv = short(faNbv), cost = short(faCost), dep = short(faAcc);
+    const open = faOpen ? groups.get(faOpen) ?? null : null;
     const look = faProblems.length + faDrafts.length;
     return (
       <div className="fpx ob-fa">
@@ -521,12 +525,13 @@ export function OpeningSetup({
         {groups.size > 0 && (
           <div className="fa-mgr-grid ob-fa-groups">
             {[...groups.values()].map((g) => (
-              <div key={`${g.category}|${g.branch}`} className="fa-mgr-card">
+              <button key={g.key} type="button" className={`fa-mgr-card${faOpen === g.key ? " on" : ""}`}
+                      aria-expanded={faOpen === g.key} onClick={() => setFaOpen((o) => (o === g.key ? null : g.key))}>
                 <span className="ob-fa-cat">{g.category}{many ? ` · ${g.branch}` : ""}</span>
                 <strong>{money(g.cost - g.acc)}</strong>
                 <small>Cost {money(g.cost)} · depreciation {money(g.acc)}</small>
-                <span className="fa-pill posted">{g.n} asset{g.n === 1 ? "" : "s"} · linked on posting</span>
-              </div>
+                <span className="fa-pill posted">{g.n} asset{g.n === 1 ? "" : "s"} · {faOpen === g.key ? "hide" : "show"}</span>
+              </button>
             ))}
           </div>
         )}
@@ -542,15 +547,15 @@ export function OpeningSetup({
           </ul>
         )}
 
-        {faIn.length > 0 && (
+        {open && (
           <div className="tablewrap">
             <table className="ob-table ob-fa-table">
               <thead>
-                <tr><th>Asset</th>{many && <th>Branch</th>}<th>Worked out from</th>
+                <tr><th>{open.category}{many ? ` · ${open.branch}` : ""}</th><th>Worked out from</th>
                   <th className="r">Cost</th><th className="r">Depreciation</th><th className="r">Book value</th></tr>
               </thead>
               <tbody>
-                {faIn.map(({ a, acc }) => {
+                {faIn.filter(({ a }) => groupOf(a) === open.key).map(({ a, acc }) => {
                   const after = a.months.filter(([m]) => m <= faThrough).length;
                   const how = a.carried
                     ? `Your figure to ${monthLabel(a.carried.through)}${after ? ` + ${after} month${after === 1 ? "" : "s"}` : ""}`
@@ -558,7 +563,6 @@ export function OpeningSetup({
                   return (
                     <tr key={a.id}>
                       <td><Link href={`/fixed-assets/${a.id}`} className="ob-fa-name">{a.code}</Link> {a.name}</td>
-                      {many && <td>{a.branch}</td>}
                       <td className="ob-fa-how">{how}</td>
                       <td className="r m">{money(a.cost)}</td>
                       <td className="r m">{money(acc)}</td>
@@ -568,8 +572,8 @@ export function OpeningSetup({
                 })}
               </tbody>
               <tfoot>
-                <tr><td colSpan={many ? 3 : 2}>Posted against Opening Balance Equity and linked to each asset</td>
-                  <td className="r m">{money(faCost)}</td><td className="r m">{money(faAcc)}</td><td className="r m">{money(faNbv)}</td></tr>
+                <tr><td colSpan={2}>{open.n} asset{open.n === 1 ? "" : "s"}, each linked on posting</td>
+                  <td className="r m">{money(open.cost)}</td><td className="r m">{money(open.acc)}</td><td className="r m">{money(open.cost - open.acc)}</td></tr>
               </tfoot>
             </table>
           </div>
