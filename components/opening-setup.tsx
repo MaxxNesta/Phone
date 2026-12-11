@@ -781,8 +781,8 @@ export function OpeningSetup({
           <dl className="ob-review">
             <dt>Stock</dt><dd>{stockRows.length} lines{phoneQty ? ` · ${phoneQty} phones` : ""}</dd><dd className="m">{money(stockValue)}</dd>
             <dt>Customers owe you, less deposits</dt><dd>{live(receivables).length} rows</dd><dd className="m">{money(arTotal)}</dd>
-            <dt>You owe suppliers, less prepayments</dt><dd>{live(payables).length} rows</dd><dd className="m">({money(apTotal)})</dd>
-            {faIn.length > 0 && <><dt>Fixed assets, cost less depreciation</dt><dd>{faIn.length} assets, linked</dd><dd className="m">{money(faNbv)}</dd></>}
+            <dt>You owe suppliers, less prepayments</dt><dd>{live(payables).length} rows</dd><dd className="m">{apTotal ? `(${money(apTotal)})` : money(0)}</dd>
+            {faIn.length > 0 && <><dt>Fixed assets, cost less depreciation</dt><dd>{faIn.length} asset{faIn.length === 1 ? "" : "s"}, linked</dd><dd className="m">{money(faNbv)}</dd></>}
             <dt>Cash, bank & others, net</dt><dd>{otherRows.length} lines</dd><dd className="m">{money(othersNet)}</dd>
             {profitNet !== 0 && <><dt>This year&rsquo;s {profitNet > 0 ? "profit" : "loss"} so far</dt><dd>retained earnings</dd><dd className="m">({money(profitNet)})</dd></>}
             <dt className="ob-total">Unexplained net worth (Opening Balance Equity)</dt><dd className="ob-total" /><dd className="m ob-total">{money(unexplained)}</dd>
