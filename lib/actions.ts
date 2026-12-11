@@ -8721,6 +8721,7 @@ export async function createOpeningBatch(_prev: unknown, fd: FormData): Promise<
       payables?: { partnerId: string; reference: string; amount: number; dueDate: string | null; invoiceDate?: string | null; advance?: boolean; locationId?: string | null }[];
       accounts?: { accountId: string; amount: number; fcAmount?: number | null; locationId?: string | null }[];
       profitToDate?: { amount: number; locationId: string } | null;
+      fixedAssets?: boolean;
     };
     try {
       parsed = JSON.parse(raw);
@@ -8762,6 +8763,7 @@ export async function createOpeningBatch(_prev: unknown, fd: FormData): Promise<
       payables: (parsed.payables ?? []) as never,
       accounts: parsed.accounts ?? [],
       profitToDate: parsed.profitToDate ?? null,
+      fixedAssets: parsed.fixedAssets === true,
     });
     id = r.documents[0]?.id ?? "";
   } catch (e) {

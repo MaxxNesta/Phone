@@ -1,4 +1,5 @@
 import { currentActor } from "./actor";
+import { assetAtCutover, openingThrough } from "./opening-assets";
 import { imeiProblem, lookupKeys } from "./imei";
 import { todayLocal } from "@/lib/format";
 import type { TransactionSql } from "postgres";
@@ -12360,6 +12361,14 @@ export type OpeningBatchInput = {
    * than account by account. Positive is a profit (credit), negative a loss.
    */
   profitToDate?: { amount: number; locationId: string } | null;
+  /**
+   * Bring the asset register in (owner, 2026-12-11): every registered asset
+   * bought before the start date, at cost less its depreciation to the last
+   * whole month before it, worked out here from the register rather than
+   * typed. The lines are linked to their assets as they post, so the register
+   * and the ledger agree with no reconciliation afterwards.
+   */
+  fixedAssets?: boolean;
 };
 
 /**
@@ -12394,7 +12403,7 @@ export async function postOpeningBatch(input: OpeningBatchInput, outer?: Transac
   const accounts = (input.accounts ?? []).filter((l) => l.accountId && l.amount !== 0);
   const profit = input.profitToDate && Number(input.profitToDate.amount) !== 0 ? input.profitToDate : null;
 
-  if (stock.length + receivables.length + payables.length + accounts.length + (profit ? 1 : 0) === 0) {
+  if (stock.length + receivables.length + payables.length + accounts.length + (profit ? 1 : 0) + (input.fixedAssets ? 1 : 0) === 0) {
     throw new Error("An opening batch needs at least one balance");
   }
   // Quantity and cost together, through the same check every stock document
@@ -12701,6 +12710,39 @@ export async function postOpeningBatch(input: OpeningBatchInput, outer?: Transac
       accounts.push({ accountId: re.a as string, amount: -round4(Number(profit.amount)), locationId: profit.locationId });
     }
 
+    // The asset register: cost and depreciation per account and branch, and
+    // which asset each part belongs to, for the links once the lines exist.
+    const faLinks: { assetId: string; accountId: string; branchId: string; kind: "ACQUISITION" | "OPENING"; amount: number }[] = [];
+    if (input.fixedAssets) {
+      const { openingAssets } = await import("./fa-opening");
+      const { assets, accounts: faAccounts } = await openingAssets(companyId);
+      const typed = accounts.find((l) => faAccounts.includes(l.accountId));
+      if (typed) throw new Error("Fixed asset accounts come from the asset register in the opening. Take them out of Cash, bank & others.");
+      const sums = new Map<string, { accountId: string; amount: number; locationId: string }>();
+      const add = (accountId: string, locationId: string, amount: number) => {
+        const k = `${accountId}|${locationId}`;
+        const s = sums.get(k) ?? { accountId, amount: 0, locationId };
+        s.amount = round4(s.amount + amount);
+        sums.set(k, s);
+      };
+      for (const a of assets) {
+        const at = assetAtCutover(a, input.cutoverDate);
+        if (at.kind === "later") continue;
+        if (at.kind === "problem") throw new Error(`${a.code}: ${at.problem}. Correct it in the asset register.`);
+        if (a.cost > 0) {
+          add(a.assetAccountId, a.branchId, a.cost);
+          faLinks.push({ assetId: a.id, accountId: a.assetAccountId, branchId: a.branchId, kind: "ACQUISITION", amount: a.cost });
+        }
+        if (at.accumulated > 0) {
+          add(a.accumAccountId, a.branchId, -at.accumulated);
+          faLinks.push({ assetId: a.id, accountId: a.accumAccountId, branchId: a.branchId, kind: "OPENING", amount: at.accumulated });
+        }
+      }
+      if (faLinks.length === 0) throw new Error(`No registered asset was bought before ${input.cutoverDate}.`);
+      for (const s of sums.values()) if (s.amount !== 0) accounts.push(s);
+    }
+
+    const entryByBranch = new Map<string, string>();
     if (accounts.length > 0) {
       const byBranch = new Map<string, typeof accounts>();
       for (const l of accounts) {
@@ -12742,6 +12784,30 @@ export async function postOpeningBatch(input: OpeningBatchInput, outer?: Transac
           doc.id, `${doc.docNo} opening balances`, journal, locationId);
         await tx`update document set journal_entry_id = ${entryId} where id = ${doc.id}`;
         documents.push({ ...doc, kind: "accounts" });
+        entryByBranch.set(locationId, entryId);
+      }
+    }
+
+    // Each register line tied to its assets, the way Reconcile would: the
+    // cost as the acquisition, the depreciation as the opening figure to the
+    // month before the start. The schedule then carries on from there.
+    if (faLinks.length) {
+      const through = `${openingThrough(input.cutoverDate)}-01`;
+      const actor = currentActor();
+      for (const l of faLinks) {
+        const [jl] = await tx`select id from journal_line
+                               where journal_entry_id = ${entryByBranch.get(l.branchId) ?? null} and account_id = ${l.accountId}`;
+        if (!jl) throw new Error("An asset's opening line was not posted");
+        if (l.kind === "ACQUISITION") {
+          await tx`insert into fa_journal_link (company_id, asset_id, journal_line_id, kind, amount, created_by)
+                   values (${companyId}, ${l.assetId}, ${jl.id}, 'ACQUISITION', ${l.amount}, ${actor})`;
+        } else {
+          await tx`insert into fa_depreciation (company_id, asset_id, period_month, source, amount, journal_line_id, is_link, created_by, note)
+                   values (${companyId}, ${l.assetId}, ${through}, 'OPENING', ${l.amount}, ${jl.id}, true, ${actor}, 'Opening balances')`;
+        }
+        await tx`insert into fa_event (company_id, asset_id, event_type, event_date, created_by, detail)
+                 values (${companyId}, ${l.assetId}, 'HISTORY_LINKED', ${docDate}, ${actor},
+                         ${tx.json({ line: jl.id, kind: l.kind, month: l.kind === "OPENING" ? through.slice(0, 7) : null, amount: String(l.amount), opening: true })})`;
       }
     }
 

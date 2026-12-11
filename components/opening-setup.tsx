@@ -3,11 +3,12 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useActionState } from "react";
 import Link from "next/link";
-import { Check, ChevronLeft, ChevronRight, TriangleAlert } from "lucide-react";
+import { ArrowUpRight, Check, ChevronLeft, ChevronRight, Landmark, TriangleAlert } from "lucide-react";
 import { money } from "@/lib/format";
 import type { ActionResult } from "@/lib/actions";
 import { useNotice } from "@/components/toast";
 import { parseAccountPaste, parsePartnerPaste, parseStockPaste, type PasteError } from "@/lib/opening-paste";
+import { assetAtCutover, monthLabel, openingThrough, type OpeningAsset } from "@/lib/opening-assets";
 
 type Item = { id: string; code: string; name: string; is_stocked?: boolean; tracks_serial?: boolean };
 type Named = { id: string; code: string; name: string };
@@ -120,7 +121,21 @@ function PasteArea({ columns, onAdd, done }: {
   );
 }
 
-const STEPS = ["Start date", "Stock", "Customers", "Suppliers", "Cash, bank & others", "Review & post"] as const;
+const STEPS = ["Start date", "Stock", "Customers", "Suppliers", "Fixed assets", "Cash, bank & others", "Review & post"] as const;
+const REVIEW = STEPS.length - 1;
+
+/** 75,972,075 → 75.97M; 480,000 → 480K (as on the Fixed Assets overview). */
+const short = (v: number) => v >= 1e6 ? { v: (v / 1e6).toFixed(2), u: "M" } : v >= 1e3 ? { v: (v / 1e3).toFixed(v >= 1e5 ? 0 : 1), u: "K" } : { v: String(Math.round(v)), u: "" };
+
+/** A notched figure card with its arrow in the corner, from the Fixed Assets overview. */
+function FaCard({ href, label, tone, children }: { href: string; label: string; tone?: "warn"; children: React.ReactNode }) {
+  return (
+    <div className={`fpx-cell${tone ? ` ${tone}` : ""}`}>
+      <Link href={href} className="fpx-card">{children}</Link>
+      <Link href={href} className="fpx-go" aria-label={label}><ArrowUpRight size={15} aria-hidden="true" /></Link>
+    </div>
+  );
+}
 const DRAFT = "opening-draft-v1";
 
 /**
@@ -134,7 +149,7 @@ const DRAFT = "opening-draft-v1";
  * tab halfway through a long stock list loses nothing.
  */
 export function OpeningSetup({
-  action, items, locations, branches, customers, suppliers, accounts, today, consignmentHref,
+  action, items, locations, branches, customers, suppliers, accounts, today, consignmentHref, fa,
 }: {
   action: (prev: unknown, fd: FormData) => Promise<ActionResult>;
   items: Item[];
@@ -148,6 +163,8 @@ export function OpeningSetup({
   today: string;
   /** Where consigned goods are received, when consignment is on for this shop. */
   consignmentHref?: string | null;
+  /** The asset register, when the Fixed Assets module is on. */
+  fa?: { assets: OpeningAsset[]; drafts: { id: string; code: string; name: string }[]; accounts: string[] } | null;
 }) {
   const [state, formAction, pending] = useActionState<ActionResult | null, FormData>(action as never, null);
   useNotice(state);
@@ -207,7 +224,8 @@ export function OpeningSetup({
   };
 
   // Only what a subledger does not own: stock, customers and suppliers have their own steps.
-  const openable = accounts.filter((a) => !a.is_control && !a.subledger);
+  // Fixed asset accounts too, when the register brings them in.
+  const openable = accounts.filter((a) => !a.is_control && !a.subledger && !fa?.accounts.includes(a.id));
   const stocked = items.filter((i) => i.is_stocked !== false);
   const itemOf = (id: string) => items.find((i) => i.id === id);
   const accountOf = (id: string) => accounts.find((a) => a.id === id);
@@ -238,7 +256,17 @@ export function OpeningSetup({
   // year's profit). What is left goes to Opening Balance Equity — stated, not
   // absorbed, because a remainder nobody looked at is how a cutover quietly
   // swallows a mistake.
-  const unexplained = stockValue + arTotal - apTotal + othersNet - profitNet;
+  const faThrough = openingThrough(cutover);
+  const faRows = (fa?.assets ?? []).map((a) => ({ a, at: assetAtCutover(a, cutover) }));
+  const faIn = faRows.flatMap((r) => (r.at.kind === "in" ? [{ a: r.a, acc: r.at.accumulated }] : []));
+  const faProblems = faRows.flatMap((r) => (r.at.kind === "problem" ? [{ a: r.a, problem: r.at.problem }] : []));
+  const faLater = faRows.filter((r) => r.at.kind === "later").length;
+  const faCost = faIn.reduce((s, r) => s + r.a.cost, 0);
+  const faAcc = faIn.reduce((s, r) => s + r.acc, 0);
+  const faNbv = faCost - faAcc;
+  const faDrafts = fa?.drafts ?? [];
+
+  const unexplained = stockValue + arTotal - apTotal + faNbv + othersNet - profitNet;
 
   const asAt = addDays(cutover, -1);
   const lateCut = addDays(cutover, -30);
@@ -255,7 +283,7 @@ export function OpeningSetup({
   const fcMissing = otherRows.filter((r) => accountOf(r.accountId)?.currency && !(n(r.fc) > 0)).length;
 
   const lineCount = stockRows.length + live(receivables).length + live(payables).length
-    + otherRows.length + (profitNet ? 1 : 0);
+    + faIn.length + otherRows.length + (profitNet ? 1 : 0);
 
   const payload = {
     cutoverDate: cutover,
@@ -279,6 +307,7 @@ export function OpeningSetup({
       locationId: r.locationId || null,
     })),
     profitToDate: profitNet ? { amount: profitNet, locationId: profit.locationId || firstBranch } : null,
+    fixedAssets: faIn.length > 0,
   };
 
   const add = <T,>(set: React.Dispatch<React.SetStateAction<T[]>>, blank: (k: number) => T) =>
@@ -313,11 +342,12 @@ export function OpeningSetup({
       : "Not started",
     rowsNote(live(receivables).length, arTotal),
     rowsNote(live(payables).length, apTotal),
+    !fa ? "Module off" : faIn.length ? `${faIn.length} asset${faIn.length === 1 ? "" : "s"} · ${money(faNbv)}` : "None registered",
     rowsNote(otherRows.length + (profitNet ? 1 : 0), othersNet - profitNet, "line"),
     "Posted once",
   ];
   const stepDone = [true, stockRows.length > 0, live(receivables).length > 0, live(payables).length > 0,
-    otherRows.length > 0 || profitNet !== 0, false];
+    faIn.length > 0 && faProblems.length === 0, otherRows.length > 0 || profitNet !== 0, false];
 
   type Check = { tone: "ok" | "warn" | "bad" | "todo"; text: React.ReactNode };
   const checks: Check[] = [
@@ -326,6 +356,8 @@ export function OpeningSetup({
       : { tone: "bad", text: `${phoneQty - phoneUnits} phone${phoneQty - phoneUnits === 1 ? "" : "s"} still need an IMEI (${phoneUnits} of ${phoneQty})` },
     dupes ? { tone: "bad", text: `${dupes} invoice${dupes === 1 ? " is" : "s are"} entered twice for the same customer or supplier` } : null,
     fcMissing ? { tone: "bad", text: `${fcMissing} foreign cash line${fcMissing === 1 ? " needs" : "s need"} the foreign amount` } : null,
+    faProblems.length ? { tone: "bad", text: `${faProblems.length} fixed asset${faProblems.length === 1 ? " has" : "s have"} depreciation past ${monthLabel(faThrough)}` } : null,
+    faDrafts.length ? { tone: "warn", text: `${faDrafts.length} draft asset${faDrafts.length === 1 ? " is" : "s are"} left out until activated` } : null,
     late ? { tone: "warn", text: `${late} customer debt${late === 1 ? " is" : "s are"} over 30 days late on ${nice(asAt)}` } : null,
     !live(payables).length ? { tone: "todo", text: "No supplier balances yet" } : null,
     !otherRows.length ? { tone: "todo", text: "No cash or bank balances yet" } : null,
@@ -418,6 +450,130 @@ export function OpeningSetup({
             </tr>
           </tfoot>
         </table>
+      </div>
+    );
+  };
+
+  const faStep = () => {
+    if (!fa) {
+      return <div className="ob-pad"><p className="hint">Fixed Assets is not on for this shop. Enter asset balances under Cash, bank &amp; others.</p></div>;
+    }
+    const through = monthLabel(faThrough);
+    if (faRows.length === 0 && faDrafts.length === 0) {
+      return (
+        <div className="ob-pad ob-fa-empty">
+          <span className="fpx-ring"><Landmark size={18} aria-hidden="true" /></span>
+          <strong>No assets registered yet</strong>
+          <p className="hint">Register each asset with what it cost and its depreciation before {nice(cutover)}. They then come in here by themselves. No fixed assets? Skip this step.</p>
+          <div className="ob-fa-acts">
+            <Link className="btn" href="/fixed-assets/new">Add asset</Link>
+            <Link className="btn ghost" href="/fixed-assets/import">Import from Excel</Link>
+          </div>
+        </div>
+      );
+    }
+    const groups = new Map<string, { category: string; branch: string; n: number; cost: number; acc: number }>();
+    for (const { a, acc } of faIn) {
+      const k = `${a.categoryId}|${a.branchId}`;
+      const g = groups.get(k) ?? { category: a.category, branch: a.branch, n: 0, cost: 0, acc: 0 };
+      g.n += 1; g.cost += a.cost; g.acc += acc;
+      groups.set(k, g);
+    }
+    const nbv = short(faNbv), cost = short(faCost), dep = short(faAcc);
+    const look = faProblems.length + faDrafts.length;
+    return (
+      <div className="fpx ob-fa">
+        <section className="fpx-figs ob-fa-figs" aria-label="Fixed assets in the opening">
+          <div className="fpx-cell hero">
+            <Link href="/fixed-assets/register" className="fpx-card">
+              <span>
+                <span className="fpx-ico"><Landmark size={16} aria-hidden="true" /></span>
+                <span className="fpx-label">Net book value</span>
+              </span>
+              <span>
+                <b className="fpx-big">{nbv.v}<small>{nbv.u}</small></b>
+                <span className="fpx-sub">MMK · {money(faNbv)}</span>
+                <span className="fpx-sub">On {nice(asAt)}</span>
+              </span>
+            </Link>
+            <Link href="/fixed-assets/register" className="fpx-go" aria-label="Open the asset register"><ArrowUpRight size={15} aria-hidden="true" /></Link>
+          </div>
+          <FaCard href="/fixed-assets/register" label="Open the asset register">
+            <span className="fpx-label">Assets coming in</span>
+            <span><b className="fpx-num">{faIn.length}</b>
+              <span className="fpx-sub">{groups.size} group{groups.size === 1 ? "" : "s"}{faLater ? ` · ${faLater} bought later, not included` : ""}</span></span>
+          </FaCard>
+          <FaCard href="/fixed-assets/register" label="Open the asset register">
+            <span className="fpx-label">Cost</span>
+            <span><b className="fpx-num">{cost.v}</b><small>{cost.u}</small><span className="fpx-sub">MMK · {money(faCost)}</span></span>
+          </FaCard>
+          <FaCard href="/fixed-assets/reports" label="Open depreciation reports">
+            <span className="fpx-label">Depreciation to {through}</span>
+            <span><b className="fpx-num">{dep.v}</b><small>{dep.u}</small><span className="fpx-sub">MMK · {money(faAcc)}</span></span>
+          </FaCard>
+          <FaCard href="/fixed-assets/register" label="Assets that need a look" tone={look ? "warn" : undefined}>
+            <span className="fpx-label">Need a look</span>
+            <span className="fpx-row"><b className="fpx-num">{look}</b>
+              {look === 0 ? <span className="fpx-ok">All clear</span> : <span className="fpx-sub">{faProblems.length} to correct · {faDrafts.length} draft</span>}</span>
+          </FaCard>
+        </section>
+
+        {groups.size > 0 && (
+          <div className="fa-mgr-grid ob-fa-groups">
+            {[...groups.values()].map((g) => (
+              <div key={`${g.category}|${g.branch}`} className="fa-mgr-card">
+                <span className="ob-fa-cat">{g.category}{many ? ` · ${g.branch}` : ""}</span>
+                <strong>{money(g.cost - g.acc)}</strong>
+                <small>Cost {money(g.cost)} · depreciation {money(g.acc)}</small>
+                <span className="fa-pill posted">{g.n} asset{g.n === 1 ? "" : "s"} · linked on posting</span>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {(faProblems.length > 0 || faDrafts.length > 0) && (
+          <ul className="ob-fa-issues">
+            {faProblems.map(({ a, problem }) => (
+              <li key={a.id} className="bad"><Link href={`/fixed-assets/${a.id}`}>{a.code} · {a.name}</Link>: {problem}. Correct it in the register.</li>
+            ))}
+            {faDrafts.map((d) => (
+              <li key={d.id}><Link href={`/fixed-assets/${d.id}`}>{d.code} · {d.name}</Link> is a draft. Give it a date in service and activate it to bring it in.</li>
+            ))}
+          </ul>
+        )}
+
+        {faIn.length > 0 && (
+          <div className="tablewrap">
+            <table className="ob-table ob-fa-table">
+              <thead>
+                <tr><th>Asset</th>{many && <th>Branch</th>}<th>Worked out from</th>
+                  <th className="r">Cost</th><th className="r">Depreciation</th><th className="r">Book value</th></tr>
+              </thead>
+              <tbody>
+                {faIn.map(({ a, acc }) => {
+                  const after = a.months.filter(([m]) => m <= faThrough).length;
+                  const how = a.carried
+                    ? `Your figure to ${monthLabel(a.carried.through)}${after ? ` + ${after} month${after === 1 ? "" : "s"}` : ""}`
+                    : after ? `${after} month${after === 1 ? "" : "s"} by its schedule` : "Starts after the opening";
+                  return (
+                    <tr key={a.id}>
+                      <td><Link href={`/fixed-assets/${a.id}`} className="ob-fa-name">{a.code}</Link> {a.name}</td>
+                      {many && <td>{a.branch}</td>}
+                      <td className="ob-fa-how">{how}</td>
+                      <td className="r m">{money(a.cost)}</td>
+                      <td className="r m">{money(acc)}</td>
+                      <td className="r m">{money(a.cost - acc)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+              <tfoot>
+                <tr><td colSpan={many ? 3 : 2}>Posted against Opening Balance Equity and linked to each asset</td>
+                  <td className="r m">{money(faCost)}</td><td className="r m">{money(faAcc)}</td><td className="r m">{money(faNbv)}</td></tr>
+              </tfoot>
+            </table>
+          </div>
+        )}
       </div>
     );
   };
@@ -528,7 +684,8 @@ export function OpeningSetup({
         );
       case 2: return partnerStep("Customer");
       case 3: return partnerStep("Supplier");
-      case 4:
+      case 4: return faStep();
+      case 5:
         if (mode === "paste") {
           return (
             <PasteArea done={() => setMode("rows")}
@@ -621,6 +778,7 @@ export function OpeningSetup({
             <dt>Stock</dt><dd>{stockRows.length} lines{phoneQty ? ` · ${phoneQty} phones` : ""}</dd><dd className="m">{money(stockValue)}</dd>
             <dt>Customers owe you, less deposits</dt><dd>{live(receivables).length} rows</dd><dd className="m">{money(arTotal)}</dd>
             <dt>You owe suppliers, less prepayments</dt><dd>{live(payables).length} rows</dd><dd className="m">({money(apTotal)})</dd>
+            {faIn.length > 0 && <><dt>Fixed assets, cost less depreciation</dt><dd>{faIn.length} assets, linked</dd><dd className="m">{money(faNbv)}</dd></>}
             <dt>Cash, bank & others, net</dt><dd>{otherRows.length} lines</dd><dd className="m">{money(othersNet)}</dd>
             {profitNet !== 0 && <><dt>This year&rsquo;s {profitNet > 0 ? "profit" : "loss"} so far</dt><dd>retained earnings</dd><dd className="m">({money(profitNet)})</dd></>}
             <dt className="ob-total">Unexplained net worth (Opening Balance Equity)</dt><dd className="ob-total" /><dd className="m ob-total">{money(unexplained)}</dd>
@@ -651,17 +809,18 @@ export function OpeningSetup({
     ["Stock", `Items on hand on ${nice(asAt)}, at cost.`],
     ["Customers", `Unpaid customer invoices and deposits received, as at ${nice(asAt)}.`],
     ["Suppliers", `Unpaid supplier bills and prepayments made, as at ${nice(asAt)}.`],
-    ["Cash, bank & others", `Cash, bank, wallets, loans, capital and fixed assets, as at ${nice(asAt)}.`],
+    ["Fixed assets", `From the asset register: cost and depreciation to the end of ${monthLabel(faThrough)}.`],
+    ["Cash, bank & others", `Cash, bank, wallets, loans and capital${fa ? "" : ", and fixed assets"}, as at ${nice(asAt)}.`],
     ["Review & post", "Check these totals against your old books, then post."],
   ];
-  const canPaste = step >= 1 && step <= 4;
+  const canPaste = step >= 1 && step <= 5 && step !== 4;
 
   return (
     <form
       action={formAction}
       className="ob"
       /* Enter in a field must not walk past the confirmation: the button is the only way in. */
-      onSubmit={(e) => { if (!(step === 5 && confirming)) e.preventDefault(); }}
+      onSubmit={(e) => { if (!(step === REVIEW && confirming)) e.preventDefault(); }}
     >
       <input type="hidden" name="payload" value={JSON.stringify(payload)} />
 
@@ -700,7 +859,7 @@ export function OpeningSetup({
           )}
           {(step === 2 || step === 3) && <span className="page-sub">No due date: invoice date plus their credit days.</span>}
           <span style={{ flex: 1 }} />
-          {step < 5 ? (
+          {step < REVIEW ? (
             <button type="button" onClick={() => go(step + 1)}>
               Next: {STEPS[step + 1]} <ChevronRight size={15} aria-hidden="true" />
             </button>
@@ -726,6 +885,7 @@ export function OpeningSetup({
           <div className="ob-line"><span>Stock</span><span>{money(stockValue)}</span></div>
           <div className="ob-line"><span>Customers owe</span><span>{money(arTotal)}</span></div>
           <div className="ob-line"><span>You owe suppliers</span><span>{apTotal ? `(${money(apTotal)})` : money(0)}</span></div>
+          {fa && <div className="ob-line"><span>Fixed assets</span><span>{money(faNbv)}</span></div>}
           <div className="ob-line"><span>Cash, bank & others</span><span>{money(othersNet)}</span></div>
           {profitNet !== 0 && <div className="ob-line"><span>Profit so far</span><span>({money(profitNet)})</span></div>}
           <div className="ob-eq">

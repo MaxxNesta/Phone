@@ -60,7 +60,8 @@ export async function faOverview(co: string, branches: string[] | null) {
     let p = 0n, plan = 0n;
     for (const a of held) {
       const r = a.rows.find((x) => x.month === m);
-      if (!r) continue;
+      // An opening figure is years of history, not that month's charge.
+      if (!r || m === a.openingMonth) continue;
       if (r.state === "POSTED") p += r.amount; else if (a.status === "ACTIVE") plan += r.amount;
     }
     return { month: m, posted: p, planned: plan };

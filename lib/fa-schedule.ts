@@ -20,6 +20,8 @@ export type LoadedAsset = {
   quantity: number;
   /** Depreciation carried in as an opening figure with no journal behind it yet. */
   carried: bigint;
+  /** The month a linked opening figure runs to: everything before the books, not that month's charge. */
+  openingMonth: Month | null;
   /** Set apart from where it is used, so a transfer does not move its postings. */
   postsElsewhere: boolean;
   accumAccountId: string; expenseAccountId: string;
@@ -83,6 +85,7 @@ export async function loadSchedules(co: string, f: { branches?: string[] | null;
       categoryId: a.category_id, category: a.category, assetClass: a.asset_class,
       heading: a.heading, acquired: a.acquired, postsElsewhere: a.posts_elsewhere, quantity: a.quantity,
       carried: a.opening_through && !openingBy.get(a.id) ? toUnits(a.opening_amount) : 0n,
+      openingMonth: openingBy.get(a.id) ?? null,
       accumAccountId: a.accum_account_id, expenseAccountId: a.expense_account_id,
       inService: a.in_service, disposedOn: a.disposed_on, engine,
       rows: schedule(engine, { estimates: estBy.get(a.id), posted: postedBy.get(a.id), openingThrough: openingBy.get(a.id) }),

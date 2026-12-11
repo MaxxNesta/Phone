@@ -112,3 +112,29 @@
 .fpx-scroll { overflow-x: auto; max-width: 100%; }
 .fpx .fa-grid > * { min-width: 0; }
 @media (max-width: 900px) { .fpx .fa-grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* Opening balances, fixed assets step (2026-12-11, owner): the overview's
+   portfolio cards inside the white opening panel, so the cards take a tint. */
+.ob-fa { --fpx-card: color-mix(in srgb, var(--ink) 4.5%, var(--surface)); padding: 4px 22px 18px; }
+.ob-fa .fpx-figs.ob-fa-figs { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: 148px; margin-bottom: 18px; }
+.ob-fa .fpx-num { font-size: 1.9rem; }
+.ob-fa .fpx-big { font-size: 2.5rem; }
+.ob-fa-groups { margin: 0 0 18px; }
+.ob-fa .fa-mgr-card { background: var(--fpx-card); border-color: transparent; }
+.ob-fa .fa-mgr-card strong { font-size: 1.25rem; font-weight: 500; letter-spacing: -0.02em; }
+.ob-fa .fa-mgr-card small { color: var(--muted); font-size: 0.74rem; }
+.ob-fa-cat { font-size: 0.82rem; font-weight: 600; }
+.ob-fa-issues { list-style: none; margin: 0 0 16px; padding: 0; display: grid; gap: 6px; font-size: var(--t-sm); }
+.ob-fa-issues li { padding: 8px 12px; border-radius: 12px; background: color-mix(in srgb, var(--fa-amber) 10%, transparent); }
+.ob-fa-issues li.bad { background: color-mix(in srgb, var(--fa-red) 9%, transparent); }
+.ob-fa-issues a, .ob-fa-name { font-weight: 600; color: var(--link, var(--blue)); }
+.ob-fa-how { color: var(--muted); font-size: 0.8rem; }
+.ob-fa-table tfoot td:first-child { color: var(--muted); font-size: 0.8rem; }
+.ob-fa-empty { display: grid; justify-items: start; gap: 8px; padding-top: 18px; }
+.ob-fa-empty .fpx-ring { border-color: var(--line); color: var(--muted); }
+.ob-fa-empty p { margin: 0; max-width: 56ch; }
+.ob-fa-acts { display: flex; gap: 8px; margin-top: 4px; }
+@media (max-width: 900px) { .ob-fa .fpx-figs.ob-fa-figs { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .ob-fa { padding: 4px 14px 14px; } .ob-fa .fpx-figs.ob-fa-figs { grid-template-columns: minmax(0, 1fr); } }
+.ob-fa-table td:first-child { white-space: normal; min-width: 240px; }
+.ob-fa-table td.ob-fa-how { white-space: normal; }

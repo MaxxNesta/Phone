@@ -1,0 +1,99 @@
+// Fixed assets in the opening come from the register (2026-12-11): cost and
+// depreciation to the month before the start are posted and linked to each
+// asset, so the register and the ledger agree with nothing to reconcile.
+//
+//   node --env-file=.env.test node_modules/tsx/dist/cli.mjs scripts/test-opening-assets.mjs
+//
+// Empties transactions like every suite here. The company's own assets are
+// parked as drafts for the run and put back after it.
+
+import postgres from "postgres";
+import { takeTestLock, releaseTestLock } from "./test-lock.mjs";
+import { resetTransactions } from "./test-reset.mjs";
+
+const url = process.env.DATABASE_URL;
+const local = url.includes("localhost") || url.includes("127.0.0.1");
+const sql = postgres(url, { ssl: local ? false : "require", prepare: !url.includes("-pooler."), onnotice: () => {}, max: 1 });
+await takeTestLock(sql, "test-opening-assets.mjs");
+const P = await import("../lib/posting.ts");
+const { loadSchedules } = await import("../lib/fa-schedule.ts");
+const { unregisteredPurchases } = await import("../lib/fa-reconcile.ts");
+
+let bad = 0;
+const check = (label, ok, detail = "") => { if (!ok) bad++; console.log(`  ${ok ? "PASS" : "FAIL"}  ${label}${detail ? "  " + detail : ""}`); };
+const n = (v) => Number(v ?? 0);
+let parked = [];
+const mine = ["TST-OPEN-1", "TST-OPEN-2", "TST-OPEN-3"];
+const cleanup = async (co) => {
+  const ids = (await sql`select id from fixed_asset where company_id = ${co} and code = any(${mine})`).map((r) => r.id);
+  // Links and depreciation go with the transactions (posted ones refuse a delete).
+  await resetTransactions(sql);
+  if (ids.length) {
+    await sql`delete from fa_event where asset_id = any(${ids})`;
+    await sql`delete from fixed_asset where id = any(${ids})`;
+  }
+};
+
+const [co] = await sql`select id, name from company order by created_at limit 1`;
+try {
+  console.log(`\n  ${co.name}\n`);
+  await cleanup(co.id);
+  parked = await sql`select id, status from fixed_asset where company_id = ${co.id} and status <> 'DRAFT'`;
+  await sql`update fixed_asset set status = 'DRAFT' where id = any(${parked.map((p) => p.id)})`;
+
+  const [branch] = await sql`select id from location where company_id = ${co.id} and parent_id is null and is_active order by code limit 1`;
+  const [computers] = await sql`select c.id, c.asset_account_id, c.accum_account_id from fa_category c join account a on a.id = c.asset_account_id where c.company_id = ${co.id} order by a.code offset 2 limit 1`;
+  const [tables] = await sql`select c.id, c.asset_account_id, c.accum_account_id from fa_category c join account a on a.id = c.asset_account_id where c.company_id = ${co.id} order by a.code offset 1 limit 1`;
+  const [cash] = await sql`select a.id from account a where a.company_id = ${co.id} and a.code = '1111'`;
+  const asset = (code, cat, f) => sql`insert into fixed_asset (company_id, code, name, category_id, branch_id, acquisition_date, in_service_date,
+      acquisition_cost, residual_value, useful_life_months, status, depreciation_start, opening_accumulated, opening_through)
+    values (${co.id}, ${code}, ${"Opening test " + code}, ${cat.id}, ${branch.id}, ${f.acquired}, ${f.acquired}, ${f.cost}, 0, ${f.life}, 'ACTIVE',
+            ${f.start ?? null}, ${f.opening ?? null}, ${f.through ?? null}) returning id`;
+  // 280,000 carried to December 2025, then 1,080,000 over the 36 months left: 30,000 a month.
+  const [a1] = await asset("TST-OPEN-1", computers, { acquired: "2024-01-10", cost: 1360000, life: 60, start: "2024-01-01", opening: 280000, through: "2025-12-01" });
+  // Bought after the start: its purchase posts as itself.
+  await asset("TST-OPEN-2", computers, { acquired: "2026-10-05", cost: 500000, life: 36 });
+  // No opening figure: March to August by its schedule, 10,000 a month.
+  const [a3] = await asset("TST-OPEN-3", tables, { acquired: "2026-03-01", cost: 120000, life: 12 });
+
+  const refused = await P.postOpeningBatch({ companyId: co.id, cutoverDate: "2026-09-01", fixedAssets: true,
+    accounts: [{ accountId: computers.asset_account_id, amount: 100, locationId: branch.id }] }).then(() => null, (e) => e.message);
+  check("an asset account typed by hand is refused alongside the register", /asset register/.test(refused ?? ""), refused);
+
+  const batch = await P.postOpeningBatch({ companyId: co.id, cutoverDate: "2026-09-01", fixedAssets: true,
+    accounts: [{ accountId: cash.id, amount: 1000000, locationId: branch.id }] });
+  check("the opening posts with the register", Boolean(batch.batchId), `${batch.documents.length} documents`);
+
+  const bal = async (acc) => n((await sql`select coalesce(sum(jl.base_amount), 0) as v from journal_line jl join journal_entry je on je.id = jl.journal_entry_id
+    join document d on d.journal_entry_id = je.id where d.company_id = ${co.id} and d.doc_type = 'OPENING_BALANCE' and jl.account_id = ${acc}`)[0].v);
+  check("cost lands on the asset account", await bal(computers.asset_account_id) === 1360000, String(await bal(computers.asset_account_id)));
+  check("depreciation: the carried figure plus the months after it", await bal(computers.accum_account_id) === -520000, String(await bal(computers.accum_account_id)));
+  check("an asset with no opening figure opens with its schedule to August", await bal(tables.accum_account_id) === -60000, String(await bal(tables.accum_account_id)));
+  check("the asset bought after the start is left out", await bal(computers.asset_account_id) === 1360000);
+
+  const [link] = await sql`select amount from fa_journal_link where asset_id = ${a1.id} and kind = 'ACQUISITION'`;
+  check("the cost is linked as the acquisition", n(link?.amount) === 1360000, link?.amount);
+  const [dep] = await sql`select to_char(period_month, 'YYYY-MM') as m, amount from fa_depreciation where asset_id = ${a1.id} and source = 'OPENING'`;
+  check("the depreciation is linked as the opening figure to August", dep?.m === "2026-08" && n(dep.amount) === 520000, `${dep?.m} ${dep?.amount}`);
+
+  const [s1] = await loadSchedules(co.id, { assetId: a1.id });
+  const sep = s1.rows.find((r) => r.month === "2026-09");
+  check("September carries on from there: 30,000", sep && n(sep.amount) / 10000 === 30000, String(sep && n(sep.amount) / 10000));
+  check("  and nothing before September is owed again", !s1.rows.some((r) => r.month < "2026-09" && r.state === "PLANNED"));
+  const [s3] = await loadSchedules(co.id, { assetId: a3.id });
+  const sep3 = s3.rows.find((r) => r.month === "2026-09");
+  check("the scheduled asset carries on too: 10,000", sep3 && n(sep3.amount) / 10000 === 10000, String(sep3 && n(sep3.amount) / 10000));
+
+  const waiting = await unregisteredPurchases(co.id, {});
+  check("nothing shows as bought and not registered", waiting.length === 0, String(waiting.length));
+} catch (e) {
+  bad++;
+  console.log(`  FAIL  ${e instanceof Error ? e.stack : e}`);
+} finally {
+  await cleanup(co.id);
+  for (const p of parked) await sql`update fixed_asset set status = ${p.status} where id = ${p.id}`;
+  await releaseTestLock(sql);
+  await sql.end();
+}
+console.log(bad ? `\n  ${bad} failed\n` : "\n  the register opens the books\n");
+process.exit(bad ? 1 : 0);
