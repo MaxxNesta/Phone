@@ -2786,6 +2786,7 @@
     "failed": "The assistant could not answer ({status}).",
     "limit": "Your shop has used its {cap} questions for this month. It starts again on the 1st.",
     "step": {
+      "menu": "Checking the menu",
       "manual": "Reading the manual: {q}",
       "stock": "Checking stock for “{q}”",
       "aging": "Reading inventory aging",

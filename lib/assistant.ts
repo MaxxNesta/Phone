@@ -33,7 +33,8 @@ export type Step = { key: string; vars: Record<string, string | number> };
 /** What a question used, for the question log (assistant_question). */
 export type Usage = { lookups: Step[]; input: number; output: number };
 
-type Ctx = { co: string; locs: string[] | null; cost: boolean; user: SessionUser };
+/** menu: the sidebar as this person sees it, one line per page (route.ts builds it from lib/nav-tree.ts). */
+type Ctx = { co: string; locs: string[] | null; cost: boolean; user: SessionUser; menu: string[] };
 type Args = Record<string, unknown>;
 type Tool = {
   /** No permission: open to everyone signed in (the manual). */
@@ -65,6 +66,14 @@ const TOOLS: Tool[] = [
       return hit.length ? { sections: hit.map((s) => ({ id: s.id, chapter: s.chapter, title: s.title, text: s.text })) }
         : { error: "No such section. Choose ids from the list in the lookup's description." };
     },
+  },
+  {
+    name: "menu",
+    description: "The app's menu (sidebar) as this person sees it: every page they can open, as Section > Group > Page with its address, in their language and in English, plus the quick 'new' actions. Use to tell someone where to click to reach a page.",
+    parameters: { type: "object", properties: {} },
+    step: () => ({ key: "menu", vars: {} }),
+    href: () => "",
+    run: async (_a, c) => ({ pages: c.menu }),
   },
   {
     name: "stock_on_hand",
@@ -237,7 +246,7 @@ async function balances(c: Ctx, doc: "SALES_INVOICE" | "PURCHASE_INVOICE", name:
   };
 }
 
-function systemPrompt(user: SessionUser, cost: boolean, company: string, barred: Tool[], plan: Plan, screen: string) {
+function systemPrompt(user: SessionUser, cost: boolean, company: string, barred: Tool[], plan: Plan, screen: string, lang: "my" | "en") {
   return [
     `You are the assistant inside ${company}'s ERP, a phone and electronics shop in Myanmar. Today is ${todayLocal()}. Currency MMK.`,
     `The person asking is ${user.name ?? "a user"} (role ${user.role}).${cost ? "" : " They may not see cost, margin or stock value: never estimate them."}`,
@@ -245,16 +254,21 @@ function systemPrompt(user: SessionUser, cost: boolean, company: string, barred:
     barred.length
       ? `This person may not use these lookups: ${barred.map((t) => `${t.name} (${t.feature && !planIncludes(plan, t.feature) ? "not in the shop's package" : "not in their role"})`).join(", ")}. Only when a question needs one of them, say why: a role an administrator can change, or a report that comes with a higher package.`
       : "This person may use every lookup.",
-    "If no lookup covers a question, say plainly you cannot answer that yet. Name a menu, page, button or field only as the manual (how_to) or the screen below names it; never make one up.",
+    "If no lookup covers a question, say plainly you cannot answer that yet. Name a menu, page, button or field only as the menu lookup, the manual (how_to) or the screen below names it; never make one up. To say where something is, give the menu path (Section > Page) in the person's language.",
     "For 'how do I' or 'why can't I' questions: read the screen below first, then how_to, and answer as numbered steps for what to do next on this screen. The manual is in Myanmar; answer in the person's language and keep the app's button names as the screen shows them.",
     "You can only read and guide. Only when asked to do something for them (create, change, delete), say you cannot do it yourself, then guide them to do it. Do not add that remark to other answers.",
-    "Reply in the language of the person's latest message, whatever earlier messages used. In Myanmar, keep accounting terms (Invoice, Receivables, Payables, COGS, Revenue, Net profit, Brand, Unit), product names and numbers in English.",
+    "In Myanmar, keep accounting terms (Invoice, Receivables, Payables, COGS, Revenue, Net profit, Brand, Unit), product names and numbers in English.",
     "Do not announce a lookup before making it: the person already sees each step.",
     "For what someone owes, lead with net_balance (it matches the Customer and Supplier ledgers). When paid_ahead is not zero, also give unpaid_invoices and paid_ahead so the two figures reconcile.",
     screen
       ? `The person's screen when they asked (read by the app, not typed by them; use it, never quote it back whole):\n${screen}`
       : "The app did not send what is on the person's screen.",
     "Be brief: the answer first, in one or two sentences, then at most 8 short lines starting with '- ' if a list helps. Plain text only: no tables, no **bold**, no # headings. Amounts with thousands separators, e.g. 12,450,000 MMK; large totals may also be shown as 12.45M.",
+    "Never show section ids (s1, r1), lookup names (how_to, menu) or page addresses (/hr) to the person: they are for you.",
+    lang === "my"
+      ? "Write this answer in Myanmar, every line, using the Myanmar menu names."
+      : "Write this answer in English, every line, even though the screen, menu or manual may be in Myanmar. Use the English menu names (the ones in [brackets]).",
+    "Last and most important: for a task the manual (how_to) does not cover, the whole answer is two lines: where its page is (the menu path), and that the manual does not cover its steps yet. Add nothing else: no steps, no other pages, no vouchers or journals to try.",
   ].join("\n");
 }
 
@@ -315,14 +329,16 @@ async function* complete(messages: object[], tools: Tool[], last: boolean, signa
  * One question: the model may call lookups up to ROUNDS times, then must
  * answer. Steps are reported as they run so the panel can show them.
  */
-export async function* runAssistant(user: SessionUser, company: { name: string; plan: Plan }, history: ChatTurn[], signal: AbortSignal, usage: Usage, screen = ""):
+export async function* runAssistant(user: SessionUser, company: { name: string; plan: Plan }, history: ChatTurn[], signal: AbortSignal, usage: Usage, screen = "", menu: string[] = []):
   AsyncGenerator<AssistantEvent> {
-  const ctx: Ctx = { co: user.companyId, locs: await seenLocations(), cost: can(user, "cost.view"), user };
+  const ctx: Ctx = { co: user.companyId, locs: await seenLocations(), cost: can(user, "cost.view"), user, menu };
   // What this person's role may read, within what the reader's package includes.
   const allowed = (t: Tool) => (!t.perm || can(user, t.perm)) && (!t.feature || planIncludes(company.plan, t.feature));
   const tools = TOOLS.filter(allowed);
   const barred = TOOLS.filter((t) => !allowed(t));
-  const messages: object[] = [{ role: "system", content: systemPrompt(user, ctx.cost, company.name, barred, company.plan, screen) }, ...history];
+  const messages: object[] = [{ role: "system", content: systemPrompt(user, ctx.cost, company.name, barred, company.plan, screen,
+    // The question's own script decides the answer's language: the model alone drifted to the screen's.
+    /[\u1000-\u109F]/.test(history.at(-1)?.content ?? "") ? "my" : "en") }, ...history];
   for (let round = 0; round < ROUNDS; round++) {
     const { content, calls, input, output } = yield* complete(messages, tools, round === ROUNDS - 1, signal);
     usage.input += input; usage.output += output;
