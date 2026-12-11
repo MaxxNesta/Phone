@@ -83,6 +83,21 @@ try {
   const cash = await one(sql`select id from account where company_id = ${co.id}
      and is_cash_account and is_postable and is_active order by code limit 1`);
 
+  // ---- trading already entered before the start date is refused ----------
+
+  let early = null;
+  try {
+    await sql.begin(async (tx) => {
+      await P.postCustomerReceipt({ companyId: co.id, partnerId: cust.id, docDate: "2026-08-20",
+        cashAccountId: cash.id, allocations: [], advance: 1000, locationId: branch.id }, tx);
+      await P.postOpeningBatch({ companyId: co.id, cutoverDate: "2026-09-01",
+        accounts: [{ accountId: cash.id, amount: 1, locationId: branch.id }] }, tx);
+      throw new Error("POSTED — it should not have");
+    });
+  } catch (e) { early = e.message; }
+  check("a start date after trading already entered is refused",
+    /dated before 2026-09-01/.test(early ?? ""), (early ?? "").slice(0, 80));
+
   // ---- the cutover --------------------------------------------------------
 
   console.log("  200 units at 600, one customer owing, one supplier owed, cash in the till\n");
@@ -91,9 +106,17 @@ try {
     companyId: co.id, cutoverDate: "2026-09-01", memo: "test cutover",
     stock: [{ itemId: item.id, locationId: wh.id, qty: 200, unitCost: 600 }],
     receivables: [{ partnerId: cust.id, reference: "INV-8842", amount: 450000,
-                    dueDate: "2026-09-20", locationId: branch.id }],
+                    dueDate: "2026-09-20", locationId: branch.id },
+                  // An old debt with only its invoice date: due = date + credit days.
+                  { partnerId: cust.id, reference: "INV-7001", amount: 80000,
+                    invoiceDate: "2026-06-10", locationId: branch.id },
+                  // A deposit the customer paid before the cutover.
+                  { partnerId: cust.id, reference: "", amount: 100000, advance: true,
+                    locationId: branch.id }],
     payables: [{ partnerId: supp.id, reference: "ABC-1177", amount: 300000,
-                 dueDate: "2026-09-15", locationId: branch.id }],
+                 dueDate: "2026-09-15", locationId: branch.id },
+               { partnerId: supp.id, reference: "PRE-1", amount: 50000, advance: true,
+                 locationId: branch.id }],
     accounts: [{ accountId: cash.id, amount: 1200000, locationId: branch.id }],
   });
 
@@ -157,6 +180,32 @@ try {
   check("the supplier's is too", open.some((o) =>
     o.doc_type === "PURCHASE_INVOICE" && n(o.outstanding) === 300000));
 
+  const terms = await one(sql`select ('2026-06-10'::date + payment_terms_days)::text as d
+     from business_partner where id = ${cust.id}`);
+  const old = await one(sql`select o.document_id, o.due_date::text as due, d.memo
+     from v_open_item o join document d on d.id = o.document_id
+     where o.company_id = ${co.id} and d.reference = 'INV-7001'`);
+  check("an invoice date with no due date is due after the customer's credit days",
+    old?.due === terms.d, `${old?.due} vs ${terms.d}`);
+  check("  and the invoice date is kept on it", /invoiced 2026-06-10/.test(old?.memo ?? ""), old?.memo);
+
+  const adv = await sql`select doc_type, available::float as a from v_partner_advance
+     where company_id = ${co.id} order by doc_type`;
+  check("the customer's deposit is an open advance",
+    adv.some((a) => a.doc_type === "CUSTOMER_RECEIPT" && a.a === 100000), JSON.stringify(adv));
+  check("the supplier prepayment is too",
+    adv.some((a) => a.doc_type === "SUPPLIER_PAYMENT" && a.a === 50000));
+  const advPay = await one(sql`select payment_id from v_partner_advance
+     where company_id = ${co.id} and doc_type = 'CUSTOMER_RECEIPT'`);
+  await P.applyAdvance({ companyId: co.id, invoiceId: old.document_id, docDate: "2026-09-02",
+    allocations: [{ paymentId: advPay.payment_id, amount: 80000 }] });
+  const left = await one(sql`select
+      (select coalesce(sum(outstanding), 0) from v_open_item where document_id = ${old.document_id}) as inv,
+      (select coalesce(sum(available), 0) from v_partner_advance where payment_id = ${advPay.payment_id}) as adv`);
+  check("the opening deposit pays an opening debt like any deposit",
+    n(left.inv) === 0 && n(left.adv) === 20000, `invoice ${fmt(left.inv)}, deposit left ${fmt(left.adv)}`);
+
+
   // ---- and they behave like any other invoice -----------------------------
 
   const inv = open.find((o) => o.doc_type === "SALES_INVOICE");
@@ -205,6 +254,19 @@ try {
   } catch (e) { second = e.message; }
   check("a second cutover is refused", second !== null,
     second ? second.slice(0, 64) : "POSTED — it should not have");
+
+  // The same invoice pasted twice for one customer.
+  let twice = null;
+  try {
+    await sql.begin(async (tx) => {
+      await tx`update opening_batch set status = 'REVERSED' where company_id = ${co.id}`;
+      await P.postOpeningBatch({ companyId: co.id, cutoverDate: "2026-08-01",
+        receivables: [1, 2].map(() => ({ partnerId: cust.id, reference: "inv-9", amount: 5, locationId: branch.id })) }, tx);
+      throw new Error("POSTED — it should not have");
+    });
+  } catch (e) { twice = e.message; }
+  check("the same invoice twice for one customer is refused",
+    /entered twice/.test(twice ?? ""), (twice ?? "").slice(0, 80));
 
   // ---- and the books balance ---------------------------------------------
 

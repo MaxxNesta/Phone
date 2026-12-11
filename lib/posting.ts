@@ -12318,6 +12318,19 @@ export type OpeningPartnerLine = {
   amount: number;
   dueDate?: string | null;
   /**
+   * The date on their invoice. The open item is still dated the day before
+   * the cutover (that is when the ledger first holds it); this sets the due
+   * date when none is given — invoice date plus the partner's credit days —
+   * so an August debt ages as an August debt, not as a November one.
+   */
+  invoiceDate?: string | null;
+  /**
+   * Money the customer paid us ahead (or we paid the supplier ahead), not a
+   * debt. Posted as an open receipt or payment on the advances account, so
+   * the first invoice after the cutover uses it the way it uses any deposit.
+   */
+  advance?: boolean;
+  /**
    * Which branch the debt belongs to — the one that made the sale, or bought
    * the goods. Required for the same reason every other posting needs it: a
    * receivable belonging to no branch sits in the company total and in none
@@ -12413,6 +12426,32 @@ export async function postOpeningBatch(input: OpeningBatchInput, outer?: Transac
         + `${String(existing[0].cutover_date).slice(0, 10)}. A second set would `
         + `double the stock and the debts. Void the first batch to replace it.`
       );
+    }
+
+    // Opening figures sit the day before the start date, so trading already
+    // entered before that date would be counted twice: once in the opening
+    // balances and once as itself.
+    const [early] = await tx`
+      select count(*)::int as n, min(doc_date)::text as first from document
+       where company_id = ${companyId} and status in ('POSTED', 'REVERSED')
+         and doc_date < ${input.cutoverDate}::date`;
+    if (early.n > 0) {
+      throw new Error(
+        `${early.n} document${early.n === 1 ? " is" : "s are"} already dated before ${input.cutoverDate} `
+        + `(the first on ${early.first}). Choose a start date on or before ${early.first}.`
+      );
+    }
+
+    // One invoice once: the same reference twice for one partner is a paste
+    // that ran twice, and would open the debt double.
+    for (const [list, who] of [[receivables, "Customer"], [payables, "Supplier"]] as const) {
+      const seen = new Set<string>();
+      for (const l of list) {
+        if (l.advance || !l.reference?.trim()) continue;
+        const k = `${l.partnerId}|${l.reference.trim().toLowerCase()}`;
+        if (seen.has(k)) throw new Error(`${who} invoice ${l.reference} is entered twice for the same ${who.toLowerCase()}.`);
+        seen.add(k);
+      }
     }
 
     const [batch] = await tx`
@@ -12568,8 +12607,46 @@ export async function postOpeningBatch(input: OpeningBatchInput, outer?: Transac
           throw new Error(`${label} must say which branch it belongs to`);
         }
         const amount = round4(Math.abs(l.amount));
+        const reference = l.reference?.trim() || null;
+
+        if (l.advance) {
+          // A deposit, not a debt: an open receipt (customer) or payment
+          // (supplier) on the advances account, carrying the partner, which
+          // is exactly what a deposit taken on day one would be.
+          const isCustomer = docType === "SALES_INVOICE";
+          const what = isCustomer ? "Opening customer advance" : "Opening supplier advance";
+          const doc = await newDoc(isCustomer ? "CUSTOMER_RECEIPT" : "SUPPLIER_PAYMENT",
+            l.partnerId, l.locationId, amount,
+            reference ? `${what} — ${reference}` : what, reference, null);
+          const [hold] = await tx`
+            select fn_system_account(${companyId},
+              ${isCustomer ? "CUSTOMER_ADVANCE" : "SUPPLIER_ADVANCE"}) as a`;
+          if (!hold?.a) throw new Error(`No ${isCustomer ? "customer" : "supplier"} advances account is set. Set it under Settings.`);
+          const entryId = await writeJournal(tx, companyId, docDate, isCustomer ? "CUSTOMER_RECEIPT" : "SUPPLIER_PAYMENT",
+            doc.id, `${doc.docNo} ${what}`, [
+              { accountId: hold.a, amount: -sign * amount, partnerId: l.partnerId, locationId: l.locationId },
+              { accountId: equity, amount: sign * amount, locationId: l.locationId },
+            ], l.locationId);
+          await tx`update document set journal_entry_id = ${entryId} where id = ${doc.id}`;
+          documents.push({ ...doc, kind: what });
+          continue;
+        }
+
+        if (l.invoiceDate && !(/^\d{4}-\d{2}-\d{2}$/.test(l.invoiceDate) && l.invoiceDate <= docDate)) {
+          throw new Error(`${label} ${reference ?? ""}: invoice date ${l.invoiceDate} must be on or before ${docDate}.`);
+        }
+        // No due date given: their invoice date plus the partner's credit days.
+        let due = l.dueDate || null;
+        if (!due && l.invoiceDate) {
+          const [t] = await tx`
+            select (${l.invoiceDate}::date + coalesce(payment_terms_days, 0))::text as d
+              from business_partner where id = ${l.partnerId}`;
+          due = (t?.d as string) ?? l.invoiceDate;
+        }
+        const memo = `${label} — ${reference ?? "no reference"}`
+          + (l.invoiceDate ? ` (invoiced ${l.invoiceDate})` : "");
         const doc = await newDoc(docType, l.partnerId, l.locationId, amount,
-          `${label} — ${l.reference}`, l.reference, l.dueDate ?? null);
+          memo, reference, due);
         const [ctrl] = await tx`
           select fn_resolve_control_account(${companyId}, ${role}, ${l.partnerId}) as a`;
         // Both legs, not just the control one. The equity counter-leg is the

@@ -1,0 +1,124 @@
+import { asciiDigits, parseAmount, parseDate } from "./crm-paste";
+
+/**
+ * Reading an Excel paste into the opening screen (2026-12-11). Pure, so it
+ * runs in the browser and in scripts/check-opening-paste.mts alike. Columns
+ * are fixed and said on screen; a header row is skipped because its amount
+ * is not a number. Tabs (what Excel copies) split columns, or commas when a
+ * row has no tab.
+ */
+
+type Named = { id: string; code: string; name: string };
+export type PasteError = { line: number; text: string };
+
+const cells = (row: string) =>
+  (row.includes("\t") ? row.split("\t") : row.split(",")).map((c) => c.trim());
+const key = (s: string) => asciiDigits(s).trim().toLowerCase().replace(/\s+/g, " ");
+
+/** "1,250,000", "-50,000", "(50,000)" → { amount, negative }; null when not an amount. */
+export function signedAmount(s: string | undefined): { amount: number; negative: boolean } | null {
+  let t = String(s ?? "").trim();
+  let negative = false;
+  if (/^\(.*\)$/.test(t)) { negative = true; t = t.slice(1, -1); }
+  if (t.startsWith("-")) { negative = true; t = t.slice(1); }
+  const amount = parseAmount(t);
+  return amount == null ? null : { amount, negative };
+}
+
+function finder(list: Named[]) {
+  const byCode = new Map<string, Named>(); const byName = new Map<string, Named>();
+  for (const x of list) { byCode.set(key(x.code), x); if (!byName.has(key(x.name))) byName.set(key(x.name), x); }
+  return (s: string) => byCode.get(key(s)) ?? byName.get(key(s));
+}
+
+function rows(text: string) {
+  return text.split(/\r?\n/).map((r, i) => ({ line: i + 1, c: cells(r) }))
+    .filter((r) => r.c.some(Boolean));
+}
+
+export type PastedPartner = {
+  partnerId: string; reference: string; invoiceDate: string; dueDate: string;
+  amount: string; advance: boolean; locationId: string;
+};
+
+/**
+ * Customer or supplier: code or name | their invoice no. | invoice date |
+ * due date | amount | branch code (optional). A negative amount, or one in
+ * brackets, is money they paid in advance (for a supplier: we paid them).
+ */
+export function parsePartnerPaste(text: string, partners: Named[], branches: Named[], defaultBranch: string) {
+  const find = finder(partners); const branch = finder(branches);
+  const out: PastedPartner[] = []; const errors: PasteError[] = [];
+  for (const { line, c } of rows(text)) {
+    const [who = "", ref = "", inv = "", due = "", amt = "", br = ""] = c;
+    const a = signedAmount(amt);
+    if (!a) { if (line === 1) continue; errors.push({ line, text: `amount “${amt}” is not a number` }); continue; }
+    const p = find(who);
+    if (!p) { errors.push({ line, text: `no customer or supplier “${who}”` }); continue; }
+    const invoiceDate = inv ? parseDate(inv) : "";
+    if (invoiceDate == null) { errors.push({ line, text: `invoice date “${inv}” is not a date (day/month/year)` }); continue; }
+    const dueDate = due ? parseDate(due) : "";
+    if (dueDate == null) { errors.push({ line, text: `due date “${due}” is not a date (day/month/year)` }); continue; }
+    const b = br ? branch(br) : undefined;
+    if (br && !b) { errors.push({ line, text: `no branch “${br}”` }); continue; }
+    out.push({ partnerId: p.id, reference: ref, invoiceDate, dueDate, amount: String(a.amount),
+      advance: a.negative, locationId: b?.id ?? defaultBranch });
+  }
+  return { rows: out, errors };
+}
+
+export type PastedStock = { itemId: string; locationId: string; qty: string; unitCost: string; units?: string };
+
+/**
+ * Stock: item code | quantity | unit cost | IMEI | IMEI 2 | warehouse code
+ * (optional). A phone is one row per handset with its IMEI (quantity 1 or
+ * blank); rows of the same phone and warehouse become one line.
+ */
+export function parseStockPaste(text: string, items: (Named & { tracks_serial?: boolean })[], locations: Named[], defaultLoc: string) {
+  const find = finder(items); const loc = finder(locations);
+  const out: PastedStock[] = []; const errors: PasteError[] = [];
+  const phones = new Map<string, PastedStock>();
+  for (const { line, c } of rows(text)) {
+    const [code = "", qty = "", cost = "", imei = "", imei2 = "", wh = ""] = c;
+    const it = find(code) as (Named & { tracks_serial?: boolean }) | undefined;
+    const unitCost = cost ? parseAmount(cost) : 0;
+    if (!it) { if (line === 1) continue; errors.push({ line, text: `no item “${code}”` }); continue; }
+    if (unitCost == null) { errors.push({ line, text: `cost “${cost}” is not a number` }); continue; }
+    const w = wh ? loc(wh) : undefined;
+    if (wh && !w) { errors.push({ line, text: `no warehouse “${wh}”` }); continue; }
+    const locationId = w?.id ?? defaultLoc;
+    if (it.tracks_serial) {
+      if (!imei) { errors.push({ line, text: `${it.code} is tracked by IMEI: give one row per phone with its IMEI` }); continue; }
+      const k = `${it.id}|${locationId}`;
+      const row = phones.get(k) ?? { itemId: it.id, locationId, qty: "0", unitCost: String(unitCost), units: "" };
+      if (!phones.has(k)) { phones.set(k, row); out.push(row); }
+      row.units = `${row.units ? row.units + "\n" : ""}${[imei, imei2, unitCost].filter(Boolean).join(" ")}`;
+      row.qty = String(Number(row.qty) + 1);
+      continue;
+    }
+    const q = parseAmount(qty);
+    if (!q) { errors.push({ line, text: `quantity “${qty}” is not a number` }); continue; }
+    out.push({ itemId: it.id, locationId, qty: String(q), unitCost: String(unitCost) });
+  }
+  return { rows: out, errors };
+}
+
+export type PastedAccount = { accountId: string; debit: string; credit: string; locationId: string };
+
+/** Other balances: account code | debit | credit | branch code (optional). */
+export function parseAccountPaste(text: string, accounts: Named[], branches: Named[], defaultBranch: string) {
+  const byCode = new Map(accounts.map((a) => [key(a.code), a]));
+  const branch = finder(branches);
+  const out: PastedAccount[] = []; const errors: PasteError[] = [];
+  for (const { line, c } of rows(text)) {
+    const [code = "", dr = "", cr = "", br = ""] = c;
+    const a = byCode.get(key(code));
+    if (!a) { if (line === 1) continue; errors.push({ line, text: `no account “${code}” you can open here` }); continue; }
+    const d = dr ? parseAmount(dr) : 0; const k = cr ? parseAmount(cr) : 0;
+    if (d == null || k == null || (!d && !k) || (d && k)) { errors.push({ line, text: "give a debit or a credit, not both" }); continue; }
+    const b = br ? branch(br) : undefined;
+    if (br && !b) { errors.push({ line, text: `no branch “${br}”` }); continue; }
+    out.push({ accountId: a.id, debit: d ? String(d) : "", credit: k ? String(k) : "", locationId: b?.id ?? defaultBranch });
+  }
+  return { rows: out, errors };
+}

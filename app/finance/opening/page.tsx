@@ -3,7 +3,7 @@ import Link from "next/link";
 import { CheckCircle2 } from "lucide-react";
 import { getFinanceData, getFormData, createOpeningBatch } from "@/lib/actions";
 import { getCompany, getOpeningBatch } from "@/lib/queries";
-import { money } from "@/lib/db";
+import { money, sql } from "@/lib/db";
 import { OpeningSetup } from "@/components/opening-setup";
 import { HelpHint } from "@/components/help-hint";
 
@@ -69,6 +69,8 @@ export default async function OpeningSetupPage() {
                       </td>
                       <td>{d.doc_type === "OPENING_BALANCE" ? "Opening balance"
                           : d.doc_type === "SALES_INVOICE" ? "Opening receivable"
+                          : d.doc_type === "CUSTOMER_RECEIPT" ? "Customer advance"
+                          : d.doc_type === "SUPPLIER_PAYMENT" ? "Supplier advance"
                           : "Opening payable"}</td>
                       <td>{d.partner_name ?? "—"}</td>
                       <td className="code">{d.reference ?? "—"}</td>
@@ -92,7 +94,11 @@ export default async function OpeningSetupPage() {
     );
   }
 
-  const [finance, form] = await Promise.all([getFinanceData(), getFormData()]);
+  const [finance, form, held] = await Promise.all([getFinanceData(), getFormData(),
+    // Deposits go in per customer or supplier (steps 3 and 4), so the
+    // advances accounts are not offered as a nameless line in step 5.
+    sql`select account_id from system_account
+         where company_id = ${company.id} and role in ('CUSTOMER_ADVANCE', 'SUPPLIER_ADVANCE')`]);
   const today = todayLocal();
 
   return (
@@ -114,7 +120,8 @@ export default async function OpeningSetupPage() {
         branches={finance.branches as never}
         customers={form.customers as never}
         suppliers={form.suppliers as never}
-        accounts={finance.accounts as never}
+        accounts={(finance.accounts as { id: string }[])
+          .filter((a) => !held.some((h) => h.account_id === a.id)) as never}
         today={today}
       />
     </>

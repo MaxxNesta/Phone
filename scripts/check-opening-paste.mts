@@ -1,0 +1,43 @@
+// Reading Excel pastes on the opening screen.  npx tsx scripts/check-opening-paste.mts
+import assert from "node:assert/strict";
+import { parsePartnerPaste, parseStockPaste, parseAccountPaste, signedAmount } from "../lib/opening-paste.ts";
+
+const custs = [{ id: "c1", code: "C0001", name: "Aung Mobile" }, { id: "c2", code: "C0002", name: "Ko Ko" }];
+const br = [{ id: "b1", code: "MAIN", name: "Main" }];
+
+assert.deepEqual(signedAmount("(50,000)"), { amount: 50000, negative: true });
+assert.deepEqual(signedAmount("-1,200"), { amount: 1200, negative: true });
+assert.equal(signedAmount("abc"), null);
+
+const p = parsePartnerPaste([
+  "Customer\tInvoice\tDate\tDue\tAmount",          // header, skipped
+  "C0001\tINV-1\t14/8/2026\t\t1,250,000",
+  "ko ko\t\t\t\t-50,000",                          // by name, a deposit
+  "Nobody\tX\t1/1/2026\t\t10",
+  "C0002\tINV-2\t31/2/2026\t\t10",
+].join("\n"), custs, br, "b1");
+assert.equal(p.rows.length, 2);
+assert.deepEqual(p.rows[0], { partnerId: "c1", reference: "INV-1", invoiceDate: "2026-08-14", dueDate: "",
+  amount: "1250000", advance: false, locationId: "b1" });
+assert.equal(p.rows[1].partnerId, "c2"); assert.equal(p.rows[1].advance, true);
+assert.deepEqual(p.errors.map((e) => e.line), [4, 5]);
+
+const items = [{ id: "i1", code: "IPC150", name: "iPhone", tracks_serial: true }, { id: "i2", code: "AP01", name: "Case" }];
+const s = parseStockPaste([
+  "Code\tQty\tCost\tIMEI",
+  "IPC150\t1\t1,450,000\t356789012345678",
+  "IPC150\t\t1,500,000\t356789012345686\t356789012345694",
+  "AP01\t20\t3,000",
+  "IPC150\t1\t1,000",                               // phone with no IMEI
+].join("\n"), items, br, "b1");
+assert.equal(s.rows.length, 2);
+assert.equal(s.rows[0].qty, "2");
+assert.equal(s.rows[0].units, "356789012345678 1450000\n356789012345686 356789012345694 1500000");
+assert.deepEqual(s.rows[1], { itemId: "i2", locationId: "b1", qty: "20", unitCost: "3000" });
+assert.deepEqual(s.errors.map((e) => e.line), [5]);
+
+const a = parseAccountPaste("Account\tDr\tCr\n1110\t2,000,000\t\n3110\t\t5,000\n1110\t1\t1",
+  [{ id: "a1", code: "1110", name: "Cash" }, { id: "a2", code: "3110", name: "Capital" }], br, "b1");
+assert.equal(a.rows.length, 2); assert.equal(a.rows[1].credit, "5000");
+assert.deepEqual(a.errors.map((e) => e.line), [4]);
+console.log("opening paste: ok");

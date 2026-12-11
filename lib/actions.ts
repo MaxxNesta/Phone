@@ -8717,8 +8717,8 @@ export async function createOpeningBatch(_prev: unknown, fd: FormData): Promise<
     let parsed: {
       cutoverDate?: string;
       stock?: OpeningStockLine[];
-      receivables?: { partnerId: string; reference: string; amount: number; dueDate: string | null; locationId?: string | null }[];
-      payables?: { partnerId: string; reference: string; amount: number; dueDate: string | null; locationId?: string | null }[];
+      receivables?: { partnerId: string; reference: string; amount: number; dueDate: string | null; invoiceDate?: string | null; advance?: boolean; locationId?: string | null }[];
+      payables?: { partnerId: string; reference: string; amount: number; dueDate: string | null; invoiceDate?: string | null; advance?: boolean; locationId?: string | null }[];
       accounts?: { accountId: string; amount: number; locationId?: string | null }[];
     };
     try {

@@ -6113,6 +6113,11 @@ button.danger-solid:hover { opacity: 0.9; }
 
 /* IMEI entry, as a token field: label and count on one line, the chosen
    IMEIs as tokens inside the box, the shelf behind a button. */
+/* Opening balances: paste rows from Excel under each section. */
+.opening-paste { padding: 8px 12px 12px; }
+.opening-paste > summary { cursor: pointer; color: var(--link); font-size: 0.85rem; width: max-content; }
+.opening-paste[open] > summary { margin-bottom: 8px; }
+.opening-paste textarea { font-family: var(--mono, ui-monospace, monospace); font-size: 0.8rem; }
 .serialentry { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--line-soft);
   border-radius: 12px; background: var(--surface); max-width: 560px; }
 .serialentry-head { display: flex; align-items: center; gap: 8px; min-height: 28px; }

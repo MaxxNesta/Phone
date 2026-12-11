@@ -6,6 +6,7 @@ import { Boxes, Building2, CalendarDays, Landmark, TriangleAlert, Users, Wallet 
 import { money } from "@/lib/format";
 import type { ActionResult } from "@/lib/actions";
 import { useNotice } from "@/components/toast";
+import { parseAccountPaste, parsePartnerPaste, parseStockPaste, type PasteError } from "@/lib/opening-paste";
 
 type Item = { id: string; code: string; name: string; is_stocked?: boolean; tracks_serial?: boolean };
 type Named = { id: string; code: string; name: string };
@@ -41,6 +42,10 @@ function parseUnits(text: string): OpeningUnit[] {
 }
 type PartnerRow = {
   key: number; partnerId: string; reference: string; amount: string; dueDate: string;
+  /** The date on their invoice; with no due date, it plus their credit days is the due date. */
+  invoiceDate: string;
+  /** A deposit they paid us (or we paid the supplier), not a debt. */
+  advance: boolean;
   /**
    * The branch that made the sale, or bought the goods. An opening debt had
    * no branch either — so a receivable settled later credited a branch that
@@ -59,6 +64,44 @@ type AccountRow = {
    */
   locationId: string;
 };
+
+/**
+ * Paste rows from Excel under a section. Good rows join the table; the lines
+ * that could not be read stay in the box with the reason, so fixing them and
+ * pressing again adds only those.
+ */
+function PasteBox({ columns, onAdd }: { columns: string; onAdd: (text: string) => PasteError[] }) {
+  const [text, setText] = useState("");
+  const [errors, setErrors] = useState<PasteError[]>([]);
+  return (
+    <details className="opening-paste">
+      <summary>Paste from Excel</summary>
+      <div className="serialentry">
+        <span className="hint">Columns, in this order: {columns}. A header row is fine.</span>
+        <textarea rows={5} value={text} aria-label="Rows pasted from Excel"
+                  onChange={(e) => setText(e.target.value)} />
+        <div className="actions">
+          <button type="button" className="ghost tiny" disabled={!text.trim()} onClick={() => {
+            const errs = onAdd(text);
+            const bad = new Set(errs.map((x) => x.line));
+            setText(text.split(/\r?\n/).filter((_, i) => bad.has(i + 1)).join("\n"));
+            setErrors(errs.map((x, i) => ({ line: i + 1, text: `${x.text}` })));
+          }}>Add these rows</button>
+        </div>
+        {errors.length > 0 && (
+          <div className="alert" role="status">
+            <div>
+              <strong>{errors.length} row{errors.length === 1 ? "" : "s"} not added</strong> — left in the box above:
+              <ul style={{ margin: "0.25rem 0 0 1rem" }}>
+                {errors.slice(0, 12).map((x) => <li key={x.line}>Row {x.line}: {x.text}</li>)}
+              </ul>
+            </div>
+          </div>
+        )}
+      </div>
+    </details>
+  );
+}
 
 const n = (v: string) => {
   const x = Number(String(v).replace(/,/g, ""));
@@ -99,17 +142,19 @@ export function OpeningSetup({
   );
   useNotice(state);
 
-  const [cutover, setCutover] = useState(today);
+  // The usual cutover is the first of a month: the month's own trading is
+  // then entered in full after it.
+  const [cutover, setCutover] = useState(today.slice(0, 8) + "01");
   const [stock, setStock] = useState<StockRow[]>([
     { key: 1, itemId: "", locationId: locations[0]?.id ?? "", qty: "", unitCost: "" },
   ]);
   const [receivables, setReceivables] = useState<PartnerRow[]>([
-    { key: 1, partnerId: "", reference: "", amount: "", dueDate: "",
-      locationId: branches[0]?.id ?? "" },
+    { key: 1, partnerId: "", reference: "", amount: "", dueDate: "", invoiceDate: "",
+      advance: false, locationId: branches[0]?.id ?? "" },
   ]);
   const [payables, setPayables] = useState<PartnerRow[]>([
-    { key: 1, partnerId: "", reference: "", amount: "", dueDate: "",
-      locationId: branches[0]?.id ?? "" },
+    { key: 1, partnerId: "", reference: "", amount: "", dueDate: "", invoiceDate: "",
+      advance: false, locationId: branches[0]?.id ?? "" },
   ]);
   const [others, setOthers] = useState<AccountRow[]>([
     { key: 1, accountId: "", debit: "", credit: "", locationId: branches[0]?.id ?? "" },
@@ -129,10 +174,11 @@ export function OpeningSetup({
     () => stock.reduce((s, r) => s + (r.itemId ? rowValue(r) : 0), 0),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [stock, items]);
-  const arTotal = useMemo(
-    () => receivables.reduce((s, r) => s + (r.partnerId ? n(r.amount) : 0), 0), [receivables]);
-  const apTotal = useMemo(
-    () => payables.reduce((s, r) => s + (r.partnerId ? n(r.amount) : 0), 0), [payables]);
+  // An advance counts against the side it sits on: a customer's deposit is
+  // money we owe back, a supplier prepayment money owed to us.
+  const signed = (r: PartnerRow) => (r.partnerId ? (r.advance ? -1 : 1) * n(r.amount) : 0);
+  const arTotal = useMemo(() => receivables.reduce((s, r) => s + signed(r), 0), [receivables]);
+  const apTotal = useMemo(() => payables.reduce((s, r) => s + signed(r), 0), [payables]);
   const othersNet = useMemo(
     () => others.reduce((s, r) => s + (r.accountId ? n(r.debit) - n(r.credit) : 0), 0), [others]);
 
@@ -155,11 +201,13 @@ export function OpeningSetup({
     })),
     receivables: receivables.filter((r) => r.partnerId && n(r.amount)).map((r) => ({
       partnerId: r.partnerId, reference: r.reference, amount: n(r.amount),
-      dueDate: r.dueDate || null, locationId: r.locationId || null,
+      dueDate: r.dueDate || null, invoiceDate: r.invoiceDate || null, advance: r.advance,
+      locationId: r.locationId || null,
     })),
     payables: payables.filter((r) => r.partnerId && n(r.amount)).map((r) => ({
       partnerId: r.partnerId, reference: r.reference, amount: n(r.amount),
-      dueDate: r.dueDate || null, locationId: r.locationId || null,
+      dueDate: r.dueDate || null, invoiceDate: r.invoiceDate || null, advance: r.advance,
+      locationId: r.locationId || null,
     })),
     accounts: others.filter((r) => r.accountId && (n(r.debit) || n(r.credit))).map((r) => ({
       accountId: r.accountId, amount: n(r.debit) - n(r.credit),
@@ -172,6 +220,31 @@ export function OpeningSetup({
   const drop = <T extends { key: number }>(
     set: React.Dispatch<React.SetStateAction<T[]>>, key: number,
   ) => set((rs) => (rs.length <= 1 ? rs : rs.filter((r) => r.key !== key)));
+
+  /** Pasted rows go after the typed ones, and take the place of untouched blanks. */
+  const merge = <T extends { key: number }>(
+    set: React.Dispatch<React.SetStateAction<T[]>>, blank: (r: T) => boolean, fresh: Omit<T, "key">[],
+  ) => set((rs) => {
+    let k = Math.max(0, ...rs.map((r) => r.key));
+    const next = [...rs.filter((r) => !blank(r)), ...fresh.map((f) => ({ ...f, key: ++k }) as T)];
+    return next.length ? next : rs;
+  });
+  const firstBranch = branches[0]?.id ?? "";
+  const pasteStock = (text: string) => {
+    const r = parseStockPaste(text, stocked, locations, locations[0]?.id ?? "");
+    merge(setStock, (x) => !x.itemId, r.rows);
+    return r.errors;
+  };
+  const pastePartners = (set: React.Dispatch<React.SetStateAction<PartnerRow[]>>, list: Named[]) => (text: string) => {
+    const r = parsePartnerPaste(text, list, branches, firstBranch);
+    merge(set, (x) => !x.partnerId, r.rows);
+    return r.errors;
+  };
+  const pasteAccounts = (text: string) => {
+    const r = parseAccountPaste(text, openable, branches, firstBranch);
+    merge(setOthers, (x) => !x.accountId, r.rows);
+    return r.errors;
+  };
 
   const step = (no: number, icon: React.ReactNode, title: string, hint: string) => (
     <div className="card-head">
@@ -302,16 +375,20 @@ export function OpeningSetup({
               </tfoot>
             </table>
           </div>
+          <PasteBox onAdd={pasteStock}
+            columns={`item code, quantity, unit cost, IMEI, IMEI 2${locations.length > 1 ? ", warehouse code" : ""}. A phone is one row per handset with its IMEI`} />
         </div>
       </section>
 
       {[
         { no: 3, title: "Customer balances", icon: <Users size={14} aria-hidden="true" />,
-          hint: "Unpaid invoices your customers still owe you",
-          rows: receivables, set: setReceivables, partners: customers, who: "Customer" },
+          hint: "Unpaid invoices customers still owe you, and deposits they paid ahead",
+          rows: receivables, set: setReceivables, partners: customers, who: "Customer",
+          owes: "Owes you", ahead: "Paid you in advance" },
         { no: 4, title: "Supplier balances", icon: <Building2 size={14} aria-hidden="true" />,
-          hint: "Unpaid bills you still owe your suppliers",
-          rows: payables, set: setPayables, partners: suppliers, who: "Supplier" },
+          hint: "Unpaid bills you still owe suppliers, and money you paid them ahead",
+          rows: payables, set: setPayables, partners: suppliers, who: "Supplier",
+          owes: "You owe", ahead: "You paid in advance" },
       ].map((s) => (
         <section key={s.no}>
           <div className="card">
@@ -320,9 +397,10 @@ export function OpeningSetup({
               <table>
                 <thead>
                   <tr>
-                    <th>{s.who}</th><th>Their invoice number</th><th>Due date</th>
+                    <th>{s.who}</th><th>Kind</th><th>Their invoice number</th>
+                    <th>Invoice date</th><th>Due date</th>
                     {branches.length > 1 && <th>Branch</th>}
-                    <th className="r">Outstanding</th><th />
+                    <th className="r">Amount</th><th />
                   </tr>
                 </thead>
                 <tbody>
@@ -338,12 +416,26 @@ export function OpeningSetup({
                         </select>
                       </td>
                       <td>
-                        <input type="text" value={r.reference} placeholder="e.g. INV-8842"
+                        <select value={r.advance ? "1" : ""} aria-label="Kind" onChange={(e) => s.set((rs) =>
+                          rs.map((x) => x.key === r.key ? { ...x, advance: e.target.value === "1" } : x))}>
+                          <option value="">{s.owes}</option>
+                          <option value="1">{s.ahead}</option>
+                        </select>
+                      </td>
+                      <td>
+                        <input type="text" value={r.reference} placeholder={r.advance ? "optional" : "e.g. INV-8842"}
                                onChange={(e) => s.set((rs) =>
                                  rs.map((x) => x.key === r.key ? { ...x, reference: e.target.value } : x))} />
                       </td>
                       <td>
-                        <input type="date" value={r.dueDate} onChange={(e) => s.set((rs) =>
+                        <input type="date" value={r.invoiceDate} disabled={r.advance} max={cutover}
+                               aria-label="Invoice date" onChange={(e) => s.set((rs) =>
+                          rs.map((x) => x.key === r.key ? { ...x, invoiceDate: e.target.value } : x))} />
+                      </td>
+                      <td>
+                        <input type="date" value={r.dueDate} disabled={r.advance}
+                               aria-label="Due date" title="Left empty: invoice date plus their credit days"
+                               onChange={(e) => s.set((rs) =>
                           rs.map((x) => x.key === r.key ? { ...x, dueDate: e.target.value } : x))} />
                       </td>
                       {branches.length > 1 && (
@@ -369,10 +461,11 @@ export function OpeningSetup({
                 </tbody>
                 <tfoot>
                   <tr>
-                    <td colSpan={branches.length > 1 ? 4 : 3}>
+                    <td colSpan={branches.length > 1 ? 6 : 5}>
                       <button type="button" className="ghost tiny" onClick={() =>
                         add(s.set, (k) => ({ key: k, partnerId: "", reference: "", amount: "",
-                                            dueDate: "", locationId: branches[0]?.id ?? "" }))}>
+                                            dueDate: "", invoiceDate: "", advance: false,
+                                            locationId: branches[0]?.id ?? "" }))}>
                         Add {s.who.toLowerCase()}
                       </button>
                     </td>
@@ -381,6 +474,8 @@ export function OpeningSetup({
                 </tfoot>
               </table>
             </div>
+            <PasteBox onAdd={pastePartners(s.set, s.partners)}
+              columns={`${s.who.toLowerCase()} code or name, their invoice number, invoice date, due date, amount${branches.length > 1 ? ", branch code" : ""}. A minus amount is ${s.ahead.toLowerCase()}; dates day/month/year`} />
           </div>
         </section>
       ))}
@@ -445,6 +540,8 @@ export function OpeningSetup({
               </tfoot>
             </table>
           </div>
+  <PasteBox onAdd={pasteAccounts}
+            columns={`account code, debit, credit${branches.length > 1 ? ", branch code" : ""}`} />
         </div>
       </section>
 
@@ -455,8 +552,8 @@ export function OpeningSetup({
           <div className="card-body">
             <dl className="kv">
               <dt>Opening stock</dt><dd className="r">{money(stockValue)}</dd>
-              <dt>Customers owe you</dt><dd className="r">{money(arTotal)}</dd>
-              <dt>You owe suppliers</dt><dd className="r">({money(apTotal)})</dd>
+              <dt>Customers owe you, less their deposits</dt><dd className="r">{money(arTotal)}</dd>
+              <dt>You owe suppliers, less what you paid ahead</dt><dd className="r">({money(apTotal)})</dd>
               <dt>Other balances, net</dt><dd className="r">{money(othersNet)}</dd>
               <dt><strong>Balancing entry to Opening Balance Equity</strong></dt>
               <dd className="r"><strong>{money(toEquity)}</strong></dd>
