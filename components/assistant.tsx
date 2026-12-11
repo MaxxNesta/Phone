@@ -28,6 +28,36 @@ function Mark({ letter, size, mood = "idle", still }: { letter: string; size?: "
 }
 
 /**
+ * What the page shows, as short text lines, sent with each question so the
+ * assistant can say what to do next (2026-12-11). Labels and messages only:
+ * the page's title, chosen options, warnings, why a button is grey and which
+ * required fields are empty; never what is typed into fields.
+ */
+function screenText(path: string) {
+  const root = document.querySelector("main") ?? document.body;
+  const seen = (el: Element) => !el.closest(".asst, nav, [hidden]") && (el as HTMLElement).offsetParent !== null;
+  const say = (el: Element | null | undefined) => (el?.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 200);
+  const all = (sel: string) => [...root.querySelectorAll(sel)].filter(seen);
+  const named = (el: Element) => {
+    const i = el as HTMLInputElement;
+    return (i.getAttribute("aria-label") || say(i.labels?.[0] ?? i.closest("label")) || i.placeholder || i.name || "").slice(0, 200);
+  };
+  const uniq = (xs: string[], n: number) => [...new Set(xs.filter(Boolean))].slice(0, n);
+  const lines = [
+    `Page: ${say(root.querySelector("h1")) || document.title} (${path})`,
+    ...uniq(all('[role="radio"][aria-checked="true"], [aria-pressed="true"], [role="tab"][aria-selected="true"]').map((el) => {
+      const group = el.closest('[role="radiogroup"], [role="tablist"], fieldset');
+      const g = group?.getAttribute("aria-label") || say(group?.querySelector("legend"));
+      return `${g ? `${g}: ` : "Chosen: "}${say(el)}`;
+    }), 12),
+    ...uniq(all('[role="alert"], .alert, .form-commit [role="status"], .pill.overdue').map((el) => `Message: ${say(el)}`), 10),
+    ...uniq(all('button[disabled]').map((el) => say(el)).filter((t) => t.length > 2).map((t) => `Greyed out: ${t}`), 5),
+    ...uniq(all("input:invalid, select:invalid, textarea:invalid").map(named).filter(Boolean).map((t) => `Required, empty or not valid: ${t}`), 8),
+  ];
+  return lines.join("\n").slice(0, 2500);
+}
+
+/**
  * The AI assistant (add-on ai_assistant): the letter-tile button that opens
  * a side panel (a full sheet on a phone). The chat lives here for the visit
  * and survives moving between pages; the server keeps only the questions
@@ -71,7 +101,7 @@ export function Assistant({ letter, ready = true }: { letter: string; ready?: bo
     const ctl = new AbortController();
     stop.current = ctl;
     try {
-      const res = await fetch("/api/assistant", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ messages: history }), signal: ctl.signal });
+      const res = await fetch("/api/assistant", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ messages: history, screen: screenText(path ?? "") }), signal: ctl.signal });
       if (!res.ok || !res.body) {
         const body = await res.json().catch(() => null);
         const why = body?.code === "limit" ? t("limit", { cap: body.cap }) : body?.code === "not_configured" ? t("notConfigured") : body?.error ?? t("failed", { status: res.status });

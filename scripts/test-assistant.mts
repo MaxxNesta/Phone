@@ -25,6 +25,7 @@ globalThis.fetch = (async (_url: string, init: RequestInit) => {
     delta({ tool_calls: [{ index: 0, function: { arguments: "90}" } }] }),
     delta({ tool_calls: [{ index: 1, id: "c2", type: "function", function: { name: "payables", arguments: "{}" } }] }),
     delta({ tool_calls: [{ index: 2, id: "c3", type: "function", function: { name: "receivables", arguments: "{}" } }] }),
+    delta({ tool_calls: [{ index: 3, id: "c4", type: "function", function: { name: "how_to", arguments: "{\"sections\":[\"r1\",\"zz\",\"s7\"]}" } }] }),
   ]) : sse([delta({ content: "Done." })]);
 }) as typeof fetch;
 
@@ -44,7 +45,7 @@ console.log("Owner:");
 const a = await ask(owner);
 check("text streams through, both rounds", a.events.filter((e) => e.t === "text").map((e: any) => e.d).join("") === "Let me check. Done.");
 check("split tool arguments are joined", a.events.some((e) => e.t === "step" && e.key === "agingOver" && e.vars.days === 90));
-check("the lookups ran and returned", a.results.length === 3 && a.results.every((r: any) => !r.error), JSON.stringify(a.results.map((r: any) => r.error ?? "ok")));
+check("the lookups ran and returned", a.results.length === 4 && a.results.every((r: any) => !r.error), JSON.stringify(a.results.map((r: any) => r.error ?? "ok")));
 const ledger = await getPartnerLedger(owner.companyId, "CUSTOMER", {});
 const ledgerTotal = Math.round(ledger.reduce((t, p) => t + p.closing, 0));
 check("receivables net balance = the Customer ledger's total", a.results[2].net_balance === ledgerTotal, `${a.results[2].net_balance} vs ${ledgerTotal}`);
@@ -52,7 +53,8 @@ check("unpaid invoices less paid ahead = net", a.results[2].unpaid_invoices - a.
 check("aging rows are all 90 days or older", a.results[0].rows.every((r: any) => r.oldest_days >= 90), `${a.results[0].lines} lines`);
 check("the owner sees cost", "value_at_cost" in a.results[0]);
 check("the key travels only in the header", !JSON.stringify(sent.map((s) => s.body)).includes("test-key"));
-check("every lookup offered to the owner", a.tools.length === 7, a.tools.join(","));
+check("every lookup offered to the owner", a.tools.length === 8, a.tools.join(","));
+check("how_to returns known sections only, from the manual and the rules", a.results[3].sections?.map((x: any) => x.id).join() === "s7,r1" && a.results[3].sections.every((x: any) => x.text.length > 100));
 check("ends with done", a.events.at(-1)?.t === "done");
 
 console.log("Cashier:");

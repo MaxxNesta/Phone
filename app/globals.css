@@ -8230,6 +8230,8 @@ button.far-unlink { background: none; border: 0; padding: 0; color: var(--fa-red
 .fa-popup-x:hover:not(:disabled) { background: var(--line-soft); color: var(--ink); }
 @keyframes fa-pop { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .fa-popup { animation: none; } }
+/* Above the assistant button (bottom right) when the shop has it, not over it. */
+body:has(.asst-fab) .fa-popup { bottom: calc(92px + env(safe-area-inset-bottom, 0px)); }
 
 /* Fixed assets: settings */
 .fas { display: grid; gap: var(--s3); max-width: 1000px; padding-bottom: var(--s3); }

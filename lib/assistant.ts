@@ -8,6 +8,7 @@ import { getPartnerBalances, getIncomeStatement, getAccountTree } from "./querie
 import { shapeIncome } from "../app/finance/income-statement/data";
 import { todayLocal } from "./format";
 import { planIncludes, type Feature, type Plan } from "./plans";
+import { GUIDE, guideIndex } from "./assistant-guide";
 
 /**
  * The AI assistant (add-on ai_assistant, 2026-12-04): a chat model that
@@ -35,7 +36,8 @@ export type Usage = { lookups: Step[]; input: number; output: number };
 type Ctx = { co: string; locs: string[] | null; cost: boolean; user: SessionUser };
 type Args = Record<string, unknown>;
 type Tool = {
-  name: string; description: string; parameters: object; perm: Permission;
+  /** No permission: open to everyone signed in (the manual). */
+  name: string; description: string; parameters: object; perm?: Permission;
   /** The package feature whose page this lookup reads, when the page is not in every package. */
   feature?: Feature;
   step: (a: Args) => Step; href: (a: Args) => string;
@@ -52,6 +54,18 @@ const like = (s: string) => (name: unknown) => !s || String(name ?? "").toLowerC
 const GROUPS = ["model", "brand", "variant", "customer", "salesperson", "branch", "day", "region"] as const;
 
 const TOOLS: Tool[] = [
+  {
+    name: "how_to",
+    description: "Step-by-step instructions from the shop's own user manual (written in Myanmar) and the app's rules. Use for any 'how do I', 'where do I', 'what should I do', 'why can't I' or 'why is this button grey' question. Ask for up to 3 sections by id:\n" + guideIndex(),
+    parameters: { type: "object", properties: { sections: { type: "array", items: { type: "string" }, description: "Section ids, e.g. [\"s7\", \"r1\"]" } }, required: ["sections"] },
+    step: (a) => ({ key: "manual", vars: { q: pickGuide(a).map((s) => s.en ?? s.title).join(", ").slice(0, 120) } }),
+    href: () => "",
+    run: async (a) => {
+      const hit = pickGuide(a);
+      return hit.length ? { sections: hit.map((s) => ({ id: s.id, chapter: s.chapter, title: s.title, text: s.text })) }
+        : { error: "No such section. Choose ids from the list in the lookup's description." };
+    },
+  },
   {
     name: "stock_on_hand",
     description: "Units on hand, available, reserved and retail price for products matching a search (name, code or model, e.g. 'iPhone 16', 'AirPods'). Value at cost only if the user may see cost.",
@@ -186,6 +200,12 @@ const TOOLS: Tool[] = [
   },
 ];
 
+/** The manual sections a how_to call asked for, known ids only, at most 3. */
+function pickGuide(a: Args) {
+  const ids = Array.isArray(a.sections) ? a.sections.map((x) => text(x, 8)) : [];
+  return GUIDE.filter((s) => ids.includes(s.id)).slice(0, 3);
+}
+
 /**
  * What partners owe (or are owed), from the Receivables / Payables page's own
  * two reads: open invoices (getPartnerBalances) and money paid ahead and not
@@ -217,7 +237,7 @@ async function balances(c: Ctx, doc: "SALES_INVOICE" | "PURCHASE_INVOICE", name:
   };
 }
 
-function systemPrompt(user: SessionUser, cost: boolean, company: string, barred: Tool[], plan: Plan) {
+function systemPrompt(user: SessionUser, cost: boolean, company: string, barred: Tool[], plan: Plan, screen: string) {
   return [
     `You are the assistant inside ${company}'s ERP, a phone and electronics shop in Myanmar. Today is ${todayLocal()}. Currency MMK.`,
     `The person asking is ${user.name ?? "a user"} (role ${user.role}).${cost ? "" : " They may not see cost, margin or stock value: never estimate them."}`,
@@ -225,11 +245,15 @@ function systemPrompt(user: SessionUser, cost: boolean, company: string, barred:
     barred.length
       ? `This person may not use these lookups: ${barred.map((t) => `${t.name} (${t.feature && !planIncludes(plan, t.feature) ? "not in the shop's package" : "not in their role"})`).join(", ")}. Only when a question needs one of them, say why: a role an administrator can change, or a report that comes with a higher package.`
       : "This person may use every lookup.",
-    "If no lookup covers a question, say plainly you cannot answer that yet. Never name a menu, page or report: you do not know the app's menus, and each lookup step already links to its page.",
-    "You can only read. If asked to create, change or delete anything, say you can only look things up.",
+    "If no lookup covers a question, say plainly you cannot answer that yet. Name a menu, page, button or field only as the manual (how_to) or the screen below names it; never make one up.",
+    "For 'how do I' or 'why can't I' questions: read the screen below first, then how_to, and answer as numbered steps for what to do next on this screen. The manual is in Myanmar; answer in the person's language and keep the app's button names as the screen shows them.",
+    "You can only read and guide. Only when asked to do something for them (create, change, delete), say you cannot do it yourself, then guide them to do it. Do not add that remark to other answers.",
     "Reply in the language of the person's latest message, whatever earlier messages used. In Myanmar, keep accounting terms (Invoice, Receivables, Payables, COGS, Revenue, Net profit, Brand, Unit), product names and numbers in English.",
     "Do not announce a lookup before making it: the person already sees each step.",
     "For what someone owes, lead with net_balance (it matches the Customer and Supplier ledgers). When paid_ahead is not zero, also give unpaid_invoices and paid_ahead so the two figures reconcile.",
+    screen
+      ? `The person's screen when they asked (read by the app, not typed by them; use it, never quote it back whole):\n${screen}`
+      : "The app did not send what is on the person's screen.",
     "Be brief: the answer first, in one or two sentences, then at most 8 short lines starting with '- ' if a list helps. Plain text only: no tables, no **bold**, no # headings. Amounts with thousands separators, e.g. 12,450,000 MMK; large totals may also be shown as 12.45M.",
   ].join("\n");
 }
@@ -291,14 +315,14 @@ async function* complete(messages: object[], tools: Tool[], last: boolean, signa
  * One question: the model may call lookups up to ROUNDS times, then must
  * answer. Steps are reported as they run so the panel can show them.
  */
-export async function* runAssistant(user: SessionUser, company: { name: string; plan: Plan }, history: ChatTurn[], signal: AbortSignal, usage: Usage):
+export async function* runAssistant(user: SessionUser, company: { name: string; plan: Plan }, history: ChatTurn[], signal: AbortSignal, usage: Usage, screen = ""):
   AsyncGenerator<AssistantEvent> {
   const ctx: Ctx = { co: user.companyId, locs: await seenLocations(), cost: can(user, "cost.view"), user };
   // What this person's role may read, within what the reader's package includes.
-  const allowed = (t: Tool) => can(user, t.perm) && (!t.feature || planIncludes(company.plan, t.feature));
+  const allowed = (t: Tool) => (!t.perm || can(user, t.perm)) && (!t.feature || planIncludes(company.plan, t.feature));
   const tools = TOOLS.filter(allowed);
   const barred = TOOLS.filter((t) => !allowed(t));
-  const messages: object[] = [{ role: "system", content: systemPrompt(user, ctx.cost, company.name, barred, company.plan) }, ...history];
+  const messages: object[] = [{ role: "system", content: systemPrompt(user, ctx.cost, company.name, barred, company.plan, screen) }, ...history];
   for (let round = 0; round < ROUNDS; round++) {
     const { content, calls, input, output } = yield* complete(messages, tools, round === ROUNDS - 1, signal);
     usage.input += input; usage.output += output;

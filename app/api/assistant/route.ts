@@ -7,7 +7,7 @@ import { runAssistant, type ChatTurn, type Usage } from "@/lib/assistant";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-const MAX_TURNS = 12, MAX_CHARS = 2000;
+const MAX_TURNS = 12, MAX_CHARS = 2000, MAX_SCREEN = 2500;
 
 /**
  * The assistant panel's one call (components/assistant.tsx): the chat so far
@@ -32,6 +32,8 @@ export async function POST(req: Request) {
     .slice(-MAX_TURNS)
     .map((m: any) => ({ role: m.role, content: m.content.slice(0, MAX_CHARS) }));
   if (history.at(-1)?.role !== "user") return Response.json({ error: "Nothing was asked." }, { status: 400 });
+  // What the panel read off the page (components/assistant.tsx screenText): plain text, capped.
+  const screen = typeof body?.screen === "string" ? body.screen.slice(0, MAX_SCREEN) : "";
 
   // The month is the shop's (fn_shop_today), not the server's. Questions the
   // service failed to answer do not count.
@@ -56,7 +58,7 @@ export async function POST(req: Request) {
       const send = (e: object) => ctl.enqueue(enc.encode(JSON.stringify(e) + "\n"));
       let failed = false;
       try {
-        for await (const e of runAssistant(user, { name: company?.name ?? "the shop", plan: company?.plan ?? "ENTERPRISE" }, history, req.signal, usage)) send(e);
+        for await (const e of runAssistant(user, { name: company?.name ?? "the shop", plan: company?.plan ?? "ENTERPRISE" }, history, req.signal, usage, screen)) send(e);
       } catch (e) {
         // Stopped by the person is still a question asked; the service failing is not.
         failed = !req.signal.aborted;
