@@ -49,6 +49,27 @@ export default async function FaSettings() {
     const ids = new Set((cats as any[]).filter((c) => c.asset_class === cls).map((c) => c[k]));
     return ids.size === 1 && (cats as any[]).filter((c) => c.asset_class === cls).length > 1 ? [...ids][0] as string : "";
   };
+  // A chart account with no subcategory yet sits in its own heading's group,
+  // with the accumulated and expense accounts the chart already has for it.
+  const taken = new Set((cats as any[]).flatMap((c) => [c.accum_account_id, c.expense_account_id]));
+  const code = (id: string) => (accts as any[]).find((x) => x.id === id)?.code;
+  const unsetRow = (a: any) => {
+    const tail = a.code.slice(2);
+    const cls = a.code.startsWith("18") ? "INTANGIBLE" : "TANGIBLE";
+    const by = (t: string, c: string) => list(t).find((x) => x.code === c && !taken.has(x.id))?.id ?? "";
+    const accum = shared(cls, "accum_account_id") || by("ASSET", `17${tail}`);
+    const expense = shared(cls, "expense_account_id") || by("EXPENSE", `64${tail}`);
+    return (
+      <details key={a.id} className="fas-row fas-unset">
+        <summary><strong>{a.name}</strong>
+          <span className="mono">{[a.code, code(accum) ?? "new", code(expense) ?? "new"].join(" · ")}</span>
+          <span>Not set up yet · open to finish</span></summary>
+        <FaCategoryForm action={saveFaCategory} used={false} assets={list("ASSET")} expenses={list("EXPENSE")}
+          value={{ code: a.code, name: a.name, asset_class: cls, asset_account_id: a.id, accum_account_id: accum,
+                   expense_account_id: expense, default_life_months: null, is_active: true }} />
+      </details>
+    );
+  };
   const setting = s ?? { posting_mode: "REVIEW", start_convention: "SAME_MONTH", gain_account_id: null, loss_account_id: null };
 
   return (
@@ -67,11 +88,13 @@ export default async function FaSettings() {
         <section className="ie-card">
           <h3>Categories and their accounts <HelpHint label="About categories">A category is a title in the chart of accounts; each subcategory under it has its own accounts. Depreciation is a debit to the subcategory&apos;s expense account and a credit to its accumulated-depreciation account; its assets sit on the asset account.</HelpHint></h3>
           <div className="fas-cats">
-            {[...groups].map(([heading, subs]) => (
+            {[...groups].map(([heading, subs]) => {
+              const loose = canEdit ? (unset as any[]).filter((a) => a.heading === heading) : [];
+              return (
               <details key={heading} className="fas-group" open>
                 <summary>
                   <strong>{heading}</strong>
-                  <span>{subs.length} subcategor{subs.length === 1 ? "y" : "ies"} · {subs.reduce((n, c) => n + c.assets, 0)} asset{subs.reduce((n, c) => n + c.assets, 0) === 1 ? "" : "s"}</span>
+                  <span>{subs.length} subcategor{subs.length === 1 ? "y" : "ies"}{loose.length ? ` · ${loose.length} not set up` : ""} · {subs.reduce((n, c) => n + c.assets, 0)} asset{subs.reduce((n, c) => n + c.assets, 0) === 1 ? "" : "s"}</span>
                 </summary>
             {subs.map((c) => (
               <details key={c.id} className="fas-row">
@@ -86,23 +109,8 @@ export default async function FaSettings() {
                            default_life_months: c.default_life_months, is_active: c.is_active }} />}
               </details>
             ))}
+            {loose.map(unsetRow)}
               </details>
-            ))}
-            {canEdit && (unset as any[]).map((a) => {
-              // Same ending in the chart's depreciation ranges: 1631 → 1731, 6431.
-              const tail = a.code.slice(2);
-              const cls = a.code.startsWith("18") ? "INTANGIBLE" : "TANGIBLE";
-              const by = (t: string, code: string) => list(t).find((x) => x.code === code)?.id ?? "";
-              return (
-                <details key={a.id} className="fas-row fas-unset">
-                  <summary><strong>{a.name}</strong><span className="mono">{a.code}</span>
-                    <span>In the chart under {a.heading}, not set up yet</span></summary>
-                  <FaCategoryForm action={saveFaCategory} used={false} assets={list("ASSET")} expenses={list("EXPENSE")}
-                    value={{ code: a.code, name: a.name, asset_class: cls, asset_account_id: a.id,
-                             accum_account_id: shared(cls, "accum_account_id") || by("ASSET", `17${tail}`),
-                             expense_account_id: shared(cls, "expense_account_id") || by("EXPENSE", `64${tail}`),
-                             default_life_months: null, is_active: true }} />
-                </details>
               );
             })}
             {canEdit && (
