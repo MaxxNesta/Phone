@@ -4085,11 +4085,10 @@ table.stocktable tbody tr:nth-child(even) > td { background: transparent; }
    shrinks into the first column: the IMEI box on a goods receipt ended up
    squeezed under "No." (2026-12-11). Rows holding the IMEI box or the
    tracking switch stay real cells and span the whole line. */
-.batchrow > td:has(.serialentry), .batchrow > td:has(.gr-trackwrap) { display: table-cell; }
-.batchrow .serialentry { margin: 2px 0; }
+.rcv-table .batchrow > td:has(.serialentry), .rcv-table .batchrow > td:has(.gr-trackwrap) { display: table-cell; }
 /* On a goods receipt the box sits under the item it belongs to, wide enough
    for the scan field and its buttons. */
-.rcv-table .batchrow .serialentry { margin-left: 28px; max-width: 640px; }
+.rcv-table .batchrow .serialentry { margin: 2px 0 2px 28px; max-width: 640px; }
 .batchrow input[type="text"] { width: 200px; }
 .batchrow input[type="date"] { width: 170px; }
 .batchrow .hint { display: inline; }
