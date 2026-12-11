@@ -624,6 +624,15 @@ export function InvoiceForm({
   }, [payMode, total, isSales]);
 
   const cashOverpaid = !isSales && Number(cashOut) > total;
+  // Why Post is greyed out, said beside it (2026-12-11): a disabled button alone left the owner guessing.
+  const blockedWhy: string | null =
+      total === 0 ? tx("whyNoTotal")
+    : shortages.length > 0 ? tx("whyShort")
+    : serialShort.length > 0 ? tx("whySerials", { codes: serialShort.map((l) => byId(l.itemId)?.code ?? "?").join(", ") })
+    : !isSales && receiveMode === "now" && carriageBlock ? carriageBlock
+    : cashOverpaid ? tx("whyOverpaid")
+    : Number(cashOut) > 0 && !cashAccountId ? tx("whyNoCashAccount")
+    : null;
   /* An advance paid this supplier earlier (2026-11-25): offered in a popup on
      posting, to pay what the bill leaves owing. Kyat bills only. */
   const owedLeft = Math.max(0, total - (Number(cashOut) || 0));
@@ -1565,8 +1574,9 @@ export function InvoiceForm({
       />
 
       <div className="actions form-commit">
+        {blockedWhy && <span className="page-sub" role="status" style={{ color: total === 0 ? undefined : "var(--bad)", flexBasis: "100%" }}>{blockedWhy}</span>}
         <button type={advUse > 0 && !advAnswer ? "button" : "submit"} onClick={advUse > 0 && !advAnswer ? () => setAskAdvance(true) : undefined}
-          disabled={pending || total === 0 || shortages.length > 0 || serialShort.length > 0 || (!isSales && receiveMode === "now" && !!carriageBlock) || cashOverpaid || (Number(cashOut) > 0 && !cashAccountId)}>
+          disabled={pending || !!blockedWhy}>
           {pending ? tx("posting") : isSales ? tx("postSales") : tx("postPurchase")}
         </button>
         {saveDraft && (
