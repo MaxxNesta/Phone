@@ -52,9 +52,16 @@ export function AssetForm({ action, value, categories, branches, pinned, company
 }) {
   const [state, formAction, pending] = useActionState<ActionResult | null, FormData>(action as never, null);
   useNotice(state);
-  const [v, setV] = useState(value);
-  const set = (k: keyof AssetFormValue) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) =>
-    setV({ ...v, [k]: e.target.value });
+  // Most assets go into use the day they are bought (owner, 2026-12-11): a new
+  // one starts in service on its acquired date, and the two move together until
+  // the in-service date is set apart on purpose.
+  const [v, setV] = useState(!value.id && !value.in_service_date ? { ...value, in_service_date: value.acquisition_date } : value);
+  const set = (k: keyof AssetFormValue) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
+    const val = e.target.value;
+    setV((p) => k === "acquisition_date" && (!p.in_service_date || p.in_service_date === p.acquisition_date)
+      ? { ...p, acquisition_date: val, in_service_date: val }
+      : { ...p, [k]: val });
+  };
   const cat = categories.find((c) => c.id === v.category_id);
   const headings = [...new Set(categories.map((c) => c.heading))];
   const [group, setGroup] = useState(cat?.heading ?? (headings.length === 1 ? headings[0] : ""));
