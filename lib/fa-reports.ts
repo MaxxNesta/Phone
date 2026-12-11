@@ -112,13 +112,16 @@ export async function disposalsReport(co: string, f: ReportFilters) {
  * A difference is shown, never smoothed over.
  */
 export async function reconciliationReport(co: string, f: ReportFilters) {
-  const { assets, dep } = await base(co, { ...f, status: undefined });
+  // An account can serve several subcategories (one shared accumulated
+  // account): it ties out whole, and a category filter only picks the rows.
+  const { assets, dep } = await base(co, { ...f, status: undefined, categoryId: undefined });
   const cats = await sql`
     select c.id, c.name, a.id as asset_account_id, a.code as asset_code, a.name as asset_name,
            x.id as accum_account_id, x.code as accum_code, x.name as accum_name
       from fa_category c join account a on a.id = c.asset_account_id join account x on x.id = c.accum_account_id
-     where c.company_id = ${co} ${f.categoryId ? sql`and c.id = ${f.categoryId}` : sql``}`;
-  const accountIds = (cats as any[]).flatMap((c) => [c.asset_account_id, c.accum_account_id]);
+     where c.company_id = ${co}`;
+  const picked = f.categoryId ? (cats as any[]).find((c) => c.id === f.categoryId) : null;
+  const accountIds = [...new Set((cats as any[]).flatMap((c) => [c.asset_account_id, c.accum_account_id]))];
   const branchSet = f.branchId ? [f.branchId] : f.branches;
   const gl = accountIds.length ? await sql`
     select jl.account_id, coalesce(l.parent_id, l.id) as branch_id, coalesce(bp.name, l.name) as branch,
@@ -146,7 +149,9 @@ export async function reconciliationReport(co: string, f: ReportFilters) {
   const keys = new Set([...reg.keys(), ...glBy.keys()]);
   for (const k of keys) {
     const [acc, br] = k.split("|");
-    const c = (cats as any[]).find((x) => x.asset_account_id === acc || x.accum_account_id === acc);
+    if (picked && acc !== picked.asset_account_id && acc !== picked.accum_account_id) continue;
+    const on = (cats as any[]).filter((x) => x.asset_account_id === acc || x.accum_account_id === acc);
+    const c = on[0];
     if (!c) continue;
     const isAsset = c.asset_account_id === acc;
     const g = glBy.get(k);
@@ -154,7 +159,7 @@ export async function reconciliationReport(co: string, f: ReportFilters) {
     // Accumulated depreciation is a credit balance; both sides read as positive.
     const ledger = g ? (isAsset ? toUnits(g.balance) : -toUnits(g.balance)) : 0n;
     rows.push({ account: isAsset ? c.asset_code : c.accum_code, accountName: isAsset ? c.asset_name : c.accum_name,
-      side: isAsset ? "Cost" : "Accumulated", category: c.name,
+      side: isAsset ? "Cost" : "Accumulated", category: on.map((x) => x.name).join(", "),
       branch: br === "-" ? COMPANY_LEVEL : reg.get(k)?.branch ?? g?.branch ?? "?", companyLevel: br === "-",
       register: fromUnits(register), ledger: fromUnits(ledger), difference: fromUnits(ledger - register) });
   }
