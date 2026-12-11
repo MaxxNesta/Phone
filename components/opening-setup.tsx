@@ -109,7 +109,7 @@ function PasteArea({ columns, onAdd, done }: {
         <div className="alert" role="status">
           <div>
             <strong>{errors.length} row{errors.length === 1 ? "" : "s"} not added</strong>
-            {added ? ` · ${added} added` : ""} — left in the box above:
+            {added ? `, ${added} added` : ""}. Fix the rows left in the box and add them again.
             <ul className="ob-errs">
               {errors.slice(0, 12).map((x) => <li key={x.line}>Row {x.line}: {x.text}</li>)}
             </ul>
@@ -325,16 +325,16 @@ export function OpeningSetup({
       : phoneUnits === phoneQty ? { tone: "ok", text: `Every phone has an IMEI (${phoneUnits} of ${phoneQty})` }
       : { tone: "bad", text: `${phoneQty - phoneUnits} phone${phoneQty - phoneUnits === 1 ? "" : "s"} still need an IMEI (${phoneUnits} of ${phoneQty})` },
     dupes ? { tone: "bad", text: `${dupes} invoice${dupes === 1 ? " is" : "s are"} entered twice for the same customer or supplier` } : null,
-    fcMissing ? { tone: "bad", text: `${fcMissing} foreign cash line${fcMissing === 1 ? " needs" : "s need"} the amount in its own currency` } : null,
+    fcMissing ? { tone: "bad", text: `${fcMissing} foreign cash line${fcMissing === 1 ? " needs" : "s need"} the foreign amount` } : null,
     late ? { tone: "warn", text: `${late} customer debt${late === 1 ? " is" : "s are"} over 30 days late on ${nice(asAt)}` } : null,
     !live(payables).length ? { tone: "todo", text: "No supplier balances yet" } : null,
     !otherRows.length ? { tone: "todo", text: "No cash or bank balances yet" } : null,
     Math.abs(unexplained) >= 1 && (otherRows.length || profitNet)
-      ? { tone: "warn", text: <>{money(Math.abs(unexplained))} is not explained yet. Add capital and this year&rsquo;s profit so this comes to nil.</> }
+      ? { tone: "warn", text: <>{money(Math.abs(unexplained))} of net worth is not explained. Add capital and this year&rsquo;s profit.</> }
       : null,
-    { tone: "todo", text: <>Count stock as it was on {nice(asAt)}: purchases and sales from {nice(cutover)} on are entered as themselves.</> },
-    { tone: "todo", text: "Phones away on the day count too: at a supplier for warranty, with a courier for cash on delivery, trade-ins." },
-    consignmentHref ? { tone: "todo", text: <>Goods held for someone else are not stock: <Link href={consignmentHref}>receive them as consignment</Link> dated {nice(cutover)}.</> } : null,
+    { tone: "todo", text: <>Count stock as at {nice(asAt)}. Add back items sold since, leave out items bought since.</> },
+    { tone: "todo", text: "Include phones away from the shop: at a supplier for warranty, with a courier, and trade-ins." },
+    consignmentHref ? { tone: "todo", text: <>Other people&rsquo;s goods are not your stock. Record them as a <Link href={consignmentHref}>consignment receipt</Link> dated {nice(cutover)}.</> } : null,
   ].filter(Boolean) as Check[];
   const blocking = checks.some((c) => c.tone === "bad");
 
@@ -348,7 +348,7 @@ export function OpeningSetup({
     if (mode === "paste") {
       return (
         <PasteArea done={() => setMode("rows")}
-          columns={[`${who} code or name`, "Their invoice", "Invoice date", "Due date", "Amount (minus = advance)", ...(many ? ["Branch code"] : [])]}
+          columns={[`${who} code or name`, "Their invoice", "Invoice date", "Due date", "Amount (negative for advance)", ...(many ? ["Branch code"] : [])]}
           onAdd={(text) => {
             const r = parsePartnerPaste(text, list, branches, firstBranch);
             merge(set, (x) => !x.partnerId, r.rows);
@@ -395,7 +395,7 @@ export function OpeningSetup({
                   </td>
                   <td>
                     <input type="date" value={r.dueDate} disabled={r.advance} aria-label="Due date"
-                           title="Left empty: invoice date plus their credit days"
+                           title="No due date: invoice date plus their credit days"
                            onChange={(e) => update(set, r.key, { dueDate: e.target.value })} />
                     {lateRow && <span className="ob-late">late on {nice(asAt)}</span>}
                   </td>
@@ -430,15 +430,15 @@ export function OpeningSetup({
             <label htmlFor="cutover">Start trading in this system on</label>
             <input id="cutover" type="date" value={cutover} required onChange={(e) => setCutover(e.target.value)} />
             <span className="hint">
-              Usually the 1st of a month. Opening figures are what was true on {nice(asAt)}, the day before;
-              everything from {nice(cutover)} on is entered as itself.
+              Usually the 1st of the month. Opening figures are as at {nice(asAt)}.
+              Enter sales and purchases from {nice(cutover)} as usual.
             </span>
           </div>
           <ul className="ob-list">
-            <li><strong>Stock</strong> — what was on the shelf on {nice(asAt)}, each phone by IMEI, at what it cost you.</li>
-            <li><strong>Customers</strong> — who owed you, invoice by invoice, and deposits they had paid.</li>
-            <li><strong>Suppliers</strong> — what you owed, and what you had paid them ahead.</li>
-            <li><strong>Cash, bank & others</strong> — every till, bank and wallet; loans, capital, fixed assets, and this year&rsquo;s profit so far.</li>
+            <li><strong>Stock:</strong> items on hand on {nice(asAt)} at cost, each phone with its IMEI.</li>
+            <li><strong>Customers:</strong> unpaid invoices, one row each, and deposits received.</li>
+            <li><strong>Suppliers:</strong> unpaid bills, one row each, and prepayments made.</li>
+            <li><strong>Cash, bank & others:</strong> cash, bank and wallet balances, loans, capital, fixed assets and this year&rsquo;s profit so far.</li>
           </ul>
         </div>
       );
@@ -500,13 +500,13 @@ export function OpeningSetup({
                           <td colSpan={locations.length > 1 ? 6 : 5}>
                             <div className="serialentry">
                               <div className="serialentry-head">
-                                <span>Handsets — one per line: IMEI, or IMEI cost, or IMEI IMEI2 cost</span>
+                                <span>Phones, one per line: IMEI, then IMEI 2 and cost if any</span>
                                 <span className={rep ? "low" : "ok-qty"}>{units.length} phone{units.length === 1 ? "" : "s"}{rep ? ` · ${rep} repeated` : ""}</span>
                               </div>
                               <textarea rows={3} value={r.units ?? ""} aria-label="Handsets, one per line"
                                 placeholder={"356789012345678 1450000\n356789012345686 356789012345694 1500000"}
                                 onChange={(e) => update(setStock, r.key, { units: e.target.value, qty: String(parseUnits(e.target.value).length) })} />
-                              <span className="hint">A phone with no cost takes the unit cost above.</span>
+                              <span className="hint">A phone without its own cost uses the unit cost above.</span>
                             </div>
                           </td>
                         </tr>
@@ -569,7 +569,7 @@ export function OpeningSetup({
                                      onChange={(e) => update(setOthers, r.key, { fc: e.target.value })} />
                               <span>{cur}</span>
                             </span>
-                          ) : <span className="page-sub">—</span>}
+                          ) : null}
                         </td>
                         <td className="r">
                           <input type="number" step="any" min="0" value={r.debit} aria-label={cur ? "Kyat it cost" : "Debit"} className="r"
@@ -598,7 +598,7 @@ export function OpeningSetup({
             <div className="ob-profit">
               <div>
                 <strong>This year&rsquo;s profit before {nice(cutover)}</strong>
-                <span className="hint">One figure from the old books, into retained earnings. Leave empty when starting at the beginning of the year.</span>
+                <span className="hint">From your old books, posted to retained earnings. Leave empty if you start on the first day of the financial year.</span>
               </div>
               <div className="ob-profit-in">
                 <div className="ob-seg" role="radiogroup" aria-label="Profit or loss">
@@ -623,20 +623,20 @@ export function OpeningSetup({
             <dt>You owe suppliers, less prepayments</dt><dd>{live(payables).length} rows</dd><dd className="m">({money(apTotal)})</dd>
             <dt>Cash, bank & others, net</dt><dd>{otherRows.length} lines</dd><dd className="m">{money(othersNet)}</dd>
             {profitNet !== 0 && <><dt>This year&rsquo;s {profitNet > 0 ? "profit" : "loss"} so far</dt><dd>retained earnings</dd><dd className="m">({money(profitNet)})</dd></>}
-            <dt className="ob-total">Not explained · to Opening Balance Equity</dt><dd className="ob-total" /><dd className="m ob-total">{money(unexplained)}</dd>
+            <dt className="ob-total">Unexplained net worth (Opening Balance Equity)</dt><dd className="ob-total" /><dd className="m ob-total">{money(unexplained)}</dd>
           </dl>
           <p className="hint">
-            Dated {nice(asAt)}. Nothing here touches sales, cost of sales or purchases: none of it was earned or bought
-            in this system. After posting, nothing can be dated before {nice(cutover)}.
+            Posted on {nice(asAt)}. It is not counted as sales or purchases.
+            After posting, no document can be dated before {nice(cutover)}.
           </p>
           {confirming && (
             <div className="alert" style={{ marginTop: "0.75rem" }}>
               <TriangleAlert size={15} aria-hidden="true" />
               <div>
-                <strong>This is posted once, and cannot be edited afterwards.</strong>
+                <strong>You can post opening balances only once.</strong>
                 <div className="hint" style={{ marginTop: "0.25rem" }}>
-                  {lineCount} line{lineCount === 1 ? "" : "s"} will post as at {nice(asAt)}. Putting a figure right
-                  afterwards means reversing the document it wrote, not opening this screen again.
+                  {lineCount} line{lineCount === 1 ? "" : "s"} will be posted on {nice(asAt)}. To correct a figure later,
+                  reverse the document it created.
                 </div>
               </div>
             </div>
@@ -647,12 +647,12 @@ export function OpeningSetup({
   };
 
   const heads: [string, string][] = [
-    ["Start date", "The day you begin using this system."],
-    ["Stock", `What was on the shelf on ${nice(asAt)}, and what it cost you.`],
-    ["Customers", `Who owed you on ${nice(asAt)}, and who had paid you a deposit.`],
-    ["Suppliers", `What you owed suppliers on ${nice(asAt)}, and what you had paid them ahead.`],
-    ["Cash, bank & others", "Every till, bank and wallet; loans, capital, fixed assets — and this year's profit so far."],
-    ["Review & post", "What this will write. Check it against the old books before posting."],
+    ["Start date", "The first day you use this system."],
+    ["Stock", `Items on hand on ${nice(asAt)}, at cost.`],
+    ["Customers", `Unpaid customer invoices and deposits received, as at ${nice(asAt)}.`],
+    ["Suppliers", `Unpaid supplier bills and prepayments made, as at ${nice(asAt)}.`],
+    ["Cash, bank & others", `Cash, bank, wallets, loans, capital and fixed assets, as at ${nice(asAt)}.`],
+    ["Review & post", "Check these totals against your old books, then post."],
   ];
   const canPaste = step >= 1 && step <= 4;
 
@@ -698,7 +698,7 @@ export function OpeningSetup({
               <ChevronLeft size={15} aria-hidden="true" /> {STEPS[step - 1]}
             </button>
           )}
-          {(step === 2 || step === 3) && <span className="page-sub">Due date left empty = invoice date + their credit days.</span>}
+          {(step === 2 || step === 3) && <span className="page-sub">No due date: invoice date plus their credit days.</span>}
           <span style={{ flex: 1 }} />
           {step < 5 ? (
             <button type="button" onClick={() => go(step + 1)}>
@@ -708,12 +708,12 @@ export function OpeningSetup({
             <>
               <button type="button" className="ghost" disabled={pending} onClick={() => setConfirming(false)}>Go back and check</button>
               <button type="submit" disabled={pending || lineCount === 0 || blocking}>
-                {pending ? "Posting…" : "Yes — post the opening balances"}
+                {pending ? "Posting…" : "Confirm and post"}
               </button>
             </>
           ) : (
             <button type="button" disabled={lineCount === 0 || blocking} onClick={() => setConfirming(true)}
-                    title={blocking ? "Fix the red items on the right first" : undefined}>
+                    title={blocking ? "Fix the red items in Before you post first" : undefined}>
               Post opening balances ({lineCount} line{lineCount === 1 ? "" : "s"})
             </button>
           )}
@@ -723,16 +723,16 @@ export function OpeningSetup({
       <aside className="ob-rail">
         <div className="ob-card">
           <h3>Opening position</h3>
-          <div className="ob-line"><span>Stock</span><span>{stockValue ? money(stockValue) : "—"}</span></div>
-          <div className="ob-line"><span>Customers owe</span><span>{arTotal ? money(arTotal) : "—"}</span></div>
-          <div className="ob-line"><span>You owe suppliers</span><span>{apTotal ? `(${money(apTotal)})` : "—"}</span></div>
-          <div className="ob-line"><span>Cash, bank & others</span><span>{othersNet ? money(othersNet) : "—"}</span></div>
+          <div className="ob-line"><span>Stock</span><span>{money(stockValue)}</span></div>
+          <div className="ob-line"><span>Customers owe</span><span>{money(arTotal)}</span></div>
+          <div className="ob-line"><span>You owe suppliers</span><span>{apTotal ? `(${money(apTotal)})` : money(0)}</span></div>
+          <div className="ob-line"><span>Cash, bank & others</span><span>{money(othersNet)}</span></div>
           {profitNet !== 0 && <div className="ob-line"><span>Profit so far</span><span>({money(profitNet)})</span></div>}
           <div className="ob-eq">
-            <span className="page-sub">Not explained yet · goes to Opening Balance Equity</span>
+            <span className="page-sub">Unexplained net worth</span>
             <div className="ob-big">{money(unexplained)}</div>
             <span className="page-sub">
-              Net worth on {nice(asAt)} that capital and this year&rsquo;s profit do not account for. Aim for nil.
+              Posted to Opening Balance Equity. Add capital and this year&rsquo;s profit until this is 0.
             </span>
           </div>
         </div>

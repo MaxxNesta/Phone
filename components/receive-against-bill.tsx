@@ -307,7 +307,7 @@ export function ReceiveAgainstBill({
                   <tr className="batchrow">
                     <td colSpan={8}>
                       <SerialEntry
-                        label={`${l.itemCode} — ${l.optionalSerial ? "serial number" : "IMEI"} of each unit`}
+                        label={`${l.itemCode}: ${l.optionalSerial ? "serial number" : "IMEI"} of each unit`}
                         qty={entered(l)}
                         value={scans[l.lineId] ?? []}
                         withImei2={!l.optionalSerial}

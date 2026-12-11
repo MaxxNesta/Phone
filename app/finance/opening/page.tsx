@@ -31,8 +31,7 @@ export default async function OpeningSetupPage() {
         <div className="page-head">
           <h1>Opening balances</h1>
           <HelpHint>
-            Posted as at {batch.cutover_date}. What the business held on the day
-            it started using this system.
+            Balances as at the day before {batch.cutover_date}, the first day in this system.
           </HelpHint>
         </div>
 
@@ -41,9 +40,7 @@ export default async function OpeningSetupPage() {
           <div>
             <strong>Opening balances are in.</strong>
             <div className="hint">
-              A company opens its books once, so this cannot be entered again.
-              Anything wrong with a figure below is corrected the way every
-              other posted document is — by reversing it, not by re-opening.
+              Opening balances are posted once. To correct a figure, reverse its document below.
             </div>
           </div>
         </div>
@@ -75,8 +72,8 @@ export default async function OpeningSetupPage() {
                           : d.doc_type === "CUSTOMER_RECEIPT" ? "Customer advance"
                           : d.doc_type === "SUPPLIER_PAYMENT" ? "Supplier advance"
                           : "Opening payable"}</td>
-                      <td>{d.partner_name ?? "—"}</td>
-                      <td className="code">{d.reference ?? "—"}</td>
+                      <td>{d.partner_name ?? ""}</td>
+                      <td className="code">{d.reference ?? ""}</td>
                       <td className="r">{money(d.gross_total)}</td>
                     </tr>
                   ))}
@@ -109,10 +106,8 @@ export default async function OpeningSetupPage() {
       <div className="page-head">
         <h1>Opening balances</h1>
         <HelpHint>
-          What the business already had on the day it starts using this system:
-          stock on the shelf, customers who owe you, suppliers you owe, and the
-          cash and other balances. Entered once, together, so the stock ledger
-          and the accounts start out agreeing.
+          Stock, customer and supplier balances, cash and other balances on the day
+          before you start. Posted once, together, so stock and accounts agree from day one.
         </HelpHint>
       </div>
 

@@ -4081,6 +4081,15 @@ table.stocktable tbody tr:nth-child(even) > td { background: transparent; }
   display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap;
 }
 .batchrow-label { color: var(--ink); font-size: var(--t-sm); font-weight: 600; }
+/* A flex cell stops being a table cell, so colSpan is ignored and the cell
+   shrinks into the first column: the IMEI box on a goods receipt ended up
+   squeezed under "No." (2026-12-11). Rows holding the IMEI box or the
+   tracking switch stay real cells and span the whole line. */
+.batchrow > td:has(.serialentry), .batchrow > td:has(.gr-trackwrap) { display: table-cell; }
+.batchrow .serialentry { margin: 2px 0; }
+/* On a goods receipt the box sits under the item it belongs to, wide enough
+   for the scan field and its buttons. */
+.rcv-table .batchrow .serialentry { margin-left: 28px; max-width: 640px; }
 .batchrow input[type="text"] { width: 200px; }
 .batchrow input[type="date"] { width: 170px; }
 .batchrow .hint { display: inline; }
@@ -6155,11 +6164,22 @@ button.danger-solid:hover { opacity: 0.9; }
 .ob-table td { padding-top: 6px; padding-bottom: 6px; }
 .ob-table select, .ob-table input { width: 100%; min-width: 0; font-size: 13px; padding: 6px 8px; height: 34px; border-radius: 8px; }
 .ob-table input[type="date"] { min-width: 128px; }
-.ob-table td.ob-kind { min-width: 156px; }
+.ob-table td.ob-kind { min-width: 172px; }
 .ob-table td.ob-num { min-width: 112px; }
 .ob-table select[aria-label="Branch"] { min-width: 120px; }
 .ob-eq .page-sub { font-size: 12.5px; line-height: 1.45; }
 .ob-table input.r { text-align: right; }
+/* Hairline fields, not boxes (owner, 2026-12-11): a line under the value,
+   cobalt when focused. */
+.ob .ob-table select, .ob .ob-table input, .ob .ob-profit-in input, .ob .ob-profit-in select, .ob .ob-pad input[type="date"] {
+  border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background-color: transparent; box-shadow: none;
+  padding: 6px 2px; height: 32px; }
+.ob .ob-table select, .ob .ob-profit-in select { padding-right: 20px; background-position: right 2px center; }
+.ob .ob-table select:focus, .ob .ob-table input:focus, .ob .ob-profit-in input:focus, .ob .ob-profit-in select:focus,
+.ob .ob-pad input[type="date"]:focus { outline: none; border-bottom-color: var(--blue); box-shadow: 0 1px 0 var(--blue); }
+.ob .ob-table input:disabled, .ob .ob-table select:disabled { border-bottom-style: dotted; color: color-mix(in srgb, var(--ink) 40%, transparent); }
+.ob .ob-table input[readonly] { border-bottom-color: transparent; }
+.ob .ob-table select.ob-adv { background-color: transparent; color: var(--blue-ink); font-weight: 600; }
 .ob-table select.ob-adv { color: var(--blue-ink); background: color-mix(in srgb, var(--blue) 8%, var(--surface)); }
 .ob-late { display: block; font-size: 11.5px; color: var(--warn); margin-top: 3px; }
 .ob-fc { display: inline-flex; align-items: center; gap: 6px; }
