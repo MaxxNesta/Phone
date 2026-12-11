@@ -64,9 +64,20 @@ export function FaCategoryForm({ action, value, assets, expenses, used }: {
 }) {
   const [state, formAction, pending] = useActionState<ActionResult | null, FormData>(action as never, null);
   useNotice(state, { ok: "Category saved." });
-  const pick = (name: string, list: Acct[], v: string) => (
-    <select name={name} defaultValue={v} required disabled={used} title={used ? "Journals already carry this category's assets" : undefined}>
-      <option value="">Choose…</option>{list.map((a) => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}
+  // A new subcategory can make any of its three accounts in the chart (owner, 2026-12-11).
+  const [name, setName] = useState(value.name);
+  const [cls, setCls] = useState(value.asset_class);
+  const label = name.trim() || "this subcategory";
+  const fresh: Record<string, string> = {
+    asset_account_id: `New account: ${label}`,
+    accum_account_id: `New account: ${cls === "INTANGIBLE" ? "Accumulated Amor" : "Accumulated Dep"}; ${label}`,
+    expense_account_id: `New account: ${cls === "INTANGIBLE" ? "Amortisation" : "Depreciation"} For ${label}`,
+  };
+  const pick = (field: string, list: Acct[], v: string) => (
+    <select name={field} defaultValue={v || (value.id ? "" : "__new")} required disabled={used} title={used ? "Journals already carry this category's assets" : undefined}>
+      <option value="">Choose…</option>
+      {!value.id && <option value="__new">{fresh[field]}</option>}
+      {list.map((a) => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}
     </select>
   );
   return (
@@ -79,10 +90,10 @@ export function FaCategoryForm({ action, value, assets, expenses, used }: {
       </>}
       <Result s={state} ok="Category saved." />
       <div className="ie-grid4">
-        <label className="ie-field"><span>Code</span><input name="code" defaultValue={value.code} className="mono" required /></label>
-        <label className="ie-field"><span>Name</span><input name="name" defaultValue={value.name} required /></label>
+        <label className="ie-field"><span>Code</span><input name="code" defaultValue={value.code} className="mono" required={!!value.id} placeholder={value.id ? undefined : "Its asset account's code"} /></label>
+        <label className="ie-field"><span>Name</span><input name="name" value={name} onChange={(e) => setName(e.target.value)} required /></label>
         <label className="ie-field"><span>Class</span>
-          <select name="asset_class" defaultValue={value.asset_class}><option value="TANGIBLE">Tangible: depreciated</option><option value="INTANGIBLE">Intangible: amortised</option></select></label>
+          <select name="asset_class" value={cls} onChange={(e) => setCls(e.target.value)}><option value="TANGIBLE">Tangible: depreciated</option><option value="INTANGIBLE">Intangible: amortised</option></select></label>
         <label className="ie-field"><span>Default life (months)</span><input type="number" name="default_life_months" min={1} max={1200} defaultValue={value.default_life_months ?? ""} /></label>
       </div>
       <div className="ie-grid3" style={{ marginTop: "var(--s2)" }}>

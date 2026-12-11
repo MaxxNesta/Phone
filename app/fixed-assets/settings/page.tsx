@@ -99,7 +99,7 @@ export default async function FaSettings() {
             })}
             {canEdit && (
               <details className="fas-row">
-                <summary><strong>Add a subcategory</strong><span /><span>Its category is the title above the asset account you choose</span></summary>
+                <summary><strong>Add a subcategory</strong><span /><span>Makes its three accounts in the chart, or uses ones you pick</span></summary>
                 <FaCategoryForm action={saveFaCategory} used={false} assets={list("ASSET")} expenses={list("EXPENSE")}
                   value={{ code: "", name: "", asset_class: "TANGIBLE", asset_account_id: "", accum_account_id: "", expense_account_id: "", default_life_months: null, is_active: true }} />
               </details>

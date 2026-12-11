@@ -498,6 +498,54 @@ export async function saveFaSettings(_prev: unknown, fd: FormData): Promise<Acti
  * nothing has posted under the category: what posted stays on the accounts
  * it posted to, and a new mapping would split one asset across two.
  */
+const NEW = "__new";
+
+/**
+ * One step for a new subcategory (owner, 2026-12-11): the asset, accumulated
+ * and expense accounts it needs are made in the chart, filed and numbered
+ * like an existing subcategory of the same class (1622 · 1722 · 6422, so a
+ * new 1631 gets 1731 and 6431). A code already taken falls to the next free
+ * one under the same heading.
+ */
+async function newCategoryAccounts(co: string, name: string, cls: string, v: { asset: string; accum: string; expense: string }) {
+  const [ref] = await sql`
+    select a.parent_id as a_parent, a.code as a_code, x.parent_id as x_parent, x.code as x_code, e.parent_id as e_parent, e.code as e_code
+      from fa_category c join account a on a.id = c.asset_account_id join account x on x.id = c.accum_account_id
+      join account e on e.id = c.expense_account_id
+     where c.company_id = ${co} and a.code ~ '^[0-9]+$' and x.code ~ '^[0-9]+$' and e.code ~ '^[0-9]+$'
+     order by (c.asset_class = ${cls}) desc, a.code desc limit 1`;
+  if (!ref) return { error: "Set up the first subcategory with accounts from the chart; later ones can make their own." };
+  const intangible = cls === "INTANGIBLE";
+  const out = { asset: v.asset, accum: v.accum, expense: v.expense };
+  try {
+    await sql.begin(async (tx) => {
+      const free = async (parent: string, want: number | null) => {
+        if (want && !(await tx`select 1 from account where company_id = ${co} and code = ${String(want)}`).length) return String(want);
+        const [m] = await tx`select (max(code::bigint) + 1)::text as code from account
+                              where company_id = ${co} and parent_id = ${parent} and code ~ '^[0-9]+$'`;
+        return m.code as string;
+      };
+      const make = async (parent: string, code: string, nm: string, type: string) =>
+        (await tx`insert into account (company_id, parent_id, code, name, account_type)
+                  values (${co}, ${parent}, ${code}, ${nm}, ${type}) returning id`)[0].id as string;
+      let assetCode: string;
+      if (out.asset === NEW) {
+        assetCode = await free(ref.a_parent, null);
+        out.asset = await make(ref.a_parent, assetCode, name, "ASSET");
+      } else assetCode = (await tx`select code from account where id = ${out.asset} and company_id = ${co}`)[0]?.code ?? "";
+      const base = /^[0-9]+$/.test(assetCode) ? Number(assetCode) : null;
+      const like = (refCode: string) => (base === null ? null : base + Number(refCode) - Number(ref.a_code));
+      if (out.accum === NEW)
+        out.accum = await make(ref.x_parent, await free(ref.x_parent, like(ref.x_code)), `${intangible ? "Accumulated Amor" : "Accumulated Dep"}; ${name}`, "ASSET");
+      if (out.expense === NEW)
+        out.expense = await make(ref.e_parent, await free(ref.e_parent, like(ref.e_code)), `${intangible ? "Amortisation" : "Depreciation"} For ${name}`, "EXPENSE");
+    });
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : String(e) };
+  }
+  return out;
+}
+
 export async function saveFaCategory(_prev: unknown, fd: FormData): Promise<ActionResult> {
   const user = await requirePermission("settings.manage");
   await requireAddon("fixed_assets");
@@ -507,9 +555,20 @@ export async function saveFaCategory(_prev: unknown, fd: FormData): Promise<Acti
     const v = { code: str(fd, "code").toUpperCase(), name: str(fd, "name"), asset_class: str(fd, "asset_class") || "TANGIBLE",
       asset: str(fd, "asset_account_id"), accum: str(fd, "accum_account_id"), expense: str(fd, "expense_account_id"),
       life: str(fd, "default_life_months") ? Number(str(fd, "default_life_months")) : null, active: fd.get("is_active") === "on" };
-    if (!v.code || !v.name) return { error: "Give the category a code and a name." };
+    if (!v.name) return { error: "Give the subcategory a name." };
     if (!["TANGIBLE", "INTANGIBLE"].includes(v.asset_class)) return { error: "Choose tangible or intangible." };
     if (v.life !== null && (!Number.isInteger(v.life) || v.life < 1 || v.life > 1200)) return { error: "Default life is 1 to 1200 months." };
+    const fresh = [v.asset, v.accum, v.expense].filter((x) => x === NEW).length;
+    if (fresh) {
+      if (id) return { error: "Choose existing accounts for a subcategory that is already set up." };
+      if (v.code && (await sql`select 1 from fa_category where company_id = ${co} and code = ${v.code}`).length)
+        return { error: "That code is another category's." };
+      const made = await newCategoryAccounts(co, v.name, v.asset_class, v);
+      if ("error" in made) return made;
+      Object.assign(v, made);
+    }
+    if (!v.code) v.code = (await sql`select code from account where id = ${v.asset} and company_id = ${co}`)[0]?.code ?? "";
+    if (!v.code) return { error: "Give the subcategory a code." };
     if (new Set([v.asset, v.accum, v.expense]).size !== 3) return { error: "The asset, accumulated-depreciation and expense accounts must be three different accounts." };
     const accts = await sql`select id, account_type, is_postable, is_active, is_cash_account, is_bank_account, is_control
                               from account where company_id = ${co} and id = any(${[v.asset, v.accum, v.expense]})`;
