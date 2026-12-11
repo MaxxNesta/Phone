@@ -62,6 +62,33 @@ export function AssetForm({ action, value, categories, branches, pinned, company
       ? { ...p, acquisition_date: val, in_service_date: val }
       : { ...p, [k]: val });
   };
+  // Cost is the group's total; "each" is only a typing aid (owner, 2026-12-11):
+  // type quantity, each or total and the other follows.
+  const num = (x: string) => Number(x.replace(/,/g, ""));
+  const fmt = (n: number) => (Number.isFinite(n) ? String(Math.round(n * 10000) / 10000) : "");
+  const [each, setEach] = useState(() => num(value.quantity) > 0 && value.acquisition_cost
+    ? fmt(num(value.acquisition_cost) / num(value.quantity)) : "");
+  // Whichever of each or total was typed last holds when the quantity changes.
+  const [lead, setLead] = useState<"each" | "total">("total");
+  const onQty = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const q = e.target.value;
+    const n = num(q);
+    if (!pinned && lead === "each" && each && n > 0) setV((p) => ({ ...p, quantity: q, acquisition_cost: fmt(n * num(each)) }));
+    else {
+      setV((p) => ({ ...p, quantity: q }));
+      if (n > 0 && v.acquisition_cost) setEach(fmt(num(v.acquisition_cost) / n));
+    }
+  };
+  const onEach = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const x = e.target.value;
+    setEach(x); setLead("each");
+    setV((p) => ({ ...p, acquisition_cost: x && num(p.quantity) > 0 ? fmt(num(p.quantity) * num(x)) : p.acquisition_cost }));
+  };
+  const onTotal = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const t = e.target.value;
+    setV((p) => ({ ...p, acquisition_cost: t })); setLead("total");
+    setEach(t && num(v.quantity) > 0 ? fmt(num(t) / num(v.quantity)) : "");
+  };
   const cat = categories.find((c) => c.id === v.category_id);
   const headings = [...new Set(categories.map((c) => c.heading))];
   const [group, setGroup] = useState(cat?.heading ?? (headings.length === 1 ? headings[0] : ""));
@@ -156,34 +183,36 @@ export function AssetForm({ action, value, categories, branches, pinned, company
         <section className="ie-card">
           <h3>Cost &amp; depreciation</h3>
           <div className="ie-grid4">
-            <label className="ie-field"><span>Acquired on</span>
-              <input type="date" name="acquisition_date" value={v.acquisition_date} onChange={set("acquisition_date")} required {...lock} /></label>
-            <label className="ie-field"><span>In service from</span>
-              <input type="date" name="in_service_date" value={v.in_service_date} onChange={set("in_service_date")} {...lock} /></label>
-            <label className="ie-field"><span>Cost (MMK)</span>
+            <label className="ie-field"><span>Quantity</span>
+              <input name="quantity" value={v.quantity} onChange={onQty} inputMode="decimal" required /></label>
+            <label className="ie-field"><span>Cost each</span>
               <span className="ie-money"><i>MMK</i>
-                <input name="acquisition_cost" value={v.acquisition_cost} onChange={set("acquisition_cost")} inputMode="decimal" required {...lock} /></span>
+                <input value={each} onChange={onEach} inputMode="decimal" aria-label="Cost each (MMK)" {...lock} /></span></label>
+            <label className="ie-field"><span>Total cost</span>
+              <span className="ie-money"><i>MMK</i>
+                <input name="acquisition_cost" value={v.acquisition_cost} onChange={onTotal} inputMode="decimal" required {...lock} /></span>
               {fromPurchase && <small className="fa-muted">Up to {Number(fromPurchase.remaining).toLocaleString("en-US")} from the purchase</small>}</label>
-            <label className="ie-field"><span>Residual value</span>
+            <label className="ie-field"><span>Residual value <small className="fa-muted">(total)</small></span>
               <span className="ie-money"><i>MMK</i>
                 <input name="residual_value" value={v.residual_value} onChange={set("residual_value")} inputMode="decimal" {...lock} /></span></label>
           </div>
           <div className="ie-grid4" style={{ marginTop: "var(--s2)" }}>
+            <label className="ie-field"><span>Acquired on</span>
+              <input type="date" name="acquisition_date" value={v.acquisition_date} onChange={set("acquisition_date")} required {...lock} /></label>
+            <label className="ie-field"><span>In service from</span>
+              <input type="date" name="in_service_date" value={v.in_service_date} onChange={set("in_service_date")} {...lock} /></label>
             <label className="ie-field"><span>Useful life (months)</span>
               <input type="number" min={1} max={1200} step={1} name="useful_life_months" value={v.useful_life_months}
                 onChange={set("useful_life_months")} required {...lock} /></label>
             <div className="ie-field"><span>That is</span>
-              <output className="ie-ro">{months > 0 ? `${Math.floor(months / 12)} yr ${months % 12 ? `${months % 12} mo` : ""}` : "—"}</output></div>
-            <div className="ie-field"><span>Method</span><output className="ie-ro">Straight line</output></div>
+              <output className="ie-ro">{months > 0 ? `${Math.floor(months / 12)} yr ${months % 12 ? `${months % 12} mo` : ""}` : "—"} · straight line</output></div>
+          </div>
+          <div className="ie-grid4" style={{ marginTop: "var(--s2)" }}>
             <label className="ie-field"><span>First month</span>
               <select name="start_convention" value={v.start_convention} onChange={set("start_convention")} {...lock}>
                 {Object.entries(CONVENTION).map(([k, l]) => (
                   <option key={k} value={k} title={k === "" ? CONVENTION[companyConvention] : undefined}>{l}</option>))}
               </select></label>
-          </div>
-          <div className="ie-grid4" style={{ marginTop: "var(--s2)" }}>
-            <label className="ie-field"><span>Quantity</span>
-              <input name="quantity" value={v.quantity} onChange={set("quantity")} inputMode="decimal" required /></label>
             <label className="ie-field"><span>Depreciation start <small className="fa-muted">(optional)</small></span>
               <input type="month" name="depreciation_start" value={v.depreciation_start} onChange={set("depreciation_start")} {...lock} /></label>
             <label className="ie-field"><span>Opening accumulated <small className="fa-muted">(optional)</small></span>

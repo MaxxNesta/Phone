@@ -16216,3 +16216,7 @@ table.fq-table > tbody > tr.fq-pick { cursor: pointer; } table.fq-table > tbody 
 }
 @media (max-width: 760px) { .lacquer .login-art-cap span:last-child { display: inline; } }
 .lacquer .login-mark { background: var(--lq-lacquer); color: #F1DEA9; }
+
+/* A chart account under a fixed asset title that no subcategory uses yet. */
+.fas-row.fas-unset { border-style: dashed; }
+.fas-cats > .fas-row + .fas-row { margin-top: 6px; }

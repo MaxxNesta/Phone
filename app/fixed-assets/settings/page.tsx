@@ -16,7 +16,7 @@ export default async function FaSettings() {
   const user = await requirePermission("accounting.view");
   const co = user.companyId;
   const canEdit = can(user, "settings.manage");
-  const [[s], cats, accts] = await Promise.all([
+  const [[s], cats, accts, unset] = await Promise.all([
     sql`select posting_mode, start_convention, gain_account_id, loss_account_id from fa_setting where company_id = ${co}`,
     sql`select c.*, a.code as a_code, x.code as x_code, e.code as e_code,
                (select h.name from account h where h.id = a.parent_id) as heading,
@@ -29,6 +29,15 @@ export default async function FaSettings() {
     sql`select id, code, name, account_type from account
          where company_id = ${co} and is_postable and is_active and not is_cash_account and not is_bank_account and not is_control
            and account_type in ('ASSET', 'EXPENSE', 'REVENUE') order by code`,
+    // Accounts added to the chart under a category title that no subcategory
+    // uses yet (owner, 2026-12-11: a new 1631 did not show up here).
+    sql`select a.id, a.code, a.name, h.name as heading
+          from account a join account h on h.id = a.parent_id
+         where a.company_id = ${co} and a.is_postable and a.is_active and a.account_type = 'ASSET'
+           and a.parent_id in (select p.parent_id from fa_category c join account p on p.id = c.asset_account_id where c.company_id = ${co})
+           and not exists (select 1 from fa_category c where c.company_id = ${co}
+                            and a.id in (c.asset_account_id, c.accum_account_id))
+         order by a.code`,
   ]);
   // Subcategories under their chart heading, in chart order.
   const groups = new Map<string, any[]>();
@@ -73,6 +82,21 @@ export default async function FaSettings() {
             ))}
               </details>
             ))}
+            {canEdit && (unset as any[]).map((a) => {
+              // Same ending in the chart's depreciation ranges: 1631 → 1731, 6431.
+              const tail = a.code.slice(2);
+              const by = (t: string, code: string) => list(t).find((x) => x.code === code)?.id ?? "";
+              return (
+                <details key={a.id} className="fas-row fas-unset">
+                  <summary><strong>{a.name}</strong><span className="mono">{a.code}</span>
+                    <span>In the chart under {a.heading}, not set up yet</span></summary>
+                  <FaCategoryForm action={saveFaCategory} used={false} assets={list("ASSET")} expenses={list("EXPENSE")}
+                    value={{ code: a.code, name: a.name, asset_class: a.code.startsWith("18") ? "INTANGIBLE" : "TANGIBLE", asset_account_id: a.id,
+                             accum_account_id: by("ASSET", `17${tail}`), expense_account_id: by("EXPENSE", `64${tail}`),
+                             default_life_months: null, is_active: true }} />
+                </details>
+              );
+            })}
             {canEdit && (
               <details className="fas-row">
                 <summary><strong>Add a subcategory</strong><span /><span>Its category is the title above the asset account you choose</span></summary>
