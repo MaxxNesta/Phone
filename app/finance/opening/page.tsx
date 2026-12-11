@@ -6,6 +6,8 @@ import { getCompany, getOpeningBatch } from "@/lib/queries";
 import { money, sql } from "@/lib/db";
 import { OpeningSetup } from "@/components/opening-setup";
 import { HelpHint } from "@/components/help-hint";
+import { consignmentOn } from "@/lib/features";
+import { ClearOpeningDraft } from "@/components/opening-draft-clear";
 
 /**
  * The cutover screen.
@@ -25,6 +27,7 @@ export default async function OpeningSetupPage() {
     const total = (documents as any[]).reduce((s, d) => s + Number(d.gross_total), 0);
     return (
       <>
+        <ClearOpeningDraft />
         <div className="page-head">
           <h1>Opening balances</h1>
           <HelpHint>
@@ -120,9 +123,10 @@ export default async function OpeningSetupPage() {
         branches={finance.branches as never}
         customers={form.customers as never}
         suppliers={form.suppliers as never}
-        accounts={(finance.accounts as { id: string }[])
+        accounts={(finance.accounts as unknown as { id: string }[])
           .filter((a) => !held.some((h) => h.account_id === a.id)) as never}
         today={today}
+        consignmentHref={consignmentOn(company as never) ? "/inventory/consignment/receive" : null}
       />
     </>
   );

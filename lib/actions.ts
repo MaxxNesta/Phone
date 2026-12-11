@@ -4559,7 +4559,7 @@ export async function getFinanceData() {
 
   const [accounts, accountTree, cashAccounts, bankAccounts, branches, costCenters] = await Promise.all([
     sql`select id, code, name, parent_id, account_type, is_control, is_cash_account,
-               is_bank_account, subledger
+               is_bank_account, subledger, currency
           from account
          where company_id = ${co} and is_postable and is_active
          order by code`,
@@ -8719,7 +8719,8 @@ export async function createOpeningBatch(_prev: unknown, fd: FormData): Promise<
       stock?: OpeningStockLine[];
       receivables?: { partnerId: string; reference: string; amount: number; dueDate: string | null; invoiceDate?: string | null; advance?: boolean; locationId?: string | null }[];
       payables?: { partnerId: string; reference: string; amount: number; dueDate: string | null; invoiceDate?: string | null; advance?: boolean; locationId?: string | null }[];
-      accounts?: { accountId: string; amount: number; locationId?: string | null }[];
+      accounts?: { accountId: string; amount: number; fcAmount?: number | null; locationId?: string | null }[];
+      profitToDate?: { amount: number; locationId: string } | null;
     };
     try {
       parsed = JSON.parse(raw);
@@ -8760,6 +8761,7 @@ export async function createOpeningBatch(_prev: unknown, fd: FormData): Promise<
       receivables: (parsed.receivables ?? []) as never,
       payables: (parsed.payables ?? []) as never,
       accounts: parsed.accounts ?? [],
+      profitToDate: parsed.profitToDate ?? null,
     });
     id = r.documents[0]?.id ?? "";
   } catch (e) {

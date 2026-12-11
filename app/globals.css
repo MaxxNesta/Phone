@@ -6113,11 +6113,109 @@ button.danger-solid:hover { opacity: 0.9; }
 
 /* IMEI entry, as a token field: label and count on one line, the chosen
    IMEIs as tokens inside the box, the shelf behind a button. */
-/* Opening balances: paste rows from Excel under each section. */
-.opening-paste { padding: 8px 12px 12px; }
-.opening-paste > summary { cursor: pointer; color: var(--link); font-size: 0.85rem; width: max-content; }
-.opening-paste[open] > summary { margin-bottom: 8px; }
-.opening-paste textarea { font-family: var(--mono, ui-monospace, monospace); font-size: 0.8rem; }
+/* Opening balances (2026-12-11): guided steps, a live position beside them. */
+.ob { display: grid; grid-template-columns: 252px minmax(0, 1fr); grid-template-rows: auto 1fr;
+  grid-template-areas: "steps main" "rail main"; gap: 16px 20px; align-items: start; }
+.ob-steps { grid-area: steps; display: flex; flex-direction: column; gap: 2px; }
+.ob-main { grid-area: main; }
+.ob-rail { grid-area: rail; }
+@media (min-width: 1640px) {
+  .ob { grid-template-columns: 236px minmax(0, 1fr) 300px; grid-template-rows: auto; grid-template-areas: "steps main rail"; }
+  .ob-rail { position: sticky; top: 12px; }
+}
+.ob-step { all: unset; box-sizing: border-box; display: grid; grid-template-columns: 26px 1fr; gap: 10px; padding: 10px 12px;
+  border-radius: 12px; cursor: pointer; align-items: start; }
+.ob-step:hover:not(.on) { background: color-mix(in srgb, var(--ink) 4%, transparent); }
+.ob-step:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.ob-step.on { background: var(--surface); box-shadow: 0 1px 2px rgb(0 0 0 / 0.06), 0 0 0 1px var(--line-soft); }
+.ob-n { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 600;
+  border: 1.5px solid var(--line); background: var(--surface); }
+.ob-step.on .ob-n { background: var(--blue); border-color: var(--blue); color: #fff; }
+.ob-step.done .ob-n { background: var(--ok); border-color: var(--ok); color: #fff; }
+.ob-st { display: grid; gap: 1px; min-width: 0; }
+.ob-t { font-weight: 600; }
+.ob-s { font-size: 12px; color: color-mix(in srgb, var(--ink) 62%, transparent); font-variant-numeric: tabular-nums; }
+.ob-main { background: var(--surface); border-radius: 18px; box-shadow: 0 0 0 1px var(--line-soft); display: flex;
+  flex-direction: column; min-height: 520px; min-width: 0; overflow: hidden; }
+.ob-head { display: flex; align-items: flex-end; gap: 16px; padding: 20px 22px 14px; flex-wrap: wrap; }
+.ob-head h2 { font-size: 22px; font-weight: 600; letter-spacing: -0.01em; margin: 0; }
+.ob-head p { margin: 2px 0 0; }
+.ob-seg { margin-left: auto; display: inline-flex; background: var(--line-soft); border-radius: 10px; padding: 3px; gap: 2px; }
+.ob-seg button { all: unset; cursor: pointer; padding: 6px 14px; border-radius: 8px; font-size: 13px; font-weight: 500;
+  color: color-mix(in srgb, var(--ink) 70%, transparent); }
+.ob-seg button.on { background: var(--surface); color: var(--ink); box-shadow: 0 1px 3px rgb(0 0 0 / 0.12); font-weight: 600; }
+.ob-seg button:focus-visible { outline: 2px solid var(--focus); }
+.ob-alert { margin: 0 22px 12px; }
+.ob-body { flex: 1; min-width: 0; }
+.ob-pad { padding: 4px 22px 18px; }
+.ob-table { width: 100%; }
+.ob-table th:first-child, .ob-table td:first-child { padding-left: 22px; }
+.ob-table th:last-child, .ob-table td:last-child { padding-right: 16px; }
+.ob-table td.ob-wide { min-width: 220px; }
+.ob-table td { padding-top: 6px; padding-bottom: 6px; }
+.ob-table select, .ob-table input { width: 100%; min-width: 0; font-size: 13px; padding: 6px 8px; height: 34px; border-radius: 8px; }
+.ob-table input[type="date"] { min-width: 128px; }
+.ob-table td.ob-kind { min-width: 156px; }
+.ob-table td.ob-num { min-width: 112px; }
+.ob-table select[aria-label="Branch"] { min-width: 120px; }
+.ob-eq .page-sub { font-size: 12.5px; line-height: 1.45; }
+.ob-table input.r { text-align: right; }
+.ob-table select.ob-adv { color: var(--blue-ink); background: color-mix(in srgb, var(--blue) 8%, var(--surface)); }
+.ob-late { display: block; font-size: 11.5px; color: var(--warn); margin-top: 3px; }
+.ob-fc { display: inline-flex; align-items: center; gap: 6px; }
+.ob-fc input { width: 110px; }
+.ob-fc span { font-size: 12px; font-weight: 600; }
+.ob-foot { display: flex; align-items: center; gap: 12px; padding: 14px 22px; border-top: 1px solid var(--line-soft); margin-top: auto; flex-wrap: wrap; }
+.ob-foot button { display: inline-flex; align-items: center; gap: 4px; }
+.ob-list { margin: 18px 0 0; padding-left: 18px; display: grid; gap: 8px; max-width: 640px; }
+.ob-profit { display: flex; gap: 20px; align-items: center; justify-content: space-between; flex-wrap: wrap;
+  margin: 14px 22px 18px; padding: 14px 16px; border-radius: 14px; background: var(--line-soft); }
+.ob-profit .hint { display: block; margin-top: 2px; max-width: 420px; }
+.ob-profit-in { display: flex; gap: 10px; align-items: center; }
+.ob-profit-in .ob-seg { margin: 0; background: var(--surface); }
+.ob-profit-in .ob-seg button.on { background: var(--ink); color: #fff; }
+.ob-profit-in input { width: 160px; }
+.ob-profit-in input, .ob-profit-in select { font-size: 13px; padding: 6px 8px; height: 34px; border-radius: 8px; }
+.ob-review { display: grid; grid-template-columns: 1fr auto auto; gap: 10px 24px; margin: 6px 0 14px; max-width: 680px; }
+.ob-review dt, .ob-review dd { margin: 0; }
+.ob-review dd:nth-of-type(odd) { color: color-mix(in srgb, var(--ink) 62%, transparent); font-size: 13px; }
+.ob-review .m { text-align: right; font-variant-numeric: tabular-nums; }
+.ob-review .ob-total { font-weight: 600; padding-top: 10px; border-top: 1px solid var(--line-soft); }
+.ob-rail { display: grid; gap: 14px; }
+.ob-card { background: var(--surface); border-radius: 18px; box-shadow: 0 0 0 1px var(--line-soft); padding: 18px; }
+.ob-card h3 { font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; font-weight: 600; margin: 0 0 12px;
+  color: color-mix(in srgb, var(--ink) 62%, transparent); }
+.ob-line { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; font-variant-numeric: tabular-nums; }
+.ob-line span:first-child { color: color-mix(in srgb, var(--ink) 66%, transparent); }
+.ob-eq { border-top: 1px solid var(--line-soft); margin-top: 10px; padding-top: 12px; display: grid; gap: 2px; }
+.ob-big { font-size: 28px; font-weight: 300; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.ob-checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 9px; font-size: 13px; }
+.ob-checks li { display: grid; grid-template-columns: 8px 1fr; gap: 9px; align-items: start; line-height: 1.4; }
+.ob-dot { width: 8px; height: 8px; border-radius: 50%; margin-top: 6px; background: var(--line); }
+.ob-ok .ob-dot { background: var(--ok); }
+.ob-warn .ob-dot { background: var(--warn); }
+.ob-bad .ob-dot { background: var(--bad); }
+.ob-bad { color: var(--bad); }
+.ob-draft { margin: 14px 0 0; padding-top: 12px; border-top: 1px solid var(--line-soft); }
+.ob-paste { display: grid; gap: 10px; padding: 4px 22px 20px; }
+.ob-cols { display: flex; flex-wrap: wrap; gap: 6px; }
+.ob-cols span { font-size: 12px; padding: 3px 8px; border-radius: 7px; box-shadow: inset 0 0 0 1px var(--line); }
+.ob-cols i { font-style: normal; font-weight: 600; margin-right: 5px; color: var(--blue-ink); }
+.ob-paste textarea { width: 100%; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12.5px; border-radius: 12px;
+  background: color-mix(in srgb, var(--blue) 5%, var(--surface)); }
+.ob-paste-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.ob-errs { margin: 0.3rem 0 0 1rem; padding: 0; }
+@media (max-width: 1180px) {
+  .ob { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; grid-template-areas: "steps" "main" "rail"; }
+  .ob-steps { position: static; flex-direction: row; overflow-x: auto; gap: 6px; padding-bottom: 2px; }
+  .ob-step { min-width: 180px; }
+  .ob-rail { position: static; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+}
+@media (max-width: 640px) {
+  .ob-step { min-width: 0; grid-template-columns: 26px; }
+  .ob-step .ob-s, .ob-step:not(.on) .ob-t { display: none; }
+  .ob-head h2 { font-size: 19px; }
+}
 .serialentry { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--line-soft);
   border-radius: 12px; background: var(--surface); max-width: 560px; }
 .serialentry-head { display: flex; align-items: center; gap: 8px; min-height: 28px; }

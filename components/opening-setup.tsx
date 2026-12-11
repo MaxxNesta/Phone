@@ -1,8 +1,9 @@
 "use client";
 
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useActionState } from "react";
-import { Boxes, Building2, CalendarDays, Landmark, TriangleAlert, Users, Wallet } from "lucide-react";
+import Link from "next/link";
+import { Check, ChevronLeft, ChevronRight, TriangleAlert } from "lucide-react";
 import { money } from "@/lib/format";
 import type { ActionResult } from "@/lib/actions";
 import { useNotice } from "@/components/toast";
@@ -10,13 +11,29 @@ import { parseAccountPaste, parsePartnerPaste, parseStockPaste, type PasteError 
 
 type Item = { id: string; code: string; name: string; is_stocked?: boolean; tracks_serial?: boolean };
 type Named = { id: string; code: string; name: string };
-type Account = Named & { account_type: string; is_control: boolean; subledger?: string | null };
+type Account = Named & { account_type: string; is_control: boolean; subledger?: string | null; currency?: string | null };
 
 type StockRow = {
   key: number; itemId: string; locationId: string; qty: string; unitCost: string;
   /** For a phone: one handset per line, pasted or scanned. */
   units?: string;
 };
+type PartnerRow = {
+  key: number; partnerId: string; reference: string; amount: string; dueDate: string;
+  /** The date on their invoice; with no due date, it plus their credit days is the due date. */
+  invoiceDate: string;
+  /** A deposit they paid us (or we paid the supplier), not a debt. */
+  advance: boolean;
+  /** The branch that made the sale, or bought the goods. */
+  locationId: string;
+};
+type AccountRow = {
+  key: number; accountId: string; debit: string; credit: string; locationId: string;
+  /** For a foreign cash account (0249): the yuan or dollars themselves. */
+  fc?: string;
+};
+/** This year's result before the start date, one figure into retained earnings (owner, 2026-12-11). */
+type Profit = { kind: "profit" | "loss"; amount: string; locationId: string };
 
 type OpeningUnit = { serial: string; imei2: string | null; unitCost: number | null };
 
@@ -40,89 +57,84 @@ function parseUnits(text: string): OpeningUnit[] {
   }
   return out;
 }
-type PartnerRow = {
-  key: number; partnerId: string; reference: string; amount: string; dueDate: string;
-  /** The date on their invoice; with no due date, it plus their credit days is the due date. */
-  invoiceDate: string;
-  /** A deposit they paid us (or we paid the supplier), not a debt. */
-  advance: boolean;
-  /**
-   * The branch that made the sale, or bought the goods. An opening debt had
-   * no branch either — so a receivable settled later credited a branch that
-   * had never been shown owing it.
-   */
-  locationId: string;
+
+const n = (v: string | undefined) => {
+  const x = Number(String(v ?? "").replace(/,/g, ""));
+  return Number.isFinite(x) ? x : 0;
 };
-type AccountRow = {
-  key: number; accountId: string; debit: string; credit: string;
-  /**
-   * Which branch this opening balance belongs to. Opening balances carried no
-   * branch at all, which is how a company's opening cash ended up in the
-   * company total and in none of its branches — the branch reports then added
-   * up to less than the company with nothing saying why. The till is at a
-   * branch on the day you start, the same as it is every day after.
-   */
-  locationId: string;
+const addDays = (d: string, days: number) => {
+  const t = new Date(`${d}T00:00:00Z`);
+  if (Number.isNaN(t.getTime())) return d;
+  t.setUTCDate(t.getUTCDate() + days);
+  return t.toISOString().slice(0, 10);
+};
+const nice = (d: string) => {
+  const t = new Date(`${d}T00:00:00Z`);
+  return Number.isNaN(t.getTime()) ? d
+    : t.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 };
 
 /**
- * Paste rows from Excel under a section. Good rows join the table; the lines
- * that could not be read stay in the box with the reason, so fixing them and
- * pressing again adds only those.
+ * Paste rows from Excel. Good rows join the table; the lines that could not be
+ * read stay in the box with the reason, so fixing them and pressing again adds
+ * only those.
  */
-function PasteBox({ columns, onAdd }: { columns: string; onAdd: (text: string) => PasteError[] }) {
+function PasteArea({ columns, onAdd, done }: {
+  columns: string[]; onAdd: (text: string) => PasteError[]; done: () => void;
+}) {
   const [text, setText] = useState("");
   const [errors, setErrors] = useState<PasteError[]>([]);
+  const [added, setAdded] = useState<number | null>(null);
   return (
-    <details className="opening-paste">
-      <summary>Paste from Excel</summary>
-      <div className="serialentry">
-        <span className="hint">Columns, in this order: {columns}. A header row is fine.</span>
-        <textarea rows={5} value={text} aria-label="Rows pasted from Excel"
-                  onChange={(e) => setText(e.target.value)} />
-        <div className="actions">
-          <button type="button" className="ghost tiny" disabled={!text.trim()} onClick={() => {
-            const errs = onAdd(text);
-            const bad = new Set(errs.map((x) => x.line));
-            setText(text.split(/\r?\n/).filter((_, i) => bad.has(i + 1)).join("\n"));
-            setErrors(errs.map((x, i) => ({ line: i + 1, text: `${x.text}` })));
-          }}>Add these rows</button>
-        </div>
-        {errors.length > 0 && (
-          <div className="alert" role="status">
-            <div>
-              <strong>{errors.length} row{errors.length === 1 ? "" : "s"} not added</strong> — left in the box above:
-              <ul style={{ margin: "0.25rem 0 0 1rem" }}>
-                {errors.slice(0, 12).map((x) => <li key={x.line}>Row {x.line}: {x.text}</li>)}
-              </ul>
-            </div>
-          </div>
-        )}
+    <div className="ob-paste">
+      <div className="ob-cols">
+        {columns.map((c, i) => <span key={c}><i>{String.fromCharCode(65 + i)}</i>{c}</span>)}
       </div>
-    </details>
+      <textarea rows={8} value={text} aria-label="Rows pasted from Excel"
+                placeholder="Copy the rows in Excel and paste them here. A header row is fine."
+                onChange={(e) => setText(e.target.value)} />
+      <div className="ob-paste-actions">
+        <button type="button" disabled={!text.trim()} onClick={() => {
+          const before = text.split(/\r?\n/).filter((l) => l.trim()).length;
+          const errs = onAdd(text);
+          const bad = new Set(errs.map((x) => x.line));
+          setText(text.split(/\r?\n/).filter((_, i) => bad.has(i + 1)).join("\n"));
+          setErrors(errs.map((x, i) => ({ line: i + 1, text: x.text })));
+          setAdded(Math.max(0, before - errs.length));
+          if (!errs.length) done();
+        }}>Add these rows</button>
+        <span className="page-sub">Dates day/month/year. Nothing is posted until the last step.</span>
+      </div>
+      {errors.length > 0 && (
+        <div className="alert" role="status">
+          <div>
+            <strong>{errors.length} row{errors.length === 1 ? "" : "s"} not added</strong>
+            {added ? ` · ${added} added` : ""} — left in the box above:
+            <ul className="ob-errs">
+              {errors.slice(0, 12).map((x) => <li key={x.line}>Row {x.line}: {x.text}</li>)}
+            </ul>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 
-const n = (v: string) => {
-  const x = Number(String(v).replace(/,/g, ""));
-  return Number.isFinite(x) ? x : 0;
-};
+const STEPS = ["Start date", "Stock", "Customers", "Suppliers", "Cash, bank & others", "Review & post"] as const;
+const DRAFT = "opening-draft-v1";
 
 /**
- * The cutover: what the business already had on the day it started using
- * this system.
+ * The cutover, as six guided steps (2026-12-11, owner chose proposal A).
  *
- * One page rather than six, though the steps are numbered as steps. The last
- * one is "check that it reconciles", and you cannot check a total against
- * figures on five screens you have already left — the remainder at the foot
- * has to move as the rows above it are typed, or it is not a check.
- *
- * Nothing is saved until it is posted. A half-entered cutover sitting in the
- * database as a draft is a second source of truth about what the company
- * owned, and the whole point of a batch is that there is exactly one.
+ * One step on screen at a time, with the opening position beside it the whole
+ * way: the remainder that lands in Opening Balance Equity has to move as rows
+ * are typed, or it is not a check. Nothing is saved to the database until it
+ * is posted — a half-entered cutover there would be a second truth about what
+ * the company owned — but the entries are kept in this browser, so closing the
+ * tab halfway through a long stock list loses nothing.
  */
 export function OpeningSetup({
-  action, items, locations, branches, customers, suppliers, accounts, today,
+  action, items, locations, branches, customers, suppliers, accounts, today, consignmentHref,
 }: {
   action: (prev: unknown, fd: FormData) => Promise<ActionResult>;
   items: Item[];
@@ -134,93 +146,145 @@ export function OpeningSetup({
   suppliers: Named[];
   accounts: Account[];
   today: string;
+  /** Where consigned goods are received, when consignment is on for this shop. */
+  consignmentHref?: string | null;
 }) {
-  /** Second press, not second thought: the confirm step this screen needs. */
-  const [confirming, setConfirming] = useState(false);
-  const [state, formAction, pending] = useActionState<ActionResult | null, FormData>(
-    action as never, null,
-  );
+  const [state, formAction, pending] = useActionState<ActionResult | null, FormData>(action as never, null);
   useNotice(state);
 
-  // The usual cutover is the first of a month: the month's own trading is
-  // then entered in full after it.
-  const [cutover, setCutover] = useState(today.slice(0, 8) + "01");
-  const [stock, setStock] = useState<StockRow[]>([
-    { key: 1, itemId: "", locationId: locations[0]?.id ?? "", qty: "", unitCost: "" },
-  ]);
-  const [receivables, setReceivables] = useState<PartnerRow[]>([
-    { key: 1, partnerId: "", reference: "", amount: "", dueDate: "", invoiceDate: "",
-      advance: false, locationId: branches[0]?.id ?? "" },
-  ]);
-  const [payables, setPayables] = useState<PartnerRow[]>([
-    { key: 1, partnerId: "", reference: "", amount: "", dueDate: "", invoiceDate: "",
-      advance: false, locationId: branches[0]?.id ?? "" },
-  ]);
-  const [others, setOthers] = useState<AccountRow[]>([
-    { key: 1, accountId: "", debit: "", credit: "", locationId: branches[0]?.id ?? "" },
-  ]);
+  const firstBranch = branches[0]?.id ?? "";
+  const firstLoc = locations[0]?.id ?? "";
+  const blankStock = (key: number): StockRow => ({ key, itemId: "", locationId: firstLoc, qty: "", unitCost: "" });
+  const blankPartner = (key: number): PartnerRow => ({ key, partnerId: "", reference: "", amount: "", dueDate: "",
+    invoiceDate: "", advance: false, locationId: firstBranch });
+  const blankAccount = (key: number): AccountRow => ({ key, accountId: "", debit: "", credit: "", locationId: firstBranch });
 
-  // Only what a subledger does not own. Stock, receivables and payables have
-  // their own steps, and entering them here as well is exactly the double
-  // count this screen exists to prevent.
+  const [step, setStep] = useState(0);
+  const [mode, setMode] = useState<"rows" | "paste">("rows");
+  const [confirming, setConfirming] = useState(false);
+  // The usual cutover is the first of a month: its own trading then follows in full.
+  const [cutover, setCutover] = useState(today.slice(0, 8) + "01");
+  const [stock, setStock] = useState<StockRow[]>([blankStock(1)]);
+  const [receivables, setReceivables] = useState<PartnerRow[]>([blankPartner(1)]);
+  const [payables, setPayables] = useState<PartnerRow[]>([blankPartner(1)]);
+  const [others, setOthers] = useState<AccountRow[]>([blankAccount(1)]);
+  const [profit, setProfit] = useState<Profit>({ kind: "profit", amount: "", locationId: firstBranch });
+  const [restored, setRestored] = useState(false);
+  const loaded = useRef(false);
+
+  // The draft in this browser: read once after mounting (never during render,
+  // or the server's page and the browser's would disagree), saved on change.
+  useEffect(() => {
+    try {
+      const d = JSON.parse(localStorage.getItem(DRAFT) ?? "null");
+      if (d && typeof d === "object") {
+        if (d.cutover) setCutover(d.cutover);
+        if (d.stock?.length) setStock(d.stock);
+        if (d.receivables?.length) setReceivables(d.receivables);
+        if (d.payables?.length) setPayables(d.payables);
+        if (d.others?.length) setOthers(d.others);
+        if (d.profit) setProfit(d.profit);
+        setRestored(true);
+      }
+    } catch { /* a broken draft is ignored */ }
+    loaded.current = true;
+  }, []);
+  useEffect(() => {
+    if (!loaded.current) return;
+    try {
+      localStorage.setItem(DRAFT, JSON.stringify({ cutover, stock, receivables, payables, others, profit }));
+      setRestored(true);
+    } catch { /* storage full or off: the screen still works */ }
+  }, [cutover, stock, receivables, payables, others, profit]);
+  const startOver = () => {
+    localStorage.removeItem(DRAFT);
+    loaded.current = false;
+    setStock([blankStock(1)]); setReceivables([blankPartner(1)]); setPayables([blankPartner(1)]);
+    setOthers([blankAccount(1)]); setProfit({ kind: "profit", amount: "", locationId: firstBranch });
+    setCutover(today.slice(0, 8) + "01");
+    setRestored(false); setStep(0);
+    setTimeout(() => { loaded.current = true; }, 0);
+  };
+
+  // Only what a subledger does not own: stock, customers and suppliers have their own steps.
   const openable = accounts.filter((a) => !a.is_control && !a.subledger);
   const stocked = items.filter((i) => i.is_stocked !== false);
+  const itemOf = (id: string) => items.find((i) => i.id === id);
+  const accountOf = (id: string) => accounts.find((a) => a.id === id);
+  const isPhone = (id: string) => Boolean(itemOf(id)?.tracks_serial);
 
-  const isPhone = (id: string) => Boolean(items.find((i) => i.id === id)?.tracks_serial);
   const rowValue = (r: StockRow) => isPhone(r.itemId)
     ? parseUnits(r.units ?? "").reduce((s, u) => s + (u.unitCost ?? n(r.unitCost)), 0)
     : n(r.qty) * n(r.unitCost);
-  const stockValue = useMemo(
-    () => stock.reduce((s, r) => s + (r.itemId ? rowValue(r) : 0), 0),
+  const stockRows = stock.filter((r) => r.itemId && n(r.qty) > 0);
+  const stockValue = useMemo(() => stockRows.reduce((s, r) => s + rowValue(r), 0),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [stock, items]);
+  const phones = stockRows.filter((r) => isPhone(r.itemId));
+  const phoneQty = phones.reduce((s, r) => s + n(r.qty), 0);
+  const phoneUnits = phones.reduce((s, r) => s + parseUnits(r.units ?? "").length, 0);
+
   // An advance counts against the side it sits on: a customer's deposit is
   // money we owe back, a supplier prepayment money owed to us.
-  const signed = (r: PartnerRow) => (r.partnerId ? (r.advance ? -1 : 1) * n(r.amount) : 0);
-  const arTotal = useMemo(() => receivables.reduce((s, r) => s + signed(r), 0), [receivables]);
-  const apTotal = useMemo(() => payables.reduce((s, r) => s + signed(r), 0), [payables]);
-  const othersNet = useMemo(
-    () => others.reduce((s, r) => s + (r.accountId ? n(r.debit) - n(r.credit) : 0), 0), [others]);
+  const live = (rs: PartnerRow[]) => rs.filter((r) => r.partnerId && n(r.amount));
+  const signed = (r: PartnerRow) => (r.advance ? -1 : 1) * n(r.amount);
+  const arTotal = live(receivables).reduce((s, r) => s + signed(r), 0);
+  const apTotal = live(payables).reduce((s, r) => s + signed(r), 0);
+  const otherRows = others.filter((r) => r.accountId && (n(r.debit) || n(r.credit)));
+  const othersNet = otherRows.reduce((s, r) => s + n(r.debit) - n(r.credit), 0);
+  const profitNet = n(profit.amount) ? (profit.kind === "profit" ? 1 : -1) * n(profit.amount) : 0;
 
-  // Everything entered, netted. What is left goes to Opening Balance Equity —
-  // stated rather than absorbed, because a remainder nobody looked at is how
-  // a cutover quietly swallows a mistake.
-  const entered = stockValue + arTotal - apTotal + othersNet;
-  const toEquity = -entered;
+  // Assets less debts less what is already explained (capital, loans, this
+  // year's profit). What is left goes to Opening Balance Equity — stated, not
+  // absorbed, because a remainder nobody looked at is how a cutover quietly
+  // swallows a mistake.
+  const unexplained = stockValue + arTotal - apTotal + othersNet - profitNet;
 
-  const rows = stock.filter((r) => r.itemId && n(r.qty) > 0).length
-    + receivables.filter((r) => r.partnerId && n(r.amount)).length
-    + payables.filter((r) => r.partnerId && n(r.amount)).length
-    + others.filter((r) => r.accountId && (n(r.debit) || n(r.credit))).length;
+  const asAt = addDays(cutover, -1);
+  const lateCut = addDays(cutover, -30);
+  const late = live(receivables).filter((r) => !r.advance && r.dueDate && r.dueDate < lateCut).length;
+  const dupes = [receivables, payables].reduce((c, rs) => {
+    const seen = new Set<string>();
+    for (const r of live(rs)) {
+      if (r.advance || !r.reference.trim()) continue;
+      const k = `${r.partnerId}|${r.reference.trim().toLowerCase()}`;
+      if (seen.has(k)) c += 1; else seen.add(k);
+    }
+    return c;
+  }, 0);
+  const fcMissing = otherRows.filter((r) => accountOf(r.accountId)?.currency && !(n(r.fc) > 0)).length;
+
+  const lineCount = stockRows.length + live(receivables).length + live(payables).length
+    + otherRows.length + (profitNet ? 1 : 0);
 
   const payload = {
     cutoverDate: cutover,
-    stock: stock.filter((r) => r.itemId && n(r.qty) > 0).map((r) => ({
+    stock: stockRows.map((r) => ({
       itemId: r.itemId, locationId: r.locationId, qty: n(r.qty), unitCost: n(r.unitCost),
       units: isPhone(r.itemId) ? parseUnits(r.units ?? "") : undefined,
     })),
-    receivables: receivables.filter((r) => r.partnerId && n(r.amount)).map((r) => ({
+    receivables: live(receivables).map((r) => ({
       partnerId: r.partnerId, reference: r.reference, amount: n(r.amount),
-      dueDate: r.dueDate || null, invoiceDate: r.invoiceDate || null, advance: r.advance,
-      locationId: r.locationId || null,
+      dueDate: r.advance ? null : r.dueDate || null, invoiceDate: r.advance ? null : r.invoiceDate || null,
+      advance: r.advance, locationId: r.locationId || null,
     })),
-    payables: payables.filter((r) => r.partnerId && n(r.amount)).map((r) => ({
+    payables: live(payables).map((r) => ({
       partnerId: r.partnerId, reference: r.reference, amount: n(r.amount),
-      dueDate: r.dueDate || null, invoiceDate: r.invoiceDate || null, advance: r.advance,
-      locationId: r.locationId || null,
+      dueDate: r.advance ? null : r.dueDate || null, invoiceDate: r.advance ? null : r.invoiceDate || null,
+      advance: r.advance, locationId: r.locationId || null,
     })),
-    accounts: others.filter((r) => r.accountId && (n(r.debit) || n(r.credit))).map((r) => ({
+    accounts: otherRows.map((r) => ({
       accountId: r.accountId, amount: n(r.debit) - n(r.credit),
+      fcAmount: accountOf(r.accountId)?.currency ? n(r.fc) : null,
       locationId: r.locationId || null,
     })),
+    profitToDate: profitNet ? { amount: profitNet, locationId: profit.locationId || firstBranch } : null,
   };
 
   const add = <T,>(set: React.Dispatch<React.SetStateAction<T[]>>, blank: (k: number) => T) =>
     set((rs) => [...rs, blank(Math.max(0, ...rs.map((r) => (r as { key: number }).key)) + 1)]);
-  const drop = <T extends { key: number }>(
-    set: React.Dispatch<React.SetStateAction<T[]>>, key: number,
-  ) => set((rs) => (rs.length <= 1 ? rs : rs.filter((r) => r.key !== key)));
-
+  const drop = <T extends { key: number }>(set: React.Dispatch<React.SetStateAction<T[]>>, key: number) =>
+    set((rs) => (rs.length <= 1 ? rs : rs.filter((r) => r.key !== key)));
   /** Pasted rows go after the typed ones, and take the place of untouched blanks. */
   const merge = <T extends { key: number }>(
     set: React.Dispatch<React.SetStateAction<T[]>>, blank: (r: T) => boolean, fresh: Omit<T, "key">[],
@@ -229,391 +293,462 @@ export function OpeningSetup({
     const next = [...rs.filter((r) => !blank(r)), ...fresh.map((f) => ({ ...f, key: ++k }) as T)];
     return next.length ? next : rs;
   });
-  const firstBranch = branches[0]?.id ?? "";
-  const pasteStock = (text: string) => {
-    const r = parseStockPaste(text, stocked, locations, locations[0]?.id ?? "");
-    merge(setStock, (x) => !x.itemId, r.rows);
-    return r.errors;
-  };
-  const pastePartners = (set: React.Dispatch<React.SetStateAction<PartnerRow[]>>, list: Named[]) => (text: string) => {
-    const r = parsePartnerPaste(text, list, branches, firstBranch);
-    merge(set, (x) => !x.partnerId, r.rows);
-    return r.errors;
-  };
-  const pasteAccounts = (text: string) => {
-    const r = parseAccountPaste(text, openable, branches, firstBranch);
-    merge(setOthers, (x) => !x.accountId, r.rows);
-    return r.errors;
-  };
+  const update = <T extends { key: number }>(set: React.Dispatch<React.SetStateAction<T[]>>, key: number, patch: Partial<T>) =>
+    set((rs) => rs.map((x) => (x.key === key ? { ...x, ...patch } : x)));
 
-  const step = (no: number, icon: React.ReactNode, title: string, hint: string) => (
-    <div className="card-head">
-      <h2><span className="stepno">{no}</span> {icon} {title}</h2>
-      <span className="page-sub">{hint}</span>
-    </div>
+  const go = (i: number) => { setStep(i); setMode("rows"); setConfirming(false); };
+  const many = branches.length > 1;
+  const branchSelect = (value: string, onChange: (v: string) => void) => (
+    <select value={value} aria-label="Branch" onChange={(e) => onChange(e.target.value)}>
+      {branches.map((b) => <option key={b.id} value={b.id}>{b.code} · {b.name}</option>)}
+    </select>
   );
 
-  return (
-    <form
-      action={formAction}
-      className="form wide"
-      /* Enter in a field must not walk past the confirmation. The button is
-         the only way in, and this is what makes that true rather than
-         merely apparent. */
-      onSubmit={(e) => { if (!confirming) e.preventDefault(); }}
-    >
-      {state && "error" in state && <div className="alert">{state.error}</div>}
-      <input type="hidden" name="payload" value={JSON.stringify(payload)} />
+  const rowsNote = (count: number, total: number, word = "row") =>
+    count ? `${count} ${word}${count === 1 ? "" : "s"} · ${money(total)}` : "Not started";
+  const stepNote = [
+    `${nice(cutover)} · figures as at ${nice(asAt)}`,
+    stockRows.length
+      ? `${stockRows.length} item${stockRows.length === 1 ? "" : "s"}${phoneQty ? ` · ${phoneQty} phones` : ""} · ${money(stockValue)}`
+      : "Not started",
+    rowsNote(live(receivables).length, arTotal),
+    rowsNote(live(payables).length, apTotal),
+    rowsNote(otherRows.length + (profitNet ? 1 : 0), othersNet - profitNet, "line"),
+    "Posted once",
+  ];
+  const stepDone = [true, stockRows.length > 0, live(receivables).length > 0, live(payables).length > 0,
+    otherRows.length > 0 || profitNet !== 0, false];
 
-      <section>
-        <div className="card">
-          {step(1, <CalendarDays size={14} aria-hidden="true" />, "Starting date",
-            "The day you begin using this system")}
-          <div className="card-body">
-            <div className="row">
-              <div className="field">
-                <label htmlFor="cutover">Start trading in this system on</label>
-                <input id="cutover" type="date" value={cutover} required
-                       onChange={(e) => setCutover(e.target.value)} />
-                <span className="hint">
-                  Opening figures are dated the day before, so they are what was
-                  true when you started rather than competing with day one&rsquo;s
-                  own transactions.
-                </span>
-              </div>
-            </div>
+  type Check = { tone: "ok" | "warn" | "bad" | "todo"; text: React.ReactNode };
+  const checks: Check[] = [
+    phoneQty === 0 ? null
+      : phoneUnits === phoneQty ? { tone: "ok", text: `Every phone has an IMEI (${phoneUnits} of ${phoneQty})` }
+      : { tone: "bad", text: `${phoneQty - phoneUnits} phone${phoneQty - phoneUnits === 1 ? "" : "s"} still need an IMEI (${phoneUnits} of ${phoneQty})` },
+    dupes ? { tone: "bad", text: `${dupes} invoice${dupes === 1 ? " is" : "s are"} entered twice for the same customer or supplier` } : null,
+    fcMissing ? { tone: "bad", text: `${fcMissing} foreign cash line${fcMissing === 1 ? " needs" : "s need"} the amount in its own currency` } : null,
+    late ? { tone: "warn", text: `${late} customer debt${late === 1 ? " is" : "s are"} over 30 days late on ${nice(asAt)}` } : null,
+    !live(payables).length ? { tone: "todo", text: "No supplier balances yet" } : null,
+    !otherRows.length ? { tone: "todo", text: "No cash or bank balances yet" } : null,
+    Math.abs(unexplained) >= 1 && (otherRows.length || profitNet)
+      ? { tone: "warn", text: <>{money(Math.abs(unexplained))} is not explained yet. Add capital and this year&rsquo;s profit so this comes to nil.</> }
+      : null,
+    { tone: "todo", text: <>Count stock as it was on {nice(asAt)}: purchases and sales from {nice(cutover)} on are entered as themselves.</> },
+    { tone: "todo", text: "Phones away on the day count too: at a supplier for warranty, with a courier for cash on delivery, trade-ins." },
+    consignmentHref ? { tone: "todo", text: <>Goods held for someone else are not stock: <Link href={consignmentHref}>receive them as consignment</Link> dated {nice(cutover)}.</> } : null,
+  ].filter(Boolean) as Check[];
+  const blocking = checks.some((c) => c.tone === "bad");
+
+  const partnerStep = (who: "Customer" | "Supplier") => {
+    const isC = who === "Customer";
+    const rows = isC ? receivables : payables;
+    const set = isC ? setReceivables : setPayables;
+    const list = isC ? customers : suppliers;
+    const owes = isC ? "Owes you" : "You owe";
+    const ahead = isC ? "Paid you in advance" : "You paid in advance";
+    if (mode === "paste") {
+      return (
+        <PasteArea done={() => setMode("rows")}
+          columns={[`${who} code or name`, "Their invoice", "Invoice date", "Due date", "Amount (minus = advance)", ...(many ? ["Branch code"] : [])]}
+          onAdd={(text) => {
+            const r = parsePartnerPaste(text, list, branches, firstBranch);
+            merge(set, (x) => !x.partnerId, r.rows);
+            return r.errors;
+          }} />
+      );
+    }
+    return (
+      <div className="tablewrap">
+        <table className="ob-table">
+          <thead>
+            <tr>
+              <th>{who}</th><th>Kind</th><th>Their invoice</th><th>Invoice date</th><th>Due date</th>
+              {many && <th>Branch</th>}
+              <th className="r">Amount</th><th />
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => {
+              const lateRow = isC && !r.advance && r.dueDate && r.dueDate < lateCut;
+              return (
+                <tr key={r.key}>
+                  <td className="ob-wide">
+                    <select value={r.partnerId} aria-label={who} onChange={(e) => update(set, r.key, { partnerId: e.target.value })}>
+                      <option value="">Choose…</option>
+                      {list.map((p) => <option key={p.id} value={p.id}>{p.code} · {p.name}</option>)}
+                    </select>
+                  </td>
+                  <td className="ob-kind">
+                    <select value={r.advance ? "1" : ""} aria-label="Kind" className={r.advance ? "ob-adv" : undefined}
+                            onChange={(e) => update(set, r.key, { advance: e.target.value === "1" })}>
+                      <option value="">{owes}</option>
+                      <option value="1">{ahead}</option>
+                    </select>
+                  </td>
+                  <td>
+                    <input type="text" value={r.reference} aria-label="Their invoice"
+                           placeholder={r.advance ? "optional" : "e.g. INV-8842"}
+                           onChange={(e) => update(set, r.key, { reference: e.target.value })} />
+                  </td>
+                  <td>
+                    <input type="date" value={r.invoiceDate} disabled={r.advance} max={asAt} aria-label="Invoice date"
+                           onChange={(e) => update(set, r.key, { invoiceDate: e.target.value })} />
+                  </td>
+                  <td>
+                    <input type="date" value={r.dueDate} disabled={r.advance} aria-label="Due date"
+                           title="Left empty: invoice date plus their credit days"
+                           onChange={(e) => update(set, r.key, { dueDate: e.target.value })} />
+                    {lateRow && <span className="ob-late">late on {nice(asAt)}</span>}
+                  </td>
+                  {many && <td>{branchSelect(r.locationId, (v) => update(set, r.key, { locationId: v }))}</td>}
+                  <td className="r ob-num">
+                    <input type="number" step="any" min="0" value={r.amount} aria-label="Amount" className="r"
+                           onChange={(e) => update(set, r.key, { amount: e.target.value })} />
+                  </td>
+                  <td><button type="button" className="ghost tiny" aria-label="Remove row" onClick={() => drop(set, r.key)}>×</button></td>
+                </tr>
+              );
+            })}
+          </tbody>
+          <tfoot>
+            <tr>
+              <td colSpan={many ? 6 : 5}>
+                <button type="button" className="ghost tiny" onClick={() => add(set, blankPartner)}>+ Add {who.toLowerCase()}</button>
+              </td>
+              <td className="r m">{money(isC ? arTotal : apTotal)}</td><td />
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    );
+  };
+
+  const body = () => {
+    switch (step) {
+      case 0: return (
+        <div className="ob-pad">
+          <div className="field" style={{ maxWidth: 320 }}>
+            <label htmlFor="cutover">Start trading in this system on</label>
+            <input id="cutover" type="date" value={cutover} required onChange={(e) => setCutover(e.target.value)} />
+            <span className="hint">
+              Usually the 1st of a month. Opening figures are what was true on {nice(asAt)}, the day before;
+              everything from {nice(cutover)} on is entered as itself.
+            </span>
           </div>
+          <ul className="ob-list">
+            <li><strong>Stock</strong> — what was on the shelf on {nice(asAt)}, each phone by IMEI, at what it cost you.</li>
+            <li><strong>Customers</strong> — who owed you, invoice by invoice, and deposits they had paid.</li>
+            <li><strong>Suppliers</strong> — what you owed, and what you had paid them ahead.</li>
+            <li><strong>Cash, bank & others</strong> — every till, bank and wallet; loans, capital, fixed assets, and this year&rsquo;s profit so far.</li>
+          </ul>
         </div>
-      </section>
-
-      <section>
-        <div className="card">
-          {step(2, <Boxes size={14} aria-hidden="true" />, "Opening stock",
-            "What is on the shelf, and what it cost you")}
+      );
+      case 1:
+        if (mode === "paste") {
+          return (
+            <PasteArea done={() => setMode("rows")}
+              columns={["Item code", "Quantity", "Unit cost", "IMEI", "IMEI 2", ...(locations.length > 1 ? ["Warehouse code"] : [])]}
+              onAdd={(text) => {
+                const r = parseStockPaste(text, stocked, locations, firstLoc);
+                merge(setStock, (x) => !x.itemId, r.rows);
+                return r.errors;
+              }} />
+          );
+        }
+        return (
           <div className="tablewrap">
-            <table>
+            <table className="ob-table">
               <thead>
                 <tr>
                   <th>Item</th>{locations.length > 1 && <th>Warehouse</th>}
-                  <th className="r">Quantity</th><th className="r">Unit cost</th>
-                  <th className="r">Value</th><th />
+                  <th className="r">Quantity</th><th className="r">Unit cost</th><th className="r">Value</th><th />
                 </tr>
               </thead>
               <tbody>
                 {stock.map((r) => (
                   <Fragment key={r.key}>
-                  <tr>
-                    <td>
-                      <select value={r.itemId} onChange={(e) => setStock((rs) =>
-                        rs.map((x) => x.key === r.key ? { ...x, itemId: e.target.value } : x))}>
-                        <option value="">Choose an item…</option>
-                        {stocked.map((i) => (
-                          <option key={i.id} value={i.id}>{i.code} · {i.name}</option>
-                        ))}
-                      </select>
-                    </td>
-                    {/* One warehouse: every row opens there, nothing to choose. */}
-                    {locations.length > 1 && <td>
-                      <select value={r.locationId} onChange={(e) => setStock((rs) =>
-                        rs.map((x) => x.key === r.key ? { ...x, locationId: e.target.value } : x))}>
-                        {locations.map((l) => (
-                          <option key={l.id} value={l.id}>{l.code} · {l.name}</option>
-                        ))}
-                      </select>
-                    </td>}
-                    <td><input type="number" step="any" value={r.qty} onChange={(e) => setStock((rs) =>
-                      rs.map((x) => x.key === r.key ? { ...x, qty: e.target.value } : x))} /></td>
-                    <td><input type="number" step="any" value={r.unitCost} onChange={(e) => setStock((rs) =>
-                      rs.map((x) => x.key === r.key ? { ...x, unitCost: e.target.value } : x))} /></td>
-                    <td className="r m">{money(rowValue(r))}</td>
-                    <td>
-                      <button type="button" className="ghost tiny"
-                              onClick={() => drop(setStock, r.key)}>×</button>
-                    </td>
-                  </tr>
-                  {isPhone(r.itemId) && (() => {
-                    const units = parseUnits(r.units ?? "");
-                    const dupes = units.length - new Set(units.map((u) => u.serial)).size;
-                    return (
-                      <tr className="batchrow">
-                        <td colSpan={locations.length > 1 ? 6 : 5}>
-                          <div className="serialentry">
-                            <div className="serialentry-head">
-                              <span>Handsets — one per line: IMEI, or IMEI cost, or IMEI IMEI2 cost</span>
-                              <span className={units.length !== n(r.qty) || dupes ? "low" : "ok-qty"}>
-                                {units.length} of {n(r.qty) || 0}{dupes ? ` · ${dupes} repeated` : ""}
-                              </span>
-                            </div>
-                            <textarea rows={4} value={r.units ?? ""} aria-label="Handsets, one per line"
-                              placeholder={"356789012345678 1450000\n356789012345686 356789012345694 1500000"}
-                              onChange={(e) => {
-                                const v = e.target.value;
-                                setStock((rs) => rs.map((x) => x.key === r.key
-                                  ? { ...x, units: v, qty: String(parseUnits(v).length) } : x));
-                              }} />
-                            <span className="hint">
-                              A unit with no cost takes the unit cost above. Paste straight from a spreadsheet.
-                            </span>
-                          </div>
+                    <tr>
+                      <td className="ob-wide">
+                        <select value={r.itemId} aria-label="Item" onChange={(e) => update(setStock, r.key, { itemId: e.target.value })}>
+                          <option value="">Choose an item…</option>
+                          {stocked.map((i) => <option key={i.id} value={i.id}>{i.code} · {i.name}</option>)}
+                        </select>
+                      </td>
+                      {locations.length > 1 && (
+                        <td>
+                          <select value={r.locationId} aria-label="Warehouse" onChange={(e) => update(setStock, r.key, { locationId: e.target.value })}>
+                            {locations.map((l) => <option key={l.id} value={l.id}>{l.code} · {l.name}</option>)}
+                          </select>
                         </td>
-                      </tr>
-                    );
-                  })()}
+                      )}
+                      <td className="r">
+                        <input type="number" step="any" min="0" value={r.qty} aria-label="Quantity" className="r"
+                               readOnly={isPhone(r.itemId)} title={isPhone(r.itemId) ? "Counts the IMEIs below" : undefined}
+                               onChange={(e) => update(setStock, r.key, { qty: e.target.value })} />
+                      </td>
+                      <td className="r">
+                        <input type="number" step="any" min="0" value={r.unitCost} aria-label="Unit cost" className="r"
+                               onChange={(e) => update(setStock, r.key, { unitCost: e.target.value })} />
+                      </td>
+                      <td className="r m">{money(rowValue(r))}</td>
+                      <td><button type="button" className="ghost tiny" aria-label="Remove row" onClick={() => drop(setStock, r.key)}>×</button></td>
+                    </tr>
+                    {isPhone(r.itemId) && (() => {
+                      const units = parseUnits(r.units ?? "");
+                      const rep = units.length - new Set(units.map((u) => u.serial)).size;
+                      return (
+                        <tr className="batchrow">
+                          <td colSpan={locations.length > 1 ? 6 : 5}>
+                            <div className="serialentry">
+                              <div className="serialentry-head">
+                                <span>Handsets — one per line: IMEI, or IMEI cost, or IMEI IMEI2 cost</span>
+                                <span className={rep ? "low" : "ok-qty"}>{units.length} phone{units.length === 1 ? "" : "s"}{rep ? ` · ${rep} repeated` : ""}</span>
+                              </div>
+                              <textarea rows={3} value={r.units ?? ""} aria-label="Handsets, one per line"
+                                placeholder={"356789012345678 1450000\n356789012345686 356789012345694 1500000"}
+                                onChange={(e) => update(setStock, r.key, { units: e.target.value, qty: String(parseUnits(e.target.value).length) })} />
+                              <span className="hint">A phone with no cost takes the unit cost above.</span>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })()}
                   </Fragment>
                 ))}
               </tbody>
               <tfoot>
                 <tr>
                   <td colSpan={locations.length > 1 ? 4 : 3}>
-                    <button type="button" className="ghost tiny" onClick={() =>
-                      add(setStock, (k) => ({ key: k, itemId: "", locationId: locations[0]?.id ?? "", qty: "", unitCost: "" }))}>
-                      Add item
-                    </button>
+                    <button type="button" className="ghost tiny" onClick={() => add(setStock, blankStock)}>+ Add item</button>
                   </td>
-                  <td className="r">{money(stockValue)}</td><td />
+                  <td className="r m">{money(stockValue)}</td><td />
                 </tr>
               </tfoot>
             </table>
           </div>
-          <PasteBox onAdd={pasteStock}
-            columns={`item code, quantity, unit cost, IMEI, IMEI 2${locations.length > 1 ? ", warehouse code" : ""}. A phone is one row per handset with its IMEI`} />
-        </div>
-      </section>
-
-      {[
-        { no: 3, title: "Customer balances", icon: <Users size={14} aria-hidden="true" />,
-          hint: "Unpaid invoices customers still owe you, and deposits they paid ahead",
-          rows: receivables, set: setReceivables, partners: customers, who: "Customer",
-          owes: "Owes you", ahead: "Paid you in advance" },
-        { no: 4, title: "Supplier balances", icon: <Building2 size={14} aria-hidden="true" />,
-          hint: "Unpaid bills you still owe suppliers, and money you paid them ahead",
-          rows: payables, set: setPayables, partners: suppliers, who: "Supplier",
-          owes: "You owe", ahead: "You paid in advance" },
-      ].map((s) => (
-        <section key={s.no}>
-          <div className="card">
-            {step(s.no, s.icon, s.title, s.hint)}
+        );
+      case 2: return partnerStep("Customer");
+      case 3: return partnerStep("Supplier");
+      case 4:
+        if (mode === "paste") {
+          return (
+            <PasteArea done={() => setMode("rows")}
+              columns={["Account code", "Debit", "Credit", ...(many ? ["Branch code"] : [])]}
+              onAdd={(text) => {
+                const r = parseAccountPaste(text, openable, branches, firstBranch);
+                merge(setOthers, (x) => !x.accountId, r.rows);
+                return r.errors;
+              }} />
+          );
+        }
+        return (
+          <>
             <div className="tablewrap">
-              <table>
+              <table className="ob-table">
                 <thead>
                   <tr>
-                    <th>{s.who}</th><th>Kind</th><th>Their invoice number</th>
-                    <th>Invoice date</th><th>Due date</th>
-                    {branches.length > 1 && <th>Branch</th>}
-                    <th className="r">Amount</th><th />
+                    <th>Account</th>{many && <th>Branch</th>}
+                    <th className="r">Foreign money</th><th className="r">Debit</th><th className="r">Credit</th><th />
                   </tr>
                 </thead>
                 <tbody>
-                  {s.rows.map((r) => (
-                    <tr key={r.key}>
-                      <td>
-                        <select value={r.partnerId} onChange={(e) => s.set((rs) =>
-                          rs.map((x) => x.key === r.key ? { ...x, partnerId: e.target.value } : x))}>
-                          <option value="">Choose…</option>
-                          {s.partners.map((p) => (
-                            <option key={p.id} value={p.id}>{p.code} · {p.name}</option>
-                          ))}
-                        </select>
-                      </td>
-                      <td>
-                        <select value={r.advance ? "1" : ""} aria-label="Kind" onChange={(e) => s.set((rs) =>
-                          rs.map((x) => x.key === r.key ? { ...x, advance: e.target.value === "1" } : x))}>
-                          <option value="">{s.owes}</option>
-                          <option value="1">{s.ahead}</option>
-                        </select>
-                      </td>
-                      <td>
-                        <input type="text" value={r.reference} placeholder={r.advance ? "optional" : "e.g. INV-8842"}
-                               onChange={(e) => s.set((rs) =>
-                                 rs.map((x) => x.key === r.key ? { ...x, reference: e.target.value } : x))} />
-                      </td>
-                      <td>
-                        <input type="date" value={r.invoiceDate} disabled={r.advance} max={cutover}
-                               aria-label="Invoice date" onChange={(e) => s.set((rs) =>
-                          rs.map((x) => x.key === r.key ? { ...x, invoiceDate: e.target.value } : x))} />
-                      </td>
-                      <td>
-                        <input type="date" value={r.dueDate} disabled={r.advance}
-                               aria-label="Due date" title="Left empty: invoice date plus their credit days"
-                               onChange={(e) => s.set((rs) =>
-                          rs.map((x) => x.key === r.key ? { ...x, dueDate: e.target.value } : x))} />
-                      </td>
-                      {branches.length > 1 && (
-                        <td>
-                          <select value={r.locationId} onChange={(e) => s.set((rs) =>
-                            rs.map((x) => x.key === r.key ? { ...x, locationId: e.target.value } : x))}>
-                            {branches.map((b) => (
-                              <option key={b.id} value={b.id}>{b.code} · {b.name}</option>
-                            ))}
+                  {others.map((r) => {
+                    const cur = accountOf(r.accountId)?.currency;
+                    return (
+                      <tr key={r.key}>
+                        <td className="ob-wide">
+                          <select value={r.accountId} aria-label="Account" onChange={(e) => update(setOthers, r.key, { accountId: e.target.value, fc: "" })}>
+                            <option value="">Choose an account…</option>
+                            {openable.map((a) => <option key={a.id} value={a.id}>{a.code} · {a.name}{a.currency ? ` (${a.currency})` : ""}</option>)}
                           </select>
                         </td>
-                      )}
-                      <td>
-                        <input type="number" step="any" value={r.amount} onChange={(e) => s.set((rs) =>
-                          rs.map((x) => x.key === r.key ? { ...x, amount: e.target.value } : x))} />
-                      </td>
-                      <td>
-                        <button type="button" className="ghost tiny"
-                                onClick={() => drop(s.set, r.key)}>×</button>
-                      </td>
-                    </tr>
-                  ))}
+                        {many && <td>{branchSelect(r.locationId, (v) => update(setOthers, r.key, { locationId: v }))}</td>}
+                        <td className="r">
+                          {cur ? (
+                            <span className="ob-fc">
+                              <input type="number" step="any" min="0" value={r.fc ?? ""} aria-label={`${cur} on hand`} className="r"
+                                     onChange={(e) => update(setOthers, r.key, { fc: e.target.value })} />
+                              <span>{cur}</span>
+                            </span>
+                          ) : <span className="page-sub">—</span>}
+                        </td>
+                        <td className="r">
+                          <input type="number" step="any" min="0" value={r.debit} aria-label={cur ? "Kyat it cost" : "Debit"} className="r"
+                                 placeholder={cur ? "kyat cost" : undefined}
+                                 onChange={(e) => update(setOthers, r.key, { debit: e.target.value, credit: "" })} />
+                        </td>
+                        <td className="r">
+                          <input type="number" step="any" min="0" value={r.credit} aria-label="Credit" className="r" disabled={Boolean(cur)}
+                                 onChange={(e) => update(setOthers, r.key, { credit: e.target.value, debit: "" })} />
+                        </td>
+                        <td><button type="button" className="ghost tiny" aria-label="Remove row" onClick={() => drop(setOthers, r.key)}>×</button></td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
                 <tfoot>
                   <tr>
-                    <td colSpan={branches.length > 1 ? 6 : 5}>
-                      <button type="button" className="ghost tiny" onClick={() =>
-                        add(s.set, (k) => ({ key: k, partnerId: "", reference: "", amount: "",
-                                            dueDate: "", invoiceDate: "", advance: false,
-                                            locationId: branches[0]?.id ?? "" }))}>
-                        Add {s.who.toLowerCase()}
-                      </button>
+                    <td colSpan={many ? 3 : 2}>
+                      <button type="button" className="ghost tiny" onClick={() => add(setOthers, blankAccount)}>+ Add account</button>
                     </td>
-                    <td className="r">{money(s.no === 3 ? arTotal : apTotal)}</td><td />
+                    <td className="r m" colSpan={2}>{money(othersNet)}</td><td />
                   </tr>
                 </tfoot>
               </table>
             </div>
-            <PasteBox onAdd={pastePartners(s.set, s.partners)}
-              columns={`${s.who.toLowerCase()} code or name, their invoice number, invoice date, due date, amount${branches.length > 1 ? ", branch code" : ""}. A minus amount is ${s.ahead.toLowerCase()}; dates day/month/year`} />
-          </div>
-        </section>
-      ))}
-
-      <section>
-        <div className="card">
-          {step(5, <Wallet size={14} aria-hidden="true" />, "Other balances",
-            "Cash, bank, loans, capital — everything a subledger does not own")}
-          <div className="tablewrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Account</th>
-                  {branches.length > 1 && <th>Branch</th>}
-                  <th className="r">Debit</th><th className="r">Credit</th><th />
-                </tr>
-              </thead>
-              <tbody>
-                {others.map((r) => (
-                  <tr key={r.key}>
-                    <td>
-                      <select value={r.accountId} onChange={(e) => setOthers((rs) =>
-                        rs.map((x) => x.key === r.key ? { ...x, accountId: e.target.value } : x))}>
-                        <option value="">Choose an account…</option>
-                        {openable.map((a) => (
-                          <option key={a.id} value={a.id}>{a.code} · {a.name}</option>
-                        ))}
-                      </select>
-                    </td>
-                    {branches.length > 1 && (
-                      <td>
-                        <select value={r.locationId} onChange={(e) => setOthers((rs) =>
-                          rs.map((x) => x.key === r.key ? { ...x, locationId: e.target.value } : x))}>
-                          {branches.map((b) => (
-                            <option key={b.id} value={b.id}>{b.code} · {b.name}</option>
-                          ))}
-                        </select>
-                      </td>
-                    )}
-                    <td><input type="number" step="any" value={r.debit} onChange={(e) => setOthers((rs) =>
-                      rs.map((x) => x.key === r.key ? { ...x, debit: e.target.value, credit: "" } : x))} /></td>
-                    <td><input type="number" step="any" value={r.credit} onChange={(e) => setOthers((rs) =>
-                      rs.map((x) => x.key === r.key ? { ...x, credit: e.target.value, debit: "" } : x))} /></td>
-                    <td>
-                      <button type="button" className="ghost tiny"
-                              onClick={() => drop(setOthers, r.key)}>×</button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-              <tfoot>
-                <tr>
-                  <td>
-                    <button type="button" className="ghost tiny" onClick={() =>
-                      add(setOthers, (k) => ({ key: k, accountId: "", debit: "", credit: "",
-                                               locationId: branches[0]?.id ?? "" }))}>
-                      Add account
-                    </button>
-                  </td>
-                  <td className="r" colSpan={branches.length > 1 ? 3 : 2}>{money(othersNet)}</td><td />
-                </tr>
-              </tfoot>
-            </table>
-          </div>
-  <PasteBox onAdd={pasteAccounts}
-            columns={`account code, debit, credit${branches.length > 1 ? ", branch code" : ""}`} />
-        </div>
-      </section>
-
-      <section>
-        <div className="card">
-          {step(6, <Landmark size={14} aria-hidden="true" />, "Review and post",
-            "What this will write, and what balances it")}
-          <div className="card-body">
-            <dl className="kv">
-              <dt>Opening stock</dt><dd className="r">{money(stockValue)}</dd>
-              <dt>Customers owe you, less their deposits</dt><dd className="r">{money(arTotal)}</dd>
-              <dt>You owe suppliers, less what you paid ahead</dt><dd className="r">({money(apTotal)})</dd>
-              <dt>Other balances, net</dt><dd className="r">{money(othersNet)}</dd>
-              <dt><strong>Balancing entry to Opening Balance Equity</strong></dt>
-              <dd className="r"><strong>{money(toEquity)}</strong></dd>
-            </dl>
-            <p className="hint" style={{ marginTop: "0.5rem" }}>
-              Everything above is balanced against Opening Balance Equity, which
-              nets to nil once the whole position is in. Nothing here touches
-              sales, cost of sales or GR/IR: none of it was earned or bought in
-              this system, and a cutover that moved those accounts would report
-              last year&rsquo;s trading as this year&rsquo;s.
-            </p>
-          </div>
-        </div>
-      </section>
-
-      {/* Asked before, not explained after.
-          A company opens its books once: the engine refuses a second batch,
-          and a posted one cannot be edited — only reversed document by
-          document, which for a cutover means unwinding stock layers, customer
-          debts and supplier debts one at a time. That is a different day's
-          work from fixing a typo, and the screen that lets somebody start it
-          with one click should say so first. */}
-      {confirming && (
-        <div className="alert" style={{ marginBottom: "0.75rem" }}>
-          <TriangleAlert size={15} aria-hidden="true" />
-          <div>
-            <strong>This is posted once, and cannot be edited afterwards.</strong>
-            <div className="hint" style={{ marginTop: "0.25rem" }}>
-              {rows} line{rows === 1 ? "" : "s"} will post as at {cutover}, writing
-              opening stock, what customers owe, what you owe suppliers and the
-              balancing entry to Opening Balance Equity. A company gets one
-              opening batch, so there is no second attempt: putting it right
-              afterwards means reversing each document it wrote, not re-opening
-              this screen. Check the figures above before confirming.
+            <div className="ob-profit">
+              <div>
+                <strong>This year&rsquo;s profit before {nice(cutover)}</strong>
+                <span className="hint">One figure from the old books, into retained earnings. Leave empty when starting at the beginning of the year.</span>
+              </div>
+              <div className="ob-profit-in">
+                <div className="ob-seg" role="radiogroup" aria-label="Profit or loss">
+                  {(["profit", "loss"] as const).map((k) => (
+                    <button key={k} type="button" role="radio" aria-checked={profit.kind === k}
+                            className={profit.kind === k ? "on" : undefined}
+                            onClick={() => setProfit((p) => ({ ...p, kind: k }))}>{k === "profit" ? "Profit" : "Loss"}</button>
+                  ))}
+                </div>
+                <input type="number" step="any" min="0" value={profit.amount} aria-label="Profit this year so far" className="r"
+                       onChange={(e) => setProfit((p) => ({ ...p, amount: e.target.value }))} />
+                {many && branchSelect(profit.locationId, (v) => setProfit((p) => ({ ...p, locationId: v })))}
+              </div>
             </div>
+          </>
+        );
+      default: return (
+        <div className="ob-pad">
+          <dl className="ob-review">
+            <dt>Stock</dt><dd>{stockRows.length} lines{phoneQty ? ` · ${phoneQty} phones` : ""}</dd><dd className="m">{money(stockValue)}</dd>
+            <dt>Customers owe you, less deposits</dt><dd>{live(receivables).length} rows</dd><dd className="m">{money(arTotal)}</dd>
+            <dt>You owe suppliers, less prepayments</dt><dd>{live(payables).length} rows</dd><dd className="m">({money(apTotal)})</dd>
+            <dt>Cash, bank & others, net</dt><dd>{otherRows.length} lines</dd><dd className="m">{money(othersNet)}</dd>
+            {profitNet !== 0 && <><dt>This year&rsquo;s {profitNet > 0 ? "profit" : "loss"} so far</dt><dd>retained earnings</dd><dd className="m">({money(profitNet)})</dd></>}
+            <dt className="ob-total">Not explained · to Opening Balance Equity</dt><dd className="ob-total" /><dd className="m ob-total">{money(unexplained)}</dd>
+          </dl>
+          <p className="hint">
+            Dated {nice(asAt)}. Nothing here touches sales, cost of sales or purchases: none of it was earned or bought
+            in this system. After posting, nothing can be dated before {nice(cutover)}.
+          </p>
+          {confirming && (
+            <div className="alert" style={{ marginTop: "0.75rem" }}>
+              <TriangleAlert size={15} aria-hidden="true" />
+              <div>
+                <strong>This is posted once, and cannot be edited afterwards.</strong>
+                <div className="hint" style={{ marginTop: "0.25rem" }}>
+                  {lineCount} line{lineCount === 1 ? "" : "s"} will post as at {nice(asAt)}. Putting a figure right
+                  afterwards means reversing the document it wrote, not opening this screen again.
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      );
+    }
+  };
+
+  const heads: [string, string][] = [
+    ["Start date", "The day you begin using this system."],
+    ["Stock", `What was on the shelf on ${nice(asAt)}, and what it cost you.`],
+    ["Customers", `Who owed you on ${nice(asAt)}, and who had paid you a deposit.`],
+    ["Suppliers", `What you owed suppliers on ${nice(asAt)}, and what you had paid them ahead.`],
+    ["Cash, bank & others", "Every till, bank and wallet; loans, capital, fixed assets — and this year's profit so far."],
+    ["Review & post", "What this will write. Check it against the old books before posting."],
+  ];
+  const canPaste = step >= 1 && step <= 4;
+
+  return (
+    <form
+      action={formAction}
+      className="ob"
+      /* Enter in a field must not walk past the confirmation: the button is the only way in. */
+      onSubmit={(e) => { if (!(step === 5 && confirming)) e.preventDefault(); }}
+    >
+      <input type="hidden" name="payload" value={JSON.stringify(payload)} />
+
+      <nav className="ob-steps" aria-label="Opening steps">
+        {STEPS.map((t, i) => (
+          <button key={t} type="button" className={`ob-step${i === step ? " on" : ""}${stepDone[i] && i !== step ? " done" : ""}`}
+                  aria-current={i === step ? "step" : undefined} onClick={() => go(i)}>
+            <span className="ob-n">{stepDone[i] && i !== step ? <Check size={13} aria-hidden="true" /> : i + 1}</span>
+            <span className="ob-st"><span className="ob-t">{t}</span><span className="ob-s">{stepNote[i]}</span></span>
+          </button>
+        ))}
+      </nav>
+
+      <section className="ob-main">
+        <div className="ob-head">
+          <div>
+            <h2>{heads[step][0]}</h2>
+            <p className="page-sub">{heads[step][1]}</p>
+          </div>
+          {canPaste && (
+            <div className="ob-seg" role="tablist" aria-label="How to enter">
+              <button type="button" role="tab" aria-selected={mode === "rows"} className={mode === "rows" ? "on" : undefined}
+                      onClick={() => setMode("rows")}>Rows</button>
+              <button type="button" role="tab" aria-selected={mode === "paste"} className={mode === "paste" ? "on" : undefined}
+                      onClick={() => setMode("paste")}>Paste from Excel</button>
+            </div>
+          )}
+        </div>
+        {state && "error" in state && <div className="alert ob-alert">{state.error}</div>}
+        <div className="ob-body">{body()}</div>
+        <div className="ob-foot">
+          {step > 0 && (
+            <button type="button" className="ghost" onClick={() => go(step - 1)}>
+              <ChevronLeft size={15} aria-hidden="true" /> {STEPS[step - 1]}
+            </button>
+          )}
+          {(step === 2 || step === 3) && <span className="page-sub">Due date left empty = invoice date + their credit days.</span>}
+          <span style={{ flex: 1 }} />
+          {step < 5 ? (
+            <button type="button" onClick={() => go(step + 1)}>
+              Next: {STEPS[step + 1]} <ChevronRight size={15} aria-hidden="true" />
+            </button>
+          ) : confirming ? (
+            <>
+              <button type="button" className="ghost" disabled={pending} onClick={() => setConfirming(false)}>Go back and check</button>
+              <button type="submit" disabled={pending || lineCount === 0 || blocking}>
+                {pending ? "Posting…" : "Yes — post the opening balances"}
+              </button>
+            </>
+          ) : (
+            <button type="button" disabled={lineCount === 0 || blocking} onClick={() => setConfirming(true)}
+                    title={blocking ? "Fix the red items on the right first" : undefined}>
+              Post opening balances ({lineCount} line{lineCount === 1 ? "" : "s"})
+            </button>
+          )}
+        </div>
+      </section>
+
+      <aside className="ob-rail">
+        <div className="ob-card">
+          <h3>Opening position</h3>
+          <div className="ob-line"><span>Stock</span><span>{stockValue ? money(stockValue) : "—"}</span></div>
+          <div className="ob-line"><span>Customers owe</span><span>{arTotal ? money(arTotal) : "—"}</span></div>
+          <div className="ob-line"><span>You owe suppliers</span><span>{apTotal ? `(${money(apTotal)})` : "—"}</span></div>
+          <div className="ob-line"><span>Cash, bank & others</span><span>{othersNet ? money(othersNet) : "—"}</span></div>
+          {profitNet !== 0 && <div className="ob-line"><span>Profit so far</span><span>({money(profitNet)})</span></div>}
+          <div className="ob-eq">
+            <span className="page-sub">Not explained yet · goes to Opening Balance Equity</span>
+            <div className="ob-big">{money(unexplained)}</div>
+            <span className="page-sub">
+              Net worth on {nice(asAt)} that capital and this year&rsquo;s profit do not account for. Aim for nil.
+            </span>
           </div>
         </div>
-      )}
-
-      <div className="actions form-commit">
-        {confirming ? (
-          <>
-            <button type="submit" disabled={pending || rows === 0}>
-              {pending ? "Posting…" : "Yes — post the opening balances"}
-            </button>
-            <button type="button" className="ghost" disabled={pending}
-                    onClick={() => setConfirming(false)}>
-              Go back and check
-            </button>
-          </>
-        ) : (
-          <button type="button" disabled={rows === 0} onClick={() => setConfirming(true)}>
-            {`Post opening balances (${rows} line${rows === 1 ? "" : "s"})`}
-          </button>
-        )}
-        <span className="page-sub">
-          Posted once. A company can have one opening batch, so this cannot be
-          entered twice by accident.
-        </span>
-      </div>
+        <div className="ob-card">
+          <h3>Before you post</h3>
+          <ul className="ob-checks">
+            {checks.map((c, i) => <li key={i} className={`ob-${c.tone}`}><span className="ob-dot" aria-hidden="true" /><span>{c.text}</span></li>)}
+          </ul>
+          {restored && (
+            <p className="page-sub ob-draft">
+              Your entries are kept in this browser until posted.{" "}
+              <button type="button" className="ghost tiny" onClick={startOver}>Start over</button>
+            </p>
+          )}
+        </div>
+      </aside>
     </form>
   );
 }

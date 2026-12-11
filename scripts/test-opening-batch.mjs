@@ -98,6 +98,9 @@ try {
   check("a start date after trading already entered is refused",
     /dated before 2026-09-01/.test(early ?? ""), (early ?? "").slice(0, 80));
 
+  const fcCash = await one(sql`select id, currency from account where company_id = ${co.id}
+     and is_cash_account and currency is not null and is_active order by code limit 1`);
+
   // ---- the cutover --------------------------------------------------------
 
   console.log("  200 units at 600, one customer owing, one supplier owed, cash in the till\n");
@@ -117,11 +120,32 @@ try {
                  dueDate: "2026-09-15", locationId: branch.id },
                { partnerId: supp.id, reference: "PRE-1", amount: 50000, advance: true,
                  locationId: branch.id }],
-    accounts: [{ accountId: cash.id, amount: 1200000, locationId: branch.id }],
+    accounts: [{ accountId: cash.id, amount: 1200000, locationId: branch.id },
+               // 1,000 yuan that cost 600,000 kyat.
+               ...(fcCash ? [{ accountId: fcCash.id, amount: 600000, fcAmount: 1000, locationId: branch.id }] : [])],
+    profitToDate: { amount: 5000000, locationId: branch.id },
   });
 
   check("the batch posts", Boolean(batch.batchId), `${batch.documents.length} documents`);
   check("dated the day before trading starts", batch.docDate === "2026-08-31", batch.docDate);
+
+  const re = await one(sql`select coalesce(sum(base_amount), 0) as v from journal_line
+     where company_id = ${co.id} and account_id = fn_system_account(${co.id}, 'RETAINED_EARNINGS')`);
+  check("this year's profit so far sits in retained earnings", n(re.v) === -5000000, fmt(re.v));
+  if (fcCash) {
+    const fc = await one(sql`select coalesce(sum(amount), 0) as fc, coalesce(sum(base_amount), 0) as k
+       from journal_line where account_id = ${fcCash.id}`);
+    check(`foreign cash opens in ${fcCash.currency} and in kyat`, n(fc.fc) === 1000 && n(fc.k) === 600000,
+      `${fmt(fc.fc)} ${fcCash.currency} at ${fmt(fc.k)} kyat`);
+  } else console.log("  (no foreign cash account here; skipped)");
+
+  let before = null;
+  try {
+    await P.postCustomerReceipt({ companyId: co.id, partnerId: cust.id, docDate: "2026-08-25",
+      cashAccountId: cash.id, allocations: [], advance: 500, locationId: branch.id });
+  } catch (e) { before = e.message; }
+  check("after the opening, nothing posts dated before the start",
+    /start on 01 Sep 2026/.test(before ?? ""), (before ?? "POSTED — it should not have").slice(0, 80));
 
   // ---- both ledgers, together ---------------------------------------------
 

@@ -12348,7 +12348,18 @@ export type OpeningBatchInput = {
   receivables?: OpeningPartnerLine[];
   payables?: OpeningPartnerLine[];
   /** Everything a subledger does not own: cash, bank, loans, capital. */
-  accounts?: { accountId: string; amount: number; locationId?: string | null }[];
+  /**
+   * A foreign cash account (0249) also says how much of that money there is:
+   * `amount` is its kyat cost, `fcAmount` the yuan or dollars themselves, so
+   * spending it later takes the right average.
+   */
+  accounts?: { accountId: string; amount: number; fcAmount?: number | null; locationId?: string | null }[];
+  /**
+   * This year's profit before the cutover, as one figure (owner, 2026-12-11):
+   * a cutover mid-year brings the year's result in retained earnings rather
+   * than account by account. Positive is a profit (credit), negative a loss.
+   */
+  profitToDate?: { amount: number; locationId: string } | null;
 };
 
 /**
@@ -12381,8 +12392,9 @@ export async function postOpeningBatch(input: OpeningBatchInput, outer?: Transac
   const receivables = (input.receivables ?? []).filter((l) => l.partnerId && l.amount !== 0);
   const payables = (input.payables ?? []).filter((l) => l.partnerId && l.amount !== 0);
   const accounts = (input.accounts ?? []).filter((l) => l.accountId && l.amount !== 0);
+  const profit = input.profitToDate && Number(input.profitToDate.amount) !== 0 ? input.profitToDate : null;
 
-  if (stock.length + receivables.length + payables.length + accounts.length === 0) {
+  if (stock.length + receivables.length + payables.length + accounts.length + (profit ? 1 : 0) === 0) {
     throw new Error("An opening batch needs at least one balance");
   }
   // Quantity and cost together, through the same check every stock document
@@ -12678,6 +12690,17 @@ export async function postOpeningBatch(input: OpeningBatchInput, outer?: Transac
     // up, and the branch reports are wrong from the first day rather than
     // drifting later. Grouped by branch, each one opens with its own equity
     // and they add up to the company by construction.
+    // The year's profit so far, one figure into retained earnings: a profit
+    // is a credit there, a loss a debit. It then rides with the branch's
+    // other balances below.
+    if (profit) {
+      assertAmount(Number(profit.amount), "Profit this year so far", { signed: true });
+      if (!profit.locationId) throw new Error("This year's profit must say which branch it belongs to");
+      const [re] = await tx`select fn_system_account(${companyId}, 'RETAINED_EARNINGS') as a`;
+      if (!re?.a) throw new Error("No retained earnings account is set. Set it under Settings.");
+      accounts.push({ accountId: re.a as string, amount: -round4(Number(profit.amount)), locationId: profit.locationId });
+    }
+
     if (accounts.length > 0) {
       const byBranch = new Map<string, typeof accounts>();
       for (const l of accounts) {
@@ -12694,9 +12717,23 @@ export async function postOpeningBatch(input: OpeningBatchInput, outer?: Transac
         const gross = round4(rows.filter((l) => l.amount > 0).reduce((s, l) => s + l.amount, 0));
         const doc = await newDoc("OPENING_BALANCE", null, locationId, gross,
           "Opening balances", null, null);
-        const journal: JournalLine[] = rows.map((l) => ({
-          accountId: l.accountId, amount: l.amount, locationId,
-        }));
+        const journal: JournalLine[] = [];
+        for (const l of rows) {
+          const [a] = await tx`select code, currency from account where id = ${l.accountId} and company_id = ${companyId}`;
+          if (!a) throw new Error("An opening balance names an account that does not exist");
+          const fc = Number(l.fcAmount ?? 0);
+          if (a.currency) {
+            // The money itself and what it cost, same sign; else the average breaks.
+            if (!(fc > 0) || Math.sign(l.amount) < 0) {
+              throw new Error(`${a.code} holds ${a.currency}: give the ${a.currency} on hand and its kyat cost.`);
+            }
+            journal.push({ accountId: l.accountId, amount: l.amount, locationId,
+              currency: a.currency as string, fcAmount: round4(fc) });
+          } else {
+            if (fc) throw new Error(`${a.code} is a kyat account; it takes no foreign amount.`);
+            journal.push({ accountId: l.accountId, amount: l.amount, locationId });
+          }
+        }
         // Whatever the listed balances do not account for is the remainder, and
         // it belongs in equity where it can be looked at rather than spread
         // silently across the accounts that were entered.
