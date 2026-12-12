@@ -225,6 +225,8 @@ export type ReceiptData = {
     qty: number; unitPrice: number; discountPct: number; amount: number;
     imeis: string[]; warrantyMonths: number | null; warrantyEnd: string | null;
     freeReason: string | null;
+    /** Offer and member tier taken off this line (0271), if any. */
+    perks?: string | null;
   }>;
   paid: Array<{ name: string; amount: number }>;
   onAccount: number;

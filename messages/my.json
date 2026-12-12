@@ -3172,6 +3172,8 @@
     "itemDiscount": "ပစ္စည်း လျှော့ဈေး",
     "voucherDiscount": "ဘောက်ချာ လျှော့ဈေး",
     "memberDiscount": "အသင်းဝင် လျှော့ဈေး",
+    "offerDiscount": "ပရိုမိုးရှင်း",
+    "memberPct": "အသင်းဝင် {pct}%",
     "deliveryAmount": "ပို့ဆောင်ခ",
     "commercialTax": "ကုန်သွယ်လုပ်ငန်းခွန်",
     "taxIncluded": "ပစ္စည်းပေါ်တွင်၊ ဈေးထဲ ပါပြီး",

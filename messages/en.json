@@ -3172,6 +3172,8 @@
     "itemDiscount": "Item Discount",
     "voucherDiscount": "Voucher Discount",
     "memberDiscount": "Member Discount",
+    "offerDiscount": "Offers",
+    "memberPct": "Member {pct}%",
     "deliveryAmount": "Delivery Amount",
     "commercialTax": "Commercial tax",
     "taxIncluded": "on goods, included in the prices",

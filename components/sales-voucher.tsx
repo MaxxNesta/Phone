@@ -686,9 +686,6 @@ export function SalesVoucher({
   /** Typed on the line: a giveaway the seller decided on, for whatever
    *  reason they pick. Independent of any promotion. */
   const givenFree = (l: Line) => Math.max(0, Number(l.focQty) || 0);
-  // The Discount column shows only once a line has one.
-  const anyDisc = lines.some((l) => discountOn(l) > 0);
-  const cols = anyDisc ? 7 : 6;
 
   // A free quantity with no reason has nowhere to put its cost, so the first
   // reason stands in until one is chosen rather than leaving the select blank.
@@ -766,6 +763,24 @@ export function SalesVoucher({
   const offerTotal = pricing.lines.reduce((s, p) => s + p.offerDiscountAmount, 0);
   const memberTotal = pricing.lines.reduce((s, p) => s + p.memberDiscountAmount, 0);
   const pricedFor = new Map(chargedLines.map((l, i) => [l.key, pricing.lines[i]]));
+  /* A line's own discounts (2026-12-13): typed, volume band, offer, member
+     tier. The voucher and the invoice band show once, in the summary. */
+  const ownDisc = (l: Line) => {
+    const p = pricedFor.get(l.key);
+    return p ? p.itemDiscountAmount + p.volumeDiscountAmount + p.offerDiscountAmount + p.memberDiscountAmount : discountOn(l);
+  };
+  const ownWhy = (l: Line) => {
+    const p = pricedFor.get(l.key);
+    if (!p) return "";
+    const offer = offerRun.lines[chargedLines.indexOf(l)]?.offerName;
+    return [p.itemDiscountAmount > 0 ? `${l.discountMode === "AMT" ? pctOf(l) : Number(l.discountPct) || 0}%` : null,
+      p.volumeDiscountAmount > 0 ? "Volume" : null,
+      p.offerDiscountAmount > 0 ? (offer ?? "Offer") : null,
+      p.memberDiscountAmount > 0 ? `${customer?.tier_name ?? "Member"} ${p.memberDiscountPct}%` : null].filter(Boolean).join(" · ");
+  };
+  // The Discount column shows only once a line has one.
+  const anyDisc = lines.some((l) => ownDisc(l) > 0.005);
+  const cols = anyDisc ? 7 : 6;
 
   const goodsTotal = pricing.total;
 
@@ -1540,15 +1555,15 @@ export function SalesVoucher({
                     </td>
                     {anyDisc && (
                       <td className="r vc-disc" data-label="Discount">
-                        {discountOn(l) > 0 ? (
-                          <button type="button" className="vdisc" onClick={() => setEditKey(l.key)} title="Change the discount">
-                            <span>{l.discountMode === "AMT" ? pctOf(l) : Number(l.discountPct) || 0}%</span>
-                            <small>&minus;{fmt(discountOn(l))}</small>
+                        {ownDisc(l) > 0.005 ? (
+                          <button type="button" className="vdisc" onClick={() => setEditKey(l.key)} title="See or change the discount">
+                            <span>&minus;{fmt(r(ownDisc(l)))}</span>
+                            <small>{ownWhy(l)}</small>
                           </button>
                         ) : <span className="subline">&ndash;</span>}
                       </td>
                     )}
-                    <td className="r vamount vc-amt" data-label="Amount">{fmt(amount(l))}</td>
+                    <td className="r vamount vc-amt" data-label="Amount">{fmt(r(beforeDiscount(l) - ownDisc(l)))}</td>
                     <td className="tight vc-act">
                       {/* Everything a line can carry beyond the four figures —
                           the pack it is sold in, whose stock it is, units given

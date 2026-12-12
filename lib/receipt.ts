@@ -53,6 +53,11 @@ export async function getReceipt(companyId: string, id: string, locs: string[] |
              dl.net_amount::float + dl.tax_amount::float + coalesce(dl.invoice_discount_amount, 0)::float as amount,
              coalesce(dl.invoice_discount_amount, 0)::float as voucher, dl.warranty_months,
              coalesce(dl.discount_pct, 0)::float as discount_pct, fr.name as free_reason,
+             -- The line's own discounts (typed, volume band, offer, member tier).
+             (coalesce(dl.discount_amount, 0) + coalesce(dl.volume_discount_amount, 0)
+              + coalesce(dl.offer_discount_amount, 0) + coalesce(dl.member_discount_amount, 0))::float as own_disc,
+             coalesce(dl.offer_discount_amount, 0)::float as offer_disc, pr.name as promotion_name,
+             coalesce(dl.member_discount_amount, 0)::float as member_disc, coalesce(dl.member_discount_pct, 0)::float as member_pct,
              -- What a free line would have cost the customer, from the price list,
              -- so the slip can say what was given.
              case when dl.foc_reason_id is not null then (
@@ -67,6 +72,7 @@ export async function getReceipt(companyId: string, id: string, locs: string[] |
         from document_line dl join item i on i.id = dl.item_id
         left join item pi on pi.id = i.parent_item_id
         left join foc_reason fr on fr.id = dl.foc_reason_id
+        left join promotion pr on pr.id = dl.promotion_id
        where dl.document_id = ${id} order by dl.line_no`,
     sql`
       select coalesce(pc.name, a.name) as name, pa.amount::float as amount
@@ -96,7 +102,8 @@ export async function getReceipt(companyId: string, id: string, locs: string[] |
     paymentMethod: paid.length > 0 && onAccount > 0.005 ? `${method} + on account` : method,
     net: doc.net_total, tax: doc.tax_total, total: doc.gross_total,
     subtotal: charged.reduce((s, l) => s + Number(l.qty) * Number(l.price), 0),
-    discount: charged.reduce((s, l) => s + Number(l.qty) * Number(l.price) * Number(l.discount_pct) / 100, 0),
+    // Every discount of the lines' own, so subtotal − discount − voucher = total.
+    discount: charged.reduce((s, l) => s + Number(l.own_disc), 0),
     voucher: charged.reduce((s, l) => s + Number(l.voucher), 0),
     freeCount: free.reduce((s, l) => s + Number(l.qty), 0),
     freeValue: free.reduce((s, l) => s + Number(l.qty) * Number(l.list_price ?? 0), 0),
@@ -108,6 +115,9 @@ export async function getReceipt(companyId: string, id: string, locs: string[] |
       // Starts the day the customer bought it; only where the sale carried one.
       warrantyEnd: l.warranty_months ? addMonths(doc.posting_date, Number(l.warranty_months)) : null,
       freeReason: l.free_reason,
+      // Offer and member tier under the line, beside the typed discount.
+      perks: [Number(l.offer_disc) > 0.005 ? (l.promotion_name ?? "Offer") : null,
+        Number(l.member_disc) > 0.005 ? `Member ${+Number(l.member_pct).toFixed(2)}%` : null].filter(Boolean).join(" · ") || null,
     })),
     paid: paid.map((p) => ({ name: p.name, amount: Number(p.amount) })),
     onAccount,

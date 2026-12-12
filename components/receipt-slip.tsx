@@ -62,6 +62,7 @@ export function ReceiptSlip({ data: r, config: c, identity: id, paper, logoUrl, 
         </div>
       ) : null}
       {p.showDiscount && l.discountPct > 0 && !l.freeReason && <div className="rc-sub">{tr("discountPct", { pct: l.discountPct })}</div>}
+      {p.showDiscount && l.perks && !l.freeReason && <div className="rc-sub">{l.perks}</div>}
       {l.freeReason && <div className="rc-sub">{tr("freeReason", { reason: l.freeReason })}</div>}
     </>
   );

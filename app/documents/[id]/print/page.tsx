@@ -56,6 +56,7 @@ export default async function DocumentPrint({
   searchParams?: Promise<{ slip?: string }>;
 }) {
   const t = await getTranslations("documentsIdPrint");
+  const tb = await getTranslations("documentsId");
   const { id } = await params;
   // A goods receipt's refused units on their own paper, to go back to the
   // supplier with them (docs/06 D-P7).
@@ -85,6 +86,34 @@ export default async function DocumentPrint({
   // Deliveries, transfers and adjustments are valued at cost.
   const hideValue = ["DELIVERY", "STOCK_TRANSFER", "STOCK_ADJUSTMENT"].includes(d.doc_type)
     && !can(user, "cost.view");
+
+  /* A sales invoice on paper reads like the screen (2026-12-13): each line at
+     its price with its own discount (typed, volume, offer, member), and the
+     bill from Invoice Total down to Net Amount. The voucher and the invoice
+     band show once, in Voucher Discount. */
+  const asBill = d.doc_type === "SALES_INVOICE" && hasLines && !hideValue;
+  const n = (v: unknown) => Number(v ?? 0);
+  const itemOf = (l: any) => n(l.discount_amount) + n(l.volume_discount_amount);
+  const ownOf = (l: any) => itemOf(l) + n(l.offer_discount_amount) + n(l.member_discount_amount);
+  const sumOf = (f: (l: any) => number) => lines.reduce((s, l) => s + f(l), 0);
+  const billTotals = asBill ? (() => {
+    const offers = sumOf((l) => n(l.offer_discount_amount));
+    const tax = n(d.tax_total);
+    const total = sumOf((l) => n(l.entered_qty) * n(l.unit_price));
+    const item = sumOf(itemOf), member = sumOf((l) => n(l.member_discount_amount));
+    const voucher = sumOf((l) => n(l.invoice_discount_amount)), delivery = n(d.delivery_fee);
+    const taxIncluded = tax !== 0 && Math.abs(total - item - offers - member - voucher + delivery - n(d.gross_total)) < 1;
+    return [
+      { label: tb("invoiceTotalRow"), value: total },
+      { label: tb("itemDiscount"), value: 0 - item },
+      ...(offers > 0.005 ? [{ label: tb("offerDiscount"), value: 0 - offers }] : []),
+      { label: tb("voucherDiscount"), value: 0 - voucher },
+      { label: tb("memberDiscount"), value: 0 - member },
+      { label: tb("deliveryAmount"), value: delivery },
+      { label: taxIncluded ? `${tb("commercialTax")} (${tb("taxIncluded")})` : tb("commercialTax"), value: tax },
+      { label: tb("netAmount"), value: n(d.gross_total), strong: true },
+    ];
+  })() : null;
 
   if (rejectionSlip && d.doc_type === "GOODS_RECEIPT") {
     const refused = await rejectedOnReceipt(id) as any[];
@@ -161,15 +190,25 @@ export default async function DocumentPrint({
       qty: l.entered_qty != null ? Number(l.entered_qty) : null,
       uom: l.uom_code ?? null,
       unitPrice: hideValue || l.unit_price == null ? null : Number(l.unit_price),
-      amount: hideValue ? null : Number(l.net_amount ?? 0),
+      ...(asBill ? {
+        // A free unit: a 0 line saying why, and which offer earned it.
+        note: l.foc_reason ? `FOC · ${[l.foc_reason, l.promotion_name].filter(Boolean).join(" · ")}` : null,
+        discount: ownOf(l),
+        discountNote: [
+          n(l.offer_discount_amount) > 0.005 ? (l.promotion_name ?? tb("offerDiscount")) : null,
+          n(l.member_discount_amount) > 0.005 ? tb("memberPct", { pct: +n(l.member_discount_pct).toFixed(2) }) : null,
+        ].filter(Boolean).join(" · ") || null,
+        amount: n(l.entered_qty) * n(l.unit_price) - ownOf(l),
+      } : { amount: hideValue ? null : Number(l.net_amount ?? 0) }),
     })) : undefined,
+    discountLabel: tb("colDiscount"),
     entries: hasLines ? undefined : journal.map((j) => ({
       account: `${j.account_code} · ${j.account_name}`,
       description: j.memo ?? null,
       debit: Number(j.debit),
       credit: Number(j.credit),
     })),
-    totals: hideValue ? [] : hasLines
+    totals: hideValue ? [] : billTotals ? billTotals : hasLines
       ? [
           ...(Number(d.net_total) !== Number(d.gross_total)
             ? [{ label: t("subtotal"), value: Number(d.net_total) },

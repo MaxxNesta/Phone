@@ -9,6 +9,9 @@ export type PrintLine = {
   qty?: number | null;
   uom?: string | null;
   unitPrice?: number | null;
+  /** A sales line's own discount (typed, offer, member, volume), and what made it up. */
+  discount?: number | null;
+  discountNote?: string | null;
   /** Null where the reader may not see it (cost, without cost.view). */
   amount: number | null;
 };
@@ -36,6 +39,8 @@ export type PrintableDoc = {
   location?: string | null;
   memo?: string | null;
   lines?: PrintLine[];
+  /** Header of the discount column, shown only when a line has a discount. */
+  discountLabel?: string;
   entries?: PrintEntry[];
   totals?: { label: string; value: number; strong?: boolean }[];
   /** Shown only where the paper is actually signed for. */
@@ -59,8 +64,9 @@ export type PrintableDoc = {
 export function PrintableDocument({ doc }: { doc: PrintableDoc }) {
   const {
     company, title, docNo, status, date, dueDate, reference,
-    partner, partnerLabel = "Party", location, memo, lines, entries, totals, signatures,
+    partner, partnerLabel = "Party", location, memo, lines, entries, totals, signatures, discountLabel = "Discount",
   } = doc;
+  const anyDisc = !!lines?.some((l) => (l.discount ?? 0) > 0.005);
 
   return (
     <article className="sheet">
@@ -110,6 +116,7 @@ export function PrintableDocument({ doc }: { doc: PrintableDoc }) {
               <th className="c-num">Qty</th>
               <th className="c-uom">Unit</th>
               <th className="c-num">Price</th>
+              {anyDisc && <th className="c-num">{discountLabel}</th>}
               <th className="c-num">Amount</th>
             </tr>
           </thead>
@@ -125,6 +132,7 @@ export function PrintableDocument({ doc }: { doc: PrintableDoc }) {
                 <td className="c-num">{l.qty != null ? l.qty : ""}</td>
                 <td className="c-uom">{l.uom ?? ""}</td>
                 <td className="c-num">{l.unitPrice != null ? money(l.unitPrice) : ""}</td>
+                {anyDisc && <td className="c-num">{l.discount ? <>– {money(l.discount)}{l.discountNote && <div className="sheet-line-note">{l.discountNote}</div>}</> : ""}</td>}
                 <td className="c-num">{l.amount != null ? money(l.amount) : ""}</td>
               </tr>
             ))}

@@ -1969,18 +1969,27 @@ export default async function DocumentPage({
            from the parts or the discount never shows. */
         const asBill = isSalesInvoice && isInvoice;
         const fullOf = (l: any) => Number(l.entered_qty ?? 0) * Number(l.unit_price ?? 0);
+        /* A line's own discounts (2026-12-13): typed, volume band, offer and
+           member tier. The bill-wide ones (invoice band, voucher) are spread
+           on the lines in the books but show once, in Voucher Discount. */
         const itemDiscOf = (l: any) => Number(l.discount_amount ?? 0) + Number(l.volume_discount_amount ?? 0);
-        const anyDisc = asBill && (lines as any[]).some((l) => itemDiscOf(l) + Number(l.invoice_discount_amount ?? 0) > 0.005);
+        const offerOf = (l: any) => Number(l.offer_discount_amount ?? 0);
+        const memberOf = (l: any) => Number(l.member_discount_amount ?? 0);
+        const ownDiscOf = (l: any) => itemDiscOf(l) + offerOf(l) + memberOf(l);
+        const anyDisc = asBill && (lines as any[]).some((l) => ownDiscOf(l) > 0.005);
         const bill = asBill ? (() => {
-          const total = (lines as any[]).reduce((t, l) => t + fullOf(l), 0);
-          const item = (lines as any[]).reduce((t, l) => t + itemDiscOf(l), 0);
-          const voucher = (lines as any[]).reduce((t, l) => t + Number(l.invoice_discount_amount ?? 0), 0);
+          const sum = (f: (l: any) => number) => (lines as any[]).reduce((t, l) => t + f(l), 0);
+          const total = sum(fullOf);
+          const item = sum(itemDiscOf);
+          const offers = sum(offerOf);
+          const member = sum(memberOf);
+          const voucher = sum((l) => Number(l.invoice_discount_amount ?? 0));
           const delivery = Number(doc.delivery_fee ?? 0);
           const tax = Number(doc.tax_total ?? 0);
           // Prices that already include tax: the tax is inside the total, not added to it.
-          const taxIncluded = tax !== 0 && Math.abs(total - item - voucher + delivery - docTotal) < 1;
+          const taxIncluded = tax !== 0 && Math.abs(total - item - offers - member - voucher + delivery - docTotal) < 1;
           const advance = advanceApplied;
-          return { total, item, voucher, delivery, tax, taxIncluded, advance, paid: Math.max(0, paidAll - advance) };
+          return { total, item, offers, member, voucher, delivery, tax, taxIncluded, advance, paid: Math.max(0, paidAll - advance) };
         })() : null;
         const cols = anyDisc ? 6 : 5;
         return (
@@ -2009,7 +2018,7 @@ export default async function DocumentPage({
                                     imeis > 0 ? (l.item_identity === "IMEI"
                                       ? tx("nImeis", { n: imeis })
                                       : tx("nSerials", { n: imeis })) : null].filter(Boolean).join(" · ")}
-                                    {l.foc_reason && <> · <span className="dl-pill warn">{l.foc_reason}</span></>}</small>
+                                    {l.foc_reason && <> · <span className="dl-pill warn">{l.foc_reason}{l.promotion_name ? ` · ${l.promotion_name}` : ""}</span></>}</small>
                                   {/* Refused at the door (D-P7): in the warehouse's quarantine bin,
                                       not on the shelf. A line of its own under the name, so the
                                       row never grows sideways. */}
@@ -2061,10 +2070,15 @@ export default async function DocumentPage({
                             <td className="r">{hideValue ? "—" : money(unitValue(l))}</td>
                             <td className="r dl-strong">{hideValue ? "—" : money(asBill ? fullOf(l) : l.net_amount)}</td>
                             {anyDisc && (() => {
-                              const d = itemDiscOf(l) + Number(l.invoice_discount_amount ?? 0);
+                              const d = ownDiscOf(l);
                               const q = Number(l.entered_qty ?? 0);
+                              // What made it up, when it was more than the typed discount.
+                              const why = [offerOf(l) > 0.005 ? (l.promotion_name ?? tx("offerDiscount")) : null,
+                                memberOf(l) > 0.005 ? tx("memberPct", { pct: +Number(l.member_discount_pct ?? 0).toFixed(2) }) : null]
+                                .filter(Boolean).join(" · ");
                               return (
-                                <td className="r">{d > 0.005 ? <>– {money(d)}{q > 1 && <small style={{ display: "block" }}>{tx("each", { amount: money(d / q) })}</small>}</> : "—"}</td>
+                                <td className="r">{d > 0.005 ? <>– {money(d)}{q > 1 && <small style={{ display: "block" }}>{tx("each", { amount: money(d / q) })}</small>}
+                                  {why && <small style={{ display: "block" }}>{why}</small>}</> : "—"}</td>
                               );
                             })()}
                           </tr>
@@ -2089,7 +2103,7 @@ export default async function DocumentPage({
                     })}
                   </tbody>
                   {!hideValue && <tfoot><tr><td colSpan={4}>{bill ? tx("invoiceTotal") : tx("subtotal")}</td><td className="r">{money(bill ? bill.total : linesNet)}</td>
-                    {anyDisc && <td className="r">– {money(bill!.item + bill!.voucher)}</td>}</tr></tfoot>}
+                    {anyDisc && <td className="r">– {money(bill!.item + bill!.offers + bill!.member)}</td>}</tr></tfoot>}
                 </table>
               </div>
             </DocSection>
@@ -2102,8 +2116,9 @@ export default async function DocumentPage({
                   <dl className="dl-sum">
                     {row(tx("invoiceTotalRow"), bill.total, "", tx("nItems", { n: lines.length }))}
                     {row(tx("itemDiscount"), bill.item, "– ")}
+                    {bill.offers > 0.005 && row(tx("offerDiscount"), bill.offers, "– ")}
                     {row(tx("voucherDiscount"), bill.voucher, "– ")}
-                    {row(tx("memberDiscount"), 0)}
+                    {row(tx("memberDiscount"), bill.member, "– ")}
                     {row(tx("deliveryAmount"), bill.delivery, "+ ")}
                     {row(tx("commercialTax"), bill.tax, bill.taxIncluded ? "" : "+ ", bill.tax ? (bill.taxIncluded ? tx("taxIncluded") : tx("taxOnGoods")) : tx("noTax"))}
                     <div className="dl-sum-total"><dt>{tx("netAmount")}</dt><dd /><dd>{money(docTotal)} {base}{fcOf(docTotal)}</dd></div>

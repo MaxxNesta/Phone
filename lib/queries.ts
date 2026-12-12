@@ -1627,13 +1627,14 @@ export async function rejectedOnReceipt(receiptId: string) {
 export async function getDocumentLines(id: string) {
   return sql`
     select dl.*, i.code as item_code, i.name as item_name, i.identity as item_identity,
-           u.code as uom_code, f.name as foc_reason, b.name as brand_name
+           u.code as uom_code, f.name as foc_reason, b.name as brand_name, pr.name as promotion_name
       from document_line dl
       left join item i on i.id = dl.item_id
       left join item p on p.id = i.parent_item_id
       left join brand b on b.id = coalesce(p.brand_id, i.brand_id)
       left join uom  u on u.id = dl.entered_uom_id
       left join foc_reason f on f.id = dl.foc_reason_id
+      left join promotion pr on pr.id = dl.promotion_id
      where dl.document_id = ${id}
      order by dl.line_no`;
 }
