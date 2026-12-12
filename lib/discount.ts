@@ -58,6 +58,15 @@ export type DiscountedLine = {
    * the discount was entered.
    */
   discountAmount?: number | null;
+  /**
+   * Taken off by an offer (lib/offers.ts, 0271), as money for the whole line.
+   * The offer engine decides it; it comes off after the typed discount and is
+   * capped at what the line still charges.
+   */
+  offerAmount?: number | null;
+  offerId?: string | null;
+  /** The member's tier discount, in percent, off what the offer left. */
+  memberPct?: number | null;
 };
 
 export type LineDiscounts = {
@@ -65,6 +74,12 @@ export type LineDiscounts = {
   /** Typed on the line. */
   itemDiscountPct: number;
   itemDiscountAmount: number;
+  /** Taken off by an offer (0271). */
+  offerDiscountAmount: number;
+  offerId: string | null;
+  /** The member's tier discount (0271). */
+  memberDiscountPct: number;
+  memberDiscountAmount: number;
   /** Earned by this line's quantity. */
   volumeDiscountPct: number;
   volumeDiscountAmount: number;
@@ -185,7 +200,13 @@ export function priceLines(
       ? r(gross * ((l.discountPct || 0) / 100))
       : Math.min(typedAmount, gross);
     const itemPct = gross === 0 ? 0 : roundMoney((itemAmount / gross) * 100, 6);
-    const afterItem = r(gross - itemAmount);
+    const afterTyped = r(gross - itemAmount);
+    // An offer, then the member's tier, each off what the step before left (0271).
+    const offerAmount = Math.min(afterTyped, Math.max(0, r(l.offerAmount ?? 0)));
+    const afterOffer = r(afterTyped - offerAmount);
+    const memberPct = Math.min(100, Math.max(0, l.memberPct ?? 0));
+    const memberAmount = r(afterOffer * (memberPct / 100));
+    const afterItem = r(afterOffer - memberAmount);
 
     // Matched on the base quantity: a quantity band is about units of stock,
     // and a carton is a number of them rather than one of them.
@@ -195,6 +216,7 @@ export function priceLines(
 
     return {
       line: l, gross, itemPct, itemAmount, band, volPct, volAmount,
+      offerAmount, offerId: offerAmount > 0 ? l.offerId ?? null : null, memberPct: memberAmount > 0 ? memberPct : 0, memberAmount,
       afterVolume: r(afterItem - volAmount),
     };
   });
@@ -221,6 +243,10 @@ export function priceLines(
       gross: row.gross,
       itemDiscountPct: row.itemPct,
       itemDiscountAmount: row.itemAmount,
+      offerDiscountAmount: row.offerAmount,
+      offerId: row.offerId,
+      memberDiscountPct: row.memberPct,
+      memberDiscountAmount: row.memberAmount,
       volumeDiscountPct: row.volPct,
       volumeDiscountAmount: row.volAmount,
       volumeDiscountId: row.band?.id ?? null,

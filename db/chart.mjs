@@ -144,6 +144,9 @@ export const CHART = [
   ["2240", "Sale Cash",                                "LIABILITY", true,  { from: "21307" }],
   // A customer rebate to be paid out or credited later: IFRS 15 refund liability (0207).
   ["2250", "Rebates Payable (Refund Liability)",       "LIABILITY", true],
+  // Money taken for gift cards and points not yet spent (IFRS 15 contract liabilities, 0271).
+  ["2260", "Gift Cards Outstanding",                   "LIABILITY", true],
+  ["2270", "Loyalty Points Outstanding",               "LIABILITY", true],
   ["23",   "Consignment",                              "LIABILITY", false, { under: "2-CL", from: ["214"] }],
   ["2310", "Consign Stock",                            "LIABILITY", true,  { from: "21401" }],
   ["2320", "Unpaid Sold Consign",                      "LIABILITY", true,  { from: "21402" }],
@@ -194,6 +197,8 @@ export const CHART = [
   ["4183", "Sales Returns - Charges",                  "REVENUE",   true,  { from: "43105" }],
   ["4190", "Sales Discounts",                          "REVENUE",   true,  { from: "41201" }],
   ["4191", "Sales Commission",                         "REVENUE",   true,  { from: "41202" }],
+  // The part of a member's price that bought points, until they lapse (0271).
+  ["4192", "Loyalty Points Deferred",                  "REVENUE",   true],
   ["42",   "Other Operating Income",                   "REVENUE",   false, { under: "4", from: ["413"] }],
   ["4210", "Other Incomes",                            "REVENUE",   true,  { from: "41301" }],
 
@@ -330,6 +335,12 @@ export const SYSTEM = {
   // Commercial tax: held for the revenue department on a sale, creditable on
   // a purchase.
   OUTPUT_TAX: "2410", INPUT_TAX: "1440",
+
+  // Gift cards and member points (0271): what is owed until spent, where it
+  // goes when it lapses, and the till's drawer gap at a shift close.
+  GIFT_CARDS_OUTSTANDING: "2260", GIFT_CARD_BREAKAGE: "4210",
+  LOYALTY_POINTS_OUTSTANDING: "2270", LOYALTY_POINTS_DEFERRED: "4192",
+  CASH_OVER_SHORT: "6321",
 };
 
 // This app is perpetual FIFO: a goods receipt debits Inventory, and cost of

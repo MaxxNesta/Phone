@@ -1,13 +1,14 @@
 "use client";
 
 import { UnitToggle, priceInUnit, startLine, type Pack } from "./unit-toggle";
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import {
   ScanLine, X, Minus, Plus, Trash2, Gift, ChevronDown, ShoppingCart, SlidersHorizontal,
   Store, TriangleAlert, Smartphone, Tablet, Laptop, Watch, Headphones, Fan, CreditCard, Wrench, Package,
 } from "lucide-react";
-import { posSearchAction, posUnitsAction, posPostSale, posReceiptAction, tillConsigned, type PosSale } from "@/lib/pos-actions";
+import { posSearchAction, posUnitsAction, posPostSale, posReceiptAction, tillConsigned, posCustomerAction, posGiftCardAction, type PosSale } from "@/lib/pos-actions";
+import { applyOffers, type Offer } from "@/lib/offers";
 import type { ConsignedHere } from "@/lib/consignment-rule";
 import type { ReceiptView } from "@/lib/receipt";
 import { PosSaleDone } from "./pos-sale-done";
@@ -26,7 +27,9 @@ import {
 import { useTranslations } from "next-intl";
 
 type Loc = { id: string; name: string; branch: string | null };
-type Opt = { id: string; name: string; code?: string };
+type Opt = { id: string; name: string; code?: string; tier?: string | null };
+/** A picked customer as the till sees them (0271): tier, points, their price level's prices. */
+type Member = Awaited<ReturnType<typeof posCustomerAction>>;
 type Tax = { id: string; code: string; name: string; rate: number };
 /** One channel for the whole sale, several (split), or nothing now (on account). */
 type Mode = "PAY" | "CREDIT" | "SPLIT";
@@ -50,7 +53,14 @@ type Line = {
   consignorId?: string | null;
   owner?: string | null;
   sourceReason?: string;
+  /** The price before any customer level (0271), to go back to; and whether the cashier typed one. */
+  retailPrice?: number;
+  manualPrice?: boolean;
+  /** A free item claimed under a buy-and-get offer (0271). */
+  promotionId?: string | null;
 };
+/** Stock units in one of the line's unit: 1 unless it is sold in a pack. */
+const facOf = (l: Line) => (l.uomId ? l.packs?.find((p) => p.uomId === l.uomId)?.factor ?? 1 : 1);
 
 const newKey = () => Math.random().toString(36).slice(2);
 /** What kind of thing a card is, by its type, for a product with no photo. */
@@ -73,6 +83,8 @@ export function PosTill(props: {
   focReasons: Opt[];
   /** Discount bands in force today, the ones the server will apply. */
   volumeDiscounts: VolumeBand[];
+  /** Offers in force today (0271); the server applies the same ones. */
+  offers: Offer[];
   showCost: boolean; discountCeiling: number | null; defaultSalesman: string | null;
 }) {
   const noTax = props.taxCodes.find((t) => t.code === "NONE")?.id ?? props.taxCodes[0]?.id ?? "";
@@ -97,6 +109,13 @@ export function PosTill(props: {
   const [editing, setEditing] = useState<string | null>(null);
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [partnerId, setPartnerId] = useState("");
+  // The picked customer's membership and level prices (0271), and the points and cards paying part of the sale.
+  const [member, setMember] = useState<Member>(null);
+  const [usePoints, setUsePoints] = useState(false);
+  const [cards, setCards] = useState<{ code: string; amount: number; balance: number }[]>([]);
+  const [cardEntry, setCardEntry] = useState<{ open: boolean; code: string; busy: boolean }>({ open: false, code: "", busy: false });
+  /** A buy-and-get offer whose free unit is being picked from the IMEI picker. */
+  const [pendingOffer, setPendingOffer] = useState<string | null>(null);
   const [salesmanId, setSalesmanId] = useState(props.defaultSalesman ?? "");
   const [inclusive, setInclusive] = useState(true);
   const [mode, setMode] = useState<Mode>("PAY");
@@ -181,6 +200,28 @@ export function PosTill(props: {
   };
   const setFilters = (s: Selection) => { setSel(s); setShownCount(PAGE); };
 
+  // --------------------------------------------------------------- offers --
+  // The same offer rules the server posts with (lib/offers.ts, 0271).
+  const offerRun = useMemo(() => applyOffers(lines.map((l) => ({
+    itemId: l.itemId, itemGroupId: l.itemGroupId, qty: l.qty * facOf(l), unitPrice: l.unitPrice / facOf(l),
+    free: !!l.focReasonId, claim: l.promotionId ?? null,
+  })), props.offers, member?.tier ? { rank: member.tier.rank } : null), [lines, props.offers, member]);
+
+  /** The price a line sells at for this customer: their level's, else the shop's. */
+  const priceFor = (itemId: string, retail: number) => member?.prices?.[itemId] ?? retail;
+  // A customer picked or cleared: their tier, points and level prices, and the lines repriced.
+  useEffect(() => {
+    let live = true;
+    setUsePoints(false);
+    (partnerId ? posCustomerAction(partnerId) : Promise.resolve(null)).then((m) => {
+      if (!live) return;
+      setMember(m);
+      setLines((ls) => ls.map((l) => (l.focReasonId || l.manualPrice || l.uomId ? l
+        : { ...l, unitPrice: m?.prices?.[l.itemId] ?? l.retailPrice ?? l.unitPrice })));
+    }).catch(() => live && setMember(null));
+    return () => { live = false; };
+  }, [partnerId]);
+
   // --------------------------------------------------------------- totals --
   // Priced with the same function and bands the server posts with, so the
   // amount taken at the counter is the amount the invoice asks for — a
@@ -192,8 +233,11 @@ export function PosTill(props: {
     const priced = priceLines(charged.map((l) => ({
       itemId: l.itemId, itemGroupId: l.itemGroupId, qty: l.qty, baseQty: l.qty,
       unitPrice: l.unitPrice, discountPct: l.discountPct, discountAmount: null,
+      offerAmount: offerRun.lines[lines.indexOf(l)]?.amount ?? 0, offerId: offerRun.lines[lines.indexOf(l)]?.offerId ?? null,
+      memberPct: member?.tier?.discountPct ?? 0,
     })), props.volumeDiscounts, 0, voucher.kind === "pct" ? { pct: v } : { amount: v });
-    let volume = 0;
+    let volume = 0, offer = 0, memberOff = 0;
+    const offerNames = new Set<string>();
     const earned = new Set<string>();
     for (const l of lines) {
       units += l.qty;
@@ -203,6 +247,8 @@ export function PosTill(props: {
     charged.forEach((l, i) => {
       const p = priced.lines[i];
       sub += p.gross; disc += p.itemDiscountAmount;
+      offer += p.offerDiscountAmount; memberOff += p.memberDiscountAmount;
+      if (p.offerDiscountAmount > 0) offerNames.add(offerRun.lines[lines.indexOf(l)]?.offerName ?? "");
       volume += p.volumeDiscountAmount + p.invoiceDiscountAmount;
       if (p.volumeDiscountName) earned.add(`${p.volumeDiscountName} ${p.volumeDiscountPct}%`);
       const r = taxRate(l.taxCodeId) / 100;
@@ -212,11 +258,17 @@ export function PosTill(props: {
     if (priced.invoiceBand) earned.add(`${priced.invoiceBand.name} ${Number(priced.invoiceBand.discount_pct)}%`);
     // The voucher sits in the lines' invoice-wide share with any band; shown on its own row.
     volume -= priced.voucher;
-    const afterLines = sub - disc - volume;
-    return { sub, disc, volume, voucher: priced.voucher, voucherPct: afterLines > 0 ? (priced.voucher / afterLines) * 100 : 0,
+    const afterLines = sub - disc - offer - memberOff - volume;
+    return { sub, disc, volume, offer, memberOff, offerNames: [...offerNames].filter(Boolean).join(", "),
+             voucher: priced.voucher, voucherPct: afterLines > 0 ? (priced.voucher / afterLines) * 100 : 0,
              earned: [...earned].join(", "), net, tax, total: net + tax,
              cost, freeValue, freeQty, units };
-  }, [lines, inclusive, props.taxCodes, props.volumeDiscounts, voucher]);
+  }, [lines, inclusive, props.taxCodes, props.volumeDiscounts, voucher, offerRun, member]);
+
+  // Points and gift cards pay first (0271); the payment method takes what is left.
+  const cardsPaid = cards.reduce((s, c) => s + c.amount, 0);
+  const pointsPaid = usePoints && member?.tier ? Math.max(0, Math.min(Math.floor(member.points), Math.floor(totals.total - cardsPaid))) : 0;
+  const due = Math.max(0, totals.total - cardsPaid - pointsPaid);
 
   const flash = (kind: "error" | "ok", text: string, id?: string) => setMessage({ kind, text, id });
 
@@ -224,9 +276,12 @@ export function PosTill(props: {
   const unitLine = (u: ScannedUnit, item?: SellableItem): Line => ({
     key: newKey(), itemId: u.item_id, name: item?.model ?? u.item_name, variant: (item && variantLine(item)) || null,
     photo: item?.photo ?? null, tracksSerial: true, serial: u.imei, qty: 1, onHand: 1,
-    unitPrice: item?.price ?? 0, discountPct: 0, taxCodeId: noTax, itemGroupId: item?.item_group_id ?? null,
+    unitPrice: priceFor(u.item_id, item?.price ?? 0), retailPrice: item?.price ?? 0, discountPct: 0, taxCodeId: noTax, itemGroupId: item?.item_group_id ?? null,
     warrantyMonths: item?.warranty_months ?? null, unitCost: u.unit_cost, focReasonId: null,
   });
+  /** Units picked for a buy-and-get offer go on free, under the offer. */
+  const freeUnder = (ls: Line[], offerId: string | null) => (offerId
+    ? ls.map((l) => ({ ...l, focReasonId: defaultFoc, promotionId: offerId })) : ls);
   /** Why a unit cannot go on this sale, or null: the checks every way of adding a unit shares. */
   const unitProblem = (u: ScannedUnit, taken: Set<string>): string | null => {
     if (taken.has(u.imei)) return tr("unitOnSale", { imei: u.imei });
@@ -239,7 +294,8 @@ export function PosTill(props: {
   const addUnit = (u: ScannedUnit, item?: SellableItem) => {
     const why = unitProblem(u, new Set(lines.map((l) => l.serial ?? "")));
     if (why) return flash("error", why);
-    setLines((ls) => [...ls, unitLine(u, item)]);
+    setLines((ls) => [...ls, ...freeUnder([unitLine(u, item)], pendingOffer)]);
+    setPendingOffer(null);
     setPicking(null);
     setMessage(null);
     scan.current?.focus();
@@ -253,7 +309,8 @@ export function PosTill(props: {
       const why = unitProblem(u, taken);
       if (why) bad.push(why); else { ok.push(u); taken.add(u.imei); }
     }
-    if (ok.length > 0) setLines((ls) => [...ls, ...ok.map((u) => unitLine(u, item))]);
+    if (ok.length > 0) setLines((ls) => [...ls, ...freeUnder(ok.map((u) => unitLine(u, item)), pendingOffer)]);
+    setPendingOffer(null);
     setPicking(null);
     if (bad.length > 0) flash("error", bad.length > 1 ? tr("andMore", { first: bad[0], n: bad.length - 1 }) : bad[0]);
     else setMessage(null);
@@ -282,13 +339,13 @@ export function PosTill(props: {
       // A box and a loose piece of the same product are two lines; so are the shop's and a consignor's.
       const same = ls.find((l) => l.itemId === item.id && !l.tracksSerial && !l.focReasonId && (l.uomId ?? null) === uomId && (l.consignorId ?? null) === cid);
       if (same) return ls.map((l) => (l === same ? { ...l, qty: Math.min(l.qty + 1, Math.max(l.onHand / fac(l), 1)) } : l));
-      const st = startLine(item, item.price ?? 0, { uomId });
+      const st = startLine(item, priceFor(item.id, item.price ?? 0), { uomId });
       return [...ls, {
         key: newKey(), itemId: item.id, name: item.model, variant: variantLine(item) || null, photo: item.photo,
         consignorId: cid, owner: owner?.name ?? null,
         // A service has no stock: any quantity may be sold.
         tracksSerial: false, serial: null, qty: 1, onHand: owner ? owner.qty : ownStock,
-        unitPrice: st.price, discountPct: 0, taxCodeId: noTax, itemGroupId: item.item_group_id,
+        unitPrice: st.price, retailPrice: item.price ?? 0, discountPct: 0, taxCodeId: noTax, itemGroupId: item.item_group_id,
         warrantyMonths: item.warranty_months, focReasonId: null,
         ...((item.packs ?? []).length ? { packs: item.packs, base: { uomId: item.base_uom_id, code: item.uom_code },
                                           listPrice: item.price, uomId: st.uomId } : {}),
@@ -333,13 +390,25 @@ export function PosTill(props: {
     if (!v && searched.current) start(async () => { await loadShelf(); });
   };
 
+  /** The free item an offer earned (0271): straight on, or picked by IMEI. */
+  const addFree = (s: { offerId: string; itemId: string; qty: number }) => {
+    const item = items.find((i) => i.id === s.itemId);
+    if (!item) return flash("error", tr("offerItemMissing"));
+    if (item.tracks_serial) { setPendingOffer(s.offerId); void addItem(item); return; }
+    setLines((ls) => [...ls, {
+      key: newKey(), itemId: item.id, name: item.model, variant: variantLine(item) || null, photo: item.photo,
+      tracksSerial: false, serial: null, qty: s.qty, onHand: item.is_stocked === false ? 9999 : item.on_hand,
+      unitPrice: item.price ?? 0, retailPrice: item.price ?? 0, discountPct: 0, taxCodeId: noTax, itemGroupId: item.item_group_id,
+      warrantyMonths: item.warranty_months, focReasonId: defaultFoc, promotionId: s.offerId,
+    }]);
+  };
+
   const another = (itemId: string) => { const it = items.find((i) => i.id === itemId); if (it) void addItem(it); };
 
   const setLine = (key: string, patch: Partial<Line>) =>
     setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
   const removeLine = (key: string) => setLines((ls) => ls.filter((l) => l.key !== key));
-  /** Stock units in one of the line's unit: 1 unless it is sold in a pack. */
-  const fac = (l: Line) => (l.uomId ? l.packs?.find((p) => p.uomId === l.uomId)?.factor ?? 1 : 1);
+  const fac = facOf;
   const step = (l: Line, by: number) => {
     const next = l.qty + by;
     if (next <= 0) return removeLine(l.key);
@@ -348,6 +417,7 @@ export function PosTill(props: {
   const clearCart = () => {
     if (!confirmClear) { setConfirmClear(true); window.setTimeout(() => setConfirmClear(false), 3500); return; }
     setLines([]); setVoucher({ open: false, kind: "pct", value: "" }); setEditing(null); setOpen(new Set()); setConfirmClear(false); setMessage(null);
+    setCards([]); setUsePoints(false);
     scan.current?.focus();
   };
 
@@ -363,7 +433,7 @@ export function PosTill(props: {
 
   const payments = (): PosSale["payments"] => {
     // The sale's own total, whatever cash was handed over: change is not booked.
-    const total = postedAmount(totals.total);
+    const total = postedAmount(due);
     switch (mode) {
       case "PAY": return channel ? [{ channelId: channel.id, amount: total, reference: reference.trim() || null,
         accountId: channel.kind === "BANK" ? bankAccount || channel.accountId : null }] : [];
@@ -377,11 +447,11 @@ export function PosTill(props: {
 
   const customerName = props.customers.find((c) => c.id === partnerId)?.name ?? tr("walkIn");
   const splitCalc = useMemo(
-    () => splitTender(totals.total, split.map((p) => ({ cash: byId(p.channelId)?.kind === "CASH", amount: p.amount }))),
+    () => splitTender(due, split.map((p) => ({ cash: byId(p.channelId)?.kind === "CASH", amount: p.amount }))),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [totals.total, split, channels]);
+    [due, split, channels]);
   const payingCash = mode === "PAY" && channel?.kind === "CASH";
-  const tend = useMemo(() => tender(totals.total, received), [totals.total, received]);
+  const tend = useMemo(() => tender(due, received), [due, received]);
   // Change comes from cash only, never from a wallet or card.
   const change = payingCash ? tend.changeCents : mode === "SPLIT" ? splitCalc.changeCents : 0;
 
@@ -412,11 +482,13 @@ export function PosTill(props: {
         }
       });
     }
+    if (offerRun.problem) out.push(offerRun.problem);
+    if (cardsPaid > totals.total + 0.005) out.push(tr("cardsOver"));
     if (payingCash && tend.invalid) out.push(tr("cashInvalid"));
     else if (payingCash && tend.shortCents > 0) out.push(tr("cashShort", { amount: fmtCents(tend.shortCents) }));
     return [...new Set(out)];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lines, mode, partnerId, splitCalc, tend, totals.total, totals.voucherPct, props.discountCeiling, tr, channel, reference, split, payingCash]);
+  }, [lines, mode, partnerId, splitCalc, tend, totals.total, totals.voucherPct, props.discountCeiling, tr, channel, reference, split, payingCash, offerRun, cardsPaid]);
 
   const post = () => {
     if (posting.current || issues.length > 0 || lines.length === 0) return;
@@ -432,9 +504,11 @@ export function PosTill(props: {
           lines: lines.map((l) => ({
             itemId: l.itemId, qty: l.qty, unitPrice: l.unitPrice, discountPct: l.focReasonId ? 0 : l.discountPct, uomId: l.uomId ?? null,
             taxCodeId: l.taxCodeId || null, serials: l.serial ? [l.serial] : [], warrantyMonths: l.warrantyMonths,
-            focReasonId: l.focReasonId,
+            focReasonId: l.focReasonId, promotionId: l.focReasonId ? l.promotionId ?? null : null,
             consignorId: l.consignorId ?? null, sourceReason: l.sourceReason?.trim() || null,
           })),
+          points: pointsPaid > 0 ? pointsPaid : null,
+          giftCards: cards.map((c) => ({ code: c.code, amount: c.amount })),
           voucher: totals.voucher > 0 ? (voucher.kind === "pct" ? { pct: Number(voucher.value) } : { amount: Number(voucher.value) }) : null,
           payments: payments(),
         });
@@ -451,6 +525,8 @@ export function PosTill(props: {
         setEditing(null);
         setOpen(new Set());
         setPartnerId("");
+        setCards([]);
+        setUsePoints(false);
         setMode("PAY");
         setChannelId("");
         setReference("");
@@ -567,7 +643,7 @@ export function PosTill(props: {
                   onChange={(e) => setLine(l.key, { qty: Number(e.target.value) || 0 })} /></label>
               )}
               <label>{tr("price")}<input type="number" min={0} value={l.unitPrice} autoFocus={noPrice}
-                onChange={(e) => setLine(l.key, { unitPrice: Number(e.target.value) || 0 })} /></label>
+                onChange={(e) => setLine(l.key, { unitPrice: Number(e.target.value) || 0, manualPrice: true })} /></label>
               {!l.focReasonId && (
                 <label>{tr("discountPct")}<input type="number" min={0} max={props.discountCeiling ?? 100} value={l.discountPct}
                   onChange={(e) => setLine(l.key, { discountPct: Number(e.target.value) || 0 })} /></label>
@@ -624,7 +700,7 @@ export function PosTill(props: {
         {isOpen && (
           <div className="pos3-edit">
             <label>{tr("price")}<input type="number" min={0} value={l.unitPrice} autoFocus={noPrice}
-              onChange={(e) => setLine(l.key, { unitPrice: Number(e.target.value) || 0 })} /></label>
+              onChange={(e) => setLine(l.key, { unitPrice: Number(e.target.value) || 0, manualPrice: true })} /></label>
             {!l.focReasonId && (
               <label>{tr("discountPct")}<input type="number" min={0} max={props.discountCeiling ?? 100} value={l.discountPct}
                 onChange={(e) => setLine(l.key, { discountPct: Number(e.target.value) || 0 })} /></label>
@@ -803,8 +879,19 @@ export function PosTill(props: {
           </div>
           <select aria-label={tr("customer")} value={partnerId} onChange={(e) => setPartnerId(e.target.value)} className="pos3-customer">
             <option value="">{tr("walkIn")}</option>
-            {props.customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            {props.customers.map((c) => <option key={c.id} value={c.id}>{c.tier ? `${c.name} · ${c.tier}` : c.name}</option>)}
           </select>
+          {member?.tier && (
+            <div className="pos3-member" role="status">
+              <div className="pos3-member-top"><b>{member.tier.name}</b>
+                <span>{[member.card, tr("pointsHeld", { n: money(member.points / (member.pointValue || 1)) }),
+                  member.tier.discountPct > 0 ? tr("tierOff", { pct: member.tier.discountPct }) : null].filter(Boolean).join(" · ")}</span></div>
+              {member.next && <>
+                <span className="pos3-member-bar"><i style={{ width: `${Math.min(100, (member.spent / member.next.at) * 100)}%` }} /></span>
+                <small>{tr("toNextTier", { amount: money(member.next.at - member.spent), name: member.next.name })}</small>
+              </>}
+            </div>
+          )}
 
           {/* Lines, the slip, payment and options scroll together; only the
               warnings and Complete sale stay pinned, so a long sale never
@@ -856,9 +943,23 @@ export function PosTill(props: {
             })}
           </div>
 
+          {offerRun.suggestions.length > 0 && (
+            <div className="pos3-offers">
+              {offerRun.suggestions.map((sg) => {
+                const it = items.find((i) => i.id === sg.itemId);
+                return (
+                  <button type="button" key={sg.offerId + sg.itemId} className="pos3-offer" onClick={() => addFree(sg)}>
+                    <Gift size={14} aria-hidden="true" /> {tr("offerAdd", { n: sg.qty, name: it?.model ?? tr("theFreeItem"), offer: sg.offerName })}
+                  </button>);
+              })}
+            </div>
+          )}
+
           <dl className="pos3-slip">
             <dt>{tr("subtotal", { n: totals.units })}</dt><dd>{money(totals.sub)} <small>MMK</small></dd>
             {totals.disc > 0 && <><dt>{tr("discount")}</dt><dd className="neg">−{money(totals.disc)}</dd></>}
+            {totals.offer > 0 && <><dt title={totals.offerNames}>{tr("offers")} <small>{totals.offerNames}</small></dt><dd className="neg">−{money(totals.offer)}</dd></>}
+            {totals.memberOff > 0 && member?.tier && <><dt>{tr("memberOff", { name: member.tier.name, pct: member.tier.discountPct })}</dt><dd className="neg">−{money(totals.memberOff)}</dd></>}
             {totals.volume > 0 && (
               <><dt title={totals.earned}>{tr("volumeDiscount")} <small>{totals.earned}</small></dt>
                 <dd className="neg">−{money(totals.volume)}</dd></>
@@ -891,6 +992,39 @@ export function PosTill(props: {
             )}
             {totals.tax > 0 && <><dt>{inclusive ? tr("taxIncl") : tr("tax")}</dt><dd>{money(totals.tax)}</dd></>}
             <dt className="grand">{tr("total")}</dt><dd className="grand">{money(totals.total)} <small>MMK</small></dd>
+            {lines.length > 0 && member?.tier && member.points >= 1 && (
+              <><dt><label className="pos3-usepts"><input type="checkbox" checked={usePoints} onChange={(e) => setUsePoints(e.target.checked)} />
+                {tr("usePoints", { n: money(member.points / (member.pointValue || 1)) })}</label></dt>
+                <dd className="neg">{pointsPaid > 0 ? `−${money(pointsPaid)}` : ""}</dd></>
+            )}
+            {cards.map((c) => (
+              <Fragment key={c.code}><dt>{tr("giftCardPaid", { code: c.code })} <small>{tr("cardLeft", { n: money(c.balance - c.amount) })}</small></dt>
+                <dd className="neg">−{money(c.amount)} <button type="button" className="pos3-voucher-x" aria-label={tr("cardRemove", { code: c.code })}
+                  onClick={() => setCards((cs) => cs.filter((x) => x.code !== c.code))}>×</button></dd></Fragment>
+            ))}
+            {lines.length > 0 && (cardEntry.open ? (
+              <><dt className="pos3-voucher"><label htmlFor="pos-card">{tr("giftCard")}</label>
+                <span className="pos3-voucher-entry">
+                  <input id="pos-card" value={cardEntry.code} placeholder="GC-…" autoFocus autoComplete="off" maxLength={24}
+                    onChange={(e) => setCardEntry((c) => ({ ...c, code: e.target.value }))} />
+                  <button type="button" className="pos3-card-go" disabled={cardEntry.busy || cardEntry.code.trim().length < 4}
+                    onClick={async () => {
+                      const code = cardEntry.code.trim();
+                      if (cards.some((x) => x.code.toUpperCase() === code.toUpperCase())) return;
+                      setCardEntry((c) => ({ ...c, busy: true }));
+                      const r = await posGiftCardAction(code).catch(() => null);
+                      setCardEntry({ open: false, code: "", busy: false });
+                      if (!r) return flash("error", tr("cardUnknown", { code }));
+                      if (r.status !== "ACTIVE" || r.balance <= 0) return flash("error", tr("cardNotUsable", { code: r.code, status: r.status.toLowerCase() }));
+                      const take = Math.min(r.balance, Math.max(0, totals.total - cardsPaid - pointsPaid));
+                      if (take > 0) setCards((cs) => [...cs, { code: r.code, amount: take, balance: r.balance }]);
+                    }}>{tr("cardUse")}</button>
+                  <button type="button" className="pos3-voucher-x" aria-label={tr("cardCancel")} onClick={() => setCardEntry({ open: false, code: "", busy: false })}>×</button>
+                </span></dt><dd /></>
+            ) : (
+              <><dt><button type="button" className="pos3-voucher-add" onClick={() => setCardEntry({ open: true, code: "", busy: false })}>+ {tr("giftCard")}</button></dt><dd /></>
+            ))}
+            {due !== totals.total && <><dt className="grand">{tr("toPay")}</dt><dd className="grand">{money(due)} <small>MMK</small></dd></>}
             {props.showCost && lines.length > 0 && <><dt>{tr("grossProfit")}</dt><dd>{money(totals.net - totals.cost)}</dd></>}
           </dl>
 
@@ -1017,6 +1151,7 @@ export function PosTill(props: {
                 {props.discountCeiling != null && (
                   <p className="hint">{tr("discountCeiling", { pct: props.discountCeiling })}</p>
                 )}
+                <Link href="/pos/shift" className="linkish">{tr("shiftClose")}</Link>
               </div>
             </details>
           </div>
@@ -1032,7 +1167,7 @@ export function PosTill(props: {
           <div className="pos3-totalbar">
             <div className="pos3-totalfig">
               <span>{tr("total")}{change > 0 ? ` · ${tr("changeToReturn")} ${fmtCents(change)}` : ""}</span>
-              <strong>{money(totals.total)} MMK</strong>
+              <strong>{money(due)} MMK</strong>
             </div>
             <button type="button" className="complete" disabled={saving || lines.length === 0 || issues.length > 0} onClick={post}
               aria-label={tr("complete", { amount: money(totals.total) })}>

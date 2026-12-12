@@ -6,6 +6,7 @@ import type { TransactionSql } from "postgres";
 import { sql } from "./db";
 import { landedOn } from "./landed-cost";
 import { planVoidIn, type VoidBlocker } from "./void";
+import { applyOffers, offersOn, tierOf } from "./offers";
 import { priceLines, pricePurchaseLines, allocateFreeUnits, spreadByWeight, roundMoney, type VolumeBand, type LineDiscounts } from "./discount";
 
 // The posting engine.
@@ -55,6 +56,8 @@ export type InvoiceLine = {
    */
   taxCodeId?: string | null;
   focReasonId?: string | null;
+  /** A free line given under a buy-and-get offer (0271); checked against what the sale earned. */
+  promotionId?: string | null;
 
   /** Purchase side: which goods-receipt line this bills. Optional — when it
    *  is absent the receipt's lines for that item are matched oldest first —
@@ -139,6 +142,12 @@ export type SalesInvoiceInput = InvoiceInput & {
    */
   voucherDiscountPct?: number | null;
   voucherDiscountAmount?: number | null;
+  /**
+   * The till's sale (0271): apply the offers in force and the customer's
+   * member tier discount, worked out here from company data. Left off, which
+   * is every import, amendment and older screen, nothing is repriced.
+   */
+  retailPerks?: boolean;
   /** COD: credit in the books, collected at the door by the shop's driver (0230). */
   paymentType?: "CASH" | "CREDIT" | "COD";
   /** COD carried by a courier company rather than the shop's driver (0232). */
@@ -4269,7 +4278,7 @@ async function _postSalesInvoice(
 
   const charged = input.lines.filter((l) => !l.focReasonId);
   const itemGroups = new Map<string, string | null>();
-  for (const l of charged) {
+  for (const l of input.lines) {
     if (itemGroups.has(l.itemId)) continue;
     const [g] = await tx`select item_group_id from item where id = ${l.itemId}`;
     itemGroups.set(l.itemId, g?.item_group_id ?? null);
@@ -4288,6 +4297,25 @@ async function _postSalesInvoice(
     packs.set(l, await packFactor(tx, l.itemId, l.uomId, it.base_uom_id as string));
   }
 
+  /* The till's offers and the member's tier (0271), decided here from the
+     company's own offers and the customer's card, never from the browser. A
+     free line may name a buy-and-get offer only for what the sale earned. */
+  const offerOf = new Map<InvoiceLine, { id: string | null; amount: number }>();
+  let memberPct = 0;
+  if (input.retailPerks) {
+    const tier = await tierOf(tx as never, companyId, partnerId);
+    memberPct = tier?.discountPct ?? 0;
+    const run = applyOffers(input.lines.map((l) => {
+      const f = packs.get(l)?.factor ?? 1;
+      return { itemId: l.itemId, itemGroupId: itemGroups.get(l.itemId) ?? null, qty: round4(l.qty * f),
+               unitPrice: l.unitPrice / f, free: !!l.focReasonId, claim: l.promotionId ?? null };
+    }), await offersOn(tx as never, companyId, docDate), tier ? { rank: tier.rank } : null);
+    if (run.problem) throw new Error(run.problem);
+    input.lines.forEach((l, i) => offerOf.set(l, { id: run.lines[i].offerId, amount: run.lines[i].amount }));
+  } else if (input.lines.some((l) => l.promotionId)) {
+    throw new Error("A free item under an offer is given at the till.");
+  }
+
   const priced = priceLines(
     charged.map((l) => ({
       itemId: l.itemId,
@@ -4297,6 +4325,9 @@ async function _postSalesInvoice(
       unitPrice: l.unitPrice,
       discountPct: l.discountPct ?? 0,
       discountAmount: l.discountAmount ?? null,
+      offerAmount: offerOf.get(l)?.amount ?? 0,
+      offerId: offerOf.get(l)?.id ?? null,
+      memberPct,
     })),
     bands as unknown as VolumeBand[],
     scale,
@@ -4523,7 +4554,8 @@ async function _postSalesInvoice(
          volume_discount_pct, volume_discount_amount, volume_discount_id,
          invoice_discount_pct, invoice_discount_amount, invoice_discount_id,
          net_amount, tax_code_id, tax_amount, gross_amount, foc_reason_id,
-         warranty_months, source_line_id, revenue_amount, is_consignment, source_reason)
+         warranty_months, source_line_id, revenue_amount, is_consignment, source_reason,
+         promotion_id, offer_discount_amount, member_discount_pct, member_discount_amount)
       values
         (${companyId}, ${doc.id}, ${lineNo}, ${line.itemId}, ${locationId},
          ${line.qty}, ${pack.uomId}, ${pack.factor}, ${baseQty},
@@ -4547,7 +4579,9 @@ async function _postSalesInvoice(
          -- from deliveries and receipts, never from invoices, so nothing that
          -- adds up quantities starts counting this.
          ${line.sourceLineId ?? null}, ${revenueOf.get(line) ?? null},
-         ${!!input.issueStock && line.source === "CONSIGNMENT"}, ${line.sourceReason?.trim().slice(0, 300) || null})
+         ${!!input.issueStock && line.source === "CONSIGNMENT"}, ${line.sourceReason?.trim().slice(0, 300) || null},
+         ${d?.offerId ?? (line.focReasonId ? offerOf.get(line)?.id ?? null : null)}, ${d?.offerDiscountAmount ?? 0},
+         ${d?.memberDiscountPct ?? 0}, ${d?.memberDiscountAmount ?? 0})
       returning id`;
 
     /* Which units this line bills, for the cost claim after the loop. Free

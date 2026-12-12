@@ -168,6 +168,8 @@ export async function scaffoldCompany(input: SetupInput) {
 
     // How customers pay; cash and bank channels map to the chart just made.
     await tx`select fn_seed_payment_channels(${co.id})`;
+    // Member, Silver and Gold, and the points setting (0271).
+    await tx`select fn_seed_member_tiers(${co.id})`;
 
     // ---- locations, units, price levels, tax -----------------------------
     const [office] = await tx`

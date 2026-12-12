@@ -2,6 +2,9 @@ import { sql } from "./db";
 import { postOnce } from "./idempotency";
 import { postRetailSale, postCustomerReceipt, type InvoiceLine } from "./posting";
 import { resolveTenders, stampReceipt, type TenderIn } from "./payment-channels";
+import { tierOf } from "./offers";
+import { earnPoints, pointsHeld } from "./members";
+import { lockCardFor } from "./gift-cards";
 
 /**
  * Posting a counter sale, once the till's action has checked who is asking
@@ -20,6 +23,10 @@ export type TillSale = {
   voucherDiscountPct?: number | null;
   voucherDiscountAmount?: number | null;
   payments: TenderIn[];
+  /** Paid with the member's points, in money (0271). */
+  points?: number | null;
+  /** Paid with gift cards, by card number (0271). */
+  giftCards?: { code: string; amount: number }[];
   attempt: string;
 };
 
@@ -54,12 +61,20 @@ export async function postTillSale(sale: TillSale, tr: Tr): Promise<{ id: string
   // retries over HTTP). postOnce claims the attempt in the transaction that
   // posts it, so a second request waits for the first and is handed its sale.
   const attemptKey = sale.attempt ? `POS:${String(sale.attempt).slice(0, 96)}` : null;
+  const pointsPaid = Math.max(0, Math.round((sale.points ?? 0) * 100) / 100);
+  const cards = (sale.giftCards ?? []).filter((g) => g.code?.trim() && g.amount > 0);
+  // Points and gift cards are paid as their own receipts against the sale,
+  // so the sale itself then takes no money and every tender follows it.
+  const special = pointsPaid > 0 || cards.length > 0;
   return postOnce(co, attemptKey, async (tx) => {
-    const [first, ...rest] = payments;
+    const first = special ? undefined : payments[0];
+    const rest = special ? payments : payments.slice(1);
     const posted = await postRetailSale({
       companyId: co, partnerId, locationId: sale.locationId,
       docDate: today, dueDate: today,
       paymentType: rest.length === 0 && first ? "CASH" : "CREDIT",
+      // The offers in force and the member's tier discount, worked out by the engine (0271).
+      retailPerks: true,
       salesmanId: sale.salesmanId || null,
       priceIncludesTax: sale.priceIncludesTax,
       memo: sale.memo, reference: "POS:" + sale.attempt,
@@ -70,7 +85,8 @@ export async function postTillSale(sale: TillSale, tr: Tr): Promise<{ id: string
       cashAccountId: first?.channel.accountId ?? null,
     }, tx as never);
 
-    const paidCents = payments.reduce((s, p) => s + Math.round(p.amount * 100), 0);
+    const paidCents = payments.reduce((s, p) => s + Math.round(p.amount * 100), 0)
+      + Math.round(pointsPaid * 100) + cards.reduce((s, g) => s + Math.round(g.amount * 100), 0);
     const [doc] = await tx`select gross_total::float as total from document where id = ${posted.id}`;
     if (paidCents > Math.round(doc.total * 100)) throw new Error(tr("tender.overpaid"));
 
@@ -95,6 +111,34 @@ export async function postTillSale(sale: TillSale, tr: Tr): Promise<{ id: string
       await stampReceipt(tx as never, (r as { id: string }).id, p.channel.id, p.reference, sale.userId);
     }
 
+    if (pointsPaid > 0) {
+      if (partnerId === walkInId || !(await tierOf(tx as never, co, partnerId))) throw new Error(tr("pointsNeedMember"));
+      await tx`select id from business_partner where id = ${partnerId} for update`;
+      const held = await pointsHeld(tx as never, co, partnerId);
+      if (pointsPaid > held + 0.005) throw new Error(tr("pointsShort", { held: held.toLocaleString("en-US") }));
+      const r = await postCustomerReceipt({
+        companyId: co, partnerId, docDate: today, locationId: sale.locationId,
+        cashAccountId: (await tx`select fn_system_account(${co}, 'LOYALTY_POINTS_OUTSTANDING') as a`)[0].a as string,
+        cashPartnerId: partnerId,
+        allocations: [{ invoiceId: posted.id, amount: pointsPaid }],
+        memo: `Paid with points on ${posted.docNo}`,
+      }, tx as never);
+      await tx`update document set lifecycle_owner_id = ${posted.id}, created_by_id = ${sale.userId}, posted_by_id = ${sale.userId}
+                where id = ${(r as { id: string }).id}`;
+    }
+    for (const g of cards) {
+      const card = await lockCardFor(tx as never, co, g.code, g.amount);
+      const r = await postCustomerReceipt({
+        companyId: co, partnerId, docDate: today, locationId: sale.locationId,
+        cashAccountId: (await tx`select fn_system_account(${co}, 'GIFT_CARDS_OUTSTANDING') as a`)[0].a as string,
+        allocations: [{ invoiceId: posted.id, amount: g.amount }],
+        memo: `Paid with gift card ${card.code} on ${posted.docNo}`,
+      }, tx as never);
+      await tx`update document set lifecycle_owner_id = ${posted.id}, gift_card_id = ${card.id}, payment_reference = ${card.code},
+                                   created_by_id = ${sale.userId}, posted_by_id = ${sale.userId}
+                where id = ${(r as { id: string }).id}`;
+    }
+
     const [open] = await tx`select outstanding from v_open_item where document_id = ${posted.id}`;
     if (partnerId === walkInId && Number(open?.outstanding ?? 0) > 0.0001) {
       throw new Error(tr("walkInFull"));
@@ -103,6 +147,13 @@ export async function postTillSale(sale: TillSale, tr: Tr): Promise<{ id: string
     await tx`
       update document set created_by_id = ${sale.userId}, posted_by_id = ${sale.userId}
        where id = ${posted.id}`;
+    // A member earns points on what they paid, less what they paid in points (0271).
+    if (partnerId !== walkInId) {
+      await earnPoints(tx as never, {
+        companyId: co, partnerId, saleId: posted.id as string, docNo: posted.docNo as string, docDate: today,
+        locationId: sale.locationId, base: doc.total - pointsPaid,
+      });
+    }
     return { id: posted.id as string, docNo: posted.docNo as string };
   });
 }

@@ -72,6 +72,9 @@ export function buildNav({ company, user, linked, t, en }: {
           when(deliveries, it("salesOrders", "/sales/orders", true)), when(wholesale, it("consignmentSale", "/sales/consignment")),
           it("customerReturns", "/sales/returns", true), it("creditNotes", "/sales/credit-notes", true), it("volumeDiscounts", "/sales/discounts", true)]),
         group("receivables", [it("receivables", "/receivables", true), it("customerAdvances", "/receivables/advances")]),
+        // Retail add-ons (0271): offers, members, gift cards, the till's shift close.
+        group("retail", [it("promotions", "/sales/promotions"), it("members", "/sales/members"),
+          it("giftCards", "/sales/gift-cards"), when(may("pos.sell"), it("shiftClose", "/pos/shift"))]),
       ],
     } : null,
 

@@ -11,6 +11,10 @@ import { serverT } from "./i18n-server";
 import { priceProblem, withVoucher } from "./price-guard";
 import { postTillSale } from "./pos-sale";
 import { consignedAt, ownerRuleProblem, type ConsignedHere } from "./consignment-rule";
+import { sql } from "./db";
+import { tierOf } from "./offers";
+import { pointsHeld, loyaltySetting, SPEND_12M } from "./members";
+import { giftCards } from "./gift-cards";
 
 // The till. Every action checks pos.sell on the server; cost leaves the
 // server only for a role that may see it; discounts above the ceiling need
@@ -57,7 +61,13 @@ export type PosSale = {
     consignorId?: string | null;
     /** Why this line goes against the shop's who-first rule. */
     sourceReason?: string | null;
+    /** A free item claimed under a buy-and-get offer (0271). */
+    promotionId?: string | null;
   }>;
+  /** Paid with the member's points, in money (0271). */
+  points?: number | null;
+  /** Paid with gift cards (0271). */
+  giftCards?: Array<{ code: string; amount: number }>;
   /** The voucher discount on the whole sale: a rate or an amount, never both. */
   voucher?: { pct?: number | null; amount?: number | null } | null;
   /** One per payment: how it was paid, how much, and the wallet's transaction id. */
@@ -105,6 +115,7 @@ export async function posPostSale(sale: PosSale): Promise<PosResult> {
         ...(l.consignorId && isUuid(l.consignorId)
           ? { source: "CONSIGNMENT" as const, consignorId: l.consignorId } : {}),
         sourceReason: cleanStr(l.sourceReason ?? "", "reason") || null,
+        promotionId: l.promotionId && isUuid(l.promotionId) && l.focReasonId ? l.promotionId : null,
       }));
     if (lines.length === 0) return { ok: false, error: tr("noLines") };
     // Whose units: against the shop's rule only with a reason (0262).
@@ -121,11 +132,21 @@ export async function posPostSale(sale: PosSale): Promise<PosResult> {
     const problem = await priceProblem(user, co, withVoucher(lines, { pct: vPct, amount: vAmt }), sale.partnerId);
     if (problem) return { ok: false, error: tr(problem.key, problem.values) };
 
+    const points = Number(sale.points ?? 0);
+    if (!Number.isFinite(points) || points < 0) return { ok: false, error: "The points paid are not valid." };
+    const cards = Array.isArray(sale.giftCards) ? sale.giftCards.slice(0, 5) : [];
+    for (const g of cards) {
+      if (typeof g?.code !== "string" || !/^[A-Za-z0-9-]{4,24}$/.test(g.code.trim()) || !Number.isFinite(Number(g.amount)) || Number(g.amount) <= 0) {
+        return { ok: false, error: "A gift card on this sale is not valid." };
+      }
+    }
+
     const result = await postTillSale({
       companyId: co, userId: user.id, locationId: sale.locationId,
       partnerId: sale.partnerId, salesmanId: sale.salesmanId,
       priceIncludesTax: sale.priceIncludesTax, memo: sale.memo,
       lines, payments: sale.payments, attempt: sale.attempt,
+      points, giftCards: cards.map((g) => ({ code: g.code.trim(), amount: Number(g.amount) })),
       voucherDiscountAmount: vAmt > 0 ? vAmt : null, voucherDiscountPct: vAmt > 0 ? null : (vPct || null),
     }, tr);
 
@@ -143,4 +164,46 @@ export async function tillConsigned(locationId: string): Promise<Record<string, 
   if (!isUuid(locationId)) return {};
   await assertMyBranch(locationId);
   return consignedAt(user.companyId, locationId);
+}
+
+/**
+ * A customer picked at the till (0271): their tier and what it gives, their
+ * points, how far they are from the next tier, and the prices of their price
+ * level (their own, else their tier's) so the lines can be repriced.
+ */
+export async function posCustomerAction(partnerId: string) {
+  const user = await requirePermission("pos.sell");
+  if (!isUuid(partnerId)) return null;
+  const co = user.companyId;
+  const tier = await tierOf(sql, co, partnerId);
+  const [bp] = await sql`
+    select bp.member_card_id, coalesce(bp.price_level_id, t.price_level_id) as level
+      from business_partner bp left join member_tier t on t.id = ${tier?.id ?? null}::uuid
+     where bp.id = ${partnerId} and bp.company_id = ${co}`;
+  if (!bp) return null;
+  const prices = bp.level ? Object.fromEntries((await sql`
+    select distinct on (ip.item_id) ip.item_id, ip.price::float as price
+      from item_price ip join item i on i.id = ip.item_id and i.base_uom_id = ip.uom_id
+     where ip.company_id = ${co} and ip.price_level_id = ${bp.level} and ip.valid_from <= fn_shop_today()
+     order by ip.item_id, ip.valid_from desc`).map((r) => [r.item_id as string, r.price as number])) : {};
+  if (!tier) return { tier: null, card: bp.member_card_id as string | null, prices, points: 0, pointValue: 1, spent: 0, next: null };
+  const [{ spent = 0 } = {}] = (await sql`select spent from (${SPEND_12M(co)}) s where s.partner_id = ${partnerId}`) as unknown as { spent: number }[];
+  const [next] = await sql`
+    select name, min_spend::float as at from member_tier
+     where company_id = ${co} and is_active
+       and min_spend > greatest(${spent}::numeric, (select min_spend from member_tier where id = ${tier.id})) order by min_spend limit 1`;
+  const setting = await loyaltySetting(co);
+  return {
+    tier: { id: tier.id, name: tier.name, rank: tier.rank, discountPct: tier.discountPct, pointsPer1000: tier.pointsPer1000 },
+    card: bp.member_card_id as string, prices, points: await pointsHeld(sql, co, partnerId), pointValue: setting.pointValue,
+    spent, next: next ? { name: next.name as string, at: next.at as number } : null,
+  };
+}
+
+/** A gift card's balance, for the till before it is used (0271). */
+export async function posGiftCardAction(code: string) {
+  const user = await requirePermission("pos.sell");
+  if (typeof code !== "string" || !/^[A-Za-z0-9-]{4,24}$/.test(code.trim())) return null;
+  const [c] = await giftCards(sql, user.companyId, code);
+  return c ? { code: c.code, balance: c.balance, status: c.status, expires: c.expires_on } : null;
 }

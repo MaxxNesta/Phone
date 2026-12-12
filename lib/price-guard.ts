@@ -1,7 +1,7 @@
 import { sql } from "./db";
 import { can, DISCOUNT_CEILING_PCT, type SessionUser } from "./auth-core";
 
-type Line = { itemId: string; unitPrice: number; discountPct?: number | null; focReasonId?: string | null; serials?: string[]; uomId?: string | null };
+type Line = { itemId: string; unitPrice: number; discountPct?: number | null; focReasonId?: string | null; promotionId?: string | null; serials?: string[]; uomId?: string | null };
 export type PriceProblem = {
   key: "discountNeedsManager" | "priceNeedsManager" | "freeNeedsManager" | "belowCostNeedsManager";
   values: Record<string, string | number>;
@@ -10,23 +10,28 @@ export type PriceProblem = {
 export type PriceFacts = Map<string, { name: string; price: number | null; cost: number | null }>;
 
 /**
- * The price an item should sell at: the RETAIL list price, else the
- * customer's own price level; and what a unit of it costs on average across
- * the stock on hand. One query for every line.
+ * The price an item should sell at: the customer's own price level, else
+ * their member tier's (0271), else the RETAIL list price; and what a unit of
+ * it costs on average across the stock on hand. One query for every line.
+ * A dealer sold at the dealer price is selling at their price, not at a
+ * discount off retail.
  */
 export async function priceFacts(co: string, itemIds: string[], partnerId: string | null): Promise<PriceFacts> {
   const rows = await sql`
     select i.id, i.name,
            coalesce(
+             (select ip.price from item_price ip
+               where ip.item_id = i.id and ip.uom_id = i.base_uom_id and ip.valid_from <= fn_shop_today()
+                 and ip.price_level_id = (select coalesce(bp.price_level_id,
+                                                  (select t.price_level_id from member_tier t
+                                                    where t.id = bp.member_tier_id and nullif(trim(bp.member_card_id), '') is not null))
+                                            from business_partner bp where bp.id = ${partnerId}::uuid)
+               order by ip.valid_from desc limit 1),
              (select ip.price from item_price ip join price_level pl on pl.id = ip.price_level_id
                where ip.item_id = i.id and ip.uom_id = i.base_uom_id and ip.valid_from <= fn_shop_today()
                  -- RETAIL, or the first level where a shop named them otherwise (lib/phone.ts RETAIL_PRICE).
                  and pl.id = (select l.id from price_level l where l.company_id = i.company_id
                                order by (l.code = 'RETAIL') desc, l.sort_order, l.code limit 1)
-               order by ip.valid_from desc limit 1),
-             (select ip.price from item_price ip
-               where ip.item_id = i.id and ip.uom_id = i.base_uom_id and ip.valid_from <= fn_shop_today()
-                 and ip.price_level_id = (select price_level_id from business_partner where id = ${partnerId}::uuid)
                order by ip.valid_from desc limit 1))::float as price,
            (select sum(v.value_on_hand) / nullif(sum(v.qty_on_hand), 0) from v_stock_on_hand v
              where v.company_id = ${co} and v.item_id = i.id and v.qty_on_hand > 0)::float as cost
@@ -58,7 +63,8 @@ export async function priceProblem(
   if (can(user, "discount.unlimited")) return null;
   const pct = DISCOUNT_CEILING_PCT;
   if (lines.some((l) => (l.discountPct ?? 0) > pct)) return { key: "discountNeedsManager", values: { pct } };
-  if (lines.some((l) => l.focReasonId)) return { key: "freeNeedsManager", values: {} };
+  // A free item under an offer is checked by the posting engine against what the sale earned (0271).
+  if (lines.some((l) => l.focReasonId && !l.promotionId)) return { key: "freeNeedsManager", values: {} };
   const ids = [...new Set(lines.map((l) => l.itemId))];
   if (ids.length === 0) return null;
   const known = await facts(ids);
