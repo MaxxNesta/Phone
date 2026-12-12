@@ -7748,7 +7748,7 @@ export async function createAccount(_prev: unknown, fd: FormData): Promise<Actio
            currency, is_cash_account, is_bank_account)
         values
           (${co}, ${parentId}, ${code}, ${name}, ${str(fd, "name_my") || null}, ${type},
-           ${str(fd, "currency") || null}, ${money.cash}, ${money.bank})`;
+           ${await foreignOnly(co, str(fd, "currency"))}, ${money.cash}, ${money.bank})`;
 
       // Gaining a child makes the parent a heading, and headings are not postable.
       if (parentId) {
@@ -7765,6 +7765,14 @@ export async function createAccount(_prev: unknown, fd: FormData): Promise<Actio
 
   revalidatePath("/settings/accounts");
   redirectWithToast("/settings/accounts", toastMsg);
+}
+
+/** An account's currency tag, or null when it names the shop's own currency (MMK is no foreign cash). */
+async function foreignOnly(co: string, code: string): Promise<string | null> {
+  const c = code.trim().toUpperCase();
+  if (!c) return null;
+  const [r] = await sql`select base_currency from company where id = ${co}`;
+  return c === r?.base_currency ? null : c;
 }
 
 export async function updateAccount(_prev: unknown, fd: FormData): Promise<ActionResult> {
@@ -7869,7 +7877,7 @@ export async function updateAccount(_prev: unknown, fd: FormData): Promise<Actio
         update account set
           code = ${code}, name = ${name}, name_my = ${str(fd, "name_my") || null},
           account_type = ${type}, parent_id = ${parentId},
-          currency = ${str(fd, "currency") || null},
+          currency = ${await foreignOnly(co, str(fd, "currency"))},
           is_cash_account = ${money.cash}, is_bank_account = ${money.bank},
           is_active = ${isActive}
         where id = ${id} and company_id = ${co}`;

@@ -67,7 +67,8 @@ export function parsePartnerPaste(text: string, partners: Named[], branches: Nam
   return { rows: out, errors };
 }
 
-export type PastedStock = { itemId: string; locationId: string; qty: string; unitCost: string; units?: string };
+export type PastedStock = { itemId: string; locationId: string; qty: string; unitCost: string;
+  phones?: { serial: string; imei2: string; cost: string }[] };
 
 /**
  * Stock: item code | quantity | unit cost | IMEI | IMEI 2 | warehouse code
@@ -90,9 +91,10 @@ export function parseStockPaste(text: string, items: (Named & { tracks_serial?: 
     if (it.tracks_serial) {
       if (!imei) { errors.push({ line, text: `${it.code} is tracked by IMEI: give one row per phone with its IMEI` }); continue; }
       const k = `${it.id}|${locationId}`;
-      const row = phones.get(k) ?? { itemId: it.id, locationId, qty: "0", unitCost: String(unitCost), units: "" };
+      const row = phones.get(k) ?? { itemId: it.id, locationId, qty: "0", unitCost: String(unitCost), phones: [] };
       if (!phones.has(k)) { phones.set(k, row); out.push(row); }
-      row.units = `${row.units ? row.units + "\n" : ""}${[imei, imei2, unitCost].filter(Boolean).join(" ")}`;
+      // The row's cost is the first phone's; a phone that differs keeps its own.
+      row.phones!.push({ serial: imei, imei2, cost: String(unitCost) === row.unitCost ? "" : String(unitCost) });
       row.qty = String(Number(row.qty) + 1);
       continue;
     }

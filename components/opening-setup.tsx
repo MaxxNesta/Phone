@@ -16,9 +16,12 @@ type Account = Named & { account_type: string; is_control: boolean; subledger?: 
 
 type StockRow = {
   key: number; itemId: string; locationId: string; qty: string; unitCost: string;
-  /** For a phone: one handset per line, pasted or scanned. */
+  /** For a phone: one entry per handset; a blank cost uses the unit cost. */
+  phones?: Phone[];
+  /** Drafts saved before 2026-12-12 kept the handsets as text. */
   units?: string;
 };
+type Phone = { serial: string; imei2: string; cost: string };
 type PartnerRow = {
   key: number; partnerId: string; reference: string; amount: string; dueDate: string;
   /** The date on their invoice; with no due date, it plus their credit days is the due date. */
@@ -58,6 +61,22 @@ function parseUnits(text: string): OpeningUnit[] {
   }
   return out;
 }
+
+const toPhones = (text: string): Phone[] =>
+  parseUnits(text).map((u) => ({ serial: u.serial, imei2: u.imei2 ?? "", cost: u.unitCost == null ? "" : String(u.unitCost) }));
+/**
+ * Phones pasted from a spreadsheet: one per row, columns split only where
+ * Excel splits them (tabs), so a space typed inside an IMEI is never read as
+ * a cost. Columns: IMEI, then IMEI 2 or cost, then cost.
+ */
+const pastePhones = (text: string): Phone[] => text.split(/\r?\n/).flatMap((row) => {
+  const c = row.split("\t").map((x) => x.replace(/\s/g, ""));
+  if (!c[0]) return [];
+  const long = (v = "") => v.replace(/\D/g, "").length >= 14;
+  const cost = (v = "") => (/^[\d.,]+$/.test(v) ? v.replace(/,/g, "") : "");
+  return [long(c[1]) ? { serial: c[0], imei2: c[1], cost: cost(c[2]) } : { serial: c[0], imei2: "", cost: cost(c[1]) }];
+});
+const phonesOf = (r: StockRow): Phone[] => r.phones ?? (r.units ? toPhones(r.units) : []);
 
 const n = (v: string | undefined) => {
   const x = Number(String(v ?? "").replace(/,/g, ""));
@@ -198,7 +217,7 @@ export function OpeningSetup({
       const d = JSON.parse(localStorage.getItem(DRAFT) ?? "null");
       if (d && typeof d === "object") {
         if (d.cutover) setCutover(d.cutover);
-        if (d.stock?.length) setStock(d.stock);
+        if (d.stock?.length) setStock((d.stock as StockRow[]).map((r) => (r.units && !r.phones ? { ...r, phones: toPhones(r.units), units: undefined } : r)));
         if (d.receivables?.length) setReceivables(d.receivables);
         if (d.payables?.length) setPayables(d.payables);
         if (d.others?.length) setOthers(d.others);
@@ -234,7 +253,7 @@ export function OpeningSetup({
   const isPhone = (id: string) => Boolean(itemOf(id)?.tracks_serial);
 
   const rowValue = (r: StockRow) => isPhone(r.itemId)
-    ? parseUnits(r.units ?? "").reduce((s, u) => s + (u.unitCost ?? n(r.unitCost)), 0)
+    ? phonesOf(r).filter((p) => p.serial.trim()).reduce((s, p) => s + (p.cost.trim() ? n(p.cost) : n(r.unitCost)), 0)
     : n(r.qty) * n(r.unitCost);
   const stockRows = stock.filter((r) => r.itemId && n(r.qty) > 0);
   const stockValue = useMemo(() => stockRows.reduce((s, r) => s + rowValue(r), 0),
@@ -242,7 +261,15 @@ export function OpeningSetup({
     [stock, items]);
   const phones = stockRows.filter((r) => isPhone(r.itemId));
   const phoneQty = phones.reduce((s, r) => s + n(r.qty), 0);
-  const phoneUnits = phones.reduce((s, r) => s + parseUnits(r.units ?? "").length, 0);
+  const phoneUnits = phones.reduce((s, r) => s + phonesOf(r).filter((p) => p.serial.trim()).length, 0);
+  // Every IMEI on the step, with the items it is under: the same handset twice is refused.
+  const imeiAt = new Map<string, string[]>();
+  for (const r of stock) if (isPhone(r.itemId)) for (const p of phonesOf(r)) {
+    const k = p.serial.trim();
+    if (k) imeiAt.set(k, [...(imeiAt.get(k) ?? []), itemOf(r.itemId)?.code ?? ""]);
+  }
+  const noCost = phones.reduce((c, r) => c + phonesOf(r).filter((p) => p.serial.trim() && !(p.cost.trim() ? n(p.cost) : n(r.unitCost))).length, 0);
+  const imeiTwice = [...imeiAt.values()].filter((v) => v.length > 1).length;
 
   // An advance counts against the side it sits on: a customer's deposit is
   // money we owe back, a supplier prepayment money owed to us.
@@ -291,7 +318,9 @@ export function OpeningSetup({
     cutoverDate: cutover,
     stock: stockRows.map((r) => ({
       itemId: r.itemId, locationId: r.locationId, qty: n(r.qty), unitCost: n(r.unitCost),
-      units: isPhone(r.itemId) ? parseUnits(r.units ?? "") : undefined,
+      units: isPhone(r.itemId)
+        ? phonesOf(r).filter((p) => p.serial.trim()).map((p) => ({ serial: p.serial.trim(), imei2: p.imei2.trim() || null, unitCost: p.cost.trim() ? n(p.cost) : null }))
+        : undefined,
     })),
     receivables: live(receivables).map((r) => ({
       partnerId: r.partnerId, reference: r.reference, amount: n(r.amount),
@@ -356,6 +385,8 @@ export function OpeningSetup({
     phoneQty === 0 ? null
       : phoneUnits === phoneQty ? { tone: "ok", text: `Every phone has an IMEI (${phoneUnits} of ${phoneQty})` }
       : { tone: "bad", text: `${phoneQty - phoneUnits} phone${phoneQty - phoneUnits === 1 ? "" : "s"} still need an IMEI (${phoneUnits} of ${phoneQty})` },
+    noCost ? { tone: "warn", text: `${noCost} phone${noCost === 1 ? " has" : "s have"} no cost: give a unit cost or the phone's own` } : null,
+    imeiTwice ? { tone: "bad", text: `${imeiTwice} IMEI${imeiTwice === 1 ? " is" : "s are"} entered twice` } : null,
     dupes ? { tone: "bad", text: `${dupes} invoice${dupes === 1 ? " is" : "s are"} entered twice for the same customer or supplier` } : null,
     fcMissing ? { tone: "bad", text: `${fcMissing} foreign cash line${fcMissing === 1 ? " needs" : "s need"} the foreign amount` } : null,
     faProblems.length ? { tone: "bad", text: `${faProblems.length} fixed asset${faProblems.length === 1 ? " has" : "s have"} depreciation past ${monthLabel(faThrough)}` } : null,
@@ -653,23 +684,62 @@ export function OpeningSetup({
                       <td><button type="button" className="ghost tiny" aria-label="Remove row" onClick={() => drop(setStock, r.key)}>×</button></td>
                     </tr>
                     {isPhone(r.itemId) && (() => {
-                      const units = parseUnits(r.units ?? "");
-                      const rep = units.length - new Set(units.map((u) => u.serial)).size;
+                      const list = phonesOf(r);
+                      const span = locations.length > 1 ? 2 : 1;
+                      const put = (next: Phone[]) => update(setStock, r.key,
+                        { phones: next, units: undefined, qty: String(next.filter((p) => p.serial.trim()).length) });
+                      const edit = (i: number, patch: Partial<Phone>) => put(list.map((p, j) => (j === i ? { ...p, ...patch } : p)));
+                      const addPhones = (more: Phone[]) => { if (more.length) put([...list, ...more]); };
                       return (
-                        <tr className="batchrow">
-                          <td colSpan={locations.length > 1 ? 6 : 5}>
-                            <div className="serialentry">
-                              <div className="serialentry-head">
-                                <span>Phones, one per line: IMEI, then IMEI 2 and cost if any</span>
-                                <span className={rep ? "low" : "ok-qty"}>{units.length} phone{units.length === 1 ? "" : "s"}{rep ? ` · ${rep} repeated` : ""}</span>
-                              </div>
-                              <textarea rows={3} value={r.units ?? ""} aria-label="Handsets, one per line"
-                                placeholder={"356789012345678 1450000\n356789012345686 356789012345694 1500000"}
-                                onChange={(e) => update(setStock, r.key, { units: e.target.value, qty: String(parseUnits(e.target.value).length) })} />
-                              <span className="hint">A phone without its own cost uses the unit cost above.</span>
-                            </div>
-                          </td>
-                        </tr>
+                        <>
+                          {list.map((p, i) => {
+                            const at = imeiAt.get(p.serial.trim()) ?? [];
+                            const twice = at.length > 1;
+                            return (
+                              <tr key={i} className="ob-phone">
+                                <td colSpan={span}>
+                                  <div className="ob-phone-ids">
+                                    <span className="ob-phone-n" aria-hidden="true">{i + 1}</span>
+                                    <input value={p.serial} inputMode="numeric" placeholder="IMEI" aria-label={`Phone ${i + 1} IMEI`}
+                                      aria-invalid={twice || undefined} onChange={(e) => edit(i, { serial: e.target.value.replace(/\s/g, "") })} />
+                                    <input value={p.imei2} inputMode="numeric" placeholder="IMEI 2 (dual SIM)" aria-label={`Phone ${i + 1} IMEI 2`}
+                                      onChange={(e) => edit(i, { imei2: e.target.value.replace(/\s/g, "") })} />
+                                  </div>
+                                  {/^\d+$/.test(p.serial) && p.serial.length !== 15 && !twice &&
+                                    <span className="ob-phone-dup warn">{p.serial.length} digits: an IMEI has 15</span>}
+                                  {twice && <span className="ob-phone-dup">Entered twice{at.length > 1 && new Set(at).size > 1 ? `: also under ${[...new Set(at)].filter((c) => c !== itemOf(r.itemId)?.code).join(", ")}` : " in this item"}</span>}
+                                </td>
+                                <td />
+                                <td className="r">
+                                  <input type="number" step="any" min="0" value={p.cost} className="r" aria-label={`Phone ${i + 1} cost`}
+                                    placeholder={r.unitCost ? money(n(r.unitCost)) : "Cost"} onChange={(e) => edit(i, { cost: e.target.value })} />
+                                </td>
+                                <td className="r m">{p.serial.trim() ? money(p.cost.trim() ? n(p.cost) : n(r.unitCost)) : ""}</td>
+                                <td><button type="button" className="ghost tiny" aria-label={`Remove phone ${i + 1}`} onClick={() => put(list.filter((_, j) => j !== i))}>×</button></td>
+                              </tr>
+                            );
+                          })}
+                          <tr className="ob-phone ob-phone-add">
+                            <td colSpan={span}>
+                              <input placeholder={list.length ? "Scan or type the next IMEI, then Enter" : "Scan or type an IMEI, then Enter"}
+                                aria-label="Add a phone by IMEI" inputMode="numeric"
+                                onKeyDown={(e) => {
+                                  if (e.key !== "Enter") return;
+                                  e.preventDefault();
+                                  // A scan or a typed number is one IMEI, spaces and all removed.
+                                  const serial = e.currentTarget.value.replace(/\s/g, "");
+                                  if (serial) addPhones([{ serial, imei2: "", cost: "" }]);
+                                  e.currentTarget.value = "";
+                                }}
+                                onPaste={(e) => {
+                                  const text = e.clipboardData.getData("text");
+                                  if (!/[\r\n\t]/.test(text.trim())) return;
+                                  e.preventDefault(); addPhones(pastePhones(text));
+                                }} />
+                            </td>
+                            <td colSpan={3} className="ob-phone-hint">Paste a column of IMEIs to add them all. A phone with no cost of its own uses the unit cost.</td>
+                          </tr>
+                        </>
                       );
                     })()}
                   </Fragment>

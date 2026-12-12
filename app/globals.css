@@ -16320,3 +16320,17 @@ table.fq-table > tbody > tr.fq-pick { cursor: pointer; } table.fq-table > tbody 
 .db-health-item { border-radius: 18px; padding: 12px 14px; }
 .db-health-item b { font-size: 17px; font-weight: 300; letter-spacing: -.01em; margin-top: 2px; }
 .db-health-item small { text-transform: uppercase; letter-spacing: .05em; font-size: 10.5px; }
+
+/* Opening stock: one row per phone, lined up under the item's columns. */
+.ob-table tr.ob-phone > td { padding-top: 3px; padding-bottom: 3px; border-top: 0; background: color-mix(in srgb, var(--ink) 2.5%, var(--surface)); }
+.ob-phone-ids { display: flex; align-items: center; gap: 8px; padding-left: 14px; }
+.ob-phone-ids input { flex: 1 1 0; min-width: 0; font-variant-numeric: tabular-nums; }
+.ob-phone-n { flex: none; width: 22px; text-align: right; font-size: 12px; color: color-mix(in srgb, var(--ink) 55%, var(--surface)); font-variant-numeric: tabular-nums; }
+.ob-phone input[aria-invalid="true"] { border-color: var(--bad); }
+.ob-phone-dup { display: block; padding-left: 44px; margin-top: 3px; font-size: 12px; color: var(--bad); }
+.ob-phone-add .ob-phone-ids, .ob-phone-add > td:first-child { padding-left: 58px; }
+.ob-phone-add input { width: 100%; box-sizing: border-box; }
+.ob-table tr.ob-phone-add > td { padding-bottom: 10px; }
+.ob-phone-hint { font-size: 12px; color: color-mix(in srgb, var(--ink) 60%, var(--surface)); }
+.ob-phone input::placeholder { color: color-mix(in srgb, var(--ink) 62%, var(--surface)); font-style: italic; }
+.ob-phone-dup.warn { color: #8A5A00; }

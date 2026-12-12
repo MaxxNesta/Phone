@@ -32,7 +32,11 @@ const s = parseStockPaste([
 ].join("\n"), items, br, "b1");
 assert.equal(s.rows.length, 2);
 assert.equal(s.rows[0].qty, "2");
-assert.equal(s.rows[0].units, "356789012345678 1450000\n356789012345686 356789012345694 1500000");
+assert.equal(s.rows[0].unitCost, "1450000");
+assert.deepEqual(s.rows[0].phones, [
+  { serial: "356789012345678", imei2: "", cost: "" },
+  { serial: "356789012345686", imei2: "356789012345694", cost: "1500000" },
+]);
 assert.deepEqual(s.rows[1], { itemId: "i2", locationId: "b1", qty: "20", unitCost: "3000" });
 assert.deepEqual(s.errors.map((e) => e.line), [5]);
 

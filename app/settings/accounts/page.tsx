@@ -20,7 +20,8 @@ export default async function ChartOfAccounts({
 
   const [accounts, currencyRows] = await Promise.all([
     getChartOfAccounts(company.id) as unknown as Promise<CoaAccount[]>,
-    sql`select code from currency order by code`,
+    // The shop's own currency is no tag: every account without one is in it.
+    sql`select code from currency where code <> ${company.base_currency ?? ""} order by code`,
   ]);
   const currencies = (currencyRows as any[]).map((c) => c.code);
 
