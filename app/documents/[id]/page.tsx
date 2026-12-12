@@ -2018,7 +2018,9 @@ export default async function DocumentPage({
                                     imeis > 0 ? (l.item_identity === "IMEI"
                                       ? tx("nImeis", { n: imeis })
                                       : tx("nSerials", { n: imeis })) : null].filter(Boolean).join(" · ")}
-                                    {l.foc_reason && <> · <span className="dl-pill warn">{l.foc_reason}{l.promotion_name ? ` · ${l.promotion_name}` : ""}</span></>}</small>
+</small>
+                                  {/* Why it is free, on a line of its own so a long offer name never stretches the row. */}
+                                  {l.foc_reason && <span className="dl-foc-tag dl-pill warn">{l.foc_reason}{l.promotion_name ? ` · ${l.promotion_name}` : ""}</span>}
                                   {/* Refused at the door (D-P7): in the warehouse's quarantine bin,
                                       not on the shelf. A line of its own under the name, so the
                                       row never grows sideways. */}

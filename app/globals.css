@@ -11613,6 +11613,7 @@ table.ctable.stable td.r { padding-right: 14px; }
 .dl-item-icon { color: var(--dl-muted); flex: none; display: inline-grid; }
 .dl-item-text { display: grid; min-width: 0; }
 .dl-item-text small { margin-top: 1px; }
+.dl-item-text .dl-foc-tag { justify-self: start; margin-top: 4px; white-space: normal; border-radius: 8px; }
 .dl-table .batchtrail td { padding-top: 0; font-size: 0.78rem; }
 
 /* Totals: label, note, amount */
