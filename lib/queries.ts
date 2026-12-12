@@ -5013,6 +5013,15 @@ export async function getBalanceSheet(companyId: string, asOf: string, branchId?
  * Attributed by the OTHER side of the entry rather than the cash side, and
  * cash-to-cash contra lines excluded, so internal transfers are not counted.
  */
+/**
+ * An entry of the opening batch (2026-12-12). Opening balances are not cash
+ * flows: their cash is the cash the business already had, so it counts in the
+ * beginning balance and none of their lines is a receipt, payment or change in
+ * working capital — even when the cutover falls inside the period shown.
+ */
+export const openingEntry = (je: ReturnType<typeof sql>) =>
+  sql`exists (select 1 from document y where y.journal_entry_id = ${je}.id and y.opening_batch_id is not null)`;
+
 function cashFlowPieces(companyId: string, from: string, to: string, branchId?: string | null) {
   return sql`
     with cash_line as (
@@ -5073,6 +5082,7 @@ function cashFlowPieces(companyId: string, from: string, to: string, branchId?: 
       join contra k on k.journal_entry_id = c.journal_entry_id
       join contra_total ct on ct.journal_entry_id = c.journal_entry_id
      where je.entry_date between ${from}::date and ${to}::date
+       and not ${openingEntry(sql`je`)}
        ${branchFilterOn(sql`c`, branchId)}`;
 }
 
@@ -5093,7 +5103,7 @@ export async function getCashFlowStatement(
         join account a on a.id = jl.account_id
        where jl.company_id = ${companyId}
          and (a.is_cash_account or a.is_bank_account)
-         and je.entry_date < ${from}::date
+         and (je.entry_date < ${from}::date or (je.entry_date <= ${to}::date and ${openingEntry(sql`je`)}))
          ${branchFilter(branchId)}`,
     sql`
       select coalesce(sum(jl.base_amount), 0) as balance
@@ -5128,7 +5138,7 @@ export async function getCashFlowByPeriod(
         from (${cashFlowPieces(companyId, from, to, branchId)}) p
        group by 1, 2, 3`,
     sql`
-      select case when je.entry_date < ${from}::date then 'open'
+      select case when je.entry_date < ${from}::date or ${openingEntry(sql`je`)} then 'open'
                   else to_char(date_trunc(${grain}, je.entry_date), 'YYYY-MM-DD') end as period,
              coalesce(sum(jl.base_amount), 0) as balance
         from journal_line jl

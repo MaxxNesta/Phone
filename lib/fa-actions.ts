@@ -580,6 +580,14 @@ export async function saveFaCategory(_prev: unknown, fd: FormData): Promise<Acti
       if (a.is_cash_account || a.is_bank_account || a.is_control) return { error: `The ${what} account cannot be a cash, bank or control account.` };
     }
     await sql.begin(async (tx) => {
+      // The subcategory says what its accounts are; the cash flow reads it
+      // from them (0270): cost and accumulated are investing, the expense a
+      // non-cash add-back.
+      await tx`update account set
+                 cash_flow_class = case when id = ${v.expense} then 'OPERATING' else 'INVESTING' end,
+                 indirect_role = case when id = ${v.expense} then 'NON_CASH' else 'FIXED_ASSET' end,
+                 cash_flow_confirmed = true
+               where company_id = ${co} and id = any(${[v.asset, v.accum, v.expense]})`;
       if (!id) {
         await tx`insert into fa_category (company_id, code, name, asset_class, asset_account_id, accum_account_id, expense_account_id, default_life_months, is_active)
                  values (${co}, ${v.code}, ${v.name}, ${v.asset_class}, ${v.asset}, ${v.accum}, ${v.expense}, ${v.life}, ${v.active})`;

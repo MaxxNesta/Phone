@@ -1,5 +1,5 @@
 import { sql } from "./db";
-import { branchFilterOn } from "./queries";
+import { branchFilterOn, openingEntry } from "./queries";
 
 /**
  * The cash flow statement by the indirect method, read from the ledger.
@@ -62,6 +62,7 @@ function periodLines(companyId: string, r: Range, branchId: string | null) {
      where jl.company_id = ${companyId}
        and je.entry_date between ${r.from}::date and ${r.to}::date
        and not exists (select 1 from document y where y.journal_entry_id = je.id and y.doc_type = 'YEAR_END_CLOSE')
+       and not ${openingEntry(sql`je`)}
        ${branchFilterOn(sql`jl`, branchId)}`;
 }
 
@@ -137,14 +138,16 @@ async function wcMovements(companyId: string, r: Range, branchId: string | null)
      group by a.id, a.code, a.name, a.account_type, a.subledger, a.indirect_role`;
 }
 
-async function cashAt(companyId: string, op: "<" | "<=", date: string, branchId: string | null) {
+/** Cash and bank before `date`; with `to`, the opening batch's cash up to it counts as before. */
+async function cashAt(companyId: string, op: "<" | "<=", date: string, branchId: string | null, to?: string) {
   const [row] = await sql`
     select coalesce(sum(jl.base_amount), 0)::float as balance
       from journal_line jl
       join journal_entry je on je.id = jl.journal_entry_id
       join account a on a.id = jl.account_id
      where jl.company_id = ${companyId} and a.cash_flow_class = 'CASH'
-       and ${op === "<" ? sql`je.entry_date < ${date}::date` : sql`je.entry_date <= ${date}::date`}
+       and ${op === "<" ? sql`(je.entry_date < ${date}::date or (je.entry_date <= ${to ?? date}::date and ${openingEntry(sql`je`)}))`
+                        : sql`je.entry_date <= ${date}::date`}
        ${branchFilterOn(sql`jl`, branchId)}`;
   return Number(row.balance);
 }
@@ -156,7 +159,7 @@ export async function getIndirectCashFlow(
   const [flows, wc, beginningCash, endingCash, [review]] = await Promise.all([
     entryFlows(companyId, r, branchId),
     wcMovements(companyId, r, branchId),
-    cashAt(companyId, "<", from, branchId),
+    cashAt(companyId, "<", from, branchId, to),
     cashAt(companyId, "<=", to, branchId),
     sql`select count(*)::int as n from account where company_id = ${companyId} and is_postable and not cash_flow_confirmed`,
   ]);
@@ -288,7 +291,7 @@ export async function getIndirectDrill(
     const sign = liability ? -1 : 1; // shown the way the balance is read
     const bal = await sql`
       select jl.account_id::text as id,
-             coalesce(sum(jl.base_amount) filter (where je.entry_date < ${from}::date), 0)::float as opening,
+             coalesce(sum(jl.base_amount) filter (where je.entry_date < ${from}::date or ${openingEntry(sql`je`)}), 0)::float as opening,
              coalesce(sum(jl.base_amount) filter (where je.entry_date <= ${to}::date), 0)::float as closing
         from journal_line jl join journal_entry je on je.id = jl.journal_entry_id
        where jl.company_id = ${companyId} and jl.account_id = any(${ids}::uuid[])
@@ -312,6 +315,7 @@ export async function getIndirectDrill(
        where jl.company_id = ${companyId} and jl.account_id = any(${ids}::uuid[])
          and je.entry_date between ${from}::date and ${to}::date
          and not exists (select 1 from document y where y.journal_entry_id = je.id and y.doc_type = 'YEAR_END_CLOSE')
+         and not ${openingEntry(sql`je`)}
          ${branchFilterOn(sql`jl`, branchId)}
        order by je.entry_date, je.entry_no, jl.line_no`;
     const desc = await describeEntries([...new Set(lines.map((l) => l.entry_id as string))]);
