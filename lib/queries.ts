@@ -5022,6 +5022,54 @@ export async function getBalanceSheet(companyId: string, asOf: string, branchId?
 export const openingEntry = (je: ReturnType<typeof sql>) =>
   sql`exists (select 1 from document y where y.journal_entry_id = ${je}.id and y.opening_batch_id is not null)`;
 
+/**
+ * The fixed-asset part of what is owed to suppliers (2026-12-12, IAS 7.16(a),
+ * 7.43). An asset bought on a purchase invoice (0265: Dr asset, Cr supplier)
+ * is no cash flow when bought; paying for it is investing, not "paid to
+ * suppliers". One row per supplier line of a purchase invoice that carries
+ * asset lines, of a payment allocated to one, or of a reversal of either:
+ * that line times the asset share of the invoice (or of what the payment
+ * settled). Everything else owed to suppliers stays operating.
+ */
+export const capexPayables = (companyId: string) => sql`
+  with inv as (
+    select d.id as doc_id, d.journal_entry_id, sum(jl.base_amount) as capex
+      from journal_line jl
+      join account a on a.id = jl.account_id and a.cash_flow_class = 'INVESTING'
+      join document d on d.journal_entry_id = jl.journal_entry_id
+                     and d.doc_type = 'PURCHASE_INVOICE' and d.reverses_document_id is null
+     where jl.company_id = ${companyId} and jl.base_amount > 0
+     group by d.id, d.journal_entry_id
+  ),
+  inv_ratio as (
+    select i.doc_id, least(i.capex / nullif(-(select sum(jl.base_amount) from journal_line jl join account a on a.id = jl.account_id
+                                               where jl.journal_entry_id = i.journal_entry_id and a.subledger = 'SUPPLIER'), 0), 1) as r
+      from inv i
+  ),
+  pay as (
+    select pa.payment_id as doc_id, sum(pa.base_amount * ir.r) as paid
+      from payment_allocation pa join inv_ratio ir on ir.doc_id = pa.invoice_id
+     where pa.company_id = ${companyId}
+     group by pa.payment_id
+  ),
+  pay_ratio as (
+    select p.doc_id, least(p.paid / nullif((select sum(jl.base_amount) from journal_line jl join account a on a.id = jl.account_id
+                                             where jl.journal_entry_id = d.journal_entry_id and a.subledger = 'SUPPLIER'), 0), 1) as r
+      from pay p join document d on d.id = p.doc_id
+  ),
+  ratio as (select doc_id, r from inv_ratio where r > 0 union all select doc_id, r from pay_ratio where r > 0)
+  select jl.id as line_id, jl.journal_entry_id as entry_id, jl.account_id, jl.base_amount * x.r as amount
+    from document d
+    join ratio x on x.doc_id = coalesce(d.reverses_document_id, d.id)
+    join journal_line jl on jl.journal_entry_id = d.journal_entry_id
+    join account a on a.id = jl.account_id and a.subledger = 'SUPPLIER'
+   where d.company_id = ${companyId}`;
+
+/** The disposal gain and loss accounts, counted with the sale only in an entry that removes a fixed asset. */
+const faGainLoss = (companyId: string) => sql`
+  select gain_account_id as id from fa_setting where company_id = ${companyId} and gain_account_id is not null
+  union select loss_account_id from fa_setting where company_id = ${companyId} and loss_account_id is not null`;
+
 function cashFlowPieces(companyId: string, from: string, to: string, branchId?: string | null) {
   return sql`
     with cash_line as (
@@ -5032,12 +5080,17 @@ function cashFlowPieces(companyId: string, from: string, to: string, branchId?: 
          and (a.is_cash_account or a.is_bank_account)
     ),
     contra as (
-      select jl.journal_entry_id, jl.base_amount, a.account_type, a.cash_flow_class
+      select jl.id as line_id, jl.journal_entry_id, jl.base_amount, a.account_type, a.cash_flow_class,
+             -- A gain or loss on disposal is part of the sale's proceeds (IAS 7.16(b)).
+             case when a.id in (${faGainLoss(companyId)}) then exists (
+               select 1 from journal_line j2 join account a2 on a2.id = j2.account_id
+                where j2.journal_entry_id = jl.journal_entry_id and a2.indirect_role = 'FIXED_ASSET') else false end as disposal
         from journal_line jl
         join account a on a.id = jl.account_id
        where jl.company_id = ${companyId}
          and not (a.is_cash_account or a.is_bank_account)
     ),
+    capex as (${capexPayables(companyId)}),
     contra_total as (
       select journal_entry_id, sum(base_amount) as total
         from contra group by journal_entry_id
@@ -5046,6 +5099,7 @@ function cashFlowPieces(companyId: string, from: string, to: string, branchId?: 
       c.journal_entry_id, c.account_id as cash_account_id,
       je.entry_no, je.entry_date, je.source_type, je.source_id,
       case
+        when part.capex or k.disposal then 'Purchase / sale of fixed assets'
         when je.source_type in ('CUSTOMER_RECEIPT', 'CUSTOMER_REFUND', 'SALES_INVOICE') then 'Received from customers'
         when je.source_type = 'SUPPLIER_PAYMENT' then 'Paid to suppliers'
         when k.account_type = 'REVENUE' then 'Received from customers'
@@ -5067,6 +5121,7 @@ function cashFlowPieces(companyId: string, from: string, to: string, branchId?: 
         else 'Other'
       end as category,
       case
+        when part.capex or k.disposal then 'investing'
         when je.source_type in ('CUSTOMER_RECEIPT', 'CUSTOMER_REFUND', 'SALES_INVOICE', 'SUPPLIER_PAYMENT')
           or k.account_type in ('REVENUE', 'COGS', 'EXPENSE') then 'operating'
         when k.cash_flow_class = 'INVESTING' then 'investing'
@@ -5076,12 +5131,17 @@ function cashFlowPieces(companyId: string, from: string, to: string, branchId?: 
         when k.account_type in ('EQUITY', 'LIABILITY') then 'financing'
         else 'operating'
       end as section,
-      c.base_amount * k.base_amount / nullif(ct.total, 0) as amount
+      c.base_amount * k.base_amount / nullif(ct.total, 0) * part.f as amount
       from cash_line c
       join journal_entry je on je.id = c.journal_entry_id
       join contra k on k.journal_entry_id = c.journal_entry_id
       join contra_total ct on ct.journal_entry_id = c.journal_entry_id
-     where je.entry_date between ${from}::date and ${to}::date
+      -- A supplier line split: the share paid for fixed assets, and the rest.
+      left join capex cx on cx.line_id = k.line_id
+      cross join lateral (values (false, 1 - coalesce(cx.amount / nullif(k.base_amount, 0), 0)),
+                                 (true, coalesce(cx.amount / nullif(k.base_amount, 0), 0))) part(capex, f)
+     where part.f <> 0
+       and je.entry_date between ${from}::date and ${to}::date
        and not ${openingEntry(sql`je`)}
        ${branchFilterOn(sql`c`, branchId)}`;
 }

@@ -142,3 +142,20 @@
 .ob-fa button.fa-mgr-card:hover { border-color: var(--line); }
 .ob-fa button.fa-mgr-card.on { border-color: var(--ink); background: var(--surface); }
 .ob-fa button.fa-mgr-card:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+
+/* IFRS guide (2026-12-12): reading page, one card per topic. */
+.fag { max-width: 980px; }
+.fag-toc { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: var(--t-sm); }
+.fag-toc a { color: var(--link); text-decoration: none; }
+.fag-topic { margin-top: var(--s2); scroll-margin-top: 72px; }
+.fag-topic p, .fag-topic li { line-height: 1.55; }
+.fag-topic ul { padding-left: 1.2em; margin: var(--s1) 0; }
+.fag-cite { color: var(--muted); font-size: var(--t-sm); margin-top: -4px; }
+.fag-cite a, .fag-sources a { color: var(--link); }
+.fag-entries { margin: var(--s1) 0; }
+.fag-entries td:first-child, .fag-entries td:nth-child(2) { width: 38%; }
+.fag-app { margin-top: var(--s2); padding: 10px 14px; border-radius: 10px; background: var(--fpx-card, rgba(0, 0, 0, 0.03)); }
+.fag-app > strong { display: block; font-size: var(--t-sm); margin-bottom: 4px; }
+.fag-app p, .fag-app ul { margin: 0; }
+.fag .ie-table { margin: var(--s1) 0; }
+@media (max-width: 760px) { .fag .ie-table { display: block; overflow-x: auto; } }

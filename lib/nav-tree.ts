@@ -131,7 +131,7 @@ export function buildNav({ company, user, linked, t, en }: {
     may("accounting.view") && mod("fixed_assets") ? {
       key: "fixedAssets", label: t("fixedAssets"), en: en("fixedAssets"), icon: "assets", match: ["/fixed-assets"],
       groups: [group(null, [it("faOverview", "/fixed-assets", true), it("assetRegister", "/fixed-assets/register"), it("depCalendar", "/fixed-assets/calendar"),
-        it("faMoves", "/fixed-assets/moves"), it("faReconcile", "/fixed-assets/reconcile"), it("faReports", "/fixed-assets/reports"), it("faSettings", "/fixed-assets/settings")])],
+        it("faMoves", "/fixed-assets/moves"), it("faReconcile", "/fixed-assets/reconcile"), it("faReports", "/fixed-assets/reports"), it("faSettings", "/fixed-assets/settings"), it("faGuide", "/fixed-assets/guide")])],
     } : null,
 
     (linked || may("hr.employees.view") || may("hr.advances") || may("hr.salary.view") || may("hr.payroll.accounting") || may("hr.attendance.view")) && mod("hr")

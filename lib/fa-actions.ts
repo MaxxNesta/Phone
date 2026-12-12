@@ -481,6 +481,16 @@ export async function saveFaSettings(_prev: unknown, fd: FormData): Promise<Acti
       if (!a || !a.is_postable || !a.is_active) return { error: `The ${what} account must be an active, postable account.` };
       if (a.account_type !== type) return { error: `The ${what} account should be a ${type === "REVENUE" ? "revenue (other income)" : "expense"} account.` };
     }
+    // A gain on disposal is not revenue (IAS 16.68): it belongs under Other
+    // Income, which the income statement shows apart from sales.
+    if (gain) {
+      const [g] = await sql`
+        with recursive up as (select id, parent_id, code from account where id = ${gain}
+                              union all select p.id, p.parent_id, p.code from account p join up on p.id = up.parent_id)
+        select bool_or(code in ('4-OI', '7')) as other,
+               exists (select 1 from account where company_id = ${co} and code in ('4-OI', '7')) as has_group from up`;
+      if (g.has_group && !g.other) return { error: "Choose a gain account under Other Income: a gain on disposal is not revenue (IAS 16.68), so it must not sit with sales." };
+    }
     await sql`
       insert into fa_setting (company_id, posting_mode, start_convention, gain_account_id, loss_account_id)
       values (${co}, ${mode}, ${conv}, ${gain}, ${loss})

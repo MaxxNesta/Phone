@@ -43,7 +43,8 @@ const lastDay = (m: Month) => {
 };
 
 /** Only assets that would be depreciated in a month count towards it. */
-const counts = (a: LoadedAsset) => a.status === "ACTIVE" || a.status === "FULLY_DEPRECIATED" || a.status === "DISPOSED";
+// Inactive means idle, and an idle asset is still depreciated (IAS 16.55).
+const counts = (a: LoadedAsset) => a.status === "ACTIVE" || a.status === "INACTIVE" || a.status === "FULLY_DEPRECIATED" || a.status === "DISPOSED";
 
 export async function calendar(co: string, year: number, month: Month, f: CalFilters) {
   // Figures belong to the branch that posts them: one voucher per branch.
@@ -73,7 +74,6 @@ export async function calendar(co: string, year: number, month: Month, f: CalFil
   const monthRows = (m: Month) => assets.filter(counts).flatMap((a) => {
     const r = a.rows.find((x) => x.month === m);
     if (!r || (r.amount === 0n && r.state !== "POSTED")) return [];
-    // An inactive asset is not depreciated; only what the ledger already carries shows.
     return [{ a, r }];
   });
 

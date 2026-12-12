@@ -76,7 +76,7 @@ export default async function EditAsset({ params }: { params: Promise<{ id: stri
           {a.status === "INACTIVE" && statusForm("ACTIVE", "Make active again")}
           {a.status === "DRAFT" && a.posted_months === 0 && statusForm("DELETE", "Delete draft", true)}
         </div>
-        <p className="ie-note">Inactive assets are kept on the register but not depreciated. Disposal and transfer come with their own screens.</p>
+        <p className="ie-note">Inactive means not in use for now. It is still depreciated: an idle asset keeps losing value (IAS 16.55). Depreciation stops only when the asset is fully depreciated or disposed of, which has its own screen, as does transfer.</p>
       </section>
     </div>
   );

@@ -1,5 +1,5 @@
 import { sql } from "./db";
-import { branchFilterOn, openingEntry } from "./queries";
+import { branchFilterOn, openingEntry, capexPayables } from "./queries";
 
 /**
  * The cash flow statement by the indirect method, read from the ledger.
@@ -70,7 +70,7 @@ function periodLines(companyId: string, r: Range, branchId: string | null) {
 async function entrySums(companyId: string, r: Range, branchId: string | null) {
   return sql<{
     entry_id: string; entry_date: string; entry_no: string | null; source_id: string | null; memo: string | null;
-    c: number; p: number; d: number; t: number; inv: number; inv_fa: number;
+    c: number; p: number; d: number; t: number; inv: number; inv_fa: number; g: number; has_fa: boolean; cap: number;
     fin: number; fin_borrow: number; fin_capital: number; fin_dist: number;
   }[]>`
     select l.journal_entry_id::text as entry_id, je.entry_date::text as entry_date, je.entry_no,
@@ -84,10 +84,16 @@ async function entrySums(companyId: string, r: Range, branchId: string | null) {
       coalesce(sum(l.base_amount) filter (where a.cash_flow_class = 'FINANCING' and a.account_type not in ('REVENUE','COGS','EXPENSE')), 0)::float as fin,
       coalesce(sum(l.base_amount) filter (where a.cash_flow_class = 'FINANCING' and a.indirect_role = 'BORROWING'), 0)::float as fin_borrow,
       coalesce(sum(l.base_amount) filter (where a.cash_flow_class = 'FINANCING' and a.indirect_role in ('CAPITAL')), 0)::float as fin_capital,
-      coalesce(sum(l.base_amount) filter (where a.cash_flow_class = 'FINANCING' and a.indirect_role = 'DISTRIBUTION'), 0)::float as fin_dist
+      coalesce(sum(l.base_amount) filter (where a.cash_flow_class = 'FINANCING' and a.indirect_role = 'DISTRIBUTION'), 0)::float as fin_dist,
+      coalesce(sum(l.base_amount) filter (where a.id in (
+        select gain_account_id from fa_setting where company_id = ${companyId} and gain_account_id is not null
+        union select loss_account_id from fa_setting where company_id = ${companyId} and loss_account_id is not null)), 0)::float as g,
+      coalesce(bool_or(a.indirect_role = 'FIXED_ASSET'), false) as has_fa,
+      coalesce(sum(cx.amount), 0)::float as cap
       from (${periodLines(companyId, r, branchId)}) l
       join account a on a.id = l.account_id
       join journal_entry je on je.id = l.journal_entry_id
+      left join (${capexPayables(companyId)}) cx on cx.line_id = l.line_id
      group by l.journal_entry_id, je.entry_date, je.entry_no, je.source_id, je.memo`;
 }
 
@@ -98,7 +104,7 @@ const take = (x: number, r: number) =>
 
 export type EntryFlow = {
   entryId: string; date: string; entryNo: string | null; sourceId: string | null; memo: string | null;
-  cash: number; tax: number; inv: number; fin: number; dep: number; nonCash: number;
+  cash: number; tax: number; inv: number; fin: number; dep: number; nonCash: number; gainLoss: number;
   invFa: number; invOther: number; borrow: number; capital: number; dist: number; finOther: number;
 };
 
@@ -108,18 +114,26 @@ async function entryFlows(companyId: string, r: Range, branchId: string | null):
   const rows = await entrySums(companyId, r, branchId);
   const share = (part: number, whole: number, amt: number) => (whole ? amt * (part / whole) : 0);
   return rows.map((e) => {
+    // Investing in IAS 7 terms (2026-12-12): the asset lines, plus the gain or
+    // loss of a disposal (the cash received is the gross proceeds, 7.16(b);
+    // the gain comes out of operating, 7.20(c)), plus what is owed to or paid
+    // to suppliers for fixed assets (bought on credit is no cash flow, 7.43;
+    // the payment is investing).
+    const g = e.has_fa ? e.g : 0;
+    const invAll = e.inv + g + e.cap;
+    const invFaAll = e.inv_fa + g + e.cap;
     let rest = e.c;
     const tax = take(e.t, rest); rest -= tax;
-    const inv = take(e.inv, rest); rest -= inv;
+    const inv = take(invAll, rest); rest -= inv;
     const fin = take(e.fin, rest);
     const finOtherPart = e.fin - e.fin_borrow - e.fin_capital - e.fin_dist;
     return {
       entryId: e.entry_id, date: e.entry_date, entryNo: e.entry_no, sourceId: e.source_id, memo: e.memo,
-      cash: e.c, tax, inv, fin, dep: e.d,
+      cash: e.c, tax, inv, fin, dep: e.d, gainLoss: g,
       // Investing and financing that did not go through cash. Depreciation is
       // taken out of it because it has its own line (the expense's add-back).
-      nonCash: (-e.inv - inv) + (-e.fin - fin) - e.d,
-      invFa: share(e.inv_fa, e.inv, inv), invOther: share(e.inv - e.inv_fa, e.inv, inv),
+      nonCash: (-invAll - inv) + (-e.fin - fin) - e.d,
+      invFa: share(invFaAll, invAll, inv), invOther: share(invAll - invFaAll, invAll, inv),
       borrow: share(e.fin_borrow, e.fin, fin), capital: share(e.fin_capital, e.fin, fin),
       dist: share(e.fin_dist, e.fin, fin), finOther: share(finOtherPart, e.fin, fin),
     };
@@ -130,9 +144,11 @@ async function entryFlows(companyId: string, r: Range, branchId: string | null):
 async function wcMovements(companyId: string, r: Range, branchId: string | null) {
   return sql<(Acc & { role: string | null; delta: number })[]>`
     select a.id::text as id, a.code, a.name, a.account_type, a.subledger, a.indirect_role as role,
-           sum(l.base_amount)::float as delta
+           sum(l.base_amount - coalesce(cx.amount, 0))::float as delta
       from (${periodLines(companyId, r, branchId)}) l
       join account a on a.id = l.account_id
+      -- Owed to suppliers for fixed assets is investing, not working capital.
+      left join (${capexPayables(companyId)}) cx on cx.line_id = l.line_id
      where coalesce(a.cash_flow_class, 'OPERATING') = 'OPERATING'
        and a.account_type not in ('REVENUE', 'COGS', 'EXPENSE')
      group by a.id, a.code, a.name, a.account_type, a.subledger, a.indirect_role`;
@@ -170,6 +186,7 @@ export async function getIndirectCashFlow(
       from (${periodLines(companyId, r, branchId)}) l join account a on a.id = l.account_id`;
   const netProfit = -Number(pl.p);
   const dep = sum((e) => e.dep);
+  const gainLoss = sum((e) => e.gainLoss);
   const nonCash = sum((e) => e.nonCash);
   const taxPaid = sum((e) => e.tax);
 
@@ -184,7 +201,7 @@ export async function getIndirectCashFlow(
   groupTotals.set("wc:tax", (groupTotals.get("wc:tax") ?? 0) - taxPaid);
   const wcTotal = [...groupTotals.values()].reduce((s, v) => s + v, 0);
 
-  const cashFromOps = netProfit + dep + nonCash + wcTotal;
+  const cashFromOps = netProfit + dep + gainLoss + nonCash + wcTotal;
   const netOperating = cashFromOps + taxPaid;
 
   const invPurchase = sum((e) => Math.min(0, e.invFa));
@@ -202,8 +219,9 @@ export async function getIndirectCashFlow(
   return {
     operating: [
       { key: "np", label: "Net profit for the period", amount: netProfit, drill: true },
-      { key: "adj", label: "Adjustments for non-cash items", amount: dep + nonCash },
+      { key: "adj", label: "Adjustments for non-cash items", amount: dep + gainLoss + nonCash },
       { key: "dep", label: "Depreciation and amortisation", amount: dep, indent: true, drill: true },
+      ...(Math.abs(gainLoss) > 0.004 ? [{ key: "gl", label: "(Gain) / loss on disposal of fixed assets", amount: gainLoss, indent: true, drill: true }] : []),
       { key: "noncash", label: "Other non-cash items", amount: nonCash, indent: true, drill: true },
       { key: "wc", label: "Change in working capital", amount: wcTotal },
       ...WC_GROUPS
@@ -355,6 +373,7 @@ export async function getIndirectDrill(
   const flows = await entryFlows(companyId, r, branchId);
   const pick: Record<string, { title: string; f: (e: EntryFlow) => number }> = {
     dep: { title: "Depreciation and amortisation", f: (e) => e.dep },
+    gl: { title: "(Gain) / loss on disposal of fixed assets", f: (e) => e.gainLoss },
     noncash: { title: "Other non-cash items", f: (e) => e.nonCash },
     tax: { title: "Income tax paid", f: (e) => e.tax },
     "inv:purchase": { title: "Purchase of fixed assets", f: (e) => Math.min(0, e.invFa) },

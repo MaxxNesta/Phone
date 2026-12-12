@@ -16,7 +16,7 @@ export default async function FaSettings() {
   const user = await requirePermission("accounting.view");
   const co = user.companyId;
   const canEdit = can(user, "settings.manage");
-  const [[s], cats, accts, unset] = await Promise.all([
+  const [[s], cats, accts, unset, other] = await Promise.all([
     sql`select posting_mode, start_convention, gain_account_id, loss_account_id from fa_setting where company_id = ${co}`,
     sql`select c.*, a.code as a_code, x.code as x_code, e.code as e_code,
                (select h.name from account h where h.id = a.parent_id) as heading,
@@ -38,7 +38,12 @@ export default async function FaSettings() {
            and not exists (select 1 from fa_category c where c.company_id = ${co}
                             and a.id in (c.asset_account_id, c.accum_account_id))
          order by a.code`,
+    // Accounts under Other Income: the only place a disposal gain belongs (IAS 16.68).
+    sql`with recursive t as (select id from account where company_id = ${co} and code in ('4-OI', '7')
+                             union all select a.id from account a join t on a.parent_id = t.id)
+        select id from t`,
   ]);
+  const otherIds = new Set((other as any[]).map((o) => o.id));
   // Subcategories under their chart heading, in chart order.
   const groups = new Map<string, any[]>();
   for (const c of cats as any[]) groups.set(c.heading ?? "Other", [...(groups.get(c.heading ?? "Other") ?? []), c]);
@@ -81,7 +86,7 @@ export default async function FaSettings() {
       <div className="fas">
         <section className="ie-card">
           <h3>Depreciation &amp; posting</h3>
-          {canEdit ? <FaSettingsForm action={saveFaSettings} value={setting as never} revenue={list("REVENUE")} expense={list("EXPENSE")} />
+          {canEdit ? <FaSettingsForm action={saveFaSettings} value={setting as never} revenue={otherIds.size ? list("REVENUE").filter((a) => otherIds.has(a.id)) : list("REVENUE")} expense={list("EXPENSE")} />
             : <p className="fa-muted">Only someone who manages settings can change these.</p>}
         </section>
 

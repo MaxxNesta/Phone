@@ -46,7 +46,8 @@ async function planned(tx: TransactionSql, co: string, branchId: string, month: 
            to_char(f.opening_through, 'YYYY-MM') as opening_through, f.quantity::float as quantity,
            c.expense_account_id, c.accum_account_id
       from fixed_asset f join fa_category c on c.id = f.category_id
-     where f.company_id = ${co} and coalesce(f.posting_branch_id, f.branch_id) = ${branchId} and f.status = 'ACTIVE'
+     -- An idle (inactive) asset is still depreciated: IAS 16.55, IFRS for SMEs 17.20.
+     where f.company_id = ${co} and coalesce(f.posting_branch_id, f.branch_id) = ${branchId} and f.status in ('ACTIVE', 'INACTIVE')
      order by f.code
        for update of f`;
   if (assets.length === 0) return [];
