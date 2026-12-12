@@ -113,6 +113,15 @@ try {
   check("indirect: loss of 400,000 added back", near(r.i.gl, 400000), String(r.i.gl));
   check("indirect: operating unchanged", near(r.i.ops, 0), String(r.i.ops));
 
+  console.log("\n  a month's depreciation, 16,667 (Dr 6425, Cr 1725)\n");
+  const depExp = await acct("6425");
+  r = await step(() => P.postJournalVoucher({ companyId: co.id, locationId: branch.id, docDate: day, memo: "depreciation test",
+    lines: [{ accountId: depExp.id, amount: 16667 }, { accountId: accum.id, amount: -16667 }] }));
+  check("direct: no cash flow", near(r.d.total, 0), String(r.d.total));
+  check("indirect: investing unchanged (no cash moved)", near(r.i.buy, 0) && near(r.i.sell, 0), `${r.i.buy} / ${r.i.sell}`);
+  check("indirect: operating unchanged (profit -16,667, add-back +16,667)", near(r.i.ops, 0) && near(r.i.np, -16667), `${r.i.ops}, profit ${r.i.np}`);
+  check("indirect: still reconciles", near(r.i.diff, 0), String(r.i.diff));
+
   const end = await indirect();
   check("indirect statement reconciles to the ledger's cash", near(end.diff, 0), String(end.diff));
   const d = await Q.getCashFlowStatement(co.id, day, day, null);
