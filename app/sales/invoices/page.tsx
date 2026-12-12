@@ -35,7 +35,7 @@ export default async function SalesInvoices({
   const { status, customer } = sp;
   const t = await getTranslations("salesInvoices");
   const tc = await getTranslations("common");
-  const CHANNEL: Record<string, string> = { POS: t("chPos"), INVOICE: t("chInvoice"), COD: t("chCod") };
+  const CHANNEL: Record<string, string> = { POS: t("chPos"), INVOICE: t("chInvoice"), COD: t("chCod"), OPENING: t("chOpening") };
   const TABS: Array<["" | InvoiceDisplayStatus, string]> = [
     ["", t("tabAll")],
     ["DRAFT", t("tabDraft")],
@@ -184,7 +184,8 @@ export default async function SalesInvoices({
   const dates = { preset: sp.dp ?? "", from: sp.dfrom ?? "", to: sp.dto ?? "" } as DateRange;
   const win = dateWindow(dates);
   const ov = overview(posted.map((r) => ({
-    date: dayOf(r.posting_date), total: Number(r.gross_total), owed: Number(r.outstanding),
+    // An opening receivable is still owed but was not sold in the period.
+    date: dayOf(r.posting_date), total: r.channel === "OPENING" ? 0 : Number(r.gross_total), owed: Number(r.outstanding),
     overdue: r.display === "OVERDUE", late: r.display === "OVERDUE" ? Number(r.days_overdue ?? 0) : 0,
     partner_id: r.partner_id, partner_name: r.partner_name, channel: r.channel ?? "INVOICE", display: r.display,
   })), win, ["PAID", "PARTIALLY_PAID", "OPEN", "OVERDUE"]);
@@ -302,7 +303,7 @@ export default async function SalesInvoices({
           searchPlaceholder={t("searchInvoices")}
           defaultSort={DEFAULT_SORT}
           filters={[{ key: "channel", allLabel: t("allChannels"),
-                      options: [{ value: "POS", label: t("chPos") }, { value: "INVOICE", label: t("chInvoice") }, { value: "COD", label: t("chCod") }] },
+                      options: [{ value: "POS", label: t("chPos") }, { value: "INVOICE", label: t("chInvoice") }, { value: "COD", label: t("chCod") }, { value: "OPENING", label: t("chOpening") }] },
                     // Some customers' invoices: what a statement or an export for a few shops starts from.
                     { key: "customer", allLabel: t("allCustomers"), label: t("customers"), multi: true,
                       options: [...new Map(forCustomer.filter((i) => i.partner_id && i.partner_name)

@@ -3170,7 +3170,12 @@
     "returnedToSupplier": " · Returned to supplier",
     "nReturned": "{n} returned",
     "linesToReceive": "{n, plural, one {# line} other {# lines}} still to receive. Phones are scanned in on the goods receipt before it posts.",
-    "imeisAndSerials": "IMEIs and serial numbers"
+    "imeisAndSerials": "IMEIs and serial numbers",
+    "openingReceivable": "Opening receivable",
+    "openingPayable": "Opening payable",
+    "openingTag": "Opening balance",
+    "openingNoteAr": "Owed by this customer on {date}, brought in when the books started. It is not a sale and moved no stock; payments settle it as usual.",
+    "openingNoteAp": "Owed to this supplier on {date}, brought in when the books started. It is not a purchase and moved no stock; payments settle it as usual."
   },
   "documentsIdPreview": {
     "voided": "Voided",
@@ -3547,7 +3552,8 @@
     "searchInvoices": "Search invoices…",
     "allChannels": "All channels",
     "allCustomers": "All customers",
-    "customers": "Customers"
+    "customers": "Customers",
+    "chOpening": "Opening balance"
   },
   "salesNew": {
     "salesInvoices": "Sales invoices",

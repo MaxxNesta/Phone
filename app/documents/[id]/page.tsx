@@ -249,7 +249,10 @@ export default async function DocumentPage({
   // A delivery stage only where the shop does not use deliveries: a retail
   // shop with orders and deliveries switched on delivers, and its chain
   // must show (and link) the delivery like any other.
-  const chain = (CHAINS[doc.doc_type] ?? [doc.doc_type]).filter((s) => !(retail && !ordersAndDeliveriesOn(company) && s === "DELIVERY"));
+  // An opening receivable or payable is money owed at the start date, not a
+  // sale or a purchase: it has no order or goods behind it, so no flow.
+  const opening = Boolean(doc.opening_batch_id);
+  const chain = opening ? [] : (CHAINS[doc.doc_type] ?? [doc.doc_type]).filter((s) => !(retail && !ordersAndDeliveriesOn(company) && s === "DELIVERY"));
   const totalDebit = journal.reduce((s: number, l: any) => s + Number(l.debit), 0);
   const totalCredit = journal.reduce((s: number, l: any) => s + Number(l.credit), 0);
 
@@ -1167,7 +1170,7 @@ export default async function DocumentPage({
     const kind = String(e.kind ?? "");
     const icon = EV_KIND.find(([re]) => re.test(kind))?.[1] ?? "other";
     const text = e.note ? String(e.note).replace(/^\w/, (c) => c.toLowerCase())
-      : icon === "created" ? tx("evCreated", { type: typeName(doc.doc_type), no: doc.doc_no ?? "" })
+      : icon === "created" ? tx("evCreated", { type: opening ? (doc.doc_type === "SALES_INVOICE" ? tx("openingReceivable") : tx("openingPayable")) : typeName(doc.doc_type), no: doc.doc_no ?? "" })
       : icon === "posted" ? (Number(doc.gross_total) > 0 ? tx("evPostedFor", { amount: `${money(doc.gross_total)} ${base}` }) : tx("evPosted"))
       : kind.toLowerCase().replace(/_/g, " ");
     return { at: String(e.happened_at ?? ""), when: stamp(e.happened_at), who: String(e.actor ?? tx("notRecorded")), icon, text: text as React.ReactNode };
@@ -1643,9 +1646,11 @@ export default async function DocumentPage({
             href: v.id === doc.id ? null : `/documents/${v.id}`,
           }))} />
       </DocPanelSection>
-      <DocPanelSection title={isInvoice ? tx("goodsDocuments") : tx("relatedDocuments")}>
-        <DocPanelList items={linkedDocs} empty={isInvoice ? tx("noGoodsJoined") : tx("nothingJoined")} />
-      </DocPanelSection>
+      {!opening && (
+        <DocPanelSection title={isInvoice ? tx("goodsDocuments") : tx("relatedDocuments")}>
+          <DocPanelList items={linkedDocs} empty={isInvoice ? tx("noGoodsJoined") : tx("nothingJoined")} />
+        </DocPanelSection>
+      )}
       {/* The paper that came from outside — the supplier's bill, a signed
           delivery note, a photo of the goods — beside the record it is about. */}
       <DocPanelSection title={`${tx("attachments")}${(attachments as unknown[]).length ? ` (${(attachments as unknown[]).length})` : ""}`}>
@@ -1679,7 +1684,7 @@ export default async function DocumentPage({
       // is how the till marks it (POS:<attempt>), as Sales History reads it.
       receiptHref={doc.doc_type === "SALES_INVOICE" && doc.status === "POSTED"
         && String(doc.reference ?? "").startsWith("POS:") ? `/pos/receipt/${doc.id}` : null}
-      typeLabel={typeName(doc.doc_type)}
+      typeLabel={opening ? (doc.doc_type === "SALES_INVOICE" ? tx("openingReceivable") : tx("openingPayable")) : typeName(doc.doc_type)}
       status={doc.status}
       listHref={listHrefFor(doc.doc_type)}
       listLabel={pluralName(doc.doc_type)}
@@ -1693,6 +1698,10 @@ export default async function DocumentPage({
       }))}
       banner={
         <>
+          {opening && (
+            <p className="doc-opening-note"><span className="dl-pill">{tx("openingTag")}</span>
+              {tx(doc.doc_type === "SALES_INVOICE" ? "openingNoteAr" : "openingNoteAp", { date: shortDate(doc.doc_date) })}</p>
+          )}
           {versionTrail}
           {refused.length > 0 && (() => {
             const total = refused.reduce((t, r) => t + Number(r.qty), 0);
@@ -1838,7 +1847,7 @@ export default async function DocumentPage({
       {/* The details, before the lines: who it is with on the left — and how
           to reach them — and the document's own facts on the right. */}
       <section className="card dl-details">
-        <div className="card-head"><h2>{tx("detailsTitle", { type: typeName(doc.doc_type) })}</h2></div>
+        <div className="card-head"><h2>{tx("detailsTitle", { type: opening ? (doc.doc_type === "SALES_INVOICE" ? tx("openingReceivable") : tx("openingPayable")) : typeName(doc.doc_type) })}</h2></div>
         <div className="card-body">
           <div className="dl-details-cols">
             {adjFacts ? (

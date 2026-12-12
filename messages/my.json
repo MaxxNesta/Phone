@@ -3170,7 +3170,12 @@
     "returnedToSupplier": " · ပစ္စည်းသွင်းသူထံ ပြန်ပို့ပြီး",
     "nReturned": "{n} ပြန်ပို့ပြီး",
     "linesToReceive": "လက်ခံရန် {n} ကြောင်း ကျန်သည်။ ဖုန်းများကို ပစ္စည်းလက်ခံမှု မှတ်တမ်းမတင်မီ စကင်ဖတ်ပါ။",
-    "imeisAndSerials": "IMEI နှင့် Serial နံပါတ်များ"
+    "imeisAndSerials": "IMEI နှင့် Serial နံပါတ်များ",
+    "openingReceivable": "Opening receivable",
+    "openingPayable": "Opening payable",
+    "openingTag": "Opening balance",
+    "openingNoteAr": "{date} တွင် ဤ customer ထံမှ ရရန်ရှိသော ငွေ၊ စာရင်းစတင်ချိန်တွင် ထည့်သွင်းထားသည်။ Sale မဟုတ်ပါ၊ stock မရွှေ့ပါ။ ငွေပေးချေမှုဖြင့် ပုံမှန်အတိုင်း ချေနိုင်သည်။",
+    "openingNoteAp": "{date} တွင် ဤ supplier ထံ ပေးရန်ရှိသော ငွေ၊ စာရင်းစတင်ချိန်တွင် ထည့်သွင်းထားသည်။ Purchase မဟုတ်ပါ၊ stock မရွှေ့ပါ။ ငွေပေးချေမှုဖြင့် ပုံမှန်အတိုင်း ချေနိုင်သည်။"
   },
   "documentsIdPreview": {
     "voided": "ပယ်ဖျက်ပြီး",
@@ -3547,7 +3552,8 @@
     "searchInvoices": "Invoice ရှာရန်…",
     "allChannels": "ရောင်းချပုံ အားလုံး",
     "allCustomers": "ဖောက်သည် အားလုံး",
-    "customers": "ဖောက်သည်များ"
+    "customers": "ဖောက်သည်များ",
+    "chOpening": "Opening balance"
   },
   "salesNew": {
     "salesInvoices": "အရောင်း Invoice များ",

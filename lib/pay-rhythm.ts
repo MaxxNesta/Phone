@@ -86,7 +86,7 @@ export async function lastBought(co: string, partnerId?: string): Promise<Map<st
     select partner_id, max(posting_date)::text as last, min(posting_date)::text as first,
            sum(gross_total)::float as total, count(*)::int as n
       from document
-     where company_id = ${co} and doc_type = 'SALES_INVOICE' and status = 'POSTED'
+     where company_id = ${co} and doc_type = 'SALES_INVOICE' and status = 'POSTED' and opening_batch_id is null
        and reverses_document_id is null and reversed_by_document_id is null and partner_id is not null
        ${partnerId ? sql`and partner_id = ${partnerId}` : sql``}
      group by partner_id`;

@@ -43,7 +43,7 @@ export async function salesOverview(co: string, locs: string[] | null, serials =
     sql`select to_char(g, 'YYYY-MM-DD') as day, coalesce(s.revenue, 0)::float as revenue
           from generate_series(${today}::date - 6, ${today}::date, interval '1 day') g
           left join (select d.posting_date, sum(d.net_total) as revenue from document d
-                      where d.company_id = ${co} and d.doc_type = 'SALES_INVOICE' and d.status = 'POSTED'
+                      where d.company_id = ${co} and d.doc_type = 'SALES_INVOICE' and d.status = 'POSTED' and d.opening_batch_id is null
                         and d.posting_date between ${today}::date - 6 and ${today}::date ${at}
                       group by 1) s on s.posting_date = g::date
          order by g`,
@@ -95,11 +95,11 @@ export async function purchasesOverview(co: string, locs: string[] | null, see: 
     sql`select count(*) filter (where d.reverses_document_id is null and d.reversed_by_document_id is null)::int as invoices,
                coalesce(sum(d.net_total), 0)::float as spend
           from document d
-         where d.company_id = ${co} and d.doc_type = 'PURCHASE_INVOICE' and d.status = 'POSTED'
+         where d.company_id = ${co} and d.doc_type = 'PURCHASE_INVOICE' and d.status = 'POSTED' and d.opening_batch_id is null
            and d.posting_date between ${monthStart}::date and ${today}::date ${at}`,
     sql`select bp.id, bp.name, sum(d.net_total)::float as spend, count(*)::int as invoices
           from document d join business_partner bp on bp.id = d.partner_id
-         where d.company_id = ${co} and d.doc_type = 'PURCHASE_INVOICE' and d.status = 'POSTED'
+         where d.company_id = ${co} and d.doc_type = 'PURCHASE_INVOICE' and d.status = 'POSTED' and d.opening_batch_id is null
            and d.posting_date between ${monthStart}::date and ${today}::date ${at}
          group by 1, 2 having sum(d.net_total) > 0 order by 3 desc limit 5`,
     sql`select d.id, d.doc_no, to_char(d.posting_date, 'YYYY-MM-DD') as date, bp.name as supplier, d.gross_total::float as total,

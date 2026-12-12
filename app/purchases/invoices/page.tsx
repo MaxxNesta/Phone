@@ -131,7 +131,7 @@ export default async function PurchaseInvoices({
             {i.doc_no ?? "Resume"}
           </Link>
         </td>
-        <td className="narrow">{i.imported ? "Imported historical" : i.source_ref ? "Imported" : "Normal"}</td>
+        <td className="narrow">{i.imported ? "Imported historical" : i.channel === "OPENING" ? "Opening balance" : i.source_ref ? "Imported" : "Normal"}</td>
         <td className="code narrow">{i.old_ref ?? i.source_ref ?? "—"}</td>
         <td className="code">{shortDate(i.posting_date)}</td>
         <td className="code">
@@ -187,7 +187,8 @@ export default async function PurchaseInvoices({
   const dates = { preset: sp.dp ?? "", from: sp.dfrom ?? "", to: sp.dto ?? "" } as DateRange;
   const win = dateWindow(dates);
   const ov = overview(posted.map((r) => ({
-    date: dayOf(r.posting_date), total: Number(r.gross_total), owed: Number(r.outstanding),
+    // An opening payable is still owed but was not bought in the period.
+    date: dayOf(r.posting_date), total: r.channel === "OPENING" ? 0 : Number(r.gross_total), owed: Number(r.outstanding),
     overdue: r.display === "OVERDUE", late: r.display === "OVERDUE" ? Number(r.days_overdue ?? 0) : 0,
     partner_id: r.partner_id, partner_name: r.partner_name, display: r.display,
   })), win, ["PAID", "PARTIALLY_PAID", "OPEN", "OVERDUE"]);

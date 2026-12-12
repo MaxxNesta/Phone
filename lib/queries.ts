@@ -418,7 +418,7 @@ export async function getInvoiceList(companyId: string, docType: "SALES_INVOICE"
            -- Which channel made the sale. The till stamps its own reference
            -- (POS:<attempt>, how it recognises a resent sale), so the channel
            -- is read from that rather than stored twice.
-           case when d.reference like 'POS:%' then 'POS' when d.payment_type = 'COD' then 'COD' else 'INVOICE' end as channel,
+           case when d.opening_batch_id is not null then 'OPENING' when d.reference like 'POS:%' then 'POS' when d.payment_type = 'COD' then 'COD' else 'INVOICE' end as channel,
            coalesce(q.item_qty, 0)::float as item_qty,
            d.source_ref,
            coalesce(a.adv, 0)::float as adv_applied
@@ -4779,7 +4779,7 @@ export async function getRevenueByRegion(companyId: string, from: string, to: st
       from document d
       join business_partner p on p.id = d.partner_id
      where d.company_id = ${companyId}
-       and d.doc_type = 'SALES_INVOICE'
+       and d.doc_type = 'SALES_INVOICE' and d.opening_batch_id is null
        and d.status = 'POSTED'
        and d.posting_date >= ${from}::date and d.posting_date < ${to}::date
      group by 1, 2
@@ -4808,7 +4808,7 @@ export async function getRevenueByBranch(
       join location l  on l.id  = d.location_id
       join location br on br.id = coalesce(l.parent_id, l.id)
      where d.company_id = ${companyId}
-       and d.doc_type = 'SALES_INVOICE'
+       and d.doc_type = 'SALES_INVOICE' and d.opening_batch_id is null
        and d.status = 'POSTED'
        and d.posting_date >= ${from}::date and d.posting_date < ${to}::date
        ${locs ? sql`and d.location_id = any(${locs})` : sql``}
@@ -4862,7 +4862,7 @@ export async function getTopCustomers(companyId: string, months: number = 6, lim
       from document d
       join business_partner p on p.id = d.partner_id
      where d.company_id = ${companyId}
-       and d.doc_type = 'SALES_INVOICE'
+       and d.doc_type = 'SALES_INVOICE' and d.opening_batch_id is null
        and d.status = 'POSTED'
        and d.posting_date >= date_trunc('month', fn_shop_today()) - (${months} - 1 || ' months')::interval
      group by p.id, p.code, p.name
@@ -5582,7 +5582,7 @@ export async function getRevenueByCustomerCategory(
       join business_partner p on p.id = d.partner_id
       left join partner_category c on c.id = p.category_id and c.kind = 'CUSTOMER'
      where d.company_id = ${companyId}
-       and d.doc_type = 'SALES_INVOICE'
+       and d.doc_type = 'SALES_INVOICE' and d.opening_batch_id is null
        and d.status = 'POSTED'
        and d.posting_date >= ${from}::date and d.posting_date < ${to}::date
      group by 1, 2
@@ -5616,7 +5616,7 @@ export async function getSpendBySupplierCategory(
       left join partner_category c
              on c.id = p.supplier_category_id and c.kind = 'SUPPLIER'
      where d.company_id = ${companyId}
-       and d.doc_type = 'PURCHASE_INVOICE'
+       and d.doc_type = 'PURCHASE_INVOICE' and d.opening_batch_id is null
        and d.status = 'POSTED'
        and d.posting_date >= ${from}::date and d.posting_date < ${to}::date
      group by 1, 2
@@ -7635,7 +7635,7 @@ export async function getSupplierSpend(
       from document d
       join business_partner bp on bp.id = d.partner_id
      where d.company_id = ${companyId}
-       and d.doc_type = 'PURCHASE_INVOICE' and d.status = 'POSTED'
+       and d.doc_type = 'PURCHASE_INVOICE' and d.opening_batch_id is null and d.status = 'POSTED'
        and d.doc_date >= ${from}::date and d.doc_date <= ${to}::date
      group by d.partner_id, bp.code, bp.name`;
 

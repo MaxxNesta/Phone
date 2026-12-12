@@ -16334,3 +16334,4 @@ table.fq-table > tbody > tr.fq-pick { cursor: pointer; } table.fq-table > tbody 
 .ob-phone-hint { font-size: 12px; color: color-mix(in srgb, var(--ink) 60%, var(--surface)); }
 .ob-phone input::placeholder { color: color-mix(in srgb, var(--ink) 62%, var(--surface)); font-style: italic; }
 .ob-phone-dup.warn { color: #8A5A00; }
+.doc-opening-note { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 12px; font-size: 13px; color: color-mix(in srgb, var(--ink) 70%, var(--surface)); }

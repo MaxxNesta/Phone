@@ -85,7 +85,7 @@ export async function executiveData(co: string, from: string, to: string) {
         from (select d.gross_total,
                      coalesce(d.posted_at, d.created_at) at time zone coalesce(c.timezone, 'Asia/Yangon') as t
                 from document d join company c on c.id = d.company_id
-               where d.company_id = ${co} and d.doc_type = 'SALES_INVOICE' and d.status = 'POSTED'
+               where d.company_id = ${co} and d.doc_type = 'SALES_INVOICE' and d.status = 'POSTED' and d.opening_batch_id is null
                  and d.posting_date >= ${from}::date and d.posting_date < ${to}::date) x
        group by 1, 2`,
     // Where revenue came from, by account, for the income flow.

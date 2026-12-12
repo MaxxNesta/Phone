@@ -158,7 +158,7 @@ export async function customerFacts(co: string, ids?: string[], defaultTerms = 3
       select partner_id, max(posting_date)::text as last_bought,
              coalesce(sum(gross_total) filter (where posting_date > fn_shop_today() - 90), 0)::float as b90,
              coalesce(sum(gross_total) filter (where posting_date <= fn_shop_today() - 90 and posting_date > fn_shop_today() - 180), 0)::float as bp90
-        from document where company_id = ${co} and doc_type = 'SALES_INVOICE' and status = 'POSTED'
+        from document where company_id = ${co} and doc_type = 'SALES_INVOICE' and status = 'POSTED' and opening_batch_id is null
          and reverses_document_id is null and reversed_by_document_id is null
          ${ids ? sql`and partner_id = any(${ids})` : sql``}
        group by partner_id),
