@@ -52,9 +52,13 @@ export async function booksHealth(co: string, opts: { assets: boolean; cashFlow:
                  where jl.company_id = ${co} and jl.account_id in
                    (select account_id from account_determination where company_id = ${co} and role = 'INVENTORY'))::float as gl`,
     chartMisfits(co),
-    sql`with recursive up as (select a.id, a.parent_id, a.code from fa_setting s join account a on a.id = s.gain_account_id where s.company_id = ${co}
-                              union all select p.id, p.parent_id, p.code from account p join up on p.id = up.parent_id)
+    // The gain account, the top heading it sits under, and the Other Income heading it belongs under.
+    sql`with recursive up as (select a.id, a.parent_id, a.code, a.name, 0 as depth from fa_setting s join account a on a.id = s.gain_account_id where s.company_id = ${co}
+                              union all select p.id, p.parent_id, p.code, p.name, up.depth + 1 from account p join up on p.id = up.parent_id)
         select count(*) > 0 as set, coalesce(bool_or(code in ('4-OI', '7')), false) as other,
+               (select code || ' ' || name from up where depth = 0) as account,
+               (select code || ' ' || name from up where parent_id is null) as heading,
+               (select code || ' ' || name from account where company_id = ${co} and code in ('4-OI', '7') order by code = '7' desc limit 1) as target,
                exists (select 1 from account where company_id = ${co} and code in ('4-OI', '7')) as has_group from up`,
     sql`select count(*)::int as n, (select count(*)::int from account where company_id = ${co} and is_postable and is_active) as total
           from account where company_id = ${co} and is_postable and is_active and not cash_flow_confirmed`,
@@ -86,6 +90,7 @@ export async function booksHealth(co: string, opts: { assets: boolean; cashFlow:
     from, to, checks,
     tb: { dr: tb.dr as number, cr: tb.cr as number },
     entries: je.n as number,
+    gain: { account: gain.account as string | null, heading: gain.heading as string | null, target: gain.target as string | null },
     stock: { value: inv.stock as number, gl: inv.gl as number },
     misfits: misfits as unknown as { id: string; code: string; name: string; cash_flow_class: string | null; indirect_role: string | null; r: string }[],
     accounts: { total: review.total as number, suggested: review.n as number },

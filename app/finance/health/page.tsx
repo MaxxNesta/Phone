@@ -192,7 +192,10 @@ export default async function BooksHealth({ searchParams }: { searchParams: Prom
               <ul className="hb-list">
                 <li className={cc!.ok ? undefined : "warn"}><Tick ok={cc!.ok} />{t(cc!.ok ? "ruleFa" : "ruleFaBad")}</li>
                 <li className={gain!.ok ? undefined : "warn"}><Tick ok={gain!.ok} />
-                  {gain!.ok ? t("ruleGain") : <Link href="/fixed-assets/settings">{t("ruleGainBad")}</Link>}</li>
+                  {gain!.ok
+                    ? (h.gain.account ? t("ruleGainAt", { account: h.gain.account }) : t("ruleGain"))
+                    : <span>{t("ruleGainBad", { account: h.gain.account ?? "", heading: h.gain.heading ?? "", target: h.gain.target ?? "" })}{" "}
+                        <Link href="/fixed-assets/settings">{t("ruleGainGo")}</Link></span>}</li>
               </ul>
               {h.accounts.suggested > 0 && (
                 <p className="hb-note">{t("suggested", { n: h.accounts.suggested, total: h.accounts.total })} <Link href="/settings/accounts">{t("review")}</Link> · <Link href="/fixed-assets/guide#cash">{t("why")}</Link></p>
