@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState, useState } from "react";
 import type { ActionResult } from "@/lib/actions";
 import { ConfirmDelete } from "./confirm-delete";
@@ -166,7 +167,7 @@ export function AccountRow({
                 <div className="field">
                   <label>Cash flow</label>
                   <output className="ie-ro">{labelOf(account.cash_flow_class, account.indirect_role)}</output>
-                  <span className="hint">Set by the fixed asset subcategory {account.fa_category}. <a href="/fixed-assets/guide#accounts">Why</a></span>
+                  <span className="hint">Set by the fixed asset subcategory {account.fa_category}. <Link href="/fixed-assets/guide#accounts">Why</Link></span>
                 </div>
               </div>
             ) : (() => {
@@ -183,7 +184,7 @@ export function AccountRow({
                     </select>
                     <span className="hint">
                       {!account.cash_flow_confirmed ? "Suggested from the chart; saving confirms it. " : ""}
-                      Where this account&apos;s movements show in the cash flow statement. <a href="/fixed-assets/guide#cash">How fixed assets show</a>
+                      Where this account&apos;s movements show in the cash flow statement. <Link href="/fixed-assets/guide#cash">How fixed assets show</Link>
                     </span>
                   </div>
                 </div>
