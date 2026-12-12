@@ -41,7 +41,9 @@ export async function getDirectCompare(companyId: string, range: { from: string;
   // Cash and bank as the ledger holds it: before the range, then period by period.
   let bal = Number(cash.find((c) => c.period === "open")?.balance ?? 0);
   const begin: number[] = [], end: number[] = [];
-  for (const p of periods) { begin.push(bal); bal += Number(cash.find((c) => c.period === p.key)?.balance ?? 0); end.push(bal); }
+  const cashIn = (k: string) => Number(cash.find((c) => c.period === k)?.balance ?? 0);
+  // Opening balances posted in a column start that column; the column before it never sees them.
+  for (const p of periods) { bal += cashIn(`ob:${p.key}`); begin.push(bal); bal += cashIn(p.key); end.push(bal); }
   out.push(line("s:change", "subtotal", "Net change in cash", change, sum(change)));
   out.push(line("s:begin", "total", "Cash at beginning of period", begin, begin[0] ?? 0));
   out.push(line("s:end", "subtotal", "Cash at end of period", end, end[end.length - 1] ?? 0, true));

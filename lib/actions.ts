@@ -7845,14 +7845,19 @@ export async function updateAccount(_prev: unknown, fd: FormData): Promise<Actio
     const money = moneyFlags(str(fd, "money_kind"));
     // Cash flow classification, when the form carried it (postable accounts):
     // saving it is the person confirming the suggestion.
-    const cfClass = str(fd, "cash_flow_class");
-    const cfRole = str(fd, "indirect_role") || null;
-    if (cfClass && !["OPERATING", "INVESTING", "FINANCING", "CASH"].includes(cfClass)) {
-      return { error: "Choose where the account sits in the cash flow" };
-    }
-    if (cfRole && !["WORKING_CAPITAL", "NON_CASH", "FIXED_ASSET", "BORROWING", "CAPITAL", "DISTRIBUTION",
-                    "INCOME_TAX", "RETAINED_EARNINGS", "OPENING_BALANCE", "OTHER"].includes(cfRole)) {
-      return { error: "Choose the account's indirect method role" };
+    // One choice, "CLASS|ROLE", only from those that fit the account's type
+    // (components/account-row.tsx). A fixed asset subcategory's account keeps
+    // what the subcategory set (0270).
+    const [cfClass = "", cfRoleRaw = ""] = str(fd, "cash_flow") ? str(fd, "cash_flow").split("|") : [];
+    const cfRole = cfRoleRaw || null;
+    if (cfClass) {
+      const { CASH_FLOW_CHOICES } = await import("./cash-flow-choices");
+      const group = ["REVENUE", "COGS", "EXPENSE"].includes(type) ? "PL" : type;
+      if (!(CASH_FLOW_CHOICES[group] ?? []).some(([v]) => v === `${cfClass}|${cfRole ?? ""}`)) {
+        return { error: "That cash flow choice does not fit this type of account. Choose one from the list." };
+      }
+      const [fa] = await sql`select 1 from fa_category where company_id = ${co} and ${id} in (asset_account_id, accum_account_id, expense_account_id) limit 1`;
+      if (fa) return { error: "This account belongs to a fixed asset subcategory, which sets its cash flow." };
     }
 
     await sql.begin(async (tx) => {

@@ -9,6 +9,7 @@ import { ACCOUNT_TYPE_LABEL } from "./account-form";
 import { accountTypeLabel } from "@/lib/format";
 import { useNotice } from "@/components/toast";
 import { useTranslations } from "next-intl";
+import { CASH_FLOW_CHOICES } from "@/lib/cash-flow-choices";
 
 export type CoaAccount = {
   id: string; code: string; name: string; name_my: string | null;
@@ -16,22 +17,17 @@ export type CoaAccount = {
   is_postable: boolean; is_control: boolean; is_active: boolean;
   currency: string | null; is_cash_account: boolean; is_bank_account: boolean;
   cash_flow_class: string | null; indirect_role: string | null; cash_flow_confirmed: boolean;
+  /** Set when a fixed asset subcategory uses the account; its cash flow then follows the subcategory. */
+  fa_category?: string | null;
   system_roles: string[]; rule_roles: string[];
   posting_count: number; child_count: number;
 };
 
 const TYPES = ["ASSET", "LIABILITY", "EQUITY", "REVENUE", "COGS", "EXPENSE"];
 
-/** Where the account sits in a cash flow statement (migration 0128). */
-const CASH_FLOW_CLASSES: [string, string][] = [
-  ["OPERATING", "Operating"], ["INVESTING", "Investing"], ["FINANCING", "Financing"], ["CASH", "Cash & bank (reconciled to)"],
-];
-const INDIRECT_ROLES: [string, string][] = [
-  ["", "— none (part of net profit) —"], ["WORKING_CAPITAL", "Working capital"], ["NON_CASH", "Non-cash add-back (depreciation)"],
-  ["FIXED_ASSET", "Fixed asset purchases / disposals"], ["BORROWING", "Borrowings / repayments"],
-  ["CAPITAL", "Capital contributions"], ["DISTRIBUTION", "Drawings / dividends"], ["INCOME_TAX", "Income tax payable"],
-  ["RETAINED_EARNINGS", "Retained earnings"], ["OPENING_BALANCE", "Opening balance equity"], ["OTHER", "Other"],
-];
+const choicesFor = (type: string) => CASH_FLOW_CHOICES[["REVENUE", "COGS", "EXPENSE"].includes(type) ? "PL" : type] ?? [];
+const labelOf = (cls: string | null, role: string | null) =>
+  Object.values(CASH_FLOW_CHOICES).flat().find(([v]) => v === `${cls ?? ""}|${role ?? ""}`)?.[1] ?? `${cls ?? "?"} · ${role ?? "none"}`;
 
 const moneyKind = (a: CoaAccount) =>
   a.is_bank_account ? "bank" : a.is_cash_account ? "cash" : "";
@@ -165,23 +161,34 @@ export function AccountRow({
               </div>
             </div>
 
-            {account.is_postable && (
+            {account.is_postable && (account.fa_category ? (
               <div className="row">
                 <div className="field">
                   <label>Cash flow</label>
-                  <select name="cash_flow_class" defaultValue={account.cash_flow_class ?? "OPERATING"}>
-                    {CASH_FLOW_CLASSES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-                  </select>
-                </div>
-                <div className="field">
-                  <label>Indirect method role</label>
-                  <select name="indirect_role" defaultValue={account.indirect_role ?? ""}>
-                    {INDIRECT_ROLES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-                  </select>
-                  {!account.cash_flow_confirmed && <span className="hint">Suggested from the chart. Saving confirms it.</span>}
+                  <output className="ie-ro">{labelOf(account.cash_flow_class, account.indirect_role)}</output>
+                  <span className="hint">Set by the fixed asset subcategory {account.fa_category}. <a href="/fixed-assets/guide#accounts">Why</a></span>
                 </div>
               </div>
-            )}
+            ) : (() => {
+              const current = `${account.cash_flow_class ?? ""}|${account.indirect_role ?? ""}`;
+              const options = choicesFor(type);
+              const fits = options.some(([v]) => v === current);
+              return (
+                <div className="row">
+                  <div className="field">
+                    <label>Cash flow</label>
+                    <select name="cash_flow" defaultValue={fits ? current : ""} key={type} required>
+                      {!fits && <option value="">Choose… (now: {labelOf(account.cash_flow_class, account.indirect_role)})</option>}
+                      {options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                    </select>
+                    <span className="hint">
+                      {!account.cash_flow_confirmed ? "Suggested from the chart; saving confirms it. " : ""}
+                      Where this account&apos;s movements show in the cash flow statement. <a href="/fixed-assets/guide#cash">How fixed assets show</a>
+                    </span>
+                  </div>
+                </div>
+              );
+            })())}
 
             <label className="check" style={{ marginTop: "0.4rem" }}>
               <input name="is_active" type="checkbox" defaultChecked={account.is_active} />

@@ -2367,6 +2367,9 @@ export async function getChartOfAccounts(companyId: string) {
            a.is_postable, a.is_control, a.is_active, a.currency,
            a.is_cash_account, a.is_bank_account,
            a.cash_flow_class, a.indirect_role, a.cash_flow_confirmed,
+           -- A fixed asset subcategory's account: its cash flow comes from the subcategory (0270).
+           (select string_agg(c.name, ', ') from fa_category c where c.company_id = a.company_id
+              and a.id in (c.asset_account_id, c.accum_account_id, c.expense_account_id)) as fa_category,
            coalesce(sa.roles, array[]::text[])  as system_roles,
            coalesce(ad.roles, array[]::text[])  as rule_roles,
            coalesce(jl.n, 0)::int               as posting_count,
@@ -5198,7 +5201,10 @@ export async function getCashFlowByPeriod(
         from (${cashFlowPieces(companyId, from, to, branchId)}) p
        group by 1, 2, 3`,
     sql`
-      select case when je.entry_date < ${from}::date or ${openingEntry(sql`je`)} then 'open'
+      -- Opening balances inside the range are the beginning cash of the column
+      -- they fall in ("ob:" + its period), never of an earlier one.
+      select case when je.entry_date < ${from}::date then 'open'
+                  when ${openingEntry(sql`je`)} then 'ob:' || to_char(date_trunc(${grain}, je.entry_date), 'YYYY-MM-DD')
                   else to_char(date_trunc(${grain}, je.entry_date), 'YYYY-MM-DD') end as period,
              coalesce(sum(jl.base_amount), 0) as balance
         from journal_line jl
