@@ -2,7 +2,7 @@
 //   npx tsx scripts/check-voucher-discount.mts
 import assert from "node:assert/strict";
 import { priceLines } from "../lib/discount";
-import { itemDiscounts } from "../lib/import-sales-invoices";
+import { itemDiscounts, discountIssues } from "../lib/import-sales-invoices";
 
 const lines = [
   { itemId: "a", qty: 1, unitPrice: 5_870_000, discountPct: 0, discountAmount: null },
@@ -37,10 +37,32 @@ assert.deepEqual(itemDiscounts([
   { qty: 3, amount: 7_200_000, discountEach: 30_000 }, { qty: 7, amount: 16_800_000, discountEach: 30_000 },
   { qty: 7, amount: 24_920_000, discountEach: 50_000 }, { qty: 3, amount: 10_680_000, discountEach: 50_000 },
 ], 800_000), [90_000, 210_000, 350_000, 150_000]);
-// A numeric remark that is not a discount does not add up, so the total is spread instead.
-const spread = itemDiscounts([{ qty: 1, amount: 3_000_000, discountEach: 3_545_000 }, { qty: 1, amount: 1_000_000, discountEach: null }], 40_000);
-assert.equal(spread.reduce((a, b) => a + b, 0), 40_000);
-assert.deepEqual(spread, [30_000, 10_000]);
+// A Type column that does not add up is refused (2026-12-13), never spread over every line.
+const zero = { offers: 0, memberDiscount: 0 };
+const bad = discountIssues([{ qty: 1, discountEach: 3_545_000 }, { qty: 1, discountEach: null }], { itemDiscount: 40_000, ...zero });
+assert.equal(bad.length, 1);
+assert.match(bad[0].message, /adds up to 3,545,000, but the Item Discount is 40,000/);
+assert.deepEqual(discountIssues([{ qty: 3, discountEach: 30_000 }, { qty: 1, free: true, discountEach: 9 }], { itemDiscount: 90_000, ...zero }), []);
+assert.deepEqual(discountIssues([{ qty: 1, discountEach: null }], { itemDiscount: 0, ...zero }), []);
+// Offers or a member discount (only in this app's own export) cannot be put back on their lines.
+assert.deepEqual(discountIssues([], { itemDiscount: 0, offers: 2_500, memberDiscount: 950 }).map((i) => i.field), ["Offers", "Member discount"]);
 assert.deepEqual(itemDiscounts([{ qty: 2, amount: 100, discountEach: 5 }], 0), [0]);
+
+// An offer and a quantity band never stack: the line takes whichever costs the customer less.
+const band = (pct: number) => [{ id: "q", code: "Q2", name: "Buy 2+", basis: "QUANTITY" as const, min_value: 2, max_value: null, discount_pct: pct, item_id: null, item_group_id: null }];
+const kb = [{ itemId: "k", qty: 2, unitPrice: 50_000, discountPct: 0, discountAmount: null, offerAmount: 10_000, offerId: "o" }];
+const offerWins = priceLines(kb, band(5), 0);      // offer 10,000 beats 5% (5,000)
+assert.equal(offerWins.lines[0].offerDiscountAmount, 10_000);
+assert.equal(offerWins.lines[0].volumeDiscountAmount, 0);
+assert.equal(offerWins.total, 90_000);
+const bandWins = priceLines(kb, band(20), 0);      // 20% (20,000) beats the offer
+assert.equal(bandWins.lines[0].offerDiscountAmount, 0);
+assert.equal(bandWins.lines[0].offerId, null);
+assert.equal(bandWins.lines[0].volumeDiscountAmount, 20_000);
+assert.equal(bandWins.total, 80_000);
+// No offer: the band applies after the member's tier, as before.
+const member = priceLines([{ ...kb[0], offerAmount: 0, offerId: null, memberPct: 10 }], band(5), 0);
+assert.equal(member.lines[0].memberDiscountAmount, 10_000);
+assert.equal(member.lines[0].volumeDiscountAmount, 4_500);
 
 console.log("voucher discount: all checks pass");

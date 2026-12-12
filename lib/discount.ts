@@ -201,23 +201,33 @@ export function priceLines(
       : Math.min(typedAmount, gross);
     const itemPct = gross === 0 ? 0 : roundMoney((itemAmount / gross) * 100, 6);
     const afterTyped = r(gross - itemAmount);
-    // An offer, then the member's tier, each off what the step before left (0271).
-    const offerAmount = Math.min(afterTyped, Math.max(0, r(l.offerAmount ?? 0)));
-    const afterOffer = r(afterTyped - offerAmount);
     const memberPct = Math.min(100, Math.max(0, l.memberPct ?? 0));
-    const memberAmount = r(afterOffer * (memberPct / 100));
-    const afterItem = r(afterOffer - memberAmount);
-
     // Matched on the base quantity: a quantity band is about units of stock,
     // and a carton is a number of them rather than one of them.
-    const band = bandFor(bands, "QUANTITY", l.baseQty ?? l.qty, l.itemId, l.itemGroupId ?? null);
-    const volPct = band ? num(band.discount_pct) : 0;
-    const volAmount = r(afterItem * (volPct / 100));
+    const quantityBand = bandFor(bands, "QUANTITY", l.baseQty ?? l.qty, l.itemId, l.itemGroupId ?? null);
+    /* An offer, then the member's tier, each off what the step before left
+       (0271). An offer and a quantity band never stack (2026-12-13): the line
+       takes whichever leaves the customer paying less, the offer on a tie. */
+    const priceWith = (offer: number, volPct: number) => {
+      const offerAmount = Math.min(afterTyped, Math.max(0, r(offer)));
+      const afterOffer = r(afterTyped - offerAmount);
+      const memberAmount = r(afterOffer * (memberPct / 100));
+      const afterItem = r(afterOffer - memberAmount);
+      const volAmount = r(afterItem * (volPct / 100));
+      return { offerAmount, memberAmount, volAmount, after: r(afterItem - volAmount) };
+    };
+    const bandPct = quantityBand ? num(quantityBand.discount_pct) : 0;
+    const withOffer = priceWith(l.offerAmount ?? 0, 0);
+    const withBand = priceWith(0, bandPct);
+    const bandWins = bandPct > 0 && (withOffer.offerAmount <= 0 || withBand.after < withOffer.after);
+    const { offerAmount, memberAmount, volAmount } = bandWins ? withBand : withOffer;
+    const band = bandWins ? quantityBand : null;
+    const volPct = bandWins ? bandPct : 0;
 
     return {
       line: l, gross, itemPct, itemAmount, band, volPct, volAmount,
       offerAmount, offerId: offerAmount > 0 ? l.offerId ?? null : null, memberPct: memberAmount > 0 ? memberPct : 0, memberAmount,
-      afterVolume: r(afterItem - volAmount),
+      afterVolume: (bandWins ? withBand : withOffer).after,
     };
   });
 
