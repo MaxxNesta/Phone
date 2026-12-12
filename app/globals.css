@@ -16220,3 +16220,103 @@ table.fq-table > tbody > tr.fq-pick { cursor: pointer; } table.fq-table > tbody 
 /* A chart account under a fixed asset title that no subcategory uses yet. */
 .fas-row.fas-unset { border-style: dashed; }
 .fas-cats > .fas-row + .fas-row { margin-top: 6px; }
+
+/* ── Books health (/finance/health): soft cards, big light figures ── */
+.hb { --hb-dim: color-mix(in srgb, var(--ink) 62%, var(--surface)); --hb-faint: color-mix(in srgb, var(--ink) 22%, var(--surface));
+  --hb-warn: #8A5A00; --hb-warn-bg: #FFF3CC; --hb-ok: #1F6B43; --hb-ok-bg: #E4F4EA; display: flex; flex-direction: column; gap: 22px; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .hb { --hb-warn: #FFCC66; --hb-warn-bg: rgb(255 204 102 / .14); --hb-ok: #7FDBA2; --hb-ok-bg: rgb(127 219 162 / .14); } }
+:root[data-theme="dark"] .hb { --hb-warn: #FFCC66; --hb-warn-bg: rgb(255 204 102 / .14); --hb-ok: #7FDBA2; --hb-ok-bg: rgb(127 219 162 / .14); }
+.hb-top { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.hb-top h1 { margin: 0; font-size: 28px; font-weight: 600; letter-spacing: -.02em; }
+.hb-sub { margin: 4px 0 0; font-size: 13px; color: var(--hb-dim); }
+.hb-tabs { display: flex; gap: 4px; padding: 4px; border-radius: 999px; background: var(--surface); box-shadow: 0 1px 2px rgb(0 0 0 / .06); flex-wrap: wrap; }
+.hb-tabs a { padding: 8px 15px; border-radius: 999px; font-size: 13px; color: var(--ink); text-decoration: none; min-height: 34px; box-sizing: border-box; display: inline-flex; align-items: center; }
+.hb-tabs a:hover { background: color-mix(in srgb, var(--ink) 6%, var(--surface)); }
+.hb-tabs a.on { background: var(--ink); color: var(--surface); }
+.hb-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: minmax(220px, auto); gap: 16px; }
+.hb-card { border-radius: 28px; padding: 22px 24px; background: var(--surface); box-shadow: 0 1px 2px rgb(0 0 0 / .04), 0 12px 30px rgb(0 0 0 / .045);
+  display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.hb-wide { grid-column: span 2; }
+.hb-overall { grid-column: span 2; grid-row: span 2; padding: 28px 32px; border-radius: 32px;
+  background: radial-gradient(120% 90% at 85% 0%, color-mix(in srgb, #F5E27A 26%, var(--surface)) 0%, color-mix(in srgb, #F5E27A 7%, var(--surface)) 45%, var(--surface) 75%); }
+.hb-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.hb-lbl { font-size: 12px; letter-spacing: .06em; text-transform: uppercase; font-weight: 500; }
+.hb-dim { color: var(--hb-dim); font-weight: 400; }
+.hb-go { display: inline-grid; place-items: center; width: 30px; height: 30px; margin: -6px -6px -6px 0; border-radius: 99px; color: var(--ink); }
+.hb-go:hover { background: color-mix(in srgb, var(--ink) 7%, var(--surface)); }
+.hb-fig { display: flex; align-items: baseline; gap: 8px; margin-top: 6px; }
+.hb-fig b { font-size: 46px; font-weight: 300; letter-spacing: -.02em; line-height: 1; }
+.hb-fig b.warn { color: var(--hb-warn); }
+.hb-fig span { font-size: 13px; color: var(--hb-dim); }
+.hb-fig-xl b { font-size: 72px; }
+.hb-fig-xl span { font-size: 16px; }
+.hb-pill { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 500; padding: 3px 10px; border-radius: 99px; white-space: nowrap; }
+.hb-pill.ok { background: var(--hb-ok-bg); color: var(--hb-ok); }
+.hb-pill.warn { background: var(--hb-warn-bg); color: var(--hb-warn); }
+.hb-gauge { width: 100%; height: auto; max-height: 220px; margin: 4px 0; }
+.hb-gauge path { fill: none; }
+.hb-gauge-track { stroke: var(--hb-faint); stroke-width: 1.5; stroke-dasharray: 2 5; }
+.hb-gauge-fill { stroke: var(--ink); stroke-width: 2.5; stroke-linecap: round; }
+.hb-gauge-tick { stroke: var(--ink); stroke-width: 1.5; }
+.hb-gauge-end { fill: var(--ink); }
+.hb-gauge-dot { fill: #E0A100; stroke: var(--surface); stroke-width: 2; }
+.hb-gauge-dot.ok { fill: #2E9E62; }
+.hb-gauge text { font-size: 11px; fill: var(--hb-dim); }
+.hb-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(80px, 1fr)); gap: 8px; margin-top: auto; }
+.hb-groups a { display: flex; flex-direction: column; gap: 3px; color: var(--ink); text-decoration: none; padding: 6px 8px; margin: -6px -8px; border-radius: 12px; }
+.hb-groups a:hover { background: color-mix(in srgb, var(--ink) 5%, transparent); }
+.hb-groups small { font-size: 12px; color: var(--hb-dim); }
+.hb-groups b { font-size: 17px; font-weight: 400; }
+.hb-groups b.warn { color: var(--hb-warn); }
+.hb-bars { display: flex; flex-direction: column; gap: 7px; margin-top: auto; }
+.hb-bars span { display: flex; align-items: center; gap: 10px; font-size: 12px; }
+.hb-bars small { width: 48px; color: var(--hb-dim); font-size: 11px; }
+.hb-bars i { flex: 1; height: 4px; border-radius: 4px; background: var(--ink); }
+.hb-bars em { font-style: normal; }
+.hb-ruler { height: 26px; margin-top: auto; background:
+  repeating-linear-gradient(90deg, var(--ink) 0 1px, transparent 1px 30px) bottom / 100% 24px no-repeat,
+  repeating-linear-gradient(90deg, var(--hb-faint) 0 1px, transparent 1px 6px) bottom / 100% 14px no-repeat; }
+.hb-note { margin: 0; font-size: 12px; color: var(--hb-dim); }
+.hb-note a { color: var(--ink); }
+.hb-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: auto; }
+.hb-pair span, .hb-flow span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.hb-pair small, .hb-flow small { font-size: 11px; color: var(--hb-dim); }
+.hb-pair b, .hb-flow b { font-size: 15px; font-weight: 400; }
+.hb-dots { display: flex; flex-wrap: wrap; gap: 10px; margin-top: auto; }
+.hb-dots i { width: 9px; height: 9px; border-radius: 9px; background: #2E9E62; }
+.hb-dots i.warn { background: #E0A100; }
+.hb-chart { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 22px; }
+.hb-chart-l { display: flex; flex-direction: column; gap: 6px; }
+.hb-ring { width: 108px; height: 108px; margin-top: auto; }
+.hb-ring circle { fill: var(--hb-faint); }
+.hb-ring circle.major { fill: var(--ink); }
+.hb-ring circle.bad { fill: #E0A100; }
+.hb-ring-n { font-size: 18px; font-weight: 300; fill: var(--ink); }
+.hb-ring-l { font-size: 9px; fill: var(--hb-dim); }
+.hb-chart-r { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.hb-issue { border-radius: 18px; background: color-mix(in srgb, #F5E27A 14%, var(--surface)); padding: 11px 12px 11px 14px; display: flex; align-items: center; gap: 12px; }
+.hb-issue > span { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.hb-issue b { font-size: 14px; font-weight: 500; overflow-wrap: anywhere; }
+.hb-issue small { font-size: 12px; color: var(--hb-dim); }
+.hb-fix { font: inherit; font-size: 13px; font-weight: 500; padding: 0 16px; min-height: 36px; border: 0; border-radius: 99px; background: var(--ink); color: var(--surface); cursor: pointer; }
+.hb-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 7px; font-size: 13px; }
+.hb-list li { display: flex; align-items: flex-start; gap: 8px; }
+.hb-list li svg { flex: none; margin-top: 2px; color: #2E9E62; }
+.hb-list li.warn svg, .hb-list li.warn a { color: var(--hb-warn); }
+.hb-flow { display: flex; align-items: flex-end; gap: 14px; margin-top: auto; flex-wrap: wrap; }
+.hb-flow i { font-style: normal; color: var(--hb-dim); padding-bottom: 2px; }
+.hb-more { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: var(--ink); margin-top: 6px; align-self: flex-start; }
+@media (max-width: 1100px) { .hb-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) {
+  .hb-grid { grid-template-columns: minmax(0, 1fr); grid-auto-rows: auto; }
+  .hb-wide, .hb-overall { grid-column: auto; grid-row: auto; }
+  .hb-chart { grid-template-columns: minmax(0, 1fr); }
+  .hb-fig-xl b { font-size: 60px; }
+  .hb-tabs { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; scrollbar-width: none; }
+  .hb-tabs a { white-space: nowrap; }
+}
+/* Dashboard accounting health: the Books health look, big light figures. */
+.db-health-pill + .db-link { margin-left: 10px; }
+.db-health-item { border-radius: 18px; padding: 12px 14px; }
+.db-health-item b { font-size: 17px; font-weight: 300; letter-spacing: -.01em; margin-top: 2px; }
+.db-health-item small { text-transform: uppercase; letter-spacing: .05em; font-size: 10.5px; }

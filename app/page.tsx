@@ -269,6 +269,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
           <article className="db-card">
             <div className="db-card-h"><span className="db-tag" aria-hidden="true">◎</span>{tx("accountingHealth")}
               <span className={`db-health-pill ${healthy ? "ok" : "bad"}`}>{healthy ? <Check size={13} aria-hidden="true" /> : <AlertTriangle size={13} aria-hidden="true" />} {healthy ? t("healthy") : t("needsAttention")}</span>
+              {can(user, "accounting.view") && <Link href="/finance/health" className="db-link">{t("viewAll")} ↗</Link>}
             </div>
             <p className="db-foot">{tx("healthFoot")}</p>
             <div className="db-health">

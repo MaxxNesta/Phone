@@ -9260,6 +9260,25 @@ export async function confirmCashFlowSuggestions(): Promise<void> {
 }
 
 /**
+ * Books health "Fix": an account under a fixed asset heading gets the cash
+ * flow classification IAS 7 needs (investing / fixed asset, or operating /
+ * non-cash for depreciation). The rule is lib/books-health.ts chartMisfits;
+ * an account it does not flag is left alone.
+ */
+export async function fixAccountCashFlow(fd: FormData): Promise<void> {
+  await requirePermission("accounting.post");
+  const co = await companyId();
+  const id = str(fd, "id");
+  const { chartMisfits } = await import("./books-health");
+  const [m] = id ? await chartMisfits(co, id) : [];
+  if (m) await sql`update account set cash_flow_class = ${m.want_class}, indirect_role = ${m.want_role}, cash_flow_confirmed = true
+                    where id = ${id} and company_id = ${co}`;
+  revalidatePath("/finance/health");
+  revalidatePath("/settings/accounts");
+  revalidatePath("/finance/cash-flow");
+}
+
+/**
  * Which of these IMEIs or serials the company already has on file, and where
  * each stands — so a receipt can say "already in stock" as the number is
  * scanned rather than when Post is pressed. The engine refuses the same set
