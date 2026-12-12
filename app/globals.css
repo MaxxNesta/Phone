@@ -16350,3 +16350,6 @@ table.fq-table > tbody > tr.fq-pick { cursor: pointer; } table.fq-table > tbody 
 .pos3-card-go { border: 0; background: var(--pos-ink, #111); color: #fff; border-radius: 8px; height: 32px; padding: 0 10px; font: inherit; font-size: 0.8125rem; font-weight: 600; cursor: pointer; }
 .pos3-card-go:disabled { opacity: .45; cursor: not-allowed; }
 #pos-card { width: 120px; text-align: left; text-transform: uppercase; }
+/* The line editor: offer and member discount on this line (0271). */
+.le-perks { margin: 8px 0 0; display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; font-size: 0.875rem; padding: 10px 12px; border-radius: 10px; background: var(--u-bg-2, #F4F4F6); }
+.le-perks dt, .le-perks dd { margin: 0; } .le-perks dd { text-align: right; font-variant-numeric: tabular-nums; }

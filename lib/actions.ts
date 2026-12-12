@@ -54,6 +54,7 @@ import {
 import { postOnce, alreadyPosted } from "./idempotency";
 import { serverT } from "./i18n-server";
 import { priceProblem, withVoucher } from "./price-guard";
+import { earnPoints } from "./members";
 import { resolveTenders, stampReceipt } from "./payment-channels";
 import { postReturnWithRefund, refundReturn, dryRun, type RefundSpec, type MoneyPreview } from "./refund";
 /**
@@ -2392,6 +2393,8 @@ function parseLines(fd: FormData): InvoiceLine[] {
       // which is what every document posted before tax existed carries.
       taxCodeId: l.taxCodeId || null,
       focReasonId: l.focReasonId || null,
+      // A free line under a buy-and-get offer (0271): the engine checks it was earned.
+      promotionId: l.focReasonId && isUuid(String(l.promotionId ?? "")) ? String(l.promotionId) : null,
       sourceLineId: l.sourceLineId || null,
       // The lot, where a bill receives the goods itself. Meaningless on the
       // sales side and on a bill that receives nothing, and the engine
@@ -2526,6 +2529,8 @@ export async function createSalesInvoice(_prev: unknown, fd: FormData): Promise<
       // limit is actually breached.
       allowOverCreditLimit: fd.get("allow_over_credit_limit") !== null,
       creditOverrideReason: str(fd, "credit_override_reason") || null,
+      // Offers and the member's tier discount, worked out by the engine (0271).
+      retailPerks: true,
       lines,
     };
 
@@ -2593,6 +2598,10 @@ export async function createSalesInvoice(_prev: unknown, fd: FormData): Promise<
           select id from document where source_document_id = ${posted.id} and doc_type = 'CUSTOMER_RECEIPT'`;
         if (rc) await stampReceipt(tx as never, rc.id, payChannelId, payRef, userId);
       }
+      // A member earns points on the invoice (0271); owned by it, so a void takes them back.
+      const [pd] = await tx`select gross_total::float as total, doc_no from document where id = ${posted.id}`;
+      await earnPoints(tx as never, { companyId: co, partnerId: input.partnerId, saleId: posted.id, docNo: pd.doc_no,
+        docDate: input.docDate, locationId: input.locationId, base: pd.total });
       // Answered yes on the form's popup: what the invoice still owes comes out of the customer's advance.
       if (str(fd, "use_advance") === "1") await useAdvanceOnAccount(tx, co, posted.id, input.partnerId, "receive", input.docDate);
       // The customer took it at the counter: its delivery was a handover, so it says delivered (0233).
@@ -3889,12 +3898,22 @@ async function invoiceCorrection(co: string, fd: FormData) {
            salesman_id, payment_type, delivery_fee, voucher_discount_amount,
            to_char(doc_date, 'YYYY-MM-DD') as doc_date,
            to_char(due_date, 'YYYY-MM-DD') as due_date,
-           memo, reference
+           memo, reference, negative_stock_confirmed, negative_stock_reason
       from document where id = ${documentId} and company_id = ${co}`;
   if (!inv) throw new Error("That invoice no longer exists");
 
   const edits = correctionLines(fd);
   if (edits.length === 0) throw new Error("An invoice needs at least one line");
+
+  /* Offers, the member discount and points (0271) carry into the corrected
+     version only where the original had them: an invoice from before them,
+     or one that never had any, is corrected as it was priced. */
+  const [perk] = inv.doc_type === "SALES_INVOICE" ? await sql`
+    select exists (select 1 from document_line l where l.document_id = ${documentId}
+                    and (l.promotion_id is not null or l.offer_discount_amount <> 0 or l.member_discount_amount <> 0)) as priced,
+           exists (select 1 from document v join journal_line jl on jl.journal_entry_id = v.journal_entry_id
+                    where v.lifecycle_owner_id = ${documentId} and v.doc_type = 'JOURNAL_VOUCHER'
+                      and jl.account_id = fn_system_account(${co}, 'LOYALTY_POINTS_OUTSTANDING')) as points` : [null];
 
   // Whatever it was raised from, it stays raised from — the correction is
   // about price, not about which goods it bills. The source keeps GR/IR
@@ -3929,7 +3948,14 @@ async function invoiceCorrection(co: string, fd: FormData) {
       voucherDiscountAmount: fd.has("voucher_discount") ? (num(fd, "voucher_discount") || null)
         : Number(inv.voucher_discount_amount) || null,
       lines: await correctedLines(documentId, edits),
+      retailPerks: !!(perk?.priced || perk?.points),
+      // The same goods, so the original's "they are physically here" stands
+      // (a correction cannot change quantities); without it the corrected
+      // version of a sale into negative stock was refused.
+      allowNegativeStock: !!inv.negative_stock_confirmed,
+      negativeStockReason: inv.negative_stock_reason ?? null,
     },
+    earnsPoints: !!perk?.points,
   };
 }
 
@@ -3981,7 +4007,7 @@ async function correctedLines(
   edits: { lineId: string | null; itemId: string; qty: number; unitPrice: number }[],
 ) {
   const stored = await sql`
-    select id, item_id, base_qty, unit_price, discount_pct, foc_reason_id,
+    select id, item_id, base_qty, unit_price, discount_pct, foc_reason_id, promotion_id,
            source_line_id, is_consignment, batch_no, expiry_date
       from document_line where document_id = ${documentId} order by line_no`;
 
@@ -4016,6 +4042,8 @@ async function correctedLines(
         unitPrice: e.unitPrice,
         discountPct: was ? Number(was.discount_pct ?? 0) : 0,
         focReasonId: was ? ((was.foc_reason_id as string) ?? null) : null,
+        // A free item under an offer stays claimed under it (0271).
+        promotionId: was && was.foc_reason_id ? ((was.promotion_id as string) ?? null) : null,
         sourceLineId: was ? ((was.source_line_id as string) ?? null) : null,
         // Which line this one replaces. The form has always sent it and this
         // has always thrown it away, leaving everything downstream to infer
@@ -4290,7 +4318,7 @@ async function correctInvoiceInner(
     const reason = str(fd, "reason");
     if (!reason.trim()) return { error: "Say why this is being corrected" };
 
-    const { documentId, invoice } = await invoiceCorrection(co, fd);
+    const { documentId, invoice, earnsPoints } = await invoiceCorrection(co, fd);
 
     // A retry of the confirmation that already went through. Asked before the
     // staleness check, because that check compares what the reader was shown
@@ -4323,6 +4351,12 @@ async function correctInvoiceInner(
       const posted = await postOnce(co, attemptKey(fd), async (tx) => {
         const done = await amendInvoice(
           { companyId: co, documentId, reason, invoice: invoice as never }, tx);
+        // The void took the original's points back; the corrected version earns its own (0271).
+        if (earnsPoints && done.replacementId) {
+          const [pd] = await tx`select gross_total::float as total, doc_no from document where id = ${done.replacementId}`;
+          await earnPoints(tx as never, { companyId: co, partnerId: invoice.partnerId, saleId: done.replacementId,
+            docNo: pd.doc_no, docDate: invoice.docDate, locationId: invoice.locationId, base: pd.total });
+        }
         return { ...done, id: done.replacementId, docNo: done.docNo ?? "" };
       });
       landOn = posted.id;
@@ -4679,8 +4713,17 @@ export async function getFormData() {
     salesmen, promotions, cashAccounts, focReasons, itemPrices, priceLevels,
     openInvoices, nextNo, stockByLocation, moneyScale, taxCodes, customerCredit,
   ] = await Promise.all([
-    sql`select id, code, name, payment_terms_days, price_level_id from business_partner
-         where company_id = ${co} and is_customer and is_active order by code`,
+    // A member's tier (0271): its name, rank and discount for the form's
+    // preview, and its price level where the customer has none of their own.
+    sql`select bp.id, bp.code, bp.name, bp.payment_terms_days,
+               coalesce(bp.price_level_id, case when t.id is not null then t.price_level_id end) as price_level_id,
+               t.name as tier_name, t.sort_order as tier_rank, t.discount_pct::float as tier_pct,
+               case when t.id is not null then bp.member_card_id end as member_card_id
+          from business_partner bp
+          left join member_tier t on t.is_active and nullif(trim(bp.member_card_id), '') is not null and bp.code <> 'WALKIN'
+           and t.id = coalesce(bp.member_tier_id, (select x.id from member_tier x where x.company_id = bp.company_id and x.is_active
+                                                    order by x.sort_order, x.min_spend limit 1))
+         where bp.company_id = ${co} and bp.is_customer and bp.is_active order by bp.code`,
     sql`select id, code, name, payment_terms_days, currency, company_name, address, phone, township, region
           from business_partner
          where company_id = ${co} and is_supplier and is_active order by code`,
@@ -4775,8 +4818,12 @@ export async function getFormData() {
     sql`select id, code, name, name_my, commission_pct from salesman
          where company_id = ${co} and is_active order by code`,
 
-    sql`select p.id, p.code, p.name, p.discount_pct, p.buy_qty, p.free_qty,
-                p.valid_from, p.valid_to, p.item_id, p.item_group_id,
+    // The offers in force (0271), in the shape lib/offers.ts reads, plus names to show.
+    sql`select p.id, p.code, p.name, p.kind, p.discount_pct, p.amount_off, p.bundle_price, p.buy_qty, p.free_qty,
+                p.get_item_id, p.members_only, p.valid_from, p.valid_to, p.item_id, p.item_group_id,
+                (select t.sort_order from member_tier t where t.id = p.min_tier_id) as min_rank,
+                coalesce((select json_agg(json_build_object('item_id', pi.item_id, 'qty', pi.qty))
+                            from promotion_item pi where pi.promotion_id = p.id), '[]'::json) as bundle,
                 i.code as item_code, g.name as group_name
            from promotion p
            left join item i on i.id = p.item_id

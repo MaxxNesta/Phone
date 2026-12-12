@@ -9,6 +9,7 @@ import type { Channel } from "@/lib/payment-channels";
 import { NegativeStockConfirm, type Shortfall } from "./negative-stock-confirm";
 import { StockSourceDialog, poolsFor, type OwnershipSplit } from "./stock-source";
 import { priceLines, type VolumeBand } from "@/lib/discount";
+import { applyOffers, type Offer } from "@/lib/offers";
 import { ItemPicker } from "./item-picker";
 import { AddItemsBar, type Pick } from "./add-items-bar";
 import { UnitToggle, LineUnit, priceInUnit, startLine, listPrice, type Pack } from "./unit-toggle";
@@ -31,6 +32,9 @@ type Uom = { id: string; code: string; name: string };
 type Customer = {
   id: string; code: string; name: string;
   payment_terms_days: number; price_level_id: string | null;
+  /** A member's tier (0271): offers for members and the tier discount. */
+  tier_name?: string | null; tier_rank?: number | null; tier_pct?: number | null;
+  member_card_id?: string | null;
 };
 type ItemPrice = { item_id: string; price_level_id: string; uom_id?: string | null; price: string };
 type PriceLevel = { id: string; code: string; name: string; sort_order: number };
@@ -38,12 +42,8 @@ type Location = { id: string; code: string; name: string };
 type StockRow = { item_id: string; location_id: string; qty_on_hand: string };
 type Salesman = { id: string; code: string; name: string; name_my: string | null; commission_pct: string };
 type CashAccount = { id: string; code: string; name: string };
-type Promotion = {
-  id: string; code: string; name: string;
-  discount_pct: string; buy_qty: string | null; free_qty: string | null;
-  item_id: string | null; item_group_id: string | null;
-  item_code: string | null; group_name: string | null;
-};
+/** An offer in force (0271), as lib/offers.ts reads it, with names to show. */
+type Promotion = Offer & { item_code: string | null; group_name: string | null };
 type FocReason = { id: string; code: string; name: string };
 type OpenInvoice = {
   document_id: string; doc_no: string; partner_id: string;
@@ -285,6 +285,7 @@ export function SalesVoucher({
   // the posting engine is told a person confirmed rather than inferring it
   // from the fact that stock happened to be short.
   const [negativeConfirmed, setNegativeConfirmed] = useState(false);
+  const [negativeReason, setNegativeReason] = useState("");
   const [askNegative, setAskNegative] = useState(false);
   const [docDate, setDocDate] = useState(restored?.docDate ?? today);
   const [dueDate, setDueDate] = useState(restored?.dueDate ?? "");
@@ -670,28 +671,16 @@ export function SalesVoucher({
 
   const promoReason = focReasons.find((r) => r.code === "PROMOTION");
 
-  /** The buy-N-get-M promotion covering this item, if any. */
-  function promoFor(itemId: string): Promotion | null {
-    const item = byId(itemId);
-    if (!item) return null;
-    return (
-      promotions.find(
-        (p) =>
-          Number(p.buy_qty) > 0 &&
-          Number(p.free_qty) > 0 &&
-          (p.item_id === itemId ||
-            (p.item_group_id !== null && p.item_group_id === item.item_group_id) ||
-            (p.item_id === null && p.item_group_id === null))
-      ) ?? null
-    );
+  /** The buy-and-get offer whose free units go on this line (0271), if any. */
+  function promoFor(itemId: string): { name: string; offerId: string; qty: number } | null {
+    return freeByItem.get(itemId) ?? null;
   }
 
-  /** Free units earned by a promotion. Whole multiples only — 25 of a
-   *  buy-10-get-1 earns 2. */
+  /** Free units an offer earned, shown on the first line of that item, in its unit. */
   function earnedFree(l: Line): number {
-    const p = promoFor(l.itemId);
-    if (!p || !promoReason) return 0;
-    return Math.floor((Number(l.qty) || 0) / Number(p.buy_qty)) * Number(p.free_qty);
+    const f = freeByItem.get(l.itemId);
+    if (!f || chargedLines.find((x) => x.itemId === l.itemId)?.key !== l.key) return 0;
+    return f.qty / factorOf(l);
   }
 
   /** Typed on the line: a giveaway the seller decided on, for whatever
@@ -733,8 +722,25 @@ export function SalesVoucher({
   const baseQtyOf = (l: Line) => (Number(l.qty) || 0) * factorOf(l);
 
   const chargedLines = lines.filter((l) => l.itemId && Number(l.qty) > 0);
+
+  /* Offers and the member's tier (0271), with the same rules the engine
+     posts with. Run once for what the lines earn free, then again with those
+     free units claimed: units that earned a free item take no other offer. */
+  const member = customer?.tier_rank != null ? { rank: Number(customer.tier_rank) } : null;
+  const memberPct = Number(customer?.tier_pct ?? 0);
+  const offerLines = chargedLines.map((l) => ({
+    itemId: l.itemId, itemGroupId: byId(l.itemId)?.item_group_id ?? null,
+    qty: baseQtyOf(l), unitPrice: (Number(l.unitPrice) || 0) / factorOf(l), free: false,
+  }));
+  const earned = applyOffers(offerLines, promotions, member).suggestions;
+  const offerRun = applyOffers([...offerLines, ...earned.map((e) => ({ itemId: e.itemId, itemGroupId: null, qty: e.qty, unitPrice: 0, free: true, claim: e.offerId }))],
+    promotions, member);
+  const freeByItem = new Map(earned.map((e) => [e.itemId, { name: e.offerName, offerId: e.offerId, qty: e.qty }]));
+  /** Earned free items not on any line: they go on the invoice as lines of their own. */
+  const freeElsewhere = earned.filter((e) => !chargedLines.some((l) => l.itemId === e.itemId));
+
   const pricing = priceLines(
-    chargedLines.map((l) => ({
+    chargedLines.map((l, i) => ({
       itemId: l.itemId,
       itemGroupId: byId(l.itemId)?.item_group_id ?? null,
       qty: Number(l.qty) || 0,
@@ -744,6 +750,8 @@ export function SalesVoucher({
       unitPrice: Number(l.unitPrice) || 0,
       discountPct: Number(l.discountPct) || 0,
       discountAmount: l.discountMode === "AMT" ? Number(l.discountAmt) || 0 : null,
+      offerAmount: offerRun.lines[i]?.amount ?? 0, offerId: offerRun.lines[i]?.offerId ?? null,
+      memberPct,
     })),
     volumeDiscounts ?? [],
     // Rounded the same way the posting will round it. Previewing at four
@@ -755,6 +763,8 @@ export function SalesVoucher({
   // As the posted invoice shows them: line and volume discounts, then the invoice-wide share.
   const itemDiscountTotal = pricing.lines.reduce((s, p) => s + p.itemDiscountAmount + p.volumeDiscountAmount, 0);
   const voucherTotal = pricing.lines.reduce((s, p) => s + p.invoiceDiscountAmount, 0);
+  const offerTotal = pricing.lines.reduce((s, p) => s + p.offerDiscountAmount, 0);
+  const memberTotal = pricing.lines.reduce((s, p) => s + p.memberDiscountAmount, 0);
   const pricedFor = new Map(chargedLines.map((l, i) => [l.key, pricing.lines[i]]));
 
   const goodsTotal = pricing.total;
@@ -923,13 +933,14 @@ export function SalesVoucher({
         // events with two different reasons — a promotion the customer
         // triggered, and a giveaway someone decided on. Merging them would
         // put the whole cost against one reason and lose the other.
-        const earned = earnedFree(l);
+        const earnedNow = earnedFree(l);
         const given = givenFree(l);
         const out: unknown[] = [paid];
-        if (earned > 0 && promoReason) {
-          out.push({ itemId: l.itemId, qty: earned, unitPrice: 0,
-                     uomId: l.uomId || null,
-                     focReasonId: promoReason.id, ...pool });
+        const offerReason = promoReason?.id ?? focReasons[0]?.id;
+        if (earnedNow > 0 && offerReason) {
+          // In the item's own unit: an offer counts units of stock (0271).
+          out.push({ itemId: l.itemId, qty: freeByItem.get(l.itemId)!.qty, unitPrice: 0, uomId: null,
+                     focReasonId: offerReason, promotionId: freeByItem.get(l.itemId)!.offerId, ...pool });
         }
         if (given > 0) {
           const reason = l.focReasonId || promoReason?.id;
@@ -939,6 +950,11 @@ export function SalesVoucher({
         }
         return out;
       })
+      .concat(freeElsewhere.flatMap((e) => {
+        const reason = promoReason?.id ?? focReasons[0]?.id;
+        return reason ? [{ itemId: e.itemId, qty: e.qty, unitPrice: 0, uomId: null, focReasonId: reason, promotionId: e.offerId,
+                           ...(toDeliver ? {} : { source: "OWNED", consignorId: null }) }] : [];
+      }))
   );
 
   // Availability must cover the free units too — they leave the warehouse.
@@ -1080,6 +1096,13 @@ export function SalesVoucher({
                 value={customerId}
                 onPick={pickCustomer}
               />
+              {/* From the customer's record (0271): the tier prices this bill. */}
+              {customer?.tier_name && (
+                <span className="hint">
+                  Member · {customer.tier_name}{customer.member_card_id ? ` · card ${customer.member_card_id}` : ""}
+                  {memberPct > 0 ? ` · ${memberPct}% off` : ""}
+                </span>
+              )}
             </div>
             <div className="field">
               <label htmlFor="doc_date"><CalendarDays size={13} aria-hidden="true" />Invoice date</label>
@@ -1389,7 +1412,7 @@ export function SalesVoucher({
                    entered. */
                 const freeBadge =
                   earnedFree(l) > 0 && promo
-                    ? promo.code
+                    ? promo.name
                     : (focReasons.find((r) => r.id === l.focReasonId)?.name ?? "Free");
 
                 const freeRow =
@@ -1725,8 +1748,21 @@ export function SalesVoucher({
                       </p>
                     )}
                     {earnedFree(l) > 0 && promo && (
-                      <p className="le-note">Promotion {promo.code} adds {fmt(earnedFree(l))} free on its own.</p>
+                      <p className="le-note">{promo.name} adds {fmt(earnedFree(l))} free on its own.</p>
                     )}
+                    {/* Offers and the member's tier on this line (0271): here, not as table columns. */}
+                    {(() => {
+                      const pl = pricedFor.get(l.key);
+                      if (!pl || (pl.offerDiscountAmount <= 0 && pl.memberDiscountAmount <= 0)) return null;
+                      const name = offerRun.lines[chargedLines.indexOf(l)]?.offerName;
+                      return (
+                        <dl className="le-perks">
+                          {pl.offerDiscountAmount > 0 && <><dt>Offer{name ? `: ${name}` : ""}</dt><dd>&minus;{fmt(r(pl.offerDiscountAmount))}</dd></>}
+                          {pl.memberDiscountAmount > 0 && <><dt>{customer?.tier_name ?? "Member"} {pl.memberDiscountPct}%</dt><dd>&minus;{fmt(r(pl.memberDiscountAmount))}</dd></>}
+                          <dt><b>Charged</b></dt><dd><b>{fmt(r(pl.net))}</b></dd>
+                        </dl>
+                      );
+                    })()}
                   </section>
 
                   {!toDeliver && !matchedDeliveryId && anyConsigned && item?.is_stocked && (
@@ -1920,6 +1956,12 @@ export function SalesVoucher({
               <dt>Item Discount</dt>
               <dd className={itemDiscountTotal > 0 ? "less" : undefined}>{itemDiscountTotal > 0 ? <>&minus;{fmt(r(itemDiscountTotal))}</> : "0"}</dd>
 
+              {(offerTotal > 0 || freeElsewhere.length > 0) && <>
+                <dt>Offers{freeElsewhere.length > 0 && <span className="vsum-note">
+                  {freeElsewhere.map((e) => `${fmt(e.qty)} × ${byId(e.itemId)?.name ?? "item"} free`).join(", ")}</span>}</dt>
+                <dd className={offerTotal > 0 ? "less" : undefined}>{offerTotal > 0 ? <>&minus;{fmt(r(offerTotal))}</> : "0"}</dd>
+              </>}
+
               <dt className="vsum-entry">
                 <label htmlFor="voucher_discount">Voucher Discount</label>
                 <span className="disc-entry">
@@ -1935,8 +1977,8 @@ export function SalesVoucher({
               </dt>
               <dd className={voucherTotal > 0 ? "less" : undefined}>{voucherTotal > 0 ? <>&minus;{fmt(r(voucherTotal))}</> : "0"}</dd>
 
-              <dt>Member Discount</dt>
-              <dd>0</dd>
+              <dt>Member Discount{customer?.tier_name && memberPct > 0 && <span className="vsum-note">{customer.tier_name} {memberPct}%</span>}</dt>
+              <dd className={memberTotal > 0 ? "less" : undefined}>{memberTotal > 0 ? <>&minus;{fmt(r(memberTotal))}</> : "0"}</dd>
 
               <dt>Delivery Amount</dt>
               <dd>{fmt(deliveryFee)}</dd>
@@ -2047,10 +2089,11 @@ export function SalesVoucher({
                     <tr key={p.id}>
                       <td className="code">{p.code}</td>
                       <td className="wrap">{p.name}</td>
-                      <td>{p.item_code ?? p.group_name ?? "All items"}</td>
+                      <td>{p.kind === "BUNDLE" ? "Bundle" : p.item_code ?? p.group_name ?? "All items"}{p.members_only ? " · members" : ""}</td>
                       <td className="r">
-                        {Number(p.discount_pct) > 0
-                          ? `${Number(p.discount_pct)}%`
+                        {p.kind === "PCT_OFF" ? `${Number(p.discount_pct)}%`
+                          : p.kind === "AMOUNT_OFF" ? `−${fmt(Number(p.amount_off))} each`
+                          : p.kind === "BUNDLE" ? fmt(Number(p.bundle_price))
                           : `${Number(p.buy_qty)}+${Number(p.free_qty)}`}
                       </td>
                     </tr>
@@ -2099,6 +2142,14 @@ export function SalesVoucher({
                   onClick={() => setNegativeConfirmed(false)}>
             Undo
           </button>
+          {/* The engine refuses a confirmation without a reason, as on a delivery. */}
+          <div className="field" style={{ marginTop: "0.5rem" }}>
+            <label htmlFor="neg_reason">Why the books are short</label>
+            <input id="neg_reason" type="text" required
+                   placeholder="e.g. supplier delivery not yet entered"
+                   value={negativeReason}
+                   onChange={(e) => setNegativeReason(e.target.value)} />
+          </div>
         </div>
       )}
 
@@ -2171,9 +2222,10 @@ export function SalesVoucher({
       {/* Carried to the engine, which refuses negative stock without it. The
           flag comes from answering the dialog, never from the shortage
           merely existing. */}
-      {negativeConfirmed && (
+      {negativeConfirmed && (<>
         <input type="hidden" name="allow_negative_stock" value="true" />
-      )}
+        <input type="hidden" name="negative_stock_reason" value={negativeReason} />
+      </>)}
 
       {sourceFor !== null && (() => {
         const line = lines.find((x) => x.key === sourceFor);
