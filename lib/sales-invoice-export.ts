@@ -45,8 +45,9 @@ export type ExportInvoice = {
   id: string; docNo: string; date: string; reference: string | null; memo: string | null;
   customer: string | null; customerCode: string | null; location: string | null; salesman: string | null;
   payment: string; channel: string | null; currency: string;
-  lines: { code: string; name: string; qty: number; uom: string | null; price: number; amount: number; foc: string | null; serials: string[] }[];
-  totals: { qty: number; invoiceTotal: number; itemDiscount: number; voucherDiscount: number; tax: number;
+  /** discountEach: the line's own discount per unit (typed, volume, offer, member), the old report's Type column. */
+  lines: { code: string; name: string; qty: number; uom: string | null; price: number; amount: number; discountEach?: number; foc: string | null; serials: string[] }[];
+  totals: { qty: number; invoiceTotal: number; itemDiscount: number; offers?: number; memberDiscount?: number; voucherDiscount: number; tax: number;
             net: number; advance: number; paid: number; credited: number; balance: number };
 };
 
@@ -74,6 +75,7 @@ export async function salesExportBatch(ids: string[]): Promise<ExportInvoice[]> 
       select dl.id, dl.document_id, dl.line_no, dl.item_id, i.code, coalesce(nullif(dl.description, ''), i.name) as name,
              coalesce(dl.entered_qty, dl.base_qty)::float as qty, u.code as uom, dl.unit_price::float as price,
              (coalesce(dl.discount_amount, 0) + coalesce(dl.volume_discount_amount, 0))::float as item_disc,
+             coalesce(dl.offer_discount_amount, 0)::float as offer_disc, coalesce(dl.member_discount_amount, 0)::float as member_disc,
              coalesce(dl.invoice_discount_amount, 0)::float as voucher_disc, f.name as foc
         from document_line dl
         join item i on i.id = dl.item_id
@@ -140,10 +142,13 @@ export async function salesExportBatch(ids: string[]): Promise<ExportInvoice[]> 
         salesman: h.salesman, channel: h.channel, currency: h.currency,
         payment: h.reference?.startsWith("POS:") ? "Counter sale" : h.payment_type === "CASH" ? "Cash" : h.payment_type === "CREDIT" ? "Credit" : h.payment_type === "COD" ? "Cash on delivery" : (h.payment_type ?? "—"),
         lines: ls.map((l) => ({ code: l.code, name: l.name, qty: l.qty, uom: l.uom, price: l.price,
-          amount: r2(l.qty * l.price), foc: l.foc, serials: serialsOf.get(l.id) ?? [] })),
+          amount: r2(l.qty * l.price), foc: l.foc, serials: serialsOf.get(l.id) ?? [],
+          discountEach: l.qty ? r2((l.item_disc + l.offer_disc + l.member_disc) / l.qty) : 0 })),
         totals: {
           qty: ls.reduce((s, l) => s + l.qty, 0), invoiceTotal,
           itemDiscount: r2(ls.reduce((s, l) => s + l.item_disc, 0)),
+          offers: r2(ls.reduce((s, l) => s + l.offer_disc, 0)),
+          memberDiscount: r2(ls.reduce((s, l) => s + l.member_disc, 0)),
           voucherDiscount: r2(ls.reduce((s, l) => s + l.voucher_disc, 0)),
           tax: r2(h.tax ?? 0), net, advance: r2(m.advance), paid: r2(m.paid), credited: r2(m.credited),
           balance: r2(net - m.advance - m.paid - m.credited),

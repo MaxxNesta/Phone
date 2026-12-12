@@ -42,6 +42,8 @@ export type SourceInvoice = {
   lines: SourceLine[];
   totals: {
     qty: number | null; invoiceTotal: number | null; itemDiscount: number; voucherDiscount: number;
+    /** This app's own export (2026-12-13): till offers and the member tier. Always 0 in the old reports. */
+    offers: number; memberDiscount: number;
     advancePay: number; paidAmount: number; netTotal: number | null; currency: string; exchangeRate: number;
   };
 };
@@ -94,7 +96,7 @@ export function parseTsv(text: string): string[][] {
 /** The labels of the line table's head. */
 const HEAD = /^(code|description|qty|purprice|saleprice|price|amount|type|remark)$/;
 
-const ROW_START = /^(docid|supplier|customer|location|code|description|invoicetotal|itemdiscount|voucherdiscount|advancepay|paidamount|nettotal|netamount)$/;
+const ROW_START = /^(docid|supplier|customer|location|code|description|invoicetotal|itemdiscount|offers|memberdiscount|voucherdiscount|advancepay|paidamount|nettotal|netamount)$/;
 
 /**
  * A paste that arrived as one long line — tabs between the cells, no breaks
@@ -169,7 +171,7 @@ export function parsePurchaseReport(rows: string[][]): SourceInvoice[] {
         row: i + 1, oldRef: kv.docid ?? "", supplierInvoiceNo: kv.invoiceno || null, rawDate: kv.date ?? "",
         // Payment usually sits on the next row; this app's export puts it on this one.
         supplier: "", payment: kv.payment || null, location: "", remark: null, salesman: null, lines: [],
-        totals: { qty: null, invoiceTotal: null, itemDiscount: 0, voucherDiscount: 0, advancePay: 0,
+        totals: { qty: null, invoiceTotal: null, itemDiscount: 0, voucherDiscount: 0, offers: 0, memberDiscount: 0, advancePay: 0,
                   paidAmount: 0, netTotal: null, currency: "MMK", exchangeRate: 1 },
       };
       out.push(cur); mode = "head"; seen.clear();
@@ -206,6 +208,8 @@ export function parsePurchaseReport(rows: string[][]): SourceInvoice[] {
       const t = inv.totals;
       if (label === "invoicetotal") { t.qty = nums[0] ?? null; t.invoiceTotal = nums[1] ?? null; }
       else if (label === "itemdiscount") t.itemDiscount = nums[0] ?? 0;
+      else if (label === "offers") t.offers = nums[0] ?? 0;
+      else if (label === "memberdiscount") t.memberDiscount = nums[0] ?? 0;
       else if (label === "voucherdiscount") {
         t.voucherDiscount = nums[0] ?? 0;
         // "Voucher Discount 0.00 K 50,387,932.00 1.00": the currency, its amount, the rate.
@@ -356,7 +360,7 @@ export function match(source: string, list: { id: string; code: string; name: st
 
 /** What the bill comes to after its discounts: the figure the posting will carry. */
 export const netOf = (p: { totals: PlannedInvoice["totals"] }) =>
-  (p.totals.invoiceTotal ?? p.totals.lines) - p.totals.itemDiscount - p.totals.voucherDiscount;
+  (p.totals.invoiceTotal ?? p.totals.lines) - p.totals.itemDiscount - p.totals.offers - p.totals.memberDiscount - p.totals.voucherDiscount;
 
 type Item = PurchaseImportMaster["items"][number];
 
@@ -454,7 +458,7 @@ export function planInvoices(source: SourceInvoice[], side: ImportSide, mapping:
     const t = s.totals;
     if (t.invoiceTotal !== null && Math.abs(t.invoiceTotal - lineTotal) > 1)
       err("Invoice total", `Lines add up to ${fmt(lineTotal)}; the report's total is ${fmt(t.invoiceTotal)}.`);
-    const net = (t.invoiceTotal ?? lineTotal) - t.itemDiscount - t.voucherDiscount;
+    const net = (t.invoiceTotal ?? lineTotal) - t.itemDiscount - t.offers - t.memberDiscount - t.voucherDiscount;
     if (t.netTotal !== null && Math.abs(t.netTotal - net) > 1)
       err("Net total", `Total less discounts is ${fmt(net)}; the report says ${fmt(t.netTotal)}.`);
     if (net < -1) err("Discount", `The discounts (${fmt(t.itemDiscount + t.voucherDiscount)}) are more than the invoice.`);

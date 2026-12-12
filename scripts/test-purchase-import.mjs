@@ -199,6 +199,14 @@ const gift = (m) => sale([], m, [["IPZ003", "x", "1", "1000", "1000"], ["", "354
 const gm = { ...sm, items: [...sm.items, { id: "I-akn", code: "AKN01", name: "charger", is_active: true, tracks_serial: false, identity: "NONE" }] };
 check("a free line on a sale posts as a giveaway", gift(gm).lines[1].free && invoiceStatus(gift(gm), loc) === "ready", JSON.stringify(gift(gm).issues));
 check("a free line with no giveaway reason blocks", invoiceStatus(gift({ ...gm, focId: null }), loc) === "blocked");
+// Discounts the file cannot place on their lines are refused, never spread (2026-12-13).
+const typed = sale([["Item Discount", "", "100"], ["Net Total", "", "900"]], sm, [["IPZ003", "x", "1", "1000", "1000", "100"], ["", "354630185148539"]]);
+check("an item discount from the Type column posts", invoiceStatus(typed, loc) === "review" && netOf(typed) === 900, JSON.stringify(typed.issues));
+const off = sale([["Item Discount", "", "100"], ["Net Total", "", "900"]]);
+check("an item discount the Type column does not give blocks", invoiceStatus(off, loc) === "blocked" && off.issues.some((i) => i.field === "Item discount"), JSON.stringify(off.issues));
+const perk = sale([["Offers", "", "50"], ["Member Discount", "", "0"], ["Net Total", "", "950"]]);
+check("offers from this app's export block, the net still reconciles", invoiceStatus(perk, loc) === "blocked"
+  && perk.issues.map((i) => i.field).join() === "Offers", JSON.stringify(perk.issues));
 const parts = lineDiscounts([3000, 1000, 0], 101);
 check("a discount is shared by amount and adds back", parts.reduce((a, b) => a + b, 0) === 101 && parts[2] === 0 && parts[0] > parts[1], JSON.stringify(parts));
 

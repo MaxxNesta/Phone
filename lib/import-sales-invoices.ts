@@ -35,13 +35,13 @@ const fmt = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 2 
 
 export function planSalesImport(source: SourceInvoice[], master: SalesImportMaster, mapping: Mapping): PlannedInvoice[] {
   const units = new Map(master.units.map((u) => [u.serial, u]));
-  return planInvoices(source, {
+  const planned = planInvoices(source, {
     parties: master.customers, items: master.items, known: master.known,
     focId: master.focId,
     noFoc: "A line at nothing is a giveaway, but no giveaway reason is set up to post it under.",
     foreign: (c) => ({ level: "error", field: "Currency", message: `In ${c}: imported sales post in kyat only.` }),
     discount: (t) => [
-      t.itemDiscount > 0 ? `Item discount ${fmt(t.itemDiscount)}: on each line from its Type column (discount per unit); spread by amount only if those do not add up.` : null,
+      t.itemDiscount > 0 ? `Item discount ${fmt(t.itemDiscount)}: on each line from its Type column (discount per unit).` : null,
       t.voucherDiscount > 0 ? `Voucher discount ${fmt(t.voucherDiscount)}: posts as the invoice's voucher discount.` : null,
     ].filter(Boolean).join(" ") || null,
     // A phone is sold from stock: received, here, before this day, and not already gone.
@@ -55,6 +55,34 @@ export function planSalesImport(source: SourceInvoice[], master: SalesImportMast
     },
     remark: (s) => [s.remark, s.salesman ? `Salesman: ${s.salesman}` : null].filter(Boolean).join(" · ") || null,
   }, mapping, master.locations);
+  // Discounts the file cannot place on the right lines are refused, never spread (2026-12-13).
+  for (const p of planned) {
+    if (p.already) continue;
+    p.issues.push(...discountIssues(p.lines, p.totals));
+  }
+  return planned;
+}
+
+/**
+ * Why an invoice's discounts cannot be imported as they stand: the Type
+ * column (discount per unit) must add up to the Item Discount, and offers or
+ * a member discount (only ever in this app's own export) cannot be put back
+ * on the lines they came off. Each is an error: fix the file, or enter that
+ * invoice by hand.
+ */
+export function discountIssues(
+  lines: { qty: number; free?: boolean; discountEach?: number | null }[],
+  t: { itemDiscount: number; offers: number; memberDiscount: number },
+): { level: "error"; field: string; message: string }[] {
+  const out: { level: "error"; field: string; message: string }[] = [];
+  if (t.offers > 0.5) out.push({ level: "error", field: "Offers", message: `${fmt(t.offers)} of offers: the import cannot tell which lines they came off. Enter this invoice by hand.` });
+  if (t.memberDiscount > 0.5) out.push({ level: "error", field: "Member discount", message: `${fmt(t.memberDiscount)} member discount: the import cannot tell which lines it came off. Enter this invoice by hand.` });
+  if (t.itemDiscount > 0.5) {
+    const typed = lines.reduce((a, l) => a + (l.free ? 0 : l.qty * (l.discountEach ?? 0)), 0);
+    if (Math.abs(typed - t.itemDiscount) >= 1)
+      out.push({ level: "error", field: "Item discount", message: `The Type column (discount per unit) adds up to ${fmt(typed)}, but the Item Discount is ${fmt(t.itemDiscount)}. Put each line's discount per unit in Type so they agree.` });
+  }
+  return out;
 }
 
 /**
@@ -81,9 +109,8 @@ export function itemDiscounts(
   lines: { qty: number; amount: number; free?: boolean; discountEach?: number | null }[], itemDiscount: number,
 ): number[] {
   if (!(itemDiscount > 0)) return lines.map(() => 0);
-  const each = lines.map((l) => (l.free ? 0 : l.qty * (l.discountEach ?? 0)));
-  if (Math.abs(each.reduce((a, b) => a + b, 0) - itemDiscount) < 1) return each;
-  return lineDiscounts(lines.map((l) => (l.free ? 0 : l.amount)), itemDiscount);
+  // discountIssues refuses an invoice whose Type column does not add up, so this is the split.
+  return lines.map((l) => (l.free ? 0 : l.qty * (l.discountEach ?? 0)));
 }
 
 export { netOf };
