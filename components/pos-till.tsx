@@ -25,6 +25,7 @@ import {
   type Selection,
 } from "@/lib/pos-facets";
 import { useTranslations } from "next-intl";
+import { scans } from "@/lib/barcode";
 
 type Loc = { id: string; name: string; branch: string | null };
 type Opt = { id: string; name: string; code?: string; tier?: string | null };
@@ -374,7 +375,7 @@ export function PosTill(props: {
     // A barcode or SKU code naming exactly one product adds it.
     const lower = t.toLowerCase();
     const flat = t.replace(/[^A-Za-z0-9]/g, "").toLowerCase();
-    const byBarcode = r.items.filter((i) => i.barcode === t || i.code.toLowerCase() === lower
+    const byBarcode = r.items.filter((i) => scans(i, t) || i.code.toLowerCase() === lower
       || (flat.length >= 3 && (i.parts ?? []).includes(flat)));
     if (byBarcode.length === 1) { await addItem(byBarcode[0]); setQ(""); return; }
     // A box's own barcode adds one box (0214).

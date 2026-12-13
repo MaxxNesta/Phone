@@ -12,7 +12,7 @@
 
 export type FacetItem = {
   id: string; type: string | null; model: string; variant: string | null; brand: string | null;
-  code: string; barcode: string | null; on_hand: number; price: number | null;
+  code: string; barcode: string | null; barcodes?: string[] | null; on_hand: number; price: number | null;
   opts: Record<string, string> | null;
   /** False for a service or charge: it has no stock and is always available. */
   is_stocked?: boolean;
@@ -49,7 +49,7 @@ const squash = (s: string) => s.toLowerCase().replace(/\s+/g, "");
 export function matchesText(i: FacetItem, q: string): boolean {
   const words = q.toLowerCase().split(/[\s,]+/).filter(Boolean);
   if (words.length === 0) return true;
-  const hay = squash([i.model, i.variant ?? "", i.brand ?? "", i.code, i.barcode ?? "",
+  const hay = squash([i.model, i.variant ?? "", i.brand ?? "", i.code, i.barcode ?? "", ...(i.barcodes ?? []),
     ...Object.values(i.opts ?? {}), ...(i.parts ?? [])].join(" "));
   return words.every((w) => hay.includes(squash(w)));
 }

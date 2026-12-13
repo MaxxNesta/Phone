@@ -34,6 +34,8 @@ export default async function EditItem({ params, searchParams }: {
     select i.id, i.code, i.name, i.name_my, i.name_is_custom, i.barcode, i.purchase_uom_id, i.is_active, i.is_stocked, i.identity, i.tracks_serial,
            i.brand_id, i.base_uom_id, i.warranty_months, i.supplier_warranty_months, i.weight_kg::float as weight_kg,
            exists (select 1 from stock_movement m where m.item_id = i.id) as has_moved,
+           coalesce((select json_agg(json_build_object('barcode', xb.barcode, 'note', coalesce(xb.note, '')) order by xb.created_at)
+                       from item_barcode xb where xb.item_id = i.id), '[]'::json) as extra_barcodes,
            (select count(*)::int from item c where c.parent_item_id = i.id) as variant_count,
            (select count(*)::int from item c where c.parent_item_id = i.id and c.tracks_serial) as variants_tracked,
            (select count(*)::int from item c where c.parent_item_id = i.id
@@ -119,6 +121,7 @@ export default async function EditItem({ params, searchParams }: {
 
   const data: EditorItem = {
     id, code: item.code, name: item.name, nameCustom: !!item.name_is_custom, barcode: item.barcode ?? "", weightKg: item.weight_kg == null ? "" : String(item.weight_kg),
+    extraBarcodes: item.extra_barcodes ?? [],
     isActive: item.is_active, isStocked: item.is_stocked, identity: item.identity,
     uom: item.uom_code, brand: item.brand,
     category: item.top_category ? `${item.top_category} / ${item.category}` : item.category,

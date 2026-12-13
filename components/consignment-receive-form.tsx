@@ -6,6 +6,7 @@ import { useTranslations } from "next-intl";
 import type { ActionResult } from "@/lib/actions";
 import { useNotice } from "@/components/toast";
 import { WarehouseSelect } from "@/components/warehouse-select";
+import { scans } from "@/lib/barcode";
 
 /**
  * Receive consigned goods (2026-12-08, from the owner-approved preview):
@@ -56,13 +57,13 @@ export function ConsignmentReceiveForm({ agreements, locations, today, action, i
     const t = q.trim().toLowerCase();
     if (!t || !agreement) return [] as Item[];
     return items.filter((i) => i.is_stocked !== false && !agreed.some((l) => l.itemId === i.id) && !extras.some((x) => x.itemId === i.id)
-      && (i.code.toLowerCase().includes(t) || i.name.toLowerCase().includes(t) || i.barcode === q.trim())).slice(0, 6);
+      && (i.code.toLowerCase().includes(t) || i.name.toLowerCase().includes(t) || scans(i, q.trim()))).slice(0, 6);
   }, [q, items, agreed, extras, agreement]);
 
   const onScan = () => {
     const s = q.trim();
     if (!s || !agreement) return;
-    const hit = items.find((i) => i.barcode === s || i.code.toLowerCase() === s.toLowerCase());
+    const hit = items.find((i) => scans(i, s) || i.code.toLowerCase() === s.toLowerCase());
     if (hit && (agreed.some((l) => l.itemId === hit.id) || extras.some((x) => x.itemId === hit.id))) {
       bump(hit.id, 1); setNote(`+1 ${hit.name}`); setQ(""); return;
     }

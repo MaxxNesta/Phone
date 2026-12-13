@@ -16388,3 +16388,80 @@ form.vhair .vnarr { margin: 1.25rem 0 1.5rem; }
 /* A new product from the purchase search bar: the form opens in place under it. */
 .aib-new { position: relative; top: auto; left: auto; margin-top: 8px; max-height: none; overflow: visible; }
 .aib-hits .aib-hit.aib-create { color: var(--brand); font-weight: 500; border-top: 1px solid var(--line); }
+
+/* -------------------------------------------- barcodes (0272) ----------- */
+/* Wide: a barcode is read digit by digit, so it gets most of the row. */
+.bcl { display: flex; flex-direction: column; gap: 14px; }
+.bcl-row { display: grid; grid-template-columns: 52px minmax(0, 1.6fr) minmax(0, 1fr) 32px; gap: 20px; align-items: end; }
+.ie3 .ie3-body .bcl-code { font-size: 18px; letter-spacing: 0.06em; padding-bottom: 6px; }
+.bcl-tag { font-size: 12px; font-weight: 600; color: var(--ie3-sub); padding-bottom: 10px; }
+.bcl-row:first-child .bcl-tag { color: var(--ie3-blue); }
+.bcl-note-ro { font-size: 13px; color: var(--ie3-sub); padding-bottom: 10px; }
+.bcl-x { border: 0; background: none; color: var(--ie3-sub); cursor: pointer; width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; }
+.bcl-x:hover { background: var(--line-soft); color: var(--ie3-ink); }
+.bcl-foot { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; padding-top: 4px; }
+.bcl-own { font-size: 13px; color: var(--ie3-sub); display: inline-flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.bcl-own b { color: var(--ie3-ink); font-weight: 600; }
+.bcl-print { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; }
+@media (max-width: 720px) {
+  .bcl-row { grid-template-columns: 36px minmax(0, 1fr) 32px; }
+  .bcl-row > :nth-child(3) { grid-column: 2; grid-row: 2; }
+  .bcl-row > :nth-child(4) { grid-row: 1; grid-column: 3; }
+}
+
+/* ---------------------------------------------- print labels (0272) ----- */
+.lp-layout { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 20px; align-items: start; }
+.lp-main { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.lp-card { padding: 20px; display: flex; flex-direction: column; gap: 18px; }
+.lp-empty { margin: 0; }
+.lp-table { width: 100%; }
+.lp-table td b { display: block; font-weight: 500; }
+.lp-table td small { color: var(--muted); font-size: 12px; }
+.lp-table input[type="number"] { width: 84px; text-align: right; }
+.lp-x { border: 0; background: none; color: var(--muted); cursor: pointer; width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; }
+.lp-x:hover { background: var(--line-soft); color: var(--text); }
+.lp-sizes { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.lp-size { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); cursor: pointer; color: var(--text); }
+.lp-size small { color: var(--muted); font-size: 12px; }
+.lp-size.on { border-color: var(--blue, #1f4fd8); box-shadow: 0 0 0 1px var(--blue, #1f4fd8); }
+.lp-skip { max-width: 320px; margin-top: 12px; }
+.lp-switches { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 24px; margin-bottom: 12px; }
+.lp-side { position: sticky; top: 72px; }
+.lp-preview-card { padding: 20px; display: flex; flex-direction: column; gap: 14px; }
+.lp-preview { display: grid; place-items: center; min-height: 260px; background: var(--line-soft); border-radius: 14px; padding: 16px; overflow: hidden; }
+/* Each size scaled to about the same width on screen (~290 px). */
+.lp-preview .lbl { zoom: 1.9; box-shadow: 0 1px 2px rgba(0,0,0,.18); border-radius: 1mm; }
+.lp-preview .lbl-30x20 { zoom: 2.5; }
+.lp-preview .lbl-A4 { zoom: 2; }
+.lp-preview .lbl-50x30 { zoom: 1.5; }
+.lp-preview .lbl-60x40 { zoom: 1.27; }
+.lp-print { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+@media (max-width: 1000px) { .lp-layout { grid-template-columns: 1fr; } .lp-side { position: static; } }
+
+/* The sticker itself, sized in mm so screen and paper agree. */
+.lbl { box-sizing: border-box; background: #fff; color: #000; overflow: hidden; display: flex; flex-direction: column;
+  padding: 1.4mm 2mm 1.2mm; gap: 0.3mm; font-family: Inter, "Noto Sans Myanmar", "Myanmar Text", system-ui, sans-serif; font-size: 2.3mm; line-height: 1.25; }
+.lbl > div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: none; }
+.lbl-shop { font-size: 1.7mm; letter-spacing: 0.06em; text-transform: uppercase; }
+.lbl-my { font-weight: 600; line-height: 1.5; }
+.lbl-name { font-weight: 600; }
+.lbl-var { font-size: 2mm; }
+.lbl-bars { flex: 1 1 0; width: 100%; min-height: 3mm; margin: 0.4mm 0; fill: #000; }
+.lbl-foot { display: flex; justify-content: space-between; align-items: baseline; gap: 2mm; font-size: 2mm; font-weight: 500; letter-spacing: 0.04em; }
+.lbl-foot b { font-size: 2.8mm; letter-spacing: 0; }
+.lbl-30x20, .lbl-A4 { padding: 1mm 1.5mm 0.8mm; font-size: 1.9mm; }
+.lbl-30x20 .lbl-foot b, .lbl-A4 .lbl-foot b { font-size: 2.2mm; }
+.lbl-50x30, .lbl-60x40 { font-size: 2.6mm; }
+.lbl-50x30 .lbl-foot b { font-size: 3.4mm; }
+.lbl-60x40 { padding: 2mm 2.5mm 1.6mm; font-size: 3mm; }
+.lbl-60x40 .lbl-foot b { font-size: 4mm; }
+
+.label-print-host { display: none; }
+@media print {
+  html[data-label-print] body > *:not(.label-print-host) { display: none !important; }
+  html[data-label-print], html[data-label-print] body { background: #fff !important; margin: 0; padding: 0; height: auto !important; min-height: 0 !important; }
+  html[data-label-print] .label-print-host { display: block; }
+  .label-print-host .lbl-roll .lbl { break-after: page; page-break-after: always; }
+  .label-print-host .lbl-sheet { display: grid; grid-template-columns: repeat(5, 38.1mm); column-gap: 2.5mm; grid-auto-rows: 21.2mm; }
+  .label-print-host .lbl, .label-print-host .lbl * { color: #000; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}

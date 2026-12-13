@@ -16,7 +16,7 @@ export type Uom = { id: string; code: string; name: string };
 // Category depth is capped at two: Category, then Sub category.
 /** Exactly this item, as against merely containing the text. */
 const isExact = (i: PickerItem, q: string) =>
-  (i.barcode ?? "").toLowerCase() === q || i.code.toLowerCase() === q
+  (i.barcode ?? "").toLowerCase() === q || (i.barcodes ?? []).some((b) => b.toLowerCase() === q) || i.code.toLowerCase() === q
   || (i.parts ?? []).some((p) => p.norm === norm(q));
 
 /** A part number as it is matched: letters and digits only, upper case (0213's norm). */
@@ -114,6 +114,7 @@ export function ItemPicker({
       i.name.toLowerCase().includes(q) ||
       (i.brand ?? "").toLowerCase().includes(q) ||
       (i.barcode ?? "").toLowerCase().includes(q) ||
+      (i.barcodes ?? []).some((b) => b.toLowerCase().includes(q)) ||
       partHit(i, q) !== null ||
       (asVariant(i.variant) ?? []).some(
         (v) => v.a.toLowerCase().includes(q) || v.o.toLowerCase().includes(q)));

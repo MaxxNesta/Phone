@@ -11,6 +11,7 @@ import { HelpHint } from "./help-hint";
 import { VariantTable } from "./variant-table";
 import { useNotice } from "@/components/toast";
 import { useTranslations } from "next-intl";
+import { BarcodeList, type ExtraBarcode } from "./barcode-list";
 
 export type EditorVariant = {
   id: string; code: string; name: string; nameCustom: boolean; barcode: string; isActive: boolean; weightKg: string;
@@ -27,6 +28,8 @@ export type EditorVariant = {
 
 export type EditorItem = {
   id: string; code: string; name: string; barcode: string;
+  /** The other barcodes it answers to (0272). */
+  extraBarcodes: ExtraBarcode[];
   /** The name was typed rather than made from the options: kept as it is. */
   nameCustom: boolean;
   /** kg per unit, for freight split by weight; "" when not set. */
@@ -179,10 +182,6 @@ export function ItemEditor({ item, action, tracking, photosOn }: {
                     <input value={f.code} className="mono" style={{ textTransform: "uppercase" }} onChange={(e) => set({ code: e.target.value })} />
                   </label>
                 )}
-                {!isModel && (
-                  <label className="ie3-field"><span>{t("barcode")}</span>
-                    <input value={f.barcode} inputMode="numeric" className="mono" placeholder={t("scanOrType")} onChange={(e) => set({ barcode: e.target.value })} /></label>
-                )}
                 <label className="ie3-field"><span>{t("nameMy")}</span>
                   <input value={f.nameMy} placeholder={t("optional")} onChange={(e) => set({ nameMy: e.target.value })} /></label>
                 <ReadOnly label={t("category")} value={item.category} />
@@ -197,6 +196,13 @@ export function ItemEditor({ item, action, tracking, photosOn }: {
                   </select></label>
               </div>
             </Sec>
+
+            {!isModel && (
+              <Sec key={`b${resetKey}`} title="Barcodes" sub="Scan any of them and this product is found" onChange={touch}>
+                <BarcodeList first={f.barcode} extras={item.extraBarcodes} code={item.code} itemId={item.id}
+                  onFirst={(v) => set({ barcode: v })} />
+              </Sec>
+            )}
 
             <Sec key={`t${resetKey}`} title={t("howSold")} sub={isModel ? t("forAll", { n: variantCount }) : undefined} onChange={touch}>
               <div className="ie3-grid">

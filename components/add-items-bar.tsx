@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Search, ListPlus, SlidersHorizontal, X, Plus } from "lucide-react";
 import type { PickerItem } from "@/lib/actions";
 import { asVariant } from "./variant-tags";
+import { scans } from "@/lib/barcode";
 import { useTranslations } from "next-intl";
 import { NewItemForm, type Node as CatNode, type Uom } from "./item-picker";
 
@@ -105,7 +106,7 @@ export function AddItemsBar({
     for (const [a, o] of Object.entries(f.opts)) if (o && !v.some((x) => x.a === a && x.o === o)) return false;
     const t = term.trim().toLowerCase();
     if (!t) return true;
-    return [i.code, i.name, i.barcode ?? "", i.model ?? "", i.brand ?? "", ...v.map((x) => x.o),
+    return [i.code, i.name, i.barcode ?? "", ...(i.barcodes ?? []), i.model ?? "", i.brand ?? "", ...v.map((x) => x.o),
             ...(i.parts ?? []).flatMap((p) => [p.no, p.norm])]
       .some((s) => s.toLowerCase().includes(t));
   };
@@ -138,7 +139,7 @@ export function AddItemsBar({
     // A box's own barcode adds one box (0214).
     const packed = items.find((i) => (i.packs ?? []).some((p) => p.barcode === t));
     if (packed) { add([{ itemId: packed.id, qty: 1, uomId: (packed.packs ?? []).find((p) => p.barcode === t)!.uomId }]); return; }
-    const exact = items.filter((i) => i.barcode === t || i.code.toLowerCase() === t.toLowerCase()
+    const exact = items.filter((i) => scans(i, t) || i.code.toLowerCase() === t.toLowerCase()
       || (flat.length >= 3 && (i.parts ?? []).some((p) => p.norm === flat)));
     const pick = exact.length === 1 ? exact[0] : hits[hi];
     if (pick) add([{ itemId: pick.id, qty: 1 }]);

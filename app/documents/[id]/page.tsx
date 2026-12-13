@@ -1447,6 +1447,10 @@ export default async function DocumentPage({
       {["CASH_VOUCHER", "BANK_VOUCHER", "JOURNAL_VOUCHER"].includes(doc.doc_type) && can(user, "accounting.post") && (
         <Link href={`/finance/copy/${doc.id}`} className="btn ghost" title="Start a new voucher with these lines"><CopyIcon size={14} aria-hidden="true" /> Copy</Link>
       )}
+      {/* Stickers for what arrived: one per unit received (0272). */}
+      {doc.doc_type === "GOODS_RECEIPT" && doc.status === "POSTED" && (
+        <Link href={`/items/labels?doc=${doc.id}`} className="btn ghost"><ScanBarcode size={14} aria-hidden="true" /> Print labels</Link>
+      )}
       {voidPlan && settlementCorrection}
       {isInvoice && doc.status === "POSTED" && outstanding > 0 && (
         <Link

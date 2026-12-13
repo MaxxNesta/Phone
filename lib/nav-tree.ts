@@ -81,7 +81,7 @@ export function buildNav({ company, user, linked, t, en }: {
     may("items.manage") ? {
       key: "products", label: t("products"), en: en("products"), icon: "products", match: ["/products", "/items"],
       except: ["/items/categories", "/items/subcategories", "/items/brands", "/items/attributes", "/items/units", "/items/purchasing", "/items/stock", "/items/import"],
-      groups: [group(null, [it("allProducts", "/products", true), it("priceLevels", "/items/prices")])],
+      groups: [group(null, [it("allProducts", "/products", true), it("priceLevels", "/items/prices"), it("printLabels", "/items/labels")])],
     } : null,
 
     may("inventory.view") && mod("inventory") ? {

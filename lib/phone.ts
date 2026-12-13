@@ -21,7 +21,7 @@ export function stripCost<T extends Record<string, unknown>>(rows: T[], allowed:
 }
 
 /** Variant label ("256 GB / Black") per item, in attribute order. */
-const VARIANT_LABEL = sql`
+export const VARIANT_LABEL = sql`
   (select string_agg(o.name, ' / ' order by a.sort_order, a.name)
      from item_variant_option ivo
      join variant_option o on o.id = ivo.option_id
@@ -40,7 +40,7 @@ const COLOUR_RE = "colou?r";
 // The till's price: the RETAIL level, or where a shop named its levels
 // otherwise (S1, S2…) the first one — the same rule the price guard and the
 // invoice default use (lib/actions.ts), so the till and the guard agree.
-const RETAIL_PRICE = sql`
+export const RETAIL_PRICE = sql`
   (select ip.price from item_price ip
      join price_level pl on pl.id = ip.price_level_id
     where ip.item_id = i.id and ip.uom_id = i.base_uom_id and ip.valid_from <= fn_shop_today()
@@ -51,7 +51,7 @@ const RETAIL_PRICE = sql`
 // ----------------------------------------------------------------- POS ----
 
 export type SellableItem = {
-  id: string; code: string; name: string; barcode: string | null;
+  id: string; code: string; name: string; barcode: string | null; barcodes?: string[] | null;
   model: string; brand: string | null; variant: string | null;
   tracks_serial: boolean; on_hand: number; price: number | null; warranty_months: number | null;
   photo: string | null;
@@ -98,7 +98,8 @@ export async function posSearch(companyId: string, locationId: string, q: string
 async function sellable(companyId: string, locationId: string, term: string | null) {
   const like = term ? `%${term}%` : null;
   return sql<SellableItem[]>`
-    select i.id, i.code, i.name, i.barcode, coalesce(p.name, i.name) as model, i.item_group_id,
+    select i.id, i.code, i.name, i.barcode, (select array_agg(xb.barcode order by xb.created_at) from item_barcode xb where xb.item_id = i.id) as barcodes,
+           coalesce(p.name, i.name) as model, i.item_group_id,
            b.name as brand, ${VARIANT_LABEL} as variant, i.tracks_serial, i.is_stocked,
            fn_qty_on_hand(${companyId}, i.id, ${locationId})::float as on_hand,
            ${RETAIL_PRICE}::float as price, i.warranty_months,
@@ -134,12 +135,13 @@ async function sellable(companyId: string, locationId: string, term: string | nu
        and (${like}::text is null
             or i.barcode = ${term}
             or exists (select 1 from item_uom pb where pb.item_id = i.id and pb.barcode = ${term})
+            or exists (select 1 from item_barcode xb where xb.item_id = i.id and xb.barcode = ${term})
             or i.code ilike ${like} or i.name ilike ${like}
             or p.name ilike ${like} or b.name ilike ${like}
             or exists (select 1 from item_part_number pn where pn.item_id = i.id
                           and length(regexp_replace(${term}::text, '[^A-Za-z0-9]', '', 'g')) >= 3
                           and pn.norm like '%' || upper(regexp_replace(${term}::text, '[^A-Za-z0-9]', '', 'g')) || '%'))
-     order by (i.barcode = ${term}) desc nulls last,
+     order by (i.barcode = ${term} or exists (select 1 from item_barcode xb where xb.item_id = i.id and xb.barcode = ${term})) desc nulls last,
               (not i.is_stocked or fn_qty_on_hand(${companyId}, i.id, ${locationId}) > 0) desc,
               coalesce(p.name, i.name), i.name
      limit ${term ? SEARCH_LIMIT : SHELF_LIMIT}`;

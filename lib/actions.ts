@@ -2246,6 +2246,8 @@ export type PickerItem = {
   variant?: unknown;
   /** What a scanner reads off the packet. */
   barcode?: string | null;
+  /** Its other barcodes: a second supplier's, new packaging (0272). */
+  barcodes?: string[] | null;
   /** Part numbers (OEM, equivalents, supplier codes), with `norm` the number without spaces or dashes. */
   parts?: { no: string; kind: string; norm: string }[] | null;
   /** The product a variant belongs to — "iPhone 18 Pro Max". Null for an item with no variants. */
@@ -4737,6 +4739,8 @@ export async function getFormData() {
                 -- scanning exists for — putting a line on a document —
                 -- could not find the item it had just read.
                 i.barcode,
+                -- The other barcodes it answers to (0272).
+                (select array_agg(xb.barcode order by xb.created_at) from item_barcode xb where xb.item_id = i.id) as barcodes,
                 -- The model a variant belongs to, and its picture, so a line
                 -- can show "iPhone 18 Pro Max" over its options.
                 (select p.name from item p where p.id = i.parent_item_id) as model,
@@ -5455,9 +5459,24 @@ export async function saveItemEdit(_prev: unknown, fd: FormData): Promise<Action
     const code = str(fd, "code").toUpperCase();
     if (!code) return { error: await m("variantCodesMissing") };
     const barcode = str(fd, "barcode") || null;
-    if (barcode) {
-      const [clash] = await sql`select code from item where company_id = ${co} and barcode = ${barcode} and id <> ${id} limit 1`;
-      if (clash) return { error: `Barcode ${barcode} is already on ${clash.code}. Scanning it would find two different things.` };
+    // The other barcodes (0272), only when the form carried them: replaced whole.
+    let extras: { barcode: string; note: string | null }[] | null = null;
+    if (fd.has("barcodes")) {
+      const seen = new Set(barcode ? [barcode] : []);
+      extras = (JSON.parse(str(fd, "barcodes") || "[]") as { barcode?: string; note?: string }[])
+        .map((x) => ({ barcode: String(x.barcode ?? "").trim().slice(0, 64), note: String(x.note ?? "").trim().slice(0, 60) || null }))
+        .filter((x) => x.barcode && !seen.has(x.barcode) && Boolean(seen.add(x.barcode)));
+    }
+    for (const b of [barcode, ...(extras ?? []).map((x) => x.barcode)].filter((x): x is string => Boolean(x))) {
+      const [clash] = await sql`
+        select i.code from item i where i.company_id = ${co} and i.barcode = ${b} and i.id <> ${id}
+        union all
+        select i.code from item_barcode xb join item i on i.id = xb.item_id
+         where xb.company_id = ${co} and xb.barcode = ${b} and xb.item_id <> ${id}
+        union all
+        select i.code from item_uom u join item i on i.id = u.item_id where u.company_id = ${co} and u.barcode = ${b}
+        limit 1`;
+      if (clash) return { error: `Barcode ${b} is already on ${clash.code}. Scanning it would find two different things.` };
     }
     if (code !== item.code) {
       const problem = await manualCodeProblem(co, [code], 1, [], [id]);
@@ -5470,6 +5489,8 @@ export async function saveItemEdit(_prev: unknown, fd: FormData): Promise<Action
     const photo = item.parent_item_id ? await photoFrom(fd) : null;
     let replaced: string | null = null;
     await sql.begin(async (tx) => {
+      // Cleared first, so a barcode moving between main and the others is not refused as taken.
+      if (extras) await tx`delete from item_barcode where item_id = ${id} and company_id = ${co}`;
       await tx`
         update item set name = ${name}, name_is_custom = ${fd.get("name_custom") === "1"}, barcode = ${barcode},
                is_active = ${fd.get("is_active") === "1"}
@@ -5499,6 +5520,9 @@ export async function saveItemEdit(_prev: unknown, fd: FormData): Promise<Action
         }
       }
       if (code !== item.code) await tx`update item set serial = ${code}, code_is_manual = true where id = ${id} and company_id = ${co}`;
+      for (const x of extras ?? []) {
+        await tx`insert into item_barcode (company_id, item_id, barcode, note) values (${co}, ${id}, ${x.barcode}, ${x.note})`;
+      }
       // Part numbers (0213), only when the form carried them: replaced whole.
       if (fd.has("part_numbers")) {
         const KINDS = ["OEM", "EQUIVALENT", "SUPPLIER"];
