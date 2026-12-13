@@ -16465,3 +16465,6 @@ form.vhair .vnarr { margin: 1.25rem 0 1.5rem; }
   .label-print-host .lbl-sheet { display: grid; grid-template-columns: repeat(5, 38.1mm); column-gap: 2.5mm; grid-auto-rows: 21.2mm; }
   .label-print-host .lbl, .label-print-host .lbl * { color: #000; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
+/* A pasted name two records share (2026-12-13): flagged until a person picks. */
+.ob-table select.ob-choose { color: var(--bad); font-weight: 600; border-bottom-color: var(--bad);
+  background-color: color-mix(in srgb, var(--bad) 7%, var(--surface)); }

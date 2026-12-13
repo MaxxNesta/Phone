@@ -4720,7 +4720,7 @@ export async function getFormData() {
   ] = await Promise.all([
     // A member's tier (0271): its name, rank and discount for the form's
     // preview, and its price level where the customer has none of their own.
-    sql`select bp.id, bp.code, bp.name, bp.payment_terms_days,
+    sql`select bp.id, bp.code, bp.name, bp.payment_terms_days, bp.phone, bp.township,
                coalesce(bp.price_level_id, case when t.id is not null then t.price_level_id end) as price_level_id,
                t.name as tier_name, t.sort_order as tier_rank, t.discount_pct::float as tier_pct,
                case when t.id is not null then bp.member_card_id end as member_card_id

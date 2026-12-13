@@ -44,4 +44,16 @@ const a = parseAccountPaste("Account\tDr\tCr\n1110\t2,000,000\t\n3110\t\t5,000\n
   [{ id: "a1", code: "1110", name: "Cash" }, { id: "a2", code: "3110", name: "Capital" }], br, "b1");
 assert.equal(a.rows.length, 2); assert.equal(a.rows[1].credit, "5000");
 assert.deepEqual(a.errors.map((e) => e.line), [4]);
+// A name two records share is never guessed: the row comes back with choices.
+const twins = [...custs, { id: "c3", code: "C0003", name: "Ko Ko" }];
+const t = parsePartnerPaste("ko ko\tINV-9\t\t\t5,000\nC0003\tINV-10\t\t\t1", twins, br, "b1");
+assert.equal(t.rows[0].partnerId, ""); assert.deepEqual(t.rows[0].choices, ["c2", "c3"]);
+assert.equal(t.rows[1].partnerId, "c3"); assert.equal(t.rows[1].choices, undefined);   // the code still finds one
+const twoBr = [{ id: "b1", code: "MAIN", name: "Downtown" }, { id: "b2", code: "B2", name: "Downtown" }];
+const tb = parsePartnerPaste("C0001\t\t\t\t10\tdowntown", custs, twoBr, "b1");
+assert.match(tb.errors[0].text, /use the code \(MAIN, B2\)/);
+const twinItems = [...items, { id: "i3", code: "AP02", name: "Case" }, { id: "i4", code: "IPC151", name: "iPhone", tracks_serial: true }];
+const ts = parseStockPaste("Case\t5\t100\niPhone\t\t9\t356789012345678\niPhone\t\t9\t356789012345686", twinItems, br, "b1");
+assert.deepEqual(ts.rows[0], { itemId: "", locationId: "b1", qty: "5", unitCost: "100", choices: ["i2", "i3"] });
+assert.equal(ts.rows[1].itemId, ""); assert.equal(ts.rows[1].qty, "2"); assert.deepEqual(ts.rows[1].choices, ["i1", "i4"]);
 console.log("opening paste: ok");

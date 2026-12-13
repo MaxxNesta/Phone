@@ -23,6 +23,8 @@ type StockRow = {
   phones?: Phone[];
   /** Drafts saved before 2026-12-12 kept the handsets as text. */
   units?: string;
+  /** Pasted by a name two items share: the ones to choose from. */
+  choices?: string[];
 };
 type Phone = { serial: string; imei2: string; cost: string };
 type PartnerRow = {
@@ -33,6 +35,8 @@ type PartnerRow = {
   advance: boolean;
   /** The branch that made the sale, or bought the goods. */
   locationId: string;
+  /** Pasted by a name two customers or suppliers share: the ones to choose from. */
+  choices?: string[];
 };
 type AccountRow = {
   key: number; accountId: string; debit: string; credit: string; locationId: string;
@@ -361,6 +365,20 @@ export function OpeningSetup({
   const update = <T extends { key: number }>(set: React.Dispatch<React.SetStateAction<T[]>>, key: number, patch: Partial<T>) =>
     set((rs) => rs.map((x) => (x.key === key ? { ...x, ...patch } : x)));
 
+  /** A pasted row whose name matched several: only those, each with what tells them apart. */
+  const choose = (ids: string[], list: Named[], what: string, pick: (id: string) => void) => {
+    const opts = ids.map((id) => list.find((x) => x.id === id)).filter(Boolean) as Named[];
+    return (
+      <select className="ob-choose" value="" aria-label={`Choose which ${what}`} title={`${opts.length} share this name: choose by code`}
+              onChange={(e) => e.target.value && pick(e.target.value)}>
+        <option value="">Choose which {opts[0]?.name ?? what}…</option>
+        {opts.map((x) => (
+          <option key={x.id} value={x.id}>{[x.code, x.name, x.township, x.phone].filter(Boolean).join(" · ")}</option>
+        ))}
+      </select>
+    );
+  };
+
   const go = (i: number) => { setStep(i); setMode("rows"); setConfirming(false); };
   const many = branches.length > 1;
   const branchSelect = (value: string, onChange: (v: string) => void) => (
@@ -385,8 +403,12 @@ export function OpeningSetup({
   const stepDone = [true, stockRows.length > 0, live(receivables).length > 0, live(payables).length > 0,
     faIn.length > 0 && faProblems.length === 0, otherRows.length > 0 || profitNet !== 0, false];
 
+  // Pasted by a shared name: nothing is guessed, a person picks (2026-12-13).
+  const unchosen = [...receivables, ...payables, ...stock].filter((r) => r.choices?.length).length;
+
   type Check = { tone: "ok" | "warn" | "bad" | "todo"; text: React.ReactNode };
   const checks: Check[] = [
+    unchosen ? { tone: "bad", text: `${unchosen} pasted row${unchosen === 1 ? " needs" : "s need"} a choice: the name belongs to more than one customer, supplier or item` } : null,
     phoneQty === 0 ? null
       : phoneUnits === phoneQty ? { tone: "ok", text: `Every phone has an IMEI (${phoneUnits} of ${phoneQty})` }
       : { tone: "bad", text: `${phoneQty - phoneUnits} phone${phoneQty - phoneUnits === 1 ? "" : "s"} still need an IMEI (${phoneUnits} of ${phoneQty})` },
@@ -421,7 +443,7 @@ export function OpeningSetup({
           columns={[`${who} code or name`, "Their invoice", "Invoice date", "Due date", "Amount (negative for advance)", ...(many ? ["Branch code"] : [])]}
           onAdd={(text) => {
             const r = parsePartnerPaste(text, list, branches, firstBranch);
-            merge(set, (x) => !x.partnerId, r.rows);
+            merge(set, (x) => !x.partnerId && !x.choices, r.rows);
             return r.errors;
           }} />
       );
@@ -442,11 +464,14 @@ export function OpeningSetup({
               return (
                 <tr key={r.key}>
                   <td className="ob-wide">
+                    {r.choices ? choose(r.choices, list, who.toLowerCase(),
+                      (id) => update(set, r.key, { partnerId: id, choices: undefined })) : <>
                     {/* Type a name, code or phone: hundreds of customers do not fit a dropdown. */}
                     <PartnerPicker partners={list} value={r.partnerId} required={false}
                       id={`ob-${isC ? "c" : "s"}-${r.key}`} name={`ob_${isC ? "c" : "s"}_${r.key}`}
                       placeholder={`Type a ${who.toLowerCase()} name, code or phone…`}
                       onPick={(id) => update(set, r.key, { partnerId: id })} />
+                    </>}
                   </td>
                   <td className="ob-kind">
                     <select value={r.advance ? "1" : ""} aria-label="Kind" className={r.advance ? "ob-adv" : undefined}
@@ -646,7 +671,7 @@ export function OpeningSetup({
               columns={["Item code", "Quantity", "Unit cost", "IMEI", "IMEI 2", ...(locations.length > 1 ? ["Warehouse code"] : [])]}
               onAdd={(text) => {
                 const r = parseStockPaste(text, stocked, locations, firstLoc);
-                merge(setStock, (x) => !x.itemId, r.rows);
+                merge(setStock, (x) => !x.itemId && !x.choices, r.rows);
                 return r.errors;
               }} />
           );
@@ -654,7 +679,7 @@ export function OpeningSetup({
         return (
           <>
           <AddItemsBar title="Add items" items={stocked as unknown as PickerItem[]} categories={categories}
-            onAdd={(picks: Pick[]) => merge(setStock, (x) => !x.itemId,
+            onAdd={(picks: Pick[]) => merge(setStock, (x) => !x.itemId && !x.choices,
               picks.map((p) => ({ itemId: p.itemId, locationId: firstLoc, qty: String(p.qty), unitCost: "" })))} />
           <div className="tablewrap">
             <table className="ob-table">
@@ -669,10 +694,12 @@ export function OpeningSetup({
                   <Fragment key={r.key}>
                     <tr>
                       <td className="ob-wide">
+                        {r.choices ? choose(r.choices, stocked, "item",
+                          (id) => update(setStock, r.key, { itemId: id, choices: undefined })) :
                         <select value={r.itemId} aria-label="Item" onChange={(e) => update(setStock, r.key, { itemId: e.target.value })}>
                           <option value="">Choose an item…</option>
                           {stocked.map((i) => <option key={i.id} value={i.id}>{i.code} · {i.name}</option>)}
-                        </select>
+                        </select>}
                       </td>
                       {locations.length > 1 && (
                         <td>
