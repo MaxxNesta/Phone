@@ -20,6 +20,7 @@ import { getImportMasterData, getVoucherImportMasterData, getPendingDeliveryLine
 import { scaffoldCompany } from "./setup";
 import { limitFor, planSwitchable, planIncludes, type Plan, type Feature, MODULES, isCore, isPackageModule, addonAllowed, hasModule } from "./plans";
 import { requirePermission, requireUser, can, permissionForDocument, assertShopWritable } from "./auth";
+import type { Permission } from "./auth-core";
 import { hidesPay } from "./hr";
 import { begin as beginHeavy, end as endHeavy } from "./heavy";
 import { courierBill } from "./courier-payables";
@@ -6202,20 +6203,31 @@ export async function saveInvoiceDraft(_prev: unknown, fd: FormData): Promise<Ac
   }
 }
 
-/** Throw a draft away. Nothing was posted, so nothing is reversed. */
-export async function discardInvoiceDraft(_prev: unknown, fd: FormData): Promise<ActionResult> {
-  await requirePermission("sales.post");
-  try {
-    const co = await companyId();
-    const id = str(fd, "draft_id");
-    if (!id) return { error: "Which draft?" };
-    await deleteDocumentDraft(co, id);
-    for (const path of ["/sales/invoices", "/purchases/invoices",
-                        "/sales/orders", "/purchases/orders"]) revalidatePath(path);
-    return { ok: true };
-  } catch (e) {
-    return { error: e instanceof Error ? e.message : String(e) };
-  }
+/**
+ * Throw a saved draft away, of any kind (2026-12-13). A draft lives only in
+ * document_draft: nothing was posted, so nothing is reversed. The permission
+ * is the one that posts that kind of document; the page goes back to its list.
+ */
+const DRAFT_HOME: Record<string, { perm: Permission; list: string }> = {
+  SALES_INVOICE: { perm: "sales.post", list: "/sales/invoices" },
+  SALES_ORDER: { perm: "sales.post", list: "/sales/orders" },
+  PURCHASE_INVOICE: { perm: "purchase.post", list: "/purchases/invoices" },
+  PURCHASE_ORDER: { perm: "purchase.post", list: "/purchases/orders" },
+  GOODS_RECEIPT: { perm: "inventory.manage", list: "/purchases/receive" },
+};
+export async function deleteDraft(_prev: unknown, fd: FormData): Promise<ActionResult> {
+  await requireUser();
+  const co = await companyId();
+  const id = str(fd, "draft_id");
+  if (!isUuid(id)) return { error: "Which draft?" };
+  const [d] = await sql`select doc_type from document_draft where id = ${id} and company_id = ${co}`;
+  if (!d) return { error: "That draft is already gone." };
+  const home = DRAFT_HOME[d.doc_type as string];
+  if (!home) return { error: "That kind of draft cannot be deleted here." };
+  await requirePermission(home.perm);
+  await deleteDocumentDraft(co, id);
+  revalidatePath(home.list);
+  redirect(home.list);
 }
 
 /**

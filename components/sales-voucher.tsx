@@ -1,4 +1,5 @@
 "use client";
+import { DraftDelete } from "@/components/draft-delete";
 import { WarehouseSelect } from "@/components/warehouse-select";
 
 import { useActionState, useEffect, useMemo, useRef, useState } from "react";
@@ -2312,6 +2313,7 @@ export function SalesVoucher({
             {savingDraft ? "Saving…" : draftId ? "Update draft" : "Save as draft"}
           </button>
         )}
+        {saveDraft && draftId && <DraftDelete draftId={draftId} />}
         <span className="page-sub">
           {lines.filter((l) => l.itemId).length} item{lines.filter((l) => l.itemId).length === 1 ? "" : "s"}
           {lines.some((l) => (l.serials ?? []).length) && ` · ${lines.reduce((n, l) => n + (l.serials ?? []).length, 0)} phones selected`}

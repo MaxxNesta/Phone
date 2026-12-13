@@ -1,4 +1,5 @@
 "use client";
+import { DraftDelete } from "@/components/draft-delete";
 import { WarehouseSelect } from "@/components/warehouse-select";
 
 import { useActionState, useEffect, useMemo, useRef, useState } from "react";
@@ -1585,6 +1586,7 @@ export function InvoiceForm({
             {savingDraft ? tx("saving") : draftId ? tx("updateDraft") : tx("saveAsDraft")}
           </button>
         )}
+        {saveDraft && draftId && <DraftDelete draftId={draftId} />}
         {savedAt && (
           <span className="page-sub" style={{ color: "var(--ok)" }}>
             {tx("draftSavedAt", { time: savedAt })}
