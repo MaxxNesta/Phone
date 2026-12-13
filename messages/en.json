@@ -776,6 +776,7 @@
     "ownBranch": "Its own branch is excluded — that would detach the tree.",
     "inactive": "inactive",
     "notForSale": "Not for sale",
+    "forSale": "For sale",
     "notForSaleHint": "Bought for the business only (office supplies, fixed assets): its products are never stocked, priced or sold. Applies to its sub-categories too.",
     "costAccount": "Purchases post to",
     "costAccountInherit": "— same as the parent category —",

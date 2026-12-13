@@ -7,8 +7,12 @@ import { CategoryRow } from "@/components/category-row";
 import { DataTable, type DataRow } from "@/components/data-table";
 import { HelpHint } from "@/components/help-hint";
 import { getTranslations } from "next-intl/server";
+import Link from "next/link";
 
-export default async function CategoriesRoot() {
+export default async function CategoriesRoot({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
+  // Categories to sell and ones bought for the business (office, fixed assets) sit on separate tabs.
+  const nfs = (await searchParams).tab === "nfs";
+  const here = nfs ? "/items/categories?tab=nfs" : "/items/categories";
   // The layout already read the company; this is that same cached read.
   const co = await getCompany();
   const t = await getTranslations("categories");
@@ -18,7 +22,9 @@ export default async function CategoriesRoot() {
   const nodes = await allCategories(co.id);
   const accounts = await getNotForSaleAccounts(co.id);
   const counts = await levelCounts(co.id);
-  const roots = childrenOf(nodes, null).map((g) => ({
+  const all = childrenOf(nodes, null);
+  const nfsCount = all.filter((g) => g.purchase_only).length;
+  const roots = all.filter((g) => !!g.purchase_only === nfs).map((g) => ({
     ...g,
     inside: counts.childrenOf(g.id),
     total: branchIds(nodes, g.id).reduce((s, id) => s + counts.itemsIn(id), 0),
@@ -31,7 +37,7 @@ export default async function CategoriesRoot() {
     node: (
       <CategoryRow
         category={g}
-        returnTo="/items/categories"
+        returnTo={here}
         updateAction={updateCategory}
                         accounts={accounts}
         deactivateAction={deactivateCategory}
@@ -52,7 +58,8 @@ export default async function CategoriesRoot() {
       <AddCategoryForm
         action={createCategory}
         parentId={null}
-        returnTo="/items/categories"
+        returnTo={here}
+        purchaseOnly={nfs}
         label={t("labelCategory")}
         codeHint="01"
         nameHint="Stationary"
@@ -61,8 +68,11 @@ export default async function CategoriesRoot() {
       <section>
         <div className="card">
           <div className="card-head">
-            <h2>{t("title")}</h2>
-            <span className="page-sub">{roots.length}</span>
+            <nav className="seg" aria-label={t("title")}>
+              <Link href="/items/categories" data-active={!nfs} aria-current={!nfs ? "page" : undefined}>{t("forSale")} · {all.length - nfsCount}</Link>
+              <Link href="/items/categories?tab=nfs" data-active={nfs} aria-current={nfs ? "page" : undefined}>{t("notForSale")} · {nfsCount}</Link>
+            </nav>
+            {nfs && <span className="page-sub">{t("notForSaleHint")}</span>}
           </div>
 
           {roots.length === 0 ? (

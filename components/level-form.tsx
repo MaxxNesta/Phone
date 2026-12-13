@@ -24,6 +24,7 @@ export function AddCategoryForm({
   label,
   codeHint,
   nameHint,
+  purchaseOnly,
 }: {
   action: (prev: unknown, fd: FormData) => Promise<ActionResult>;
   parentId?: string | null;
@@ -34,6 +35,8 @@ export function AddCategoryForm({
   label: string;
   codeHint: string;
   nameHint: string;
+  /** Made from the Not for sale tab: the new category is bought, never sold. */
+  purchaseOnly?: boolean;
 }) {
   const [state, formAction, pending] = useActionState<ActionResult | null, FormData>(
     action as never,
@@ -98,6 +101,7 @@ export function AddCategoryForm({
           {state && "error" in state && <div className="alert">{state.error}</div>}
           {!choosingParent && <input type="hidden" name="parent_id" value={parentId ?? ""} />}
           <input type="hidden" name="return_to" value={returnTo} />
+          {purchaseOnly && <input type="hidden" name="purchase_only" value="1" />}
 
           <div className="row">
             {choosingParent && (

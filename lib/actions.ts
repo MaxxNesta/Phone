@@ -469,9 +469,9 @@ export async function createCategory(_prev: unknown, fd: FormData): Promise<Acti
     }
 
     await sql`
-      insert into item_group (company_id, parent_id, segment, code, name, name_my)
+      insert into item_group (company_id, parent_id, segment, code, name, name_my, purchase_only)
       values (${co}, ${parentId}, ${segment}, ${composed.code}, ${name},
-              ${str(fd, "name_my") || null})`;
+              ${str(fd, "name_my") || null}, ${str(fd, "purchase_only") === "1"})`;
   } catch (e) {
     if (isUniqueViolation(e)) return { error: await m("codeUsed", { code: String(composedCode) }) };
     return { error: e instanceof Error ? e.message : String(e) };
