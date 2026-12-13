@@ -692,7 +692,9 @@ export function SalesVoucher({
   // reason stands in until one is chosen rather than leaving the select blank.
   useEffect(() => {
     const fallback = promoReason?.id ?? focReasons[0]?.id;
-    if (!fallback) return;
+    // Only when a line needs it: an update queued on every change of lines
+    // re-runs this effect forever (the "Saving…/Posting…" freeze).
+    if (!fallback || !lines.some((l) => Number(l.focQty) > 0 && !l.focReasonId)) return;
     setLines((ls) =>
       ls.some((l) => Number(l.focQty) > 0 && !l.focReasonId)
         ? ls.map((l) => (Number(l.focQty) > 0 && !l.focReasonId ? { ...l, focReasonId: fallback } : l))
@@ -782,7 +784,7 @@ export function SalesVoucher({
     return [p.itemDiscountAmount > 0 ? `${l.discountMode === "AMT" ? pctOf(l) : Number(l.discountPct) || 0}%` : null,
       p.volumeDiscountAmount > 0 ? "Volume" : null,
       p.offerDiscountAmount > 0 ? (offer ?? "Offer") : null,
-      p.memberDiscountAmount > 0 ? `${customer?.tier_name ?? "Member"} ${p.memberDiscountPct}%` : null].filter(Boolean).join(" · ");
+      p.memberDiscountAmount > 0 ? `Member ${p.memberDiscountPct}%` : null].filter(Boolean).join(" · ");
   };
   // The Discount column shows only once a line has one.
   const anyDisc = lines.some((l) => ownDisc(l) > 0.005);
