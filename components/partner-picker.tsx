@@ -60,7 +60,7 @@ export function PartnerPicker({
   useLayoutEffect(() => {
     if (!open || !box.current) return;
     const update = () => {
-      setRect(belowField(box.current!));
+      setRect(belowField(box.current!, 300));
     };
     update();
     window.addEventListener("scroll", update, true);

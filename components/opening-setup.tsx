@@ -7,11 +7,12 @@ import { ArrowUpRight, Check, ChevronLeft, ChevronRight, Landmark, TriangleAlert
 import { money } from "@/lib/format";
 import type { ActionResult } from "@/lib/actions";
 import { useNotice } from "@/components/toast";
+import { PartnerPicker } from "@/components/partner-picker";
 import { parseAccountPaste, parsePartnerPaste, parseStockPaste, type PasteError } from "@/lib/opening-paste";
 import { assetAtCutover, monthLabel, openingThrough, type OpeningAsset } from "@/lib/opening-assets";
 
 type Item = { id: string; code: string; name: string; is_stocked?: boolean; tracks_serial?: boolean };
-type Named = { id: string; code: string; name: string };
+type Named = { id: string; code: string; name: string; phone?: string | null; township?: string | null };
 type Account = Named & { account_type: string; is_control: boolean; subledger?: string | null; currency?: string | null };
 
 type StockRow = {
@@ -437,10 +438,11 @@ export function OpeningSetup({
               return (
                 <tr key={r.key}>
                   <td className="ob-wide">
-                    <select value={r.partnerId} aria-label={who} onChange={(e) => update(set, r.key, { partnerId: e.target.value })}>
-                      <option value="">Choose…</option>
-                      {list.map((p) => <option key={p.id} value={p.id}>{p.code} · {p.name}</option>)}
-                    </select>
+                    {/* Type a name, code or phone: hundreds of customers do not fit a dropdown. */}
+                    <PartnerPicker partners={list} value={r.partnerId} required={false}
+                      id={`ob-${isC ? "c" : "s"}-${r.key}`} name={`ob_${isC ? "c" : "s"}_${r.key}`}
+                      placeholder={`Type a ${who.toLowerCase()} name, code or phone…`}
+                      onPick={(id) => update(set, r.key, { partnerId: id })} />
                   </td>
                   <td className="ob-kind">
                     <select value={r.advance ? "1" : ""} aria-label="Kind" className={r.advance ? "ob-adv" : undefined}
