@@ -267,7 +267,20 @@ async function balances(c: Ctx, doc: "SALES_INVOICE" | "PURCHASE_INVOICE", name:
   };
 }
 
-function systemPrompt(user: SessionUser, cost: boolean, company: string, barred: Tool[], plan: Plan, screen: string, lang: "my" | "en") {
+/**
+ * Burglish: Myanmar typed in Latin letters ("bank reconcile bal lo lote ya ma lae").
+ * Spelling is not standard, so this counts words that are Burglish and almost
+ * never English; two or more make the question Myanmar. A miss is answered in
+ * English, as before.
+ */
+// No names (Ko, Aung, Mya, Min, Nyi) and no units (kg, min): they appear in English questions too.
+const BURGLISH = new Set(("lote lout loke lae lel lal bal bl bel nay nae naet tal tl shi shii mhar mhr kya kyar kyan kyay kyae phyit pyit " +
+  "twat ywae yin myar ngwe pyan sone thone htwet pyaw pyar bae hote mhote pal lar dl ml ya ma par pr " +
+  "ayin yaut yauk ywal kyi kyee hmar thwar thwr lr mae mel ngar tay ywr shar").split(" "));
+export const isBurglish = (q: string) =>
+  !/[\u1000-\u109F]/.test(q) && q.toLowerCase().split(/[^a-z]+/).filter((w) => BURGLISH.has(w)).length >= 2;
+
+function systemPrompt(user: SessionUser, cost: boolean, company: string, barred: Tool[], plan: Plan, screen: string, lang: "my" | "en" | "burglish") {
   return [
     `You are the assistant inside ${company}'s ERP, a phone and electronics shop in Myanmar. Today is ${todayLocal()}. Currency MMK.`,
     `The person asking is ${user.name ?? "a user"} (role ${user.role}).${cost ? "" : " They may not see cost, margin or stock value: never estimate them."}`,
@@ -286,7 +299,9 @@ function systemPrompt(user: SessionUser, cost: boolean, company: string, barred:
       : "The app did not send what is on the person's screen.",
     "Be brief: the answer first, in one or two sentences, then at most 8 short lines starting with '- ' if a list helps. Plain text only: no tables, no **bold**, no # headings. Amounts with thousands separators, e.g. 12,450,000 MMK; large totals may also be shown as 12.45M.",
     "Never show section ids (s1, r1), lookup or check names (how_to, menu, phone_not_tracked) or page addresses (/hr) to the person: they are for you. Describe a problem in plain words.",
-    lang === "my"
+    lang === "burglish"
+      ? "The question is Myanmar typed in Latin letters (Burglish): read it as Myanmar. Common words: bal lo = ဘယ်လို (how); lote ya ma lae / ya ma lae = လုပ်ရမလဲ / ရမလဲ (how should I, what do I do: a how-to question, NOT 'cannot'); bal mhar = ဘယ်မှာ (where); bal lout = ဘယ်လောက် (how much); bal thu = ဘယ်သူ (who); ba / bar = ဘာ (what); bal nhal = ဘယ်နှ (how many); shi = ရှိ (have, is there); lar / lr = question (yes/no); lae / lal / l = question; ma ... bu = not (ma ya bu = cannot); pya par = ပြပါ (show me); kyay = ကြွေး (debt); a kyway = အကြွေး (credit, owed); yaung = ရောင်း (sell); waal / wel = ဝယ် (buy); lat kyan = လက်ကျန် (stock, balance); di nay = ဒီနေ့ (today); di la = ဒီလ (this month). Write this answer in Myanmar script, every line, NEXT: questions too, using the Myanmar menu names; never in Burglish or English."
+      : lang === "my"
       ? "Write this answer in Myanmar, every line, using the Myanmar menu names."
       : "Write this answer in English, every line, even though the screen, menu or manual may be in Myanmar. Use the English menu names (the ones in [brackets]).",
     "For setup_check results: list each problem with its count and a few example codes and names, then its how_to_fix. how_to_fix is the authority: never replace or contradict it with other steps. Only when it lists manual_sections, read them with how_to for extra detail. If problems is empty, say the checks it ran found nothing.",
@@ -361,7 +376,8 @@ export async function* runAssistant(user: SessionUser, company: { name: string; 
   const barred = TOOLS.filter((t) => !allowed(t));
   const messages: object[] = [{ role: "system", content: systemPrompt(user, ctx.cost, company.name, barred, company.plan, screen,
     // The question's own script decides the answer's language: the model alone drifted to the screen's.
-    /[\u1000-\u109F]/.test(history.at(-1)?.content ?? "") ? "my" : "en") }, ...history];
+    // Burglish (Myanmar in Latin letters) is answered in Myanmar script (owner, 2026-12-13).
+    /[\u1000-\u109F]/.test(history.at(-1)?.content ?? "") ? "my" : isBurglish(history.at(-1)?.content ?? "") ? "burglish" : "en") }, ...history];
   for (let round = 0; round < ROUNDS; round++) {
     const { content, calls, input, output } = yield* complete(messages, tools, round === ROUNDS - 1, signal);
     usage.input += input; usage.output += output;
