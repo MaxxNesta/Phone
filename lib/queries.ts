@@ -1711,6 +1711,40 @@ export async function getVoucherLines(journalEntryId: string | null) {
 }
 
 /**
+ * A voucher to start a new one from: its lines, narration and kind. Payroll
+ * and other HR vouchers are not copied — they are made in HR, and their lines
+ * are pay. Where it goes: a cash or bank voucher by its direction, from the
+ * sign of its money line.
+ */
+export async function voucherToCopy(companyId: string, docId: string) {
+  const [d] = await sql`
+    select d.id, d.doc_type, d.memo, d.location_id, d.journal_entry_id, fn_hr_restricted(d.id) as hr
+      from document d
+     where d.id = ${docId} and d.company_id = ${companyId}
+       and d.doc_type in ('CASH_VOUCHER', 'BANK_VOUCHER', 'JOURNAL_VOUCHER')`;
+  if (!d || d.hr) return null;
+  const lines = (await sql`
+    select jl.account_id, jl.base_amount::float8 as amount, jl.memo, a.is_cash_account, a.is_bank_account
+      from journal_line jl join account a on a.id = jl.account_id
+     where jl.journal_entry_id = ${d.journal_entry_id}
+     order by jl.line_no`) as unknown as { account_id: string; amount: number; memo: string | null; is_cash_account: boolean; is_bank_account: boolean }[];
+  const kind = d.doc_type === "CASH_VOUCHER" ? "cash" : d.doc_type === "BANK_VOUCHER" ? "bank" : "journal";
+  const money = kind === "journal" ? undefined
+    : lines.find((l) => (kind === "cash" ? l.is_cash_account && !l.is_bank_account : l.is_bank_account));
+  return {
+    kind: kind as "cash" | "bank" | "journal",
+    direction: money ? (money.amount > 0 ? "in" : "out") as "in" | "out" : undefined,
+    initial: {
+      memo: (d.memo as string | null) ?? "",
+      locationId: (d.location_id as string | null) ?? undefined,
+      moneyId: money?.account_id,
+      lines: lines.filter((l) => l !== money).map((l) => ({ accountId: l.account_id, amount: l.amount, memo: l.memo ?? "" })),
+    },
+  };
+}
+export type VoucherCopy = NonNullable<Awaited<ReturnType<typeof voucherToCopy>>>["initial"];
+
+/**
  * What a receipt or payment correction needs to show.
  *
  * Not simply the open invoices. The invoice this document already pays reads

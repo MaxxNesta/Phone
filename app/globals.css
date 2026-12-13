@@ -16354,3 +16354,33 @@ table.fq-table > tbody > tr.fq-pick { cursor: pointer; } table.fq-table > tbody 
 /* The line editor: offer and member discount on this line (0271). */
 .le-perks { margin: 8px 0 0; display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; font-size: 0.875rem; padding: 10px 12px; border-radius: 10px; background: var(--u-bg-2, #F4F4F6); }
 .le-perks dt, .le-perks dd { margin: 0; } .le-perks dd { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* ============================================================ vouchers ==
+   Cash, bank and journal vouchers written on hairlines, like the document
+   header: every field one thin line that turns blue while typed in. The
+   doubled class outranks the boxed line-table inputs. */
+form.vhair.vhair :is(input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not(.ppick-guard), select, textarea) {
+  border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background-color: transparent;
+  box-shadow: none; padding-left: 1px; padding-right: 1px; min-height: 2rem;
+}
+form.vhair.vhair select { padding-right: 22px; background-position: right 2px center; }
+form.vhair.vhair :is(input, select, textarea):hover:not(:disabled):not([readonly]) { border-bottom-color: var(--muted); background-color: transparent; }
+form.vhair.vhair :is(input, select, textarea):focus,
+form.vhair.vhair :is(input, select, textarea):focus-visible {
+  outline: none; border-bottom-color: var(--focus); box-shadow: 0 1px 0 0 var(--focus); background-color: transparent;
+}
+form.vhair.vhair .linetable input.amt.dr { border-bottom-color: color-mix(in srgb, var(--dr) 45%, var(--line)); }
+form.vhair.vhair .linetable input.amt.cr { border-bottom-color: color-mix(in srgb, var(--cr) 45%, var(--line)); }
+form.vhair textarea { resize: vertical; }
+form.vhair .vhead { column-gap: 20px; }
+/* The narration kept clear of the commit bar under it. */
+form.vhair .vnarr { margin: 1.25rem 0 1.5rem; }
+
+/* The account picker: the chart indented as Master data draws it. */
+.acombo-list { max-height: 22rem; }
+.acombo-list li.acombo-head { cursor: default; color: var(--muted); font-size: var(--t-xs, 0.75rem); font-weight: 600;
+  letter-spacing: 0.02em; padding-top: 0.45rem; }
+.acombo-list li.acombo-head.d0 { color: var(--ink); font-size: var(--t-sm); }
+.acombo-list li.acombo-head:hover { background: none; }
+.acombo-list li .code { font-family: var(--mono); font-variant-numeric: tabular-nums; color: var(--ink-soft); margin-right: 0.35rem; }
+.acombo-list li.picked { font-weight: 600; }

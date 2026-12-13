@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { belowField } from "@/lib/ui-zoom";
 import { createPortal } from "react-dom";
 
 export type PickerPartner = {
@@ -59,8 +60,7 @@ export function PartnerPicker({
   useLayoutEffect(() => {
     if (!open || !box.current) return;
     const update = () => {
-      const r = box.current!.getBoundingClientRect();
-      setRect({ top: r.bottom + 2, left: r.left, width: r.width });
+      setRect(belowField(box.current!));
     };
     update();
     window.addEventListener("scroll", update, true);

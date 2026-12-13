@@ -1,14 +1,17 @@
 import { todayLocal } from "@/lib/format";
 import { getFinanceData, peekVoucherNo, createJournalVoucher } from "@/lib/actions";
-import { getCompany } from "@/lib/queries";
+import { getCompany, voucherToCopy } from "@/lib/queries";
 import { VoucherForm } from "@/components/voucher-form";
 import { VoucherHelp } from "@/components/voucher-help";
 import { ErpCrumbs } from "@/components/erp-worklist";
 import { HelpHint } from "@/components/help-hint";
 
-export default async function JournalVoucher() {
+export default async function JournalVoucher({ searchParams }: { searchParams: Promise<{ copy?: string }> }) {
   const { accounts, accountTree, cashAccounts, bankAccounts, branches } = await getFinanceData();
   const company = await getCompany();
+  const { copy } = await searchParams;
+  // "Copy" on a posted voucher — this form, filled from it.
+  const from = copy && company ? await voucherToCopy(company.id, copy) : null;
   const today = todayLocal();
   const nextNo = await peekVoucherNo("JOURNAL_VOUCHER");
   const money = cashAccounts;
@@ -55,6 +58,7 @@ export default async function JournalVoucher() {
         today={today}
         nextNo={nextNo}
         companyName={company?.name ?? ""}
+        initial={from?.initial}
       />
     </>
   );

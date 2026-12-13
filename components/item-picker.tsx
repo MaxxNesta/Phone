@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from "react";
+import { belowField } from "@/lib/ui-zoom";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { ExternalLink } from "lucide-react";
@@ -74,8 +75,7 @@ export function ItemPicker({
   useLayoutEffect(() => {
     if (!showPanel || !boxRef.current) return;
     const update = () => {
-      const r = boxRef.current!.getBoundingClientRect();
-      setRect({ top: r.bottom + 2, left: r.left, width: r.width });
+      setRect(belowField(boxRef.current!));
     };
     update();
     window.addEventListener("scroll", update, true);

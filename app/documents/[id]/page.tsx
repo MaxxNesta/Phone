@@ -40,7 +40,7 @@ import { DocStats, type DocStat } from "@/components/doc-stats";
 import { InvoiceProgress } from "@/components/invoice-progress";
 import {
   PackageCheck, FileText, Clock, Wallet, CircleDollarSign, Boxes, Truck, Tags,
-  FilePlus2, FileMinus2, Undo2, TriangleAlert, ScanBarcode,
+  FilePlus2, FileMinus2, Undo2, TriangleAlert, ScanBarcode, Copy as CopyIcon,
 } from "lucide-react";
 import { CloseOrder } from "@/components/close-order";
 import { CorrectOrder, type CorrectableLine } from "@/components/correct-order";
@@ -911,7 +911,8 @@ export default async function DocumentPage({
   const isVoucher = ["CASH_VOUCHER", "BANK_VOUCHER", "JOURNAL_VOUCHER"]
     .includes(doc.doc_type) && doc.status === "POSTED"
     && !doc.superseded_by_document_id;
-  const voucherCorrection = isVoucher ? (
+  const fin = isVoucher ? await getFinanceData() : null;
+  const voucherCorrection = isVoucher && fin ? (
     <CorrectVoucher
       action={correctVoucher}
       documentId={doc.id}
@@ -919,7 +920,8 @@ export default async function DocumentPage({
       version={Number(doc.version ?? 1)}
       docType={doc.doc_type}
       memo={(doc.memo as string) ?? null}
-      accounts={(await getFinanceData()).accounts as never}
+      accounts={fin.accounts as never}
+      accountTree={fin.accountTree as never}
       lines={((await getVoucherLines(doc.journal_entry_id)) as Record<string, unknown>[])
         .map((l) => ({
           accountId: String(l.account_id),
@@ -1440,6 +1442,11 @@ export default async function DocumentPage({
       )}
       {voidPlan && correctInvoiceAction}
       {voidPlan && voucherCorrection}
+      {/* A new voucher started from this one: the same lines and narration,
+          today's date and the next number. Payroll is copied in HR, not here. */}
+      {["CASH_VOUCHER", "BANK_VOUCHER", "JOURNAL_VOUCHER"].includes(doc.doc_type) && can(user, "accounting.post") && (
+        <Link href={`/finance/copy/${doc.id}`} className="btn ghost" title="Start a new voucher with these lines"><CopyIcon size={14} aria-hidden="true" /> Copy</Link>
+      )}
       {voidPlan && settlementCorrection}
       {isInvoice && doc.status === "POSTED" && outstanding > 0 && (
         <Link

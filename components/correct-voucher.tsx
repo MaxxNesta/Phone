@@ -7,8 +7,10 @@ import { money } from "@/lib/format";
 import type { ActionResult } from "@/lib/actions";
 import { Portal } from "@/components/portal";
 import { useNotice } from "@/components/toast";
+import { AccountCombo } from "@/components/account-combo";
 
-export type VoucherAccount = { id: string; code: string; name: string };
+export type VoucherAccount = { id: string; code: string; name: string; name_my?: string | null; parent_id?: string | null; is_control?: boolean };
+type ChartNode = { id: string; code: string; name: string; parent_id: string | null; is_postable?: boolean };
 export type CorrectableVoucherLine = {
   accountId: string;
   /** Positive debit, negative credit — the engine's own convention. */
@@ -36,13 +38,15 @@ const n = (v: string) => {
  * the correction still says what it said.
  */
 export function CorrectVoucher({
-  action, documentId, docNo, version, accounts, lines, memo, docType,
+  action, documentId, docNo, version, accounts, accountTree = [], lines, memo, docType,
 }: {
   action: (prev: unknown, fd: FormData) => Promise<ActionResult>;
   documentId: string;
   docNo: string;
   version: number;
   accounts: VoucherAccount[];
+  /** The whole chart, headings included, for the indented picker. */
+  accountTree?: ChartNode[];
   lines: CorrectableVoucherLine[];
   memo: string | null;
   docType: string;
@@ -123,13 +127,8 @@ export function CorrectVoucher({
                         {rows.map((r) => (
                           <tr key={r.key}>
                             <td>
-                              <select value={r.accountId}
-                                      onChange={(e) => set(r.key, { accountId: e.target.value })}>
-                                <option value="">Choose an account…</option>
-                                {accounts.map((a) => (
-                                  <option key={a.id} value={a.id}>{a.code} · {a.name}</option>
-                                ))}
-                              </select>
+                              <AccountCombo accounts={accounts} tree={accountTree}
+                                value={r.accountId} ariaLabel="Account" onPick={(id) => set(r.key, { accountId: id })} />
                             </td>
                             <td>
                               <input type="text" value={r.memo}

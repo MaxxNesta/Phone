@@ -4596,7 +4596,7 @@ export async function getFinanceData() {
 
   const [accounts, accountTree, cashAccounts, bankAccounts, branches, costCenters] = await Promise.all([
     sql`select id, code, name, parent_id, account_type, is_control, is_cash_account,
-               is_bank_account, subledger, currency
+               is_bank_account, subledger, currency, name_my
           from account
          where company_id = ${co} and is_postable and is_active
          order by code`,

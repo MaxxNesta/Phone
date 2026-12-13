@@ -1,15 +1,18 @@
 import { todayLocal } from "@/lib/format";
 import Link from "next/link";
 import { getFinanceData, peekVoucherNo, createCashVoucher } from "@/lib/actions";
-import { getCompany } from "@/lib/queries";
+import { getCompany, voucherToCopy } from "@/lib/queries";
 import { VoucherForm } from "@/components/voucher-form";
 import { VoucherHelp } from "@/components/voucher-help";
 import { ErpCrumbs } from "@/components/erp-worklist";
 import { HelpHint } from "@/components/help-hint";
 
-export default async function CashPayment() {
+export default async function CashPayment({ searchParams }: { searchParams: Promise<{ copy?: string }> }) {
   const { accounts, accountTree, cashAccounts, branches } = await getFinanceData();
   const company = await getCompany();
+  const { copy } = await searchParams;
+  // "Copy" on a posted voucher — this form, filled from it.
+  const from = copy && company ? await voucherToCopy(company.id, copy) : null;
   const today = todayLocal();
   const nextNo = await peekVoucherNo("CASH_VOUCHER", "OUT");
 
@@ -56,6 +59,7 @@ export default async function CashPayment() {
         today={today}
         nextNo={nextNo}
         companyName={company?.name ?? ""}
+        initial={from?.initial}
         presetDirection="out"
       />
     </>
