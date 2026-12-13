@@ -440,7 +440,7 @@ export function OpeningSetup({
     if (mode === "paste") {
       return (
         <PasteArea done={() => setMode("rows")}
-          columns={[`${who} code or name`, "Their invoice", "Invoice date", "Due date", "Amount (negative for advance)", ...(many ? ["Branch code"] : [])]}
+          columns={[`${who} code or name`, "Invoice no.", "Invoice date", "Due date", "Amount (negative for advance)", ...(many ? ["Branch code"] : [])]}
           onAdd={(text) => {
             const r = parsePartnerPaste(text, list, branches, firstBranch);
             merge(set, (x) => !x.partnerId && !x.choices, r.rows);
@@ -453,7 +453,7 @@ export function OpeningSetup({
         <table className="ob-table">
           <thead>
             <tr>
-              <th>{who}</th><th>Kind</th><th>Their invoice</th><th>Invoice date</th><th>Due date</th>
+              <th>{who}</th><th>Kind</th><th title="The number in your old books">Invoice no.</th><th>Invoice date</th><th>Due date</th>
               {many && <th>Branch</th>}
               <th className="r">Amount</th><th />
             </tr>
@@ -481,7 +481,7 @@ export function OpeningSetup({
                     </select>
                   </td>
                   <td>
-                    <input type="text" value={r.reference} aria-label="Their invoice"
+                    <input type="text" value={r.reference} aria-label="Invoice no." title="The number in your old books"
                            placeholder={r.advance ? "optional" : "e.g. INV-8842"}
                            onChange={(e) => update(set, r.key, { reference: e.target.value })} />
                   </td>
