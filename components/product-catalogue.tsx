@@ -273,7 +273,7 @@ export function ProductCatalogue({ models, levels, matched, page, pages, totals,
                 <thead><tr><th>{m.isModel ? t("thVariant") : t("thUnit")}</th>{levels.map((l) => <th key={l} className="r" title={l}>{l}</th>)}</tr></thead>
                 <tbody>{m.variants.filter((v) => v.active).slice(0, 8).map((v) => (
                   <tr key={v.id}><td>{m.isModel
-                    ? <Link className="pc-tbl-v" href={priceHref(v.code)} title={t("setVariantPrice")}><code>{v.code}</code><span>{v.options.slice(0, 3).join(" · ")}</span></Link>
+                    ? <Link className="pc-tbl-v" href={priceHref(v.code)} title={`${v.code} · ${t("setVariantPrice")}`}><b>{m.name}</b><small>{v.options.join(" · ")}</small></Link>
                     : t("baseUnit")}</td>
                     {v.prices.map((p, i) => <td key={i} className="r num">{p != null ? short(p) : <em className="pc-miss">—</em>}</td>)}</tr>
                 ))}</tbody>
