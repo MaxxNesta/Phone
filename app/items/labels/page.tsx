@@ -37,6 +37,10 @@ export default async function LabelsPage({ searchParams }: { searchParams: Promi
         left join (select item_id, sum(qty_on_hand) as qty from v_stock_on_hand where company_id = ${co} group by item_id) h
           on h.item_id = i.id
        where i.company_id = ${co} and i.is_active
+         -- Shelf goods only: no services, and nothing from a not-for-sale
+         -- group (fixed assets, office and expense items, 0267).
+         and i.is_stocked
+         and not coalesce((select g.purchase_only from item_group g where g.id = i.item_group_id), false)
          -- A model with variants is a heading: its variants get the stickers.
          and not exists (select 1 from item c where c.parent_item_id = i.id)
        order by i.code`,
@@ -50,7 +54,9 @@ export default async function LabelsPage({ searchParams }: { searchParams: Promi
     const rows = await sql`
       select dl.item_id as id, sum(dl.base_qty)::float as qty, min(dl.line_no) as n
         from document_line dl join document d on d.id = dl.document_id
-       where d.id = ${uuid(doc)} and d.company_id = ${co} and dl.item_id is not null and dl.base_qty > 0
+        join item i on i.id = dl.item_id and i.is_stocked
+       where d.id = ${uuid(doc)} and d.company_id = ${co} and dl.base_qty > 0
+         and not coalesce((select g.purchase_only from item_group g where g.id = i.item_group_id), false)
        group by dl.item_id order by n`;
     picks = rows.map((r) => ({ id: r.id as string, qty: Math.ceil(Number(r.qty)) }));
   } else if (uuid(add)) {
