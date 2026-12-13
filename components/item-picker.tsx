@@ -10,8 +10,8 @@ import { Thumb } from "./add-items-bar";
 import { VariantTags, asVariant } from "@/components/variant-tags";
 import { useTranslations } from "next-intl";
 
-type Node = { id: string; code: string; segment: string; name: string; parent_id: string | null };
-type Uom = { id: string; code: string; name: string };
+export type Node = { id: string; code: string; segment: string; name: string; parent_id: string | null };
+export type Uom = { id: string; code: string; name: string };
 
 // Category depth is capped at two: Category, then Sub category.
 /** Exactly this item, as against merely containing the text. */
@@ -53,13 +53,9 @@ export function ItemPicker({
   mode: "sales" | "purchase";
 }) {
   const pk = useTranslations("picker");
-  const cm = useTranslations("common");
-  const LEVELS = [cm("category"), cm("subCategory")];
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
   const [creating, setCreating] = useState(false);
-  const [pending, start] = useTransition();
-  const [error, setError] = useState<string | null>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const [rect, setRect] = useState<{ top: number; left: number; width: number } | null>(null);
@@ -134,52 +130,6 @@ export function ItemPicker({
     const hits = items.filter((i) => isExact(i, q));
     return hits.length === 1 ? hits[0] : null;
   }, [items, query]);
-
-  // Create form state
-  const [chain, setChain] = useState<string[]>([]);
-  const [uomId, setUomId] = useState(uoms.find((u) => u.code === "PCS")?.id ?? uoms[0]?.id ?? "");
-  const [price, setPrice] = useState("");
-  const [stocked, setStocked] = useState(true);
-
-  const childrenOf = (parentId: string | null) => categories.filter((c) => c.parent_id === parentId);
-
-  const selects: Array<{ depth: number; options: Node[]; value: string }> = [];
-  let parent: string | null = null;
-  for (let d = 0; ; d++) {
-    const options = childrenOf(parent);
-    if (options.length === 0) break;
-    const v = chain[d] ?? "";
-    selects.push({ depth: d, options, value: v });
-    if (!v) break;
-    parent = v;
-  }
-
-  const groupId = chain.length ? chain[chain.length - 1] : "";
-  const groupCode = categories.find((c) => c.id === groupId)?.code ?? "";
-
-  function submitNew() {
-    setError(null);
-    start(async () => {
-      const res = await createItemInline({
-        name: query.trim(),
-        groupId,
-        uomId,
-        price: price ? Number(price) : undefined,
-        isStocked: stocked,
-      });
-      if (!res.ok) {
-        setError(res.error);
-        return;
-      }
-      onCreated(res.item);
-      onPick(res.item.id);
-      setCreating(false);
-      setOpen(false);
-      setQuery("");
-      setChain([]);
-      setPrice("");
-    });
-  }
 
   if (selected && !open) {
     return (
@@ -289,7 +239,7 @@ export function ItemPicker({
             <button
               type="button"
               className="picker-row picker-create"
-              onClick={() => { setCreating(true); setError(null); }}
+              onClick={() => setCreating(true)}
             >
               {pk("createAs", { name: query.trim() })}
             </button>
@@ -300,67 +250,116 @@ export function ItemPicker({
 
       {creating && rect && createPortal(
         <div ref={panelRef} className="picker picker-form" style={{ position: "fixed", top: rect.top, left: rect.left }}>
-          <div className="picker-head">
-            <strong>{pk("newItem")}</strong>
-            <button type="button" className="ghost tiny" onClick={() => setCreating(false)}>
-              {cm("cancel")}
-            </button>
-          </div>
-
-          {error && <div className="alert" style={{ margin: "0 0 0.6rem" }}>{error}</div>}
-
-          <div className="field">
-            <label>{cm("name")}</label>
-            <div className="readout">{query.trim()}</div>
-          </div>
-
-          {selects.map((s) => (
-            <div className="field" key={s.depth}>
-              <label>{LEVELS[s.depth] ?? pk("level", { n: s.depth + 1 })}</label>
-              <select
-                value={s.value}
-                onChange={(e) => {
-                  const id = e.target.value;
-                  setChain(id ? [...chain.slice(0, s.depth), id] : chain.slice(0, s.depth));
-                }}
-              >
-                <option value="">{s.depth === 0 ? pk("choose") : pk("fileHere")}</option>
-                {s.options.map((o) => (
-                  <option key={o.id} value={o.id}>{o.segment} · {o.name}</option>
-                ))}
-              </select>
-            </div>
-          ))}
-
-          <div className="field">
-            <label>{cm("unit")}</label>
-            <select value={uomId} onChange={(e) => setUomId(e.target.value)}>
-              {uoms.map((u) => (
-                <option key={u.id} value={u.id}>{u.code} · {u.name}</option>
-              ))}
-            </select>
-          </div>
-
-          <div className="field">
-            <label>{mode === "sales" ? pk("salePrice") : pk("purchasePrice")}</label>
-            <input type="number" min="0" step="any" value={price}
-              onChange={(e) => setPrice(e.target.value)} placeholder="0" />
-          </div>
-
-          <label className="check" style={{ margin: "0.4rem 0" }}>
-            <input type="checkbox" checked={stocked} onChange={(e) => setStocked(e.target.checked)} />
-            {pk("stocked")}
-          </label>
-
-          <div className="actions">
-            <button type="button" onClick={submitNew} disabled={pending || !groupId}>
-              {pending ? pk("creating") : groupCode ? pk("createUnder", { code: groupCode }) : pk("create")}
-            </button>
-            {!groupId && <span className="hint">{pk("chooseCategory")}</span>}
-          </div>
+          <NewItemForm name={query.trim()} categories={categories} uoms={uoms} mode={mode}
+            onCancel={() => setCreating(false)}
+            onDone={(item) => { onCreated(item); onPick(item.id); setCreating(false); setOpen(false); setQuery(""); }} />
         </div>,
         document.body
       )}
     </div>
+  );
+}
+
+/**
+ * A new product from a name somebody typed: file it in a category, give it a
+ * unit and a price, and it goes in the catalogue. Shared by the line picker
+ * and the search bar on purchase documents (AddItemsBar's create).
+ */
+export function NewItemForm({ name, categories, uoms, mode, onDone, onCancel }: {
+  name: string;
+  categories: Node[];
+  uoms: Uom[];
+  mode: "sales" | "purchase";
+  onDone: (item: PickerItem) => void;
+  onCancel: () => void;
+}) {
+  const pk = useTranslations("picker");
+  const cm = useTranslations("common");
+  const LEVELS = [cm("category"), cm("subCategory")];
+  const [pending, start] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  const [chain, setChain] = useState<string[]>([]);
+  const [uomId, setUomId] = useState(uoms.find((u) => u.code === "PCS")?.id ?? uoms[0]?.id ?? "");
+  const [price, setPrice] = useState("");
+  const [stocked, setStocked] = useState(true);
+
+  const childrenOf = (parentId: string | null) => categories.filter((c) => c.parent_id === parentId);
+  const selects: Array<{ depth: number; options: Node[]; value: string }> = [];
+  let parent: string | null = null;
+  for (let d = 0; ; d++) {
+    const options = childrenOf(parent);
+    if (options.length === 0) break;
+    const v = chain[d] ?? "";
+    selects.push({ depth: d, options, value: v });
+    if (!v) break;
+    parent = v;
+  }
+  const groupId = chain.length ? chain[chain.length - 1] : "";
+  const groupCode = categories.find((c) => c.id === groupId)?.code ?? "";
+
+  function submitNew() {
+    setError(null);
+    start(async () => {
+      // Selling, the price is the item's sale price. Buying, it is what this
+      // supplier charges: the line's cost, not a price to sell at.
+      const buying = mode === "purchase";
+      const res = await createItemInline({ name, groupId, uomId, price: !buying && price ? Number(price) : undefined, isStocked: stocked });
+      if (!res.ok) { setError(res.error); return; }
+      onDone(buying && price ? { ...res.item, next_cost: String(Number(price)) } : res.item);
+    });
+  }
+
+  return (
+    <>
+      <div className="picker-head">
+        <strong>{pk("newItem")}</strong>
+        <button type="button" className="ghost tiny" onClick={onCancel}>{cm("cancel")}</button>
+      </div>
+
+      {error && <div className="alert" style={{ margin: "0 0 0.6rem" }}>{error}</div>}
+
+      <div className="field">
+        <label>{cm("name")}</label>
+        <div className="readout">{name}</div>
+      </div>
+
+      {selects.map((s) => (
+        <div className="field" key={s.depth}>
+          <label>{LEVELS[s.depth] ?? pk("level", { n: s.depth + 1 })}</label>
+          <select value={s.value}
+            onChange={(e) => {
+              const id = e.target.value;
+              setChain(id ? [...chain.slice(0, s.depth), id] : chain.slice(0, s.depth));
+            }}>
+            <option value="">{s.depth === 0 ? pk("choose") : pk("fileHere")}</option>
+            {s.options.map((o) => <option key={o.id} value={o.id}>{o.segment} · {o.name}</option>)}
+          </select>
+        </div>
+      ))}
+
+      <div className="field">
+        <label>{cm("unit")}</label>
+        <select value={uomId} onChange={(e) => setUomId(e.target.value)}>
+          {uoms.map((u) => <option key={u.id} value={u.id}>{u.code} · {u.name}</option>)}
+        </select>
+      </div>
+
+      <div className="field">
+        <label>{mode === "sales" ? pk("salePrice") : pk("purchasePrice")}</label>
+        <input type="number" min="0" step="any" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="0" />
+      </div>
+
+      <label className="check" style={{ margin: "0.4rem 0" }}>
+        <input type="checkbox" checked={stocked} onChange={(e) => setStocked(e.target.checked)} />
+        {pk("stocked")}
+      </label>
+
+      <div className="actions">
+        <button type="button" onClick={submitNew} disabled={pending || !groupId}>
+          {pending ? pk("creating") : groupCode ? pk("createUnder", { code: groupCode }) : pk("create")}
+        </button>
+        {!groupId && <span className="hint">{pk("chooseCategory")}</span>}
+      </div>
+    </>
   );
 }

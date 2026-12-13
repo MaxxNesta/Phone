@@ -10,6 +10,7 @@ import { consignmentOn } from "@/lib/features";
 import { ClearOpeningDraft } from "@/components/opening-draft-clear";
 import { hasModule } from "@/lib/plans";
 import { openingAssets } from "@/lib/fa-opening";
+import { allCategories } from "@/lib/tree";
 
 /**
  * The cutover screen.
@@ -97,13 +98,13 @@ export default async function OpeningSetupPage() {
   }
 
   const faOn = hasModule(company as never, "fixed_assets");
-  const [finance, form, held, fa] = await Promise.all([getFinanceData(), getFormData(),
+  const [finance, form, held, fa, categories] = await Promise.all([getFinanceData(), getFormData(),
     // Deposits go in per customer or supplier (steps 3 and 4), so the
     // advances accounts are not offered as a nameless line in step 5.
     sql`select account_id from system_account
          where company_id = ${company.id} and role in ('CUSTOMER_ADVANCE', 'SUPPLIER_ADVANCE')`,
     // The asset register fills the fixed assets step; its accounts are then not typed.
-    faOn ? openingAssets(company.id) : null]);
+    faOn ? openingAssets(company.id) : null, allCategories(company.id)]);
   const today = todayLocal();
 
   return (
@@ -119,6 +120,7 @@ export default async function OpeningSetupPage() {
       <OpeningSetup
         action={createOpeningBatch}
         items={form.items as never}
+        categories={categories}
         locations={form.locations as never}
         branches={finance.branches as never}
         customers={form.customers as never}

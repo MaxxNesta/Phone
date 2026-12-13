@@ -8,6 +8,8 @@ import { money } from "@/lib/format";
 import type { ActionResult } from "@/lib/actions";
 import { useNotice } from "@/components/toast";
 import { PartnerPicker } from "@/components/partner-picker";
+import { AddItemsBar, type Pick } from "@/components/add-items-bar";
+import type { PickerItem } from "@/lib/actions";
 import { parseAccountPaste, parsePartnerPaste, parseStockPaste, type PasteError } from "@/lib/opening-paste";
 import { assetAtCutover, monthLabel, openingThrough, type OpeningAsset } from "@/lib/opening-assets";
 
@@ -169,10 +171,12 @@ const DRAFT = "opening-draft-v1";
  * tab halfway through a long stock list loses nothing.
  */
 export function OpeningSetup({
-  action, items, locations, branches, customers, suppliers, accounts, today, consignmentHref, fa,
+  action, items, categories, locations, branches, customers, suppliers, accounts, today, consignmentHref, fa,
 }: {
   action: (prev: unknown, fd: FormData) => Promise<ActionResult>;
   items: Item[];
+  /** For the search bar's filters. */
+  categories: { id: string; name: string; parent_id: string | null }[];
   /** Stock locations — where the goods are. */
   locations: Named[];
   /** Branches — where the money is. */
@@ -648,6 +652,10 @@ export function OpeningSetup({
           );
         }
         return (
+          <>
+          <AddItemsBar title="Add items" items={stocked as unknown as PickerItem[]} categories={categories}
+            onAdd={(picks: Pick[]) => merge(setStock, (x) => !x.itemId,
+              picks.map((p) => ({ itemId: p.itemId, locationId: firstLoc, qty: String(p.qty), unitCost: "" })))} />
           <div className="tablewrap">
             <table className="ob-table">
               <thead>
@@ -757,6 +765,7 @@ export function OpeningSetup({
               </tfoot>
             </table>
           </div>
+          </>
         );
       case 2: return partnerStep("Customer");
       case 3: return partnerStep("Supplier");

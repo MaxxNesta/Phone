@@ -659,6 +659,7 @@ export function ReceiptForm({
           </p>
         )}
         <AddItemsBar items={offered} categories={categories} onAdd={addPicks}
+          create={order ? undefined : { categories, uoms, onCreated: addItem }}
           available={order ? (id) => order.lines.filter((l) => l.itemId === id).reduce((t, l) => t + l.qty, 0) : undefined}
           availLabel={order ? tx("outstanding") : undefined}
           empty={order ? tx("everyLineOn") : undefined}

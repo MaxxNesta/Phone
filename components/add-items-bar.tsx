@@ -5,6 +5,7 @@ import { Search, ListPlus, SlidersHorizontal, X, Plus } from "lucide-react";
 import type { PickerItem } from "@/lib/actions";
 import { asVariant } from "./variant-tags";
 import { useTranslations } from "next-intl";
+import { NewItemForm, type Node as CatNode, type Uom } from "./item-picker";
 
 type Node = { id: string; name: string; parent_id: string | null };
 export type Pick = { itemId: string; qty: number; uomId?: string | null };
@@ -31,8 +32,12 @@ export function itemLabel(i: PickerItem) {
  * back after every add so the next scan needs no click.
  */
 export function AddItemsBar({
-  items, categories, onAdd, onEnter, available, availLabel: availLabelProp, empty: emptyProp, title, sub, stockToggle = false,
+  items, categories, onAdd, onEnter, available, availLabel: availLabelProp, empty: emptyProp, title, sub, stockToggle = false, create,
 }: {
+  /** Buying: a name nothing matches can become a new product here, filed in
+   *  a category, and goes straight on as a line. Left out where only what
+   *  exists may be used (selling, opening stock, against an order). */
+  create?: { categories: CatNode[]; uoms: Uom[]; onCreated: (item: PickerItem) => void };
   /** What the number column means here — "Outstanding" against an order. */
   availLabel?: string;
   /** Said when the catalogue has nothing to offer. */
@@ -61,6 +66,10 @@ export function AddItemsBar({
   const [listing, setListing] = useState(false);
   const [browsing, setBrowsing] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  // The name being made into a product, and the one just made: it goes on as
+  // a line once the parent has it in `items`, so its unit and cost come too.
+  const [newName, setNewName] = useState<string | null>(null);
+  const [made, setMade] = useState<string | null>(null);
   const avail = (i: PickerItem) => (available ? available(i.id) : Number(i.on_hand) || 0);
 
   const topOf = useMemo(() => {
@@ -114,6 +123,11 @@ export function AddItemsBar({
     setQ(""); setMsg(null); setListing(false); setShowFilters(false);
     box.current?.focus();
   };
+  useEffect(() => {
+    if (made && items.some((i) => i.id === made)) { setMade(null); add([{ itemId: made, qty: 1 }]); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items, made]);
+  const canCreate = Boolean(create && q.trim());
 
   async function enter() {
     const t = q.trim();
@@ -128,6 +142,7 @@ export function AddItemsBar({
       || (flat.length >= 3 && (i.parts ?? []).some((p) => p.norm === flat)));
     const pick = exact.length === 1 ? exact[0] : hits[hi];
     if (pick) add([{ itemId: pick.id, qty: 1 }]);
+    else if (create) { setNewName(t); setListing(false); }
     else setMsg(pk("nothingMatchesTerm", { term: t }));
   }
 
@@ -174,7 +189,7 @@ export function AddItemsBar({
               else if (e.key === "ArrowUp") { e.preventDefault(); setHi((h) => Math.max(h - 1, 0)); }
               else if (e.key === "Escape") { setQ(""); setListing(false); }
             }} />
-          {listing && hits.length > 0 && (
+          {listing && (hits.length > 0 || canCreate) && (
             <div className="aib-hits" role="listbox" aria-label={pk("matchingItems")}>
               {hits.map((i, n) => (
                 <button key={i.id} type="button" className="aib-hit" role="option" aria-selected={n === hi}
@@ -187,6 +202,12 @@ export function AddItemsBar({
                   <span className={`aib-avail${avail(i) > 0 ? " ok" : ""}`}>{avail(i)} {availLabel.toLowerCase()}</span>
                 </button>
               ))}
+              {canCreate && (
+                <button type="button" className="aib-hit aib-create" onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => { setNewName(q.trim()); setListing(false); }}>
+                  <Plus size={15} aria-hidden="true" /> {pk("createAs", { name: q.trim() })}
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -199,6 +220,13 @@ export function AddItemsBar({
         </button>
       </div>
       {msg && <p className="hint low" role="status">{msg}</p>}
+      {create && newName && (
+        <div className="picker picker-form aib-new">
+          <NewItemForm name={newName} categories={create.categories} uoms={create.uoms} mode="purchase"
+            onCancel={() => { setNewName(null); box.current?.focus(); }}
+            onDone={(item) => { create.onCreated(item); setMade(item.id); setNewName(null); setQ(""); }} />
+        </div>
+      )}
       {showFilters && filterFields}
       {browsing && (
         <Browse items={items} match={match} avail={avail} availLabel={availLabel} empty={empty} title={title} sub={sub} filters={filterFields}
