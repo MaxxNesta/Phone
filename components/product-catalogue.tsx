@@ -261,17 +261,20 @@ export function ProductCatalogue({ models, levels, matched, page, pages, totals,
               {m.bought ? <p className="pc-only">{t("boughtNote")}</p> : <>
               <div className="pc-check">
                 {([[t("checkCategory"), true, null],
-                  [m.isModel ? t("checkPriceModel") : t("checkPrice"), !m.gaps.includes("price"), priceHref(m.variants[0]?.code ?? m.code)],
+                  [m.isModel ? t("checkPriceModel") : t("checkPrice"), !m.gaps.includes("price"), priceHref(m.isModel ? m.name : m.variants[0]?.code ?? m.code)],
                   ...(photosOn ? [[t("gapPhoto"), !m.gaps.includes("photo"), null]] : []),
                   [m.isModel ? t("checkBarcodeModel") : t("checkBarcode"), !m.gaps.includes("barcode"), null]] as [string, boolean, string | null][]).map(([l, ok, href]) => (
                   <span key={l} className={ok ? "ok" : "no"}><i aria-hidden="true">{ok ? "✓" : "!"}</i>{l}{!ok && href && <Link href={href}>{t("setInLevels")}</Link>}</span>
                 ))}
               </div>
-              <div className="pc-ph"><b>{t("pricesToday")}</b><Link href={priceHref(m.isModel ? m.code : m.variants[0]?.code ?? m.code)}>{t("setInLevels")}</Link></div>
+              <div className="pc-ph"><b>{t("pricesToday")}</b><Link href={priceHref(m.isModel ? m.name : m.variants[0]?.code ?? m.code)}>{m.isModel ? t("setAllInLevels") : t("setInLevels")}</Link></div>
               <table className="pc-tbl">
-                <thead><tr><th>{m.isModel ? t("thVariant") : t("thUnit")}</th>{levels.map((l) => <th key={l} className="r">{l}</th>)}</tr></thead>
+                <colgroup><col />{levels.map((l) => <col key={l} className="pc-tbl-p" />)}</colgroup>
+                <thead><tr><th>{m.isModel ? t("thVariant") : t("thUnit")}</th>{levels.map((l) => <th key={l} className="r" title={l}>{l}</th>)}</tr></thead>
                 <tbody>{m.variants.filter((v) => v.active).slice(0, 8).map((v) => (
-                  <tr key={v.id}><td>{m.isModel ? <><code>{v.code}</code> {v.options.slice(0, 3).join(" · ")}</> : t("baseUnit")}</td>
+                  <tr key={v.id}><td>{m.isModel
+                    ? <Link className="pc-tbl-v" href={priceHref(v.code)} title={t("setVariantPrice")}><code>{v.code}</code><span>{v.options.slice(0, 3).join(" · ")}</span></Link>
+                    : t("baseUnit")}</td>
                     {v.prices.map((p, i) => <td key={i} className="r num">{p != null ? short(p) : <em className="pc-miss">—</em>}</td>)}</tr>
                 ))}</tbody>
               </table>

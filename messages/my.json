@@ -6250,6 +6250,8 @@
     "checkBarcodeModel": "မျိုးကွဲတိုင်းတွင် ဘားကုဒ်",
     "checkBarcode": "ဘားကုဒ်",
     "setInLevels": "Price levels တွင် သတ်မှတ်ရန် →",
+    "setAllInLevels": "Variant အားလုံး Price levels တွင် →",
+    "setVariantPrice": "ဤ variant ၏ ဈေးနှုန်း သတ်မှတ်ရန်",
     "pricesToday": "ယနေ့ စျေးနှုန်းများ",
     "thVariant": "မျိုးကွဲ",
     "thUnit": "Unit",

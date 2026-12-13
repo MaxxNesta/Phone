@@ -43,7 +43,7 @@ export function PriceList({ products, levels, today, openLevels, initialQ = "", 
 
   const list = useMemo(() => {
     const n = q.trim().toLowerCase();
-    return products.filter((p) => !n || `${p.code} ${p.name}`.toLowerCase().includes(n))
+    return products.filter((p) => !n || `${p.code} ${p.name} ${p.modelName ?? ""}`.toLowerCase().includes(n))
       .filter((p) => only === "all" || (only === "packs") === (p.units.length > 1));
   }, [products, q, only]);
   const priced = products.filter((p) => p.units.some((u) => u.isBase && Object.values(u.cells).some((c) => c.price != null))).length;

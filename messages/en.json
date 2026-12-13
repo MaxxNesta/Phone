@@ -6250,6 +6250,8 @@
     "checkBarcodeModel": "Barcode on every variant",
     "checkBarcode": "Barcode",
     "setInLevels": "Set in Price levels →",
+    "setAllInLevels": "All variants in Price levels →",
+    "setVariantPrice": "Set this variant's price",
     "pricesToday": "Prices today",
     "thVariant": "Variant",
     "thUnit": "Unit",
