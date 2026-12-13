@@ -2530,7 +2530,9 @@ export async function createSalesInvoice(_prev: unknown, fd: FormData): Promise<
       allowOverCreditLimit: fd.get("allow_over_credit_limit") !== null,
       creditOverrideReason: str(fd, "credit_override_reason") || null,
       // Offers and the member's tier discount, worked out by the engine (0271).
-      retailPerks: true,
+      // Not on a bill for a sales order or a delivery: that bills the order's
+      // terms as agreed (2026-12-13). Points are still earned below.
+      retailPerks: !deliveryId && !lines.some((l) => l.sourceLineId),
       lines,
     };
 

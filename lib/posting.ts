@@ -4302,7 +4302,10 @@ async function _postSalesInvoice(
      free line may name a buy-and-get offer only for what the sale earned. */
   const offerOf = new Map<InvoiceLine, { id: string | null; amount: number }>();
   let memberPct = 0;
-  if (input.retailPerks) {
+  // A bill for a sales order or a delivery bills the order's terms as agreed
+  // (2026-12-13): no offer or member discount on top, whoever asks.
+  const billsOrder = !!(input as { deliveryId?: string | null }).deliveryId || input.lines.some((l) => l.sourceLineId);
+  if (input.retailPerks && !billsOrder) {
     const tier = await tierOf(tx as never, companyId, partnerId);
     memberPct = tier?.discountPct ?? 0;
     const run = applyOffers(input.lines.map((l) => {

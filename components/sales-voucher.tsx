@@ -723,15 +723,20 @@ export function SalesVoucher({
   /* Offers and the member's tier (0271), with the same rules the engine
      posts with. Run once for what the lines earn free, then again with those
      free units claimed: units that earned a free item take no other offer. */
-  const member = customer?.tier_rank != null ? { rank: Number(customer.tier_rank) } : null;
-  const memberPct = Number(customer?.tier_pct ?? 0);
+  /* An invoice billing a sales order or a delivery bills the order's terms
+     (2026-12-13): no offers, member discount or free items on top. Points
+     are still earned. Same rule as the engine. */
+  const billsOrder = !!matchedDeliveryId || lines.some((l) => l.sourceLineId || l.orderLineId);
+  const member = !billsOrder && customer?.tier_rank != null ? { rank: Number(customer.tier_rank) } : null;
+  const memberPct = billsOrder ? 0 : Number(customer?.tier_pct ?? 0);
+  const offerList = billsOrder ? [] : promotions;
   const offerLines = chargedLines.map((l) => ({
     itemId: l.itemId, itemGroupId: byId(l.itemId)?.item_group_id ?? null,
     qty: baseQtyOf(l), unitPrice: (Number(l.unitPrice) || 0) / factorOf(l), free: false,
   }));
-  const earned = applyOffers(offerLines, promotions, member).suggestions;
+  const earned = applyOffers(offerLines, offerList, member).suggestions;
   const offerRun = applyOffers([...offerLines, ...earned.map((e) => ({ itemId: e.itemId, itemGroupId: null, qty: e.qty, unitPrice: 0, free: true, claim: e.offerId }))],
-    promotions, member);
+    offerList, member);
   const freeByItem = new Map(earned.map((e) => [e.itemId, { name: e.offerName, offerId: e.offerId, qty: e.qty }]));
   /** Earned free items not on any line: they go on the invoice as lines of their own. */
   const freeElsewhere = earned.filter((e) => !chargedLines.some((l) => l.itemId === e.itemId));
@@ -1115,7 +1120,7 @@ export function SalesVoucher({
               {customer?.tier_name && (
                 <span className="hint">
                   Member · {customer.tier_name}{customer.member_card_id ? ` · card ${customer.member_card_id}` : ""}
-                  {memberPct > 0 ? ` · ${memberPct}% off` : ""}
+                  {memberPct > 0 ? ` · ${memberPct}% off` : ""}{billsOrder ? " · bills the order's terms, no member discount" : ""}
                 </span>
               )}
             </div>

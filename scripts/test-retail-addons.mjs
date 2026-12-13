@@ -97,6 +97,20 @@ try {
   check("more points than held are refused",
     /pointsShort/.test((await refused(() => sale([{ itemId: CHG, unitPrice: 100_000 }], { points: 5000, payments: [{ channelId: CASH, amount: 93_000 }] }))) ?? ""));
 
+  // A bill for a sales order charges the order's terms: no offer, no member discount on top.
+  const so = await P.postSalesOrder({ companyId: co.id, partnerId: cust.id, locationId: loc.id, docDate: today,
+    lines: [{ itemId: PHONE, qty: 1, unitPrice: 1_000_000 }] });
+  const [sol] = await sql`select id from document_line where document_id = ${so.id}`;
+  const billed = await P.postSalesInvoice({ companyId: co.id, partnerId: cust.id, locationId: loc.id, docDate: today, retailPerks: true,
+    lines: [{ itemId: PHONE, qty: 1, unitPrice: 1_000_000, sourceLineId: sol.id }] });
+  const [lo] = await sql`select net_amount::float as net, offer_discount_amount::float as offer, member_discount_amount::float as member from document_line where document_id = ${billed.id}`;
+  check("an order's bill keeps the order's price: no offer, no member discount", near(lo.net, 1_000_000) && near(lo.offer, 0) && near(lo.member, 0), JSON.stringify(lo));
+  await P.voidDocument({ documentId: billed.id, reason: "test", goodsBack: true });
+  check("a free item under an offer is refused on an order's bill",
+    /given at the till/.test((await refused(() => P.postSalesInvoice({ companyId: co.id, partnerId: cust.id, locationId: loc.id, docDate: today, retailPerks: true,
+      lines: [{ itemId: PHONE, qty: 1, unitPrice: 1_000_000, sourceLineId: sol.id },
+              { itemId: CASE, qty: 1, unitPrice: 0, focReasonId: promo.id, promotionId: BG }] }))) ?? ""));
+
   await P.voidDocument({ documentId: b.id, reason: "test", goodsBack: true });
   check("voiding the sale gives back the points it used and takes back the points it earned", near(await M.pointsHeld(sql, co.id, cust.id), 1960));
 
