@@ -45,6 +45,7 @@ type Candidate = {
 export function BankReconcile({
   statement, lines, candidates,
   matchAction, unmatchAction, ignoreAction, autoMatchAction, statusAction,
+  balancesAction, position, refusal,
 }: {
   statement: {
     id: string; statement_no: string; status: string;
@@ -61,6 +62,15 @@ export function BankReconcile({
   ignoreAction: (prev: unknown, fd: FormData) => Promise<ActionResult>;
   autoMatchAction: (prev: unknown, fd: FormData) => Promise<ActionResult>;
   statusAction: (prev: unknown, fd: FormData) => Promise<ActionResult>;
+  balancesAction: (prev: unknown, fd: FormData) => Promise<ActionResult>;
+  /** The balance proof (lib/bank-rec.ts). */
+  position: {
+    opening: number | null; closing: number | null; printed: number;
+    fileGap: number | null; expected: number; difference: number | null;
+    fileBalances: { opening: number; closing: number } | null;
+  };
+  /** Why it cannot be marked reconciled yet, beyond unexplained lines. */
+  refusal: string | null;
 }) {
   const [matchState, matchFormAction] =
     useActionState<ActionResult | null, FormData>(matchAction as never, null);
@@ -77,18 +87,21 @@ export function BankReconcile({
   const [statusState, statusFormAction, closing] =
     useActionState<ActionResult | null, FormData>(statusAction as never, null);
   useNotice(statusState);
+  const [balState, balFormAction, savingBal] =
+    useActionState<ActionResult | null, FormData>(balancesAction as never, null);
+  useNotice(balState);
 
   const [selected, setSelected] = useState<string | null>(null);
   const [ignoring, setIgnoring] = useState<string | null>(null);
 
   const router = useRouter();
   useEffect(() => {
-    for (const st of [matchState, unmatchState, ignoreState, autoState, statusState]) {
+    for (const st of [matchState, unmatchState, ignoreState, autoState, statusState, balState]) {
       if (st && "ok" in st) { setSelected(null); setIgnoring(null); router.refresh(); return; }
     }
-  }, [matchState, unmatchState, ignoreState, autoState, statusState, router]);
+  }, [matchState, unmatchState, ignoreState, autoState, statusState, balState, router]);
 
-  const error = [matchState, unmatchState, ignoreState, autoState, statusState]
+  const error = [matchState, unmatchState, ignoreState, autoState, statusState, balState]
     .find((s) => s && "error" in s) as { error: string } | undefined;
 
   const open = statement.status === "OPEN";
@@ -116,7 +129,7 @@ export function BankReconcile({
     <>
       {error && <div className="alert">{error.error}</div>}
 
-      <section>
+      <section className="noprint">
         <div className="card">
           <div className="card-head">
             <h2>
@@ -142,7 +155,8 @@ export function BankReconcile({
                   <form action={statusFormAction}>
                     <input type="hidden" name="statement_id" value={statement.id} />
                     <input type="hidden" name="status" value="RECONCILED" />
-                    <button type="submit" disabled={closing || unmatched > 0}>
+                    <button type="submit" disabled={closing || unmatched > 0 || !!refusal}
+                            title={unmatched > 0 ? "Every line must be matched or set aside" : refusal ?? undefined}>
                       {closing ? "…" : "Mark reconciled"}
                     </button>
                   </form>
@@ -162,16 +176,57 @@ export function BankReconcile({
                       matching only takes the lines that can mean one thing —
                       same amount, within seven days, one candidate each side.
                     </>
-                  : <>Every line is either matched or set aside with a reason.</>}
+                  : refusal ?? <>Every line is explained and the balances agree.</>}
               </span>
             </div>
+
+            {/* The proof: the bank's balances, and our books beside them. */}
+            <div className="bankrec-proof">
+              <div>
+                <span className="subline">The bank&rsquo;s closing balance</span>
+                <strong>{position.closing == null ? "not given" : money(position.closing)}</strong>
+              </div>
+              <div>
+                <span className="subline">Our books say it should be</span>
+                <strong>{money(position.expected)}</strong>
+              </div>
+              <div className={position.difference == null ? "" : Math.abs(position.difference) < 0.005 ? "ok" : "bad"}>
+                <span className="subline">Difference</span>
+                <strong>{position.difference == null ? "—" : money(position.difference)}</strong>
+              </div>
+              <div className={position.fileGap == null ? "" : Math.abs(position.fileGap) < 0.005 ? "ok" : "bad"}>
+                <span className="subline">Statement adds up</span>
+                <strong>
+                  {position.fileGap == null ? "needs both balances"
+                    : Math.abs(position.fileGap) < 0.005 ? "yes"
+                    : `${money(position.fileGap)} out`}
+                </strong>
+              </div>
+            </div>
+            {open && (
+              <form action={balFormAction} className="bankrec-bal">
+                <input type="hidden" name="statement_id" value={statement.id} />
+                <div className="field">
+                  <label htmlFor="opening_balance">Bank&rsquo;s opening balance</label>
+                  <input id="opening_balance" name="opening_balance" inputMode="decimal"
+                         defaultValue={position.opening ?? position.fileBalances?.opening ?? ""} />
+                </div>
+                <div className="field">
+                  <label htmlFor="closing_balance">Bank&rsquo;s closing balance</label>
+                  <input id="closing_balance" name="closing_balance" inputMode="decimal"
+                         defaultValue={position.closing ?? position.fileBalances?.closing ?? ""} />
+                </div>
+                <button type="submit" className="btn ghost" disabled={savingBal}>{savingBal ? "Saving…" : "Save balances"}</button>
+                <span className="hint">As printed on the statement{position.fileBalances && position.closing == null ? "; filled from the file’s balance column, check and save" : ""}</span>
+              </form>
+            )}
           </div>
         </div>
       </section>
 
       {/* The two sides. A grid rather than two cards stacked, because the
           whole point is reading across. */}
-      <section>
+      <section className="noprint">
         <div className="reconcile-grid">
           <div className="card">
             <div className="card-head">
@@ -293,6 +348,15 @@ export function BankReconcile({
                   : <>{candidates.length} unreconciled entries on this account</>}
               </span>
             </div>
+            {open && picked && picked.status === "UNMATCHED" && (
+              <div className="bankrec-raise">
+                Not in our books (a bank charge, interest, an unannounced transfer)?{" "}
+                <Link href={`/finance/bank-${Number(picked.amount) < 0 ? "payment" : "receipt"}?stl=${picked.id}`}>
+                  Raise a bank {Number(picked.amount) < 0 ? "payment" : "receipt"} for this line
+                </Link>
+                : it posts, then matches itself.
+              </div>
+            )}
 
             {!open ? (
               <div className="empty">This statement is reconciled.</div>
@@ -303,12 +367,8 @@ export function BankReconcile({
             ) : candidates.length === 0 ? (
               <div className="empty">
                 Nothing unreconciled on this account. If the statement line is a
-                real transaction the books have never seen — a bank charge, say —
-                raise a{" "}
-                <Link href="/finance/bank-payment" style={{ color: "var(--link)" }}>
-                  bank payment
-                </Link>{" "}
-                for it, then match against that.
+                real transaction the books have never seen, raise a voucher for it
+                with the link above.
               </div>
             ) : (
               <div className="tablewrap">

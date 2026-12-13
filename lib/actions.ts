@@ -4448,16 +4448,45 @@ export async function createBankVoucher(_prev: unknown, fd: FormData): Promise<A
   await requirePermission("accounting.post");
   let id: string;
   let toastMsg = "Bank voucher posted";
+  let back: string | null = null;
   try {
+    const co = await companyId();
+    // Raised from a bank statement line the books had never seen (a charge,
+    // an unannounced transfer): checked before posting, matched after.
+    const stlId = str(fd, "statement_line_id");
+    const [stl] = stlId ? await sql`
+      select l.id, l.statement_id, l.status, s.account_id from bank_statement_line l
+        join bank_statement s on s.id = l.statement_id
+       where l.id = ${stlId} and s.company_id = ${co} and s.status = 'OPEN'` : [];
+    if (stlId && (!stl || stl.status !== "UNMATCHED")) {
+      return { error: "That statement line is already matched or set aside, or its statement is reconciled" };
+    }
     const r = await postVoucherFrom(fd, "bank");
     if ("error" in r) return { error: r.error };
     id = r.id;
     toastMsg = `Voucher ${r.docNo} posted`;
+    if (stl) {
+      back = `/finance/bank-reconciliation/${stl.statement_id}`;
+      const bankLines = await sql`
+        select jl.id from document d join journal_line jl on jl.journal_entry_id = d.journal_entry_id
+         where d.id = ${id} and jl.account_id = ${stl.account_id}`;
+      if (bankLines.length === 1) {
+        await sql.begin(async (tx) => {
+          await tx`select id from bank_statement where id = ${stl.statement_id} for update`;
+          await tx`insert into bank_reconciliation_match (company_id, statement_line_id, journal_line_id, note)
+                   values (${co}, ${stl.id}, ${bankLines[0].id}, ${`Raised from the statement: ${r.docNo}`})`;
+          await tx`update bank_statement_line set status = 'MATCHED', ignore_reason = null where id = ${stl.id}`;
+        });
+        toastMsg = `Voucher ${r.docNo} posted and matched`;
+      } else {
+        toastMsg = `Voucher ${r.docNo} posted on another account: match it by hand`;
+      }
+    }
   } catch (e) {
     return { error: e instanceof Error ? e.message : String(e) };
   }
   financeRevalidate();
-  redirectWithToast(`/documents/${id}`, toastMsg);
+  redirectWithToast(back ?? `/documents/${id}`, toastMsg);
 }
 
 export async function createJournalVoucher(_prev: unknown, fd: FormData): Promise<ActionResult> {
@@ -6435,8 +6464,26 @@ export async function importBankStatement(_prev: unknown, fd: FormData): Promise
 
     const from = plan.from!;
     const to = plan.to!;
-    const opening = fd.get("opening_balance") ? num(fd, "opening_balance") : null;
-    const closing = fd.get("closing_balance") ? num(fd, "closing_balance") : null;
+    // Not typed: the file's own running balance before its first row and
+    // after its last (files run oldest or newest first).
+    const bal = plan.rows.filter((r) => r.balance != null);
+    const ends = bal.length ? (bal[0].txnDate <= bal.at(-1)!.txnDate ? [bal[0], bal.at(-1)!] : [bal.at(-1)!, bal[0]]) : null;
+    const opening = fd.get("opening_balance") ? num(fd, "opening_balance") : ends ? ends[0].balance! - ends[0].amount : null;
+    const closing = fd.get("closing_balance") ? num(fd, "closing_balance") : ends ? ends[1].balance! : null;
+
+    // The same days imported twice list the same bank lines twice, and the
+    // second copy can never match. Said, with the way through if meant.
+    if (str(fd, "allow_overlap") !== "1") {
+      const [over] = await sql`
+        select statement_no, to_char(from_date, 'DD Mon YYYY') as f, to_char(to_date, 'DD Mon YYYY') as t from bank_statement
+         where company_id = ${co} and account_id = ${accountId}
+           and from_date <= ${to}::date and to_date >= ${from}::date
+         order by from_date limit 1`;
+      if (over) {
+        return { error: `${over.statement_no} already covers ${over.f} to ${over.t} on this account, `
+          + `so these days would be listed twice. Tick "Import anyway" only if this file holds different lines.` };
+      }
+    }
 
     statementId = await sql.begin(async (tx) => {
       const [{ n }] = await tx`
@@ -6665,6 +6712,12 @@ export async function setBankStatementStatus(_prev: unknown, fd: FormData): Prom
              + `unexplained. Match each one, or set it aside with a reason, before `
              + `calling the statement reconciled.`;
       }
+      if (status === "RECONCILED") {
+        const { bankRecPosition, recRefusal } = await import("./bank-rec");
+        const p = await bankRecPosition(co, statementId, tx as unknown as typeof sql);
+        const why = p && recRefusal(p);
+        if (why) return why;
+      }
       await tx`update bank_statement set status = ${status}
                  where id = ${statementId} and company_id = ${co}`;
       return null;
@@ -6672,6 +6725,30 @@ export async function setBankStatementStatus(_prev: unknown, fd: FormData): Prom
     if (refused) return { error: refused };
     revalidatePath(`/finance/bank-reconciliation/${statementId}`);
     revalidatePath("/finance/bank-reconciliation");
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : String(e) };
+  }
+  return { ok: true };
+}
+
+/** The bank's own opening and closing balance for the statement, as printed on it. */
+export async function setBankStatementBalances(_prev: unknown, fd: FormData): Promise<ActionResult> {
+  await requirePermission("accounting.post");
+  try {
+    const co = await companyId();
+    const statementId = str(fd, "statement_id");
+    const read = (k: string) => {
+      const t = str(fd, k).replace(/,/g, "").trim();
+      return t === "" ? null : Number(t);
+    };
+    const opening = read("opening_balance"); const closing = read("closing_balance");
+    if ([opening, closing].some((x) => x != null && !Number.isFinite(x))) return { error: "A balance is not a number" };
+    const [st] = await sql`
+      update bank_statement set opening_balance = ${opening}, closing_balance = ${closing}
+       where id = ${statementId} and company_id = ${co} and status = 'OPEN'
+       returning id`;
+    if (!st) return { error: "Reopen the statement to change its balances" };
+    revalidatePath(`/finance/bank-reconciliation/${statementId}`);
   } catch (e) {
     return { error: e instanceof Error ? e.message : String(e) };
   }

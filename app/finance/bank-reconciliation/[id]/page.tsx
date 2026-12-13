@@ -4,8 +4,10 @@ import { notFound } from "next/navigation";
 import { money, shortDate } from "@/lib/format";
 import { getCompany, getBankStatement, getBankLedgerCandidates } from "@/lib/queries";
 import { matchBankLine, unmatchBankLine, ignoreBankLine,
-         autoMatchBankStatement, setBankStatementStatus } from "@/lib/actions";
+         autoMatchBankStatement, setBankStatementStatus, setBankStatementBalances } from "@/lib/actions";
 import { BankReconcile } from "@/components/bank-reconcile";
+import { BankRecReport } from "@/components/bank-rec-report";
+import { bankRecPosition, recRefusal } from "@/lib/bank-rec";
 
 export default async function BankStatementDetail({
   params,
@@ -24,9 +26,12 @@ export default async function BankStatementDetail({
     lines: Parameters<typeof BankReconcile>[0]["lines"];
   };
 
-  const candidates = (await getBankLedgerCandidates(
-    company.id, statement.account_id, statement.from_date, statement.to_date,
-  )) as unknown as Parameters<typeof BankReconcile>[0]["candidates"];
+  const [candidates, position] = await Promise.all([
+    getBankLedgerCandidates(company.id, statement.account_id, statement.from_date, statement.to_date) as unknown as
+      Promise<Parameters<typeof BankReconcile>[0]["candidates"]>,
+    bankRecPosition(company.id, id),
+  ]);
+  if (!position) notFound();
 
   return (
     <>
@@ -51,7 +56,14 @@ export default async function BankStatementDetail({
         ignoreAction={ignoreBankLine}
         autoMatchAction={autoMatchBankStatement}
         statusAction={setBankStatementStatus}
+        balancesAction={setBankStatementBalances}
+        position={{ opening: position.opening, closing: position.closing, printed: position.printed,
+          fileGap: position.fileGap, expected: position.expected, difference: position.difference,
+          fileBalances: position.fileBalances }}
+        refusal={recRefusal(position)}
       />
+
+      <BankRecReport p={position} accountName={statement.account_name} />
     </>
   );
 }

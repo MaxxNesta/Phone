@@ -42,6 +42,7 @@ export function VoucherForm({
   presetDirection,
   companyName,
   initial,
+  fromStatement,
 }: {
   kind: "cash" | "bank" | "journal";
   action: (prev: unknown, fd: FormData) => Promise<ActionResult>;
@@ -57,6 +58,8 @@ export function VoucherForm({
   presetDirection?: "in" | "out";
   /** Copied from a posted voucher: its lines and narration, a new date and number. */
   initial?: VoucherCopy;
+  /** Raised from a bank statement line: its date and reference, and the line to match once posted. */
+  fromStatement?: { lineId: string; date: string; reference: string };
 }) {
   // One key per form: a double click or a retried request posts once.
   const [attemptKey] = useState(() => crypto.randomUUID());
@@ -83,8 +86,8 @@ export function VoucherForm({
   const [preview, setPreview] = useState(false);
   // Controlled so the preview can show what is actually in them. They were
   // uncontrolled, which is fine for a form that only ever posts.
-  const [docDate, setDocDate] = useState(today);
-  const [reference, setReference] = useState("");
+  const [docDate, setDocDate] = useState(fromStatement?.date ?? today);
+  const [reference, setReference] = useState(fromStatement?.reference ?? "");
   const [narration, setNarration] = useState(initial?.memo ?? "");
   const [rows, setRows] = useState<Row[]>(() => {
     const from = !simple ? (initial?.lines ?? []).map((l, i) => ({ key: i + 1, accountId: l.accountId,
@@ -156,11 +159,12 @@ export function VoucherForm({
       <input type="hidden" name="idempotency_key" value={attemptKey} />
       {state && "error" in state && <div className="alert">{state.error}</div>}
       <input type="hidden" name="lines" value={JSON.stringify(lines)} />
+      {fromStatement && <input type="hidden" name="statement_line_id" value={fromStatement.lineId} />}
 
       <div className="card doc-meta">
         <div className="card-head">
           <span className="m" style={{ color: "var(--muted)" }}>
-            No. {nextNo}{initial && <span className="pill" style={{ marginLeft: 8 }}>Copied</span>}
+            No. {nextNo}{initial && <span className="pill" style={{ marginLeft: 8 }}>{fromStatement ? "From the bank statement" : "Copied"}</span>}
           </span>
           <span className="pill draft">Unposted</span>
         </div>

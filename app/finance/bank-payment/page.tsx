@@ -1,16 +1,18 @@
 import { todayLocal } from "@/lib/format";
 import Link from "next/link";
 import { getFinanceData, peekVoucherNo, createBankVoucher } from "@/lib/actions";
-import { getCompany, voucherToCopy } from "@/lib/queries";
+import { getCompany, voucherToCopy, statementLineToVoucher } from "@/lib/queries";
 import { VoucherForm } from "@/components/voucher-form";
 import { VoucherHelp } from "@/components/voucher-help";
 import { ErpCrumbs } from "@/components/erp-worklist";
 import { HelpHint } from "@/components/help-hint";
 
-export default async function BankPayment({ searchParams }: { searchParams: Promise<{ copy?: string }> }) {
+export default async function BankPayment({ searchParams }: { searchParams: Promise<{ copy?: string; stl?: string }> }) {
   const { accounts, accountTree, bankAccounts, branches } = await getFinanceData();
   const company = await getCompany();
-  const { copy } = await searchParams;
+  const { copy, stl } = await searchParams;
+  // "Raise a bank voucher" on a statement line the books have never seen.
+  const fromLine = stl && company ? await statementLineToVoucher(company.id, stl) : null;
   // "Copy" on a posted voucher — this form, filled from it.
   const from = copy && company ? await voucherToCopy(company.id, copy) : null;
   const today = todayLocal();
@@ -59,7 +61,8 @@ export default async function BankPayment({ searchParams }: { searchParams: Prom
         today={today}
         nextNo={nextNo}
         companyName={company?.name ?? ""}
-        initial={from?.initial}
+        initial={fromLine?.initial ?? from?.initial}
+        fromStatement={fromLine ?? undefined}
         presetDirection="out"
       />
     </>

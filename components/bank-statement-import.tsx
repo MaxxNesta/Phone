@@ -235,7 +235,7 @@ export function BankStatementImport({
             <div className="card">
               <div className="card-head">
                 <h2>What the bank says the balance was</h2>
-                <span className="page-sub">Optional</span>
+                <span className="page-sub">Left blank, taken from the file&rsquo;s balance column when it has one</span>
               </div>
               <div className="card-body">
                 <div className="row">
@@ -256,6 +256,11 @@ export function BankStatementImport({
               </div>
             </div>
 
+            {state && "error" in state && state.error.includes("Import anyway") && (
+              <label className="check" style={{ margin: "0 0 12px" }}>
+                <input type="checkbox" name="allow_overlap" value="1" /> Import anyway
+              </label>
+            )}
             <div className="actions">
               <button type="submit"
                       disabled={saving || plan.rows.length === 0 || !accountId}>

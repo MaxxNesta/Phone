@@ -1744,6 +1744,25 @@ export async function voucherToCopy(companyId: string, docId: string) {
 }
 export type VoucherCopy = NonNullable<Awaited<ReturnType<typeof voucherToCopy>>>["initial"];
 
+/** A bank statement line the books have never seen, as a voucher to post (2026-12-13). */
+export async function statementLineToVoucher(companyId: string, lineId: string) {
+  const [l] = await sql`
+    select l.id, l.txn_date::text as date, l.description, l.reference, l.amount::float8 as amount, s.account_id
+      from bank_statement_line l join bank_statement s on s.id = l.statement_id
+     where l.id = ${lineId} and s.company_id = ${companyId} and s.status = 'OPEN' and l.status = 'UNMATCHED'`;
+  if (!l) return null;
+  return {
+    lineId: l.id as string, date: l.date as string, reference: (l.reference as string | null) ?? "",
+    direction: (Number(l.amount) < 0 ? "out" : "in") as "in" | "out",
+    initial: {
+      memo: (l.description as string | null) ?? "",
+      locationId: undefined as string | undefined,
+      moneyId: l.account_id as string,
+      lines: [{ accountId: "", amount: Math.abs(Number(l.amount)), memo: "" }],
+    },
+  };
+}
+
 /**
  * What a receipt or payment correction needs to show.
  *
