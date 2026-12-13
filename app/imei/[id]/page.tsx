@@ -46,6 +46,8 @@ export default async function ImeiJourney({ params }: { params: Promise<{ id: st
     u.status === "SOLD" ? "sold" : u.status === "RETURNED_TO_SUPPLIER" ? "returned"
       : u.status === "WRITTEN_OFF" ? "writtenOff" : u.out_document_id ? "issued" : null;
   const gone = exit !== null;
+  // Stock brought in by the opening balance: no supplier or bill in this app.
+  const opening = u.received_doc_type === "OPENING_BALANCE";
   const options = (u.options as string[] | null) ?? [];
   const outDoc = exit === "sold" && invoice
     ? { no: invoice.no, href: `/documents/${invoice.id}` }
@@ -55,9 +57,9 @@ export default async function ImeiJourney({ params }: { params: Promise<{ id: st
      who has it. A step not reached yet stays in the row, faded, so the path
      reads the same for every phone. */
   const steps: { icon: React.ReactNode; label: string; value: string | null; href: string | null; here?: boolean }[] = [
-    { icon: <Factory size={18} />, label: t("journey.supplier"), value: u.supplier_name, href: null },
-    { icon: <FileText size={18} />, label: t("journey.purchaseInvoice"), value: bill?.no ?? null, href: bill ? `/documents/${bill.id}` : null },
-    { icon: <Package size={18} />, label: t("journey.goodsReceipt"), value: u.received_on, href: u.received_document_id ? `/documents/${u.received_document_id}` : null },
+    { icon: <Factory size={18} />, label: t("journey.supplier"), value: u.supplier_name ?? (opening ? t("journey.beforeApp") : null), href: null },
+    { icon: <FileText size={18} />, label: t("journey.purchaseInvoice"), value: bill?.no ?? (opening ? t("journey.beforeApp") : null), href: bill ? `/documents/${bill.id}` : null },
+    { icon: <Package size={18} />, label: opening ? t("journey.openingStock") : t("journey.goodsReceipt"), value: u.received_on, href: u.received_document_id ? `/documents/${u.received_document_id}` : null },
     { icon: <Warehouse size={18} />, label: gone ? t("journey.keptAt") : t("journey.nowAt"), value: u.location_name, href: null, here: !gone },
     { icon: <ReceiptText size={18} />,
       label: exit === "returned" ? t("journey.supplierReturn") : exit === "writtenOff" ? t("journey.writeOff")

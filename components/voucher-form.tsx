@@ -112,15 +112,23 @@ export function VoucherForm({
   const addRow = () =>
     setRows((rs) => [...rs, { key: Math.max(0, ...rs.map((r) => r.key)) + 1, accountId: "", debit: "", credit: "", memo: "" }]);
 
+  // At the minimum a line is emptied rather than removed (2026-12-13): a
+  // wrongly picked account must still be undoable. A fresh key resets its picker.
   const removeRow = (key: number) =>
-    setRows((rs) => (rs.length <= 2 ? rs : rs.filter((r) => r.key !== key)));
+    setRows((rs) => (rs.length <= 2
+      ? rs.map((r) => (r.key === key ? { key: Math.max(0, ...rs.map((x) => x.key)) + 1, accountId: "", debit: "", credit: "", memo: "" } : r))
+      : rs.filter((r) => r.key !== key)));
+  const blankRow = (r: Row) => !r.accountId && !r.debit && !r.credit && !r.memo;
 
   const setSRow = (key: number, patch: Partial<SRow>) =>
     setSRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)));
   const addSRow = () =>
     setSRows((rs) => [...rs, { key: Math.max(0, ...rs.map((r) => r.key)) + 1, accountId: "", amount: "", memo: "" }]);
   const removeSRow = (key: number) =>
-    setSRows((rs) => (rs.length <= 1 ? rs : rs.filter((r) => r.key !== key)));
+    setSRows((rs) => (rs.length <= 1
+      ? [{ key: Math.max(0, ...rs.map((x) => x.key)) + 1, accountId: "", amount: "", memo: "" }]
+      : rs.filter((r) => r.key !== key)));
+  const blankSRow = (r: SRow) => !r.accountId && !r.amount && !r.memo;
 
   // The other side, line by line; the money account takes the total.
   const sLines = sRows
@@ -294,7 +302,8 @@ export function VoucherForm({
                     </td>
                     <td className="tight">
                       <button type="button" className="ghost tiny" aria-label="Remove line"
-                        onClick={() => removeSRow(r.key)} disabled={sRows.length <= 1}>×</button>
+                        onClick={() => removeSRow(r.key)} disabled={sRows.length <= 1 && blankSRow(r)}
+                        title={sRows.length <= 1 ? "Clear this line" : "Remove this line"}>×</button>
                     </td>
                   </tr>
                 ))}
@@ -348,7 +357,8 @@ export function VoucherForm({
                     </td>
                     <td className="tight">
                       <button type="button" className="ghost tiny" aria-label="Remove line"
-                        onClick={() => removeRow(r.key)} disabled={rows.length <= 2}>×</button>
+                        onClick={() => removeRow(r.key)} disabled={rows.length <= 2 && blankRow(r)}
+                        title={rows.length <= 2 ? "Clear this line" : "Remove this line"}>×</button>
                     </td>
                   </tr>
                 ))}

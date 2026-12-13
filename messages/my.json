@@ -2049,6 +2049,8 @@
       "salesInvoice": "အရောင်း Invoice",
       "customer": "ဖောက်သည်",
       "notYet": "မရှိသေး",
+      "beforeApp": "App မသုံးမီ",
+      "openingStock": "အဖွင့်လက်ကျန်",
       "received": "လက်ခံသည့်ရက်",
       "sold": "ရောင်းသည့်ရက်",
       "movements": "အဝင်အထွက် မှတ်တမ်း",
@@ -2060,6 +2062,7 @@
       "type": "အမျိုးအစား",
       "party": "သက်ဆိုင်သူ",
       "doc": {
+        "OPENING_BALANCE": "အဖွင့်လက်ကျန်",
         "PURCHASE_INVOICE": "အဝယ် Invoice",
         "GOODS_RECEIPT": "ပစ္စည်းလက်ခံမှု",
         "SALES_INVOICE": "အရောင်း Invoice",

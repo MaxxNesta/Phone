@@ -25,8 +25,9 @@ export default async function PromotionsPage({ searchParams }: { searchParams: P
   const manage = can(user, "discount.unlimited");
   const [space, items, groups, tiers] = await Promise.all([
     promotionsSpace(co),
-    manage ? sql`select id, code, name from item where company_id = ${co} and is_active order by code limit 5000` : [],
-    manage ? sql`select id, name from item_group where company_id = ${co} order by name` : [],
+    manage ? sql`select id, code, name from item i where company_id = ${co} and is_active
+                  and not exists (select 1 from item_group g where g.id = i.item_group_id and g.purchase_only) order by code limit 5000` : [],
+    manage ? sql`select id, name from item_group where company_id = ${co} and not purchase_only order by name` : [],
     sql`select id, name from member_tier where company_id = ${co} and is_active order by sort_order`,
   ]);
   const { offers, month, weeks } = space;

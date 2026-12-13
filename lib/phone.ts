@@ -962,6 +962,7 @@ export async function serialJourney(companyId: string, serialId: string) {
                 then 'OUT_FOR_DELIVERY' else v.status end as status,
            v.item_name, v.model_name, v.brand_name, v.location_id, v.location_name, v.notes,
            v.supplier_id, v.supplier_name, v.received_document_id, v.received_on, v.received_date,
+           (select d.doc_type from document d where d.id = v.received_document_id) as received_doc_type,
            v.supplier_warranty_months,
            (v.received_date + make_interval(months => coalesce(v.supplier_warranty_months, 0)))::date as supplier_warranty_expiry,
            v.out_document_id, v.out_doc_no, v.out_date, v.customer_id, v.customer_name,

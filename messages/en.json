@@ -2049,6 +2049,8 @@
       "salesInvoice": "Sales invoice",
       "customer": "Customer",
       "notYet": "Not yet",
+      "beforeApp": "Before the app",
+      "openingStock": "Opening stock",
       "received": "Received",
       "sold": "Sold",
       "movements": "Movement history",
@@ -2060,6 +2062,7 @@
       "type": "Type",
       "party": "Party",
       "doc": {
+        "OPENING_BALANCE": "Opening stock",
         "PURCHASE_INVOICE": "Purchase invoice",
         "GOODS_RECEIPT": "Goods receipt",
         "SALES_INVOICE": "Sales invoice",

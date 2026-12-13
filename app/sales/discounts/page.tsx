@@ -23,8 +23,10 @@ export default async function Discounts() {
           left join item_group g on g.id = v.item_group_id
          where v.company_id = ${company.id}
          order by v.basis, v.min_value`,
-    sql`select id, code, name from item where company_id = ${company.id} and is_active order by code`,
-    sql`select id, name from item_group where company_id = ${company.id} and is_active order by code`,
+    // Sold things only: fixed-asset, office and expense groups are never sold (0267).
+    sql`select id, code, name from item i where company_id = ${company.id} and is_active
+         and not exists (select 1 from item_group g where g.id = i.item_group_id and g.purchase_only) order by code`,
+    sql`select id, name from item_group where company_id = ${company.id} and is_active and not purchase_only order by code`,
   ]);
 
   const qtyBands = (bands as any[]).filter((b) => b.basis === "QUANTITY");
