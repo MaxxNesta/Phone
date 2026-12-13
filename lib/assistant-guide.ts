@@ -39,5 +39,8 @@ const RULES: GuideSection[] = [
 
 export const GUIDE: GuideSection[] = [...(manual as GuideSection[]), ...RULES, ...HOWTO];
 
+/** A section's short name for people: the manual's English name (its title is Myanmar), else its own title. */
+export const guideName = (s: GuideSection) => (s.id.startsWith("s") ? s.en ?? s.title : s.title);
+
 /** The list the model chooses from: one line per section. */
 export const guideIndex = () => GUIDE.map((s) => `${s.id}: ${s.en ?? s.title}`).join("\n");

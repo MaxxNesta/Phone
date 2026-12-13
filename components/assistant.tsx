@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { ArrowUp, History, SquarePen, X } from "lucide-react";
+import { ArrowUp, ChevronRight, FileText, History, Sparkles, SquarePen, X } from "lucide-react";
 import { DENIED_EVENT } from "@/components/denied-dialog";
 import type { AssistantEvent, Step } from "@/lib/assistant";
 
@@ -12,7 +12,24 @@ type Msg = {
   role: "user" | "assistant"; content: string;
   steps?: (Step & { href?: string; done: boolean })[];
   error?: string; stopped?: boolean;
+  /** When it was asked (HH:MM), and the follow-ups the model offered on its NEXT: line. */
+  at?: string; next?: string[];
 };
+
+/**
+ * The answer as written so far, split into its lead (first line), the rest,
+ * and the NEXT: line of follow-up questions, which is never shown as text.
+ * While it streams, a last line that may still become "NEXT:" is held back.
+ */
+function split(raw: string) {
+  const at = raw.search(/(^|\n)\s*NEXT:/i);
+  let body = at < 0 ? raw : raw.slice(0, at);
+  if (at < 0) { const tail = body.slice(body.lastIndexOf("\n") + 1).trim(); if (tail && "NEXT:".startsWith(tail.toUpperCase())) body = body.slice(0, body.lastIndexOf("\n") + 1); }
+  const next = at < 0 ? [] : raw.slice(at).replace(/^\s*NEXT:/i, "").split("|").map((q) => q.trim()).filter(Boolean).slice(0, 3);
+  body = body.trim();
+  const nl = body.indexOf("\n");
+  return { lead: nl < 0 ? body : body.slice(0, nl).trim(), rest: nl < 0 ? "" : body.slice(nl + 1).trim(), body, next };
+}
 
 /**
  * The company's letter tile (app/globals.css .amark), as on the sidebar and
@@ -90,12 +107,15 @@ export function Assistant({ letter, ready = true }: { letter: string; ready?: bo
   // The answer being written is always the last message; a new chat mid-answer leaves none.
   const patch = (f: (m: Msg) => Msg) => setMsgs((all) => all.at(-1)?.role === "assistant" ? [...all.slice(0, -1), f(all[all.length - 1])] : all);
   const stepText = (s: Step) => (t.has(`step.${s.key}`) ? t(`step.${s.key}`, s.vars) : s.key);
+  // The same lookup named as a source once it is done: "Receivables", not "Reading Receivables".
+  const srcText = (s: Step) => (t.has(`src.${s.key}`) ? t(`src.${s.key}`, s.vars) : stepText(s));
 
   async function ask(text: string) {
     const q = text.trim();
     if (!q || busy) return;
     const history = [...msgs.filter((m) => m.content).map(({ role, content }) => ({ role, content })), { role: "user" as const, content: q }];
-    setMsgs((all) => [...all, { role: "user", content: q }, { role: "assistant", content: "", steps: [] }]);
+    const at = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    setMsgs((all) => [...all, { role: "user", content: q }, { role: "assistant", content: "", steps: [], at }]);
     setDraft("");
     setMood("think");
     const ctl = new AbortController();
@@ -134,7 +154,8 @@ export function Assistant({ letter, ready = true }: { letter: string; ready?: bo
       if (ctl.signal.aborted) patch((m) => ({ ...m, stopped: true }));
       else patch((m) => ({ ...m, error: t("unreachable") }));
     } finally {
-      patch((m) => ({ ...m, steps: m.steps?.map((s) => ({ ...s, done: true })) }));
+      // The NEXT: line becomes buttons and leaves the text, so it is never sent back as history.
+      patch((m) => { const p = split(m.content); return { ...m, content: p.body, next: p.next, steps: m.steps?.map((s) => ({ ...s, done: true })) }; });
       stop.current = null;
       setMood("idle");
     }
@@ -155,7 +176,9 @@ export function Assistant({ letter, ready = true }: { letter: string; ready?: bo
         <aside className="asst" aria-label={t("title")}>
           <header className="asst-head">
             <Mark letter={letter} size="sm" mood={mood} />
-            <strong>{t("title")}</strong><span className="asst-pill">{ready ? t("readsOnly") : t("notConfigured")}</span><span className="asst-sp" />
+            <span className="asst-ttl"><strong>{t("title")}</strong><small>{t("sub")}</small></span><span className="asst-sp" />
+            {/* "Reads only" is the footer's first words; the pill stays for a warning. */}
+            {!ready && <span className="asst-pill">{t("notConfigured")}</span>}
             <Link href="/reports/assistant" className="asst-ib" title={t("log")} aria-label={t("log")}><History size={17} aria-hidden="true" /></Link>
             <button type="button" className="asst-ib" title={t("newChat")} aria-label={t("newChat")} onClick={reset}><SquarePen size={17} aria-hidden="true" /></button>
             <button type="button" className="asst-ib" title={t("close")} aria-label={t("close")} onClick={() => setOpen(false)}><X size={18} aria-hidden="true" /></button>
@@ -170,27 +193,47 @@ export function Assistant({ letter, ready = true }: { letter: string; ready?: bo
                   {samples.map((s) => <button key={s} type="button" className="asst-chip" onClick={() => ask(s)}>{s}</button>)}
                 </div>}
               </div>
-            ) : msgs.map((m, i) => m.role === "user" ? (
-              <div key={i} className="asst-me">{m.content}</div>
-            ) : (
-              <div key={i} className="asst-ai">
-                <Mark letter={letter} size="xs" mood={i === last ? mood : "idle"} still={i !== last} />
-                <div>
-                  {!!m.steps?.length && (
-                    <div className="asst-steps">
-                      {m.steps.map((s, j) => (
-                        <span key={j} className={s.done ? "done" : undefined}><i aria-hidden="true" />
-                          {s.href ? <Link href={s.href}>{stepText(s)}</Link> : stepText(s)}</span>
+            ) : msgs.map((m, i) => {
+              if (m.role === "user") return <div key={i} className="asst-me">{m.content}</div>;
+              const p = split(m.content);
+              const running = m.steps?.find((s) => !s.done);
+              const live = i === last && busy;
+              return (
+                <div key={i} className="asst-ai">
+                  <Mark letter={letter} size="xs" mood={i === last ? mood : "idle"} still={i !== last} />
+                  <div className="asst-card">
+                    <div className="asst-meta">
+                      <b>{t("title")}</b>{m.at && <span>{m.at}</span>}
+                      {running ? <span className="asst-run"><i aria-hidden="true" />{stepText(running)}</span>
+                        : !!m.steps?.length && <span>{t("readN", { n: m.steps.length })}</span>}
+                    </div>
+                    {p.lead && <p className="asst-lead">{p.lead}</p>}
+                    {p.rest && <div className="asst-txt">{p.rest}</div>}
+                    {live && !p.lead && !running && <div className="asst-note">{t("thinking")}</div>}
+                    {m.error && <div className="asst-err" role="alert">{m.error}</div>}
+                    {m.stopped && <div className="asst-note">{t("stopped")}</div>}
+                    {!live && !!m.steps?.length && (
+                      <div className="asst-src">
+                        <span className="asst-lbl">{t("sources")}</span>
+                        <div>{m.steps.map((s, j) => s.href
+                          ? <Link key={j} href={s.href} className="asst-sc"><FileText size={14} aria-hidden="true" />{srcText(s)}</Link>
+                          : <span key={j} className="asst-sc"><FileText size={14} aria-hidden="true" />{srcText(s)}</span>)}</div>
+                      </div>
+                    )}
+                  </div>
+                  {i === last && !busy && !!m.next?.length && (
+                    <div className="asst-next">
+                      <span className="asst-lbl">{t("askNext")}</span>
+                      {m.next.map((q) => (
+                        <button key={q} type="button" onClick={() => ask(q)}>
+                          <Sparkles size={15} aria-hidden="true" /><span>{q}</span><ChevronRight size={16} aria-hidden="true" />
+                        </button>
                       ))}
                     </div>
                   )}
-                  {m.content && <div className="asst-txt">{m.content}</div>}
-                  {i === last && busy && !m.content && !m.steps?.length && <div className="asst-note">{t("thinking")}</div>}
-                  {m.error && <div className="asst-err" role="alert">{m.error}</div>}
-                  {m.stopped && <div className="asst-note">{t("stopped")}</div>}
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
           <form className="asst-comp" onSubmit={(e) => { e.preventDefault(); if (busy) stop.current?.abort(); else ask(draft); }}>
             <div className="asst-box">

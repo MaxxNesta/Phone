@@ -8,7 +8,7 @@ import { getPartnerBalances, getIncomeStatement, getAccountTree } from "./querie
 import { shapeIncome } from "../app/finance/income-statement/data";
 import { todayLocal } from "./format";
 import { planIncludes, type Feature, type Plan } from "./plans";
-import { GUIDE, guideIndex } from "./assistant-guide";
+import { GUIDE, guideIndex, guideName } from "./assistant-guide";
 import { setupCheck } from "./setup-check";
 import { getCompany } from "./queries";
 import { hasModule } from "./plans";
@@ -62,7 +62,7 @@ const TOOLS: Tool[] = [
     name: "how_to",
     description: "Step-by-step instructions from the shop's own user manual (written in Myanmar), how-to sections in English for setup, the till, vouchers, stock, returns, end of day and month, bank reconciliation, fixed assets, HR and payroll, labels, prices per variant and not-for-sale categories, and the app's rules. Use for any 'how do I', 'where do I', 'what should I do', 'why can't I' or 'why is this button grey' question. Ask for up to 3 sections by id:\n" + guideIndex(),
     parameters: { type: "object", properties: { sections: { type: "array", items: { type: "string" }, description: "Section ids, e.g. [\"s7\", \"r1\"]" } }, required: ["sections"] },
-    step: (a) => ({ key: "manual", vars: { q: pickGuide(a).map((s) => s.en ?? s.title).join(", ").slice(0, 120) } }),
+    step: (a) => ({ key: "manual", vars: { q: pickGuide(a).map(guideName).join(", ").slice(0, 120) } }),
     href: () => "",
     run: async (a) => {
       const hit = pickGuide(a);
@@ -290,6 +290,7 @@ function systemPrompt(user: SessionUser, cost: boolean, company: string, barred:
       ? "Write this answer in Myanmar, every line, using the Myanmar menu names."
       : "Write this answer in English, every line, even though the screen, menu or manual may be in Myanmar. Use the English menu names (the ones in [brackets]).",
     "For setup_check results: list each problem with its count and a few example codes and names, then its how_to_fix. how_to_fix is the authority: never replace or contradict it with other steps. Only when it lists manual_sections, read them with how_to for extra detail. If problems is empty, say the checks it ran found nothing.",
+    "End every answer with one last line by itself: NEXT: then two short follow-up questions this person could ask next, separated by |, in the same language as the answer, each one the lookups here can answer. Write nothing after that line.",
     "Last and most important: for a task the manual (how_to) does not cover, the whole answer is two lines: where its page is (the menu path), and that the manual does not cover its steps yet. Add nothing else: no steps, no other pages, no vouchers or journals to try.",
   ].join("\n");
 }
