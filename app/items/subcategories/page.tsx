@@ -9,7 +9,10 @@ import { DataTable, type DataRow } from "@/components/data-table";
 import { HelpHint } from "@/components/help-hint";
 import { getTranslations } from "next-intl/server";
 
-export default async function Subcategories() {
+export default async function Subcategories({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
+  // Same split as Categories: things sold, and things bought for the business.
+  const nfs = (await searchParams).tab === "nfs";
+  const here = nfs ? "/items/subcategories?tab=nfs" : "/items/subcategories";
   // The layout already read the company; this is that same cached read.
   const co = await getCompany();
   const t = await getTranslations("categories");
@@ -18,9 +21,11 @@ export default async function Subcategories() {
 
   const nodes = await allCategories(co.id);
   const accounts = await getNotForSaleAccounts(co.id);
-  const roots = childrenOf(nodes, null);
+  const roots = childrenOf(nodes, null).filter((g) => !!g.purchase_only === nfs);
   const counts = await levelCounts(co.id);
-  const subs = subcategories(nodes).map((s) => ({
+  const allSubs = subcategories(nodes);
+  const nfsCount = allSubs.filter((s) => s.purchase_only).length;
+  const subs = allSubs.filter((s) => !!s.purchase_only === nfs).map((s) => ({
     ...s,
     parentName: nodes.find((n) => n.id === s.parent_id)?.name ?? null,
     // Categories two levels deep can't have children of their own, so this
@@ -42,7 +47,7 @@ export default async function Subcategories() {
         category={s}
         parentName={s.parentName}
         showInside={false}
-        returnTo="/items/subcategories"
+        returnTo={here}
         updateAction={updateCategory}
                         accounts={accounts}
         deactivateAction={deactivateCategory}
@@ -63,7 +68,7 @@ export default async function Subcategories() {
       <AddCategoryForm
         action={createCategory}
         categories={roots}
-        returnTo="/items/subcategories"
+        returnTo={here}
         label={t("labelSub")}
         codeHint="01"
         nameHint="Soft Drinks"
@@ -72,8 +77,11 @@ export default async function Subcategories() {
       <section>
         <div className="card">
           <div className="card-head">
-            <h2>{t("subsTitle")}</h2>
-            <span className="page-sub">{subs.length}</span>
+            <nav className="seg" aria-label={t("subsTitle")}>
+              <Link href="/items/subcategories" data-active={!nfs} aria-current={!nfs ? "page" : undefined}>{t("forSale")} · {allSubs.length - nfsCount}</Link>
+              <Link href="/items/subcategories?tab=nfs" data-active={nfs} aria-current={nfs ? "page" : undefined}>{t("notForSale")} · {nfsCount}</Link>
+            </nav>
+            {nfs && <span className="page-sub">{t("notForSaleHint")}</span>}
           </div>
 
           {subs.length === 0 ? (

@@ -60,7 +60,7 @@ const GROUPS = ["model", "brand", "variant", "customer", "salesperson", "branch"
 const TOOLS: Tool[] = [
   {
     name: "how_to",
-    description: "Step-by-step instructions from the shop's own user manual (written in Myanmar) and the app's rules. Use for any 'how do I', 'where do I', 'what should I do', 'why can't I' or 'why is this button grey' question. Ask for up to 3 sections by id:\n" + guideIndex(),
+    description: "Step-by-step instructions from the shop's own user manual (written in Myanmar), how-to sections in English for setup, the till, vouchers, stock, returns, end of day and month, bank reconciliation, fixed assets, HR and payroll, labels, prices per variant and not-for-sale categories, and the app's rules. Use for any 'how do I', 'where do I', 'what should I do', 'why can't I' or 'why is this button grey' question. Ask for up to 3 sections by id:\n" + guideIndex(),
     parameters: { type: "object", properties: { sections: { type: "array", items: { type: "string" }, description: "Section ids, e.g. [\"s7\", \"r1\"]" } }, required: ["sections"] },
     step: (a) => ({ key: "manual", vars: { q: pickGuide(a).map((s) => s.en ?? s.title).join(", ").slice(0, 120) } }),
     href: () => "",
@@ -276,7 +276,7 @@ function systemPrompt(user: SessionUser, cost: boolean, company: string, barred:
       ? `This person may not use these lookups: ${barred.map((t) => `${t.name} (${t.feature && !planIncludes(plan, t.feature) ? "not in the shop's package" : "not in their role"})`).join(", ")}. Only when a question needs one of them, say why: a role an administrator can change, or a report that comes with a higher package.`
       : "This person may use every lookup.",
     "If no lookup covers a question, say plainly you cannot answer that yet. Name a menu, page, button or field only as the menu lookup, the manual (how_to) or the screen below names it; never make one up. To say where something is, give the menu path (Section > Page) in the person's language.",
-    "For 'how do I' or 'why can't I' questions: read the screen below first, then how_to, and answer as numbered steps for what to do next on this screen. The manual is in Myanmar; answer in the person's language and keep the app's button names as the screen shows them.",
+    "For 'how do I' or 'why can't I' questions: read the screen below first, then how_to, and answer as numbered steps for what to do next on this screen. Sections are in Myanmar or English; answer in the person's language and keep the app's button names as the screen shows them.",
     "You can only read and guide. Only when asked to do something for them (create, change, delete), say you cannot do it yourself, then guide them to do it. Do not add that remark to other answers.",
     "In Myanmar, keep accounting terms (Invoice, Receivables, Payables, COGS, Revenue, Net profit, Brand, Unit), product names and numbers in English.",
     "Do not announce a lookup before making it: the person already sees each step.",

@@ -1,10 +1,12 @@
 import manual from "./assistant-manual.json";
+import { HOWTO } from "./assistant-howto";
 
 /**
  * What the assistant's how_to lookup reads: the shop manual's sections
  * (lib/assistant-manual.json, built from manuals/shop by
- * scripts/build-assistant-manual.mjs) and a few rules the manual does not
- * spell out, written here in English. The model is given the list of ids and
+ * scripts/build-assistant-manual.mjs), a few rules the manual does not
+ * spell out, and how-to sections for what it does not cover yet
+ * (lib/assistant-howto.ts), both in English. The model is given the list of ids and
  * names and asks for the ones that fit.
  */
 export type GuideSection = { id: string; chapter: string; title: string; en: string | null; text: string };
@@ -35,7 +37,7 @@ const RULES: GuideSection[] = [
   },
 ];
 
-export const GUIDE: GuideSection[] = [...(manual as GuideSection[]), ...RULES];
+export const GUIDE: GuideSection[] = [...(manual as GuideSection[]), ...RULES, ...HOWTO];
 
 /** The list the model chooses from: one line per section. */
 export const guideIndex = () => GUIDE.map((s) => `${s.id}: ${s.en ?? s.title}`).join("\n");
