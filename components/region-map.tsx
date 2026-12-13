@@ -17,7 +17,7 @@ import { useMapZoom, MapZoomControls } from "@/components/map-zoom";
  */
 type Row = { name: string; revenue: number; qty: number; marginPct: number | null };
 type Town = Row & { region: string };
-type TownFile = { region: string; view: { w: number; h: number }; townships: { name: string; d: string; cx: number; cy: number; my?: string }[]; dots: { name: string; x: number; y: number; my?: string }[] };
+type TownFile = { region: string; view: { w: number; h: number }; townships: { name: string; d: string; cx: number; cy: number; my?: string }[]; dots: { name: string; x: number; y: number; my?: string; towns?: string[]; box?: { x: number; y: number; w: number; h: number } }[] };
 
 const ALIAS: Record<string, string> = {
   naypyidaw: "naypyitaw", naypyitawunionterritory: "naypyitaw", tanitharyi: "tanintharyi",
@@ -53,15 +53,23 @@ export function RegionMap({ rows, towns = [], currency }: { rows: Row[]; towns?:
   const [file, setFile] = useState<TownFile | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [hover, setHover] = useState<string | null>(null);
+  // A city whose townships are too small to see at the region's scale opens on
+  // its own (Mandalay's are a few units across): its dot leads there (2026-12-13).
+  const [city, setCity] = useState<string | null>(null);
   useEffect(() => {
+    setCity(null);
     if (!zoom) { setFile(null); return; }
     let live = true; setFile(null); setFailed(null);
     loadTowns(zoom).then((f) => live && setFile(f)).catch((e) => live && setFailed(String(e.message ?? e)));
     return () => { live = false; };
   }, [zoom]);
   // + / − and drag, on whichever map is showing; back to the whole extent when another opens.
-  const z = useMapZoom(zoom && file ? { x: 0, y: 0, w: file.view.w, h: file.view.h } : { x: 0, y: 0, w: MM_VIEW.w, h: MM_VIEW.h },
-                       zoom ? (file ? zoom : "") : "country");
+  const opensCity = (d: TownFile["dots"][number]) => !!(file && d.box && d.towns?.length && d.box.w < file.view.w / 2);
+  const cityDot = city ? file?.dots.find((d) => d.name === city && opensCity(d)) : undefined;
+  const z = useMapZoom(zoom && file ? cityDot?.box ?? { x: 0, y: 0, w: file.view.w, h: file.view.h } : { x: 0, y: 0, w: MM_VIEW.w, h: MM_VIEW.h },
+                       zoom ? (file ? `${zoom}|${cityDot?.name ?? ""}` : "") : "country");
+  // Labels and dots keep their size on screen in the city view too.
+  const zk = z.k * (file && cityDot?.box ? file.view.w / cityDot.box.w : 1);
 
   const byKey = new Map(rows.map((r) => [keyOf(r.name), r]));
   const total = rows.reduce((s, r) => s + r.revenue, 0);
@@ -87,9 +95,28 @@ export function RegionMap({ rows, towns = [], currency }: { rows: Row[]; towns?:
       const at = shapeKeys.has(k) ? k : city ? `dot:${keyOf(city)}` : null;
       if (at) placed.set(at, add(placed.get(at), t, t.name)); else offMap.push(t);
     }
+    // What this view shows: in the region a city's dot is the whole city (its
+    // townships under it are still shaded); in the city view only its townships.
+    const memberKeys = (d: TownFile["dots"][number]) => (d.towns ?? []).map(placeKey);
+    const shown = new Map(placed);
+    let cityOnly: Row | undefined;
+    if (file && cityDot) {
+      const mine = new Set(memberKeys(cityDot));
+      cityOnly = placed.get(`dot:${keyOf(cityDot.name)}`);
+      for (const k of [...shown.keys()]) if (!mine.has(k)) shown.delete(k);
+    } else if (file) {
+      for (const d of file.dots.filter(opensCity)) {
+        const k = `dot:${keyOf(d.name)}`; let sum = placed.get(k);
+        for (const m of memberKeys(d)) { const r = shown.get(m); if (r) { sum = add(sum, r, d.name); shown.delete(m); } }
+        if (sum) shown.set(k, { ...sum, name: d.name });
+      }
+    }
     const max = Math.max(0, ...[...placed.values()].map((r) => r.revenue));
-    const top3 = new Set([...placed.entries()].sort((a, b) => b[1].revenue - a[1].revenue).slice(0, 3).filter(([, r]) => r.revenue > 0).map(([k]) => k));
-    const hovered = hover ? placed.get(hover) : undefined;
+    const top3 = new Set([...shown.entries()].sort((a, b) => b[1].revenue - a[1].revenue).slice(0, 3).filter(([, r]) => r.revenue > 0).map(([k]) => k));
+    const hovered = hover ? shown.get(hover) ?? placed.get(hover) : undefined;
+    const title = cityDot?.name ?? zoom;
+    // The city's whole figure: its townships and the sales that name only the city.
+    const cityTotal = cityDot ? [...shown.values(), ...(cityOnly ? [cityOnly] : [])].reduce((t, r) => t + r.revenue, 0) : 0;
     const hoverName = hover ? (hover.startsWith("dot:") ? file?.dots.find((d) => `dot:${keyOf(d.name)}` === hover)?.name
       : file?.townships.find((t) => placeKey(t.name) === hover)?.name) : null;
     const hoverMy = hover ? (hover.startsWith("dot:") ? file?.dots.find((d) => `dot:${keyOf(d.name)}` === hover)?.my
@@ -101,7 +128,7 @@ export function RegionMap({ rows, towns = [], currency }: { rows: Row[]; towns?:
           {failed && <div className="rmap-wait">{failed}</div>}
           {file && <MapZoomControls z={z} />}
           {file && (
-            <svg viewBox={z.viewBox} role="img" aria-label={`Net sales by township in ${zoom}`} className={z.panning ? "pan" : undefined} style={z.style}
+            <svg viewBox={z.viewBox} role="img" aria-label={`Net sales by township in ${title}`} className={z.panning ? "pan" : undefined} style={{ ...z.style, "--zk": zk } as React.CSSProperties}
                  onMouseLeave={() => setHover(null)} {...z.handlers}>
               {file.townships.map((t) => {
                 const k = placeKey(t.name), r = placed.get(k);
@@ -119,13 +146,16 @@ export function RegionMap({ rows, towns = [], currency }: { rows: Row[]; towns?:
               {hover && !hover.startsWith("dot:") && (
                 <path className="rmap-hl" d={file.townships.find((t) => placeKey(t.name) === hover)?.d ?? ""} />
               )}
-              {file.dots.map((d) => {
-                const k = `dot:${keyOf(d.name)}`, r = placed.get(k);
+              {file.dots.filter((d) => d !== cityDot).map((d) => {
+                const k = `dot:${keyOf(d.name)}`, r = shown.get(k), opens = opensCity(d);
+                const tip = `${d.name} (city): ${fig(r)}${opens ? ". Show its townships." : ""}`;
                 return (
-                  <circle key={d.name} cx={d.x} cy={d.y} r={9 / z.k} fill={shade(r?.revenue ?? 0, max)} className={`rmap-npt${k === hover ? " on" : ""}`}
-                          tabIndex={0} aria-label={`${d.name} (city): ${fig(r)}`}
+                  <circle key={d.name} cx={d.x} cy={d.y} r={9 / zk} fill={shade(r?.revenue ?? 0, max)} className={`rmap-npt${k === hover ? " on" : ""}`}
+                          tabIndex={0} aria-label={tip} role={opens ? "button" : undefined}
+                          onClick={opens ? () => { setHover(null); setCity(d.name); } : undefined}
+                          onKeyDown={opens ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setHover(null); setCity(d.name); } } : undefined}
                           onMouseEnter={() => setHover(k)} onFocus={() => setHover(k)} onBlur={() => setHover(null)}>
-                    <title>{`${d.name} (city): ${fig(r)}`}</title>
+                    <title>{tip}</title>
                   </circle>
                 );
               })}
@@ -136,7 +166,7 @@ export function RegionMap({ rows, towns = [], currency }: { rows: Row[]; towns?:
                 </text>
               ))}
               {file.dots.filter((d) => top3.has(`dot:${keyOf(d.name)}`)).map((d) => (
-                <text key={d.name} x={d.x} y={d.y - (d.my ? 30 : 16) / z.k} className="rmap-label">
+                <text key={d.name} x={d.x} y={d.y - (d.my ? 30 : 16) / zk} className="rmap-label">
                   <tspan x={d.x} dy={d.my ? "-0.4em" : 0}>{d.name}</tspan>
                   {d.my && <tspan x={d.x} dy="1.45em" className="rmap-label-my">{d.my}</tspan>}
                 </text>
@@ -145,8 +175,8 @@ export function RegionMap({ rows, towns = [], currency }: { rows: Row[]; towns?:
           )}
         </div>
         <div className="rmap-side">
-          <button type="button" className="btn ghost tiny rmap-back" onClick={() => { setZoom(null); setHover(null); }}>
-            <ArrowLeft size={14} aria-hidden="true" /> Myanmar
+          <button type="button" className="btn ghost tiny rmap-back" onClick={() => { if (cityDot) setCity(null); else setZoom(null); setHover(null); }}>
+            <ArrowLeft size={14} aria-hidden="true" /> {cityDot ? zoom : "Myanmar"}
           </button>
           <div className="rmap-info" aria-live="polite">
             {hover && hoverName ? (
@@ -157,6 +187,7 @@ export function RegionMap({ rows, towns = [], currency }: { rows: Row[]; towns?:
                   <dl>
                     <dt>Net sales</dt><dd>{money(String(Math.round(hovered.revenue)))} <small>{currency}</small></dd>
                     <dt>Of {zoom}</dt><dd>{region?.revenue ? `${((hovered.revenue / region.revenue) * 100).toFixed(1)}%` : "—"}</dd>
+                    {cityDot && <><dt>Of {cityDot.name}{cityDot.name === zoom ? " city" : ""}</dt><dd>{cityTotal ? `${((hovered.revenue / cityTotal) * 100).toFixed(1)}%` : "—"}</dd></>}
                     <dt>Units</dt><dd>{hovered.qty.toLocaleString("en-US")}</dd>
                     <dt>Margin</dt><dd>{hovered.marginPct === null ? "—" : `${hovered.marginPct.toFixed(1)}%`}</dd>
                   </dl>
@@ -164,13 +195,27 @@ export function RegionMap({ rows, towns = [], currency }: { rows: Row[]; towns?:
               </>
             ) : (
               <>
-                <strong>{zoom}</strong>
-                <dl>
-                  <dt>Net sales</dt><dd>{region ? money(String(Math.round(region.revenue))) : "—"} <small>{currency}</small></dd>
-                  <dt>On the map</dt><dd>{money(String(Math.round([...placed.values()].reduce((s, r) => s + r.revenue, 0))))}</dd>
-                  {noTownship && noTownship.revenue !== 0 && <><dt>No township</dt><dd>{money(String(Math.round(noTownship.revenue)))}</dd></>}
-                  {offMap.filter((r) => r.revenue !== 0).map((r) => <Fragment key={r.name}><dt>{r.name}</dt><dd>{money(String(Math.round(r.revenue)))}</dd></Fragment>)}
-                </dl>
+                <strong>{title}{cityDot ? " (city)" : ""}</strong>
+                {cityDot ? (
+                  <dl>
+                    <dt>Net sales</dt><dd>{money(String(Math.round(cityTotal)))} <small>{currency}</small></dd>
+                    <dt>Of {zoom}</dt><dd>{region?.revenue ? `${((cityTotal / region.revenue) * 100).toFixed(1)}%` : "—"}</dd>
+                    <dt>On the map</dt><dd>{money(String(Math.round([...shown.values()].reduce((t, r) => t + r.revenue, 0))))}</dd>
+                    {cityOnly && cityOnly.revenue !== 0 && <><dt>City, no township</dt><dd>{money(String(Math.round(cityOnly.revenue)))}</dd></>}
+                  </dl>
+                ) : (
+                  <dl>
+                    <dt>Net sales</dt><dd>{region ? money(String(Math.round(region.revenue))) : "—"} <small>{currency}</small></dd>
+                    <dt>On the map</dt><dd>{money(String(Math.round([...placed.values()].reduce((t, r) => t + r.revenue, 0))))}</dd>
+                    {noTownship && noTownship.revenue !== 0 && <><dt>No township</dt><dd>{money(String(Math.round(noTownship.revenue)))}</dd></>}
+                    {offMap.filter((r) => r.revenue !== 0).map((r) => <Fragment key={r.name}><dt>{r.name}</dt><dd>{money(String(Math.round(r.revenue)))}</dd></Fragment>)}
+                  </dl>
+                )}
+                {!cityDot && file?.dots.filter(opensCity).map((d) => (
+                  <button key={d.name} type="button" className="btn ghost tiny" onClick={() => { setHover(null); setCity(d.name); }}>
+                    {d.name} city townships →
+                  </button>
+                ))}
               </>
             )}
           </div>
@@ -181,8 +226,8 @@ export function RegionMap({ rows, towns = [], currency }: { rows: Row[]; towns?:
             </div>
             <div className="rmap-ends"><span>None</span><span>Most · {max > 0 ? money(String(Math.round(max))) : "—"}</span></div>
           </div>
-          {offMap.length > 0 && <p className="rmap-note">Not placed on the map: {offMap.map((r) => r.name).join(", ")}.</p>}
-          <p className="rmap-note">Dots are cities of several townships. Townships: MIMU (CC BY-IGO).</p>
+          {!cityDot && offMap.length > 0 && <p className="rmap-note">Not placed on the map: {offMap.map((r) => r.name).join(", ")}.</p>}
+          <p className="rmap-note">{cityDot ? `${cityDot.name}’s townships. + and − zoom further.` : "Dots are cities of several townships; click one for its townships."} Townships: MIMU (CC BY-IGO).</p>
         </div>
       </div>
     );

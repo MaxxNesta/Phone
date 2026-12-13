@@ -12621,7 +12621,7 @@ html:has(.ie3) body, .main:has(.ie3) { background: var(--u-bg); }
 .rmap-stage > svg { width: 100%; height: 420px; display: block; }
 .rmap-wait { color: var(--muted); font-size: var(--t-sm); }
 .rmap-back { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; }
-.rmap-stage > svg path, .rmap-stage > svg circle { stroke: var(--surface); stroke-width: 1; cursor: pointer; transition: fill .15s; outline: none; }
+.rmap-stage > svg path, .rmap-stage > svg circle { stroke: var(--surface); stroke-width: 1; cursor: pointer; transition: fill .15s; outline: none; vector-effect: non-scaling-stroke; }
 .rmap-stage .rmap-npt { stroke-width: 2; }
 .rmap-stage .rmap-hl { fill: none; stroke: var(--ink); stroke-width: 1.5; pointer-events: none; }
 .rmap-stage circle.on, .rmap-stage path:focus-visible, .rmap-stage circle:focus-visible { stroke: var(--ink); stroke-width: 1.5; }
