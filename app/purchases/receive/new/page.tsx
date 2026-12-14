@@ -130,7 +130,8 @@ export default async function NewGoodsReceipt({
         order={toReceive}
         action={createGoodsReceipt}
         suppliers={d.suppliers as never}
-        items={d.items as never}
+        // Fixed assets and services never enter a warehouse; the engine refuses them here.
+        items={d.items.filter((i) => i.is_stocked) as never}
         locations={d.locations as never}
         categories={categories}
         uoms={d.uoms as never}
