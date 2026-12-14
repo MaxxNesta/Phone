@@ -147,6 +147,33 @@ export async function planVoidIn(db: Db, documentId: string, opts: { viaOwner?: 
   // said they could go, which is how a refusal arrived after the button.
   // A cash-on-delivery invoice posts nothing until a parcel is handed over
   // (0233): voiding one nobody took is cancelling the order, and is allowed.
+  // ---- fixed assets built on it ---------------------------------------------
+  // An asset's cost or depreciation linked to this entry (a purchase, the
+  // opening, a depreciation run). Voiding takes the figure off the ledger
+  // while the register still counts the asset as on the books, and any
+  // depreciation posted since is left with no cost behind it (2026-12-14:
+  // found voiding an opening that carried the fixed assets).
+  if (doc.journal_entry_id) {
+    const linked = await db`
+      select f.code from fixed_asset f
+       where f.company_id = ${doc.company_id}
+         and (exists (select 1 from fa_journal_link k join journal_line jl on jl.id = k.journal_line_id
+                       where k.asset_id = f.id and jl.journal_entry_id = ${doc.journal_entry_id})
+              or exists (select 1 from fa_depreciation x join journal_line jl on jl.id = x.journal_line_id
+                          where x.asset_id = f.id and jl.journal_entry_id = ${doc.journal_entry_id}))
+       order by f.code`;
+    if (linked.length) {
+      const codes = (linked as any[]).map((r) => r.code as string);
+      const named = codes.length > 4 ? `${codes.slice(0, 4).join(", ")} and ${codes.length - 4} more` : codes.join(", ");
+      blockers.push({
+        reason: `Fixed asset${codes.length === 1 ? "" : "s"} ${named} ${codes.length === 1 ? "is" : "are"} linked to this document `
+          + `(cost or depreciation). Voiding it would take ${codes.length === 1 ? "that figure" : "those figures"} off the books `
+          + `while the asset register still holds ${codes.length === 1 ? "it" : "them"}. Correct a wrong figure with a journal `
+          + `voucher for the difference instead, and link an asset's part of it in Fixed Assets > Journal Reconciliation.`,
+      });
+    }
+  }
+
   if (doc.status === "POSTED" && !doc.ar_on_handover) {
     const [entry] = await db`
       select count(*)::int as n from journal_line

@@ -96,8 +96,18 @@ try {
   const sep3 = s3.rows.find((r) => r.month === "2026-09");
   check("the scheduled asset carries on too: 10,000", sep3 && n(sep3.amount) / 10000 === 10000, String(sep3 && n(sep3.amount) / 10000));
 
+  // Voiding the opening that carries them would leave the register on the books and the ledger without the cost.
+  const { planVoid } = await import("../lib/void.ts");
+  const [ob] = await sql`select d.id from document d where d.opening_batch_id = ${batch.batchId}
+    and exists (select 1 from fa_journal_link k join journal_line jl on jl.id = k.journal_line_id where jl.journal_entry_id = d.journal_entry_id)`;
+  const plan = await planVoid(ob.id);
+  check("the opening document carrying the assets cannot be voided", plan && !plan.canVoid && plan.blockers.some((b) => /Fixed assets? TST-OPEN/.test(b.reason)),
+    plan?.blockers.map((b) => b.reason).join(" | "));
+
+  // An idle (inactive) asset still depreciates, and the popup counts it as the posting does.
+  await sql`update fixed_asset set status = 'INACTIVE' where id = ${a3.id}`;
   const after = await FA.readyToPost(co.id, null, "2026-09");
-  check("once the opening links them, September is offered", after.some((o) => o.month === "2026-09" && o.assets === 2),
+  check("once the opening links them, September is offered, idle asset included", after.some((o) => o.month === "2026-09" && o.assets === 2),
     after.map((o) => `${o.month}:${o.assets}`).join(" "));
 
   const waiting = await unregisteredPurchases(co.id, {});

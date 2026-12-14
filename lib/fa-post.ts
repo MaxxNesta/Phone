@@ -229,7 +229,8 @@ export async function postRun(co: string, runId: string, userId: string, now: Mo
 export async function readyToPost(co: string, branches: string[] | null, now: Month) {
   const { loadSchedules } = await import("./fa-schedule");
   // Not on the books yet: nothing to depreciate in the ledger until its purchase or opening is linked.
-  const assets = (await loadSchedules(co, { branches })).filter((a) => a.status === "ACTIVE" && a.onBooks);
+  // Idle (inactive) assets still depreciate and planned() posts them, so they count here too.
+  const assets = (await loadSchedules(co, { branches })).filter((a) => (a.status === "ACTIVE" || a.status === "INACTIVE") && a.onBooks);
   const by = new Map<string, { branchId: string; branch: string; month: Month; amount: bigint; assets: number }>();
   for (const a of assets) for (const r of a.rows) {
     if (r.state !== "PLANNED" || r.amount <= 0n || r.month > now) continue;

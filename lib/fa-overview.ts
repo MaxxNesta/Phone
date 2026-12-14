@@ -33,9 +33,11 @@ export async function faExceptions(co: string) {
 
 /** What an asset is worth to the ledger today: cost less everything posted. */
 export const posted = (a: LoadedAsset) => sum(a.rows.filter((r) => r.state === "POSTED").map((r) => r.amount));
+/** Still depreciating: an idle (inactive) asset too (IAS 16.55), as the posting run does. */
+const depreciates = (a: LoadedAsset) => a.status === "ACTIVE" || a.status === "INACTIVE";
 /** Depreciation that should be on the ledger by now and is not (this month included). */
 export const pending = (a: LoadedAsset, upTo: Month) =>
-  a.status === "ACTIVE" ? sum(a.rows.filter((r) => r.state === "PLANNED" && r.month <= upTo).map((r) => r.amount)) : 0n;
+  depreciates(a) ? sum(a.rows.filter((r) => r.state === "PLANNED" && r.month <= upTo).map((r) => r.amount)) : 0n;
 
 export async function faOverview(co: string, branches: string[] | null) {
   const now = thisMonth();
@@ -51,7 +53,7 @@ export async function faOverview(co: string, branches: string[] | null) {
   const held = assets.filter((a) => a.status !== "DISPOSED");
   const accumulated = sum(held.map(posted));
   const cost = toUnits(counts[0].cost);
-  const monthOf = (m: Month) => sum(held.filter((a) => a.status === "ACTIVE")
+  const monthOf = (m: Month) => sum(held.filter(depreciates)
     .map((a) => a.rows.find((r) => r.month === m)?.amount ?? 0n));
   const pend = held.map((a) => ({ a, v: pending(a, now) })).filter((x) => x.v > 0n);
 
@@ -62,7 +64,7 @@ export async function faOverview(co: string, branches: string[] | null) {
       const r = a.rows.find((x) => x.month === m);
       // An opening figure is years of history, not that month's charge.
       if (!r || m === a.openingMonth) continue;
-      if (r.state === "POSTED") p += r.amount; else if (a.status === "ACTIVE") plan += r.amount;
+      if (r.state === "POSTED") p += r.amount; else if (depreciates(a)) plan += r.amount;
     }
     return { month: m, posted: p, planned: plan };
   });
@@ -79,7 +81,7 @@ export async function faOverview(co: string, branches: string[] | null) {
   const byBranch = new Map<string, { branchId: string; branch: string; amount: bigint; posted: bigint; assets: number }>();
   for (const a of held) {
     // Not on the books: nothing of it can post, so it is listed as an exception instead.
-    if ((a.status !== "ACTIVE" && a.status !== "FULLY_DEPRECIATED") || !a.onBooks) continue;
+    if ((!depreciates(a) && a.status !== "FULLY_DEPRECIATED") || !a.onBooks) continue;
     const r = a.rows.find((x) => x.month === now);
     if (!r || r.amount === 0n) continue;
     const b = byBranch.get(a.postBranchId) ?? { branchId: a.postBranchId, branch: a.postBranch, amount: 0n, posted: 0n, assets: 0 };
@@ -87,7 +89,7 @@ export async function faOverview(co: string, branches: string[] | null) {
     byBranch.set(a.postBranchId, b);
   }
 
-  const offBooks = held.filter((a) => (a.status === "ACTIVE" || a.status === "INACTIVE") && !a.onBooks)
+  const offBooks = held.filter((a) => depreciates(a) && !a.onBooks)
     .map((a) => ({ id: a.id, code: a.code, name: a.name }));
 
   return {
