@@ -112,6 +112,22 @@ try {
 
   const waiting = await unregisteredPurchases(co.id, {});
   check("nothing shows as bought and not registered", waiting.length === 0, String(waiting.length));
+
+  // Undo opening: the register keeps the assets, the links go with the opening.
+  await P.undoOpeningBatch({ companyId: co.id, reason: "test" });
+  const [gone] = await sql`select (select count(*) from fa_journal_link where asset_id = ${a1.id})::int as links,
+      (select count(*) from fa_depreciation where asset_id = ${a1.id} and source = 'OPENING')::int as opening,
+      (select count(*) from fixed_asset where id = any(${[a1.id, a3.id]}))::int as assets`;
+  check("undo opening takes the links, keeps the assets", gone.links === 0 && gone.opening === 0 && gone.assets === 2, JSON.stringify(gone));
+  check("  so nothing is offered to depreciate", (await FA.readyToPost(co.id, null, "2026-09")).length === 0);
+  const again = await P.postOpeningBatch({ companyId: co.id, cutoverDate: "2026-09-01", fixedAssets: true,
+    accounts: [{ accountId: cash.id, amount: 1000000, locationId: branch.id }] });
+  check("the corrected opening links them again", (await sql`select 1 from fa_journal_link where asset_id = ${a1.id}`).length === 1, String(again.documents.length));
+  const run = await FA.draftRun(co.id, branch.id, "2026-09", null, "MANUAL", "2026-09");
+  await FA.postRun(co.id, run.id, null, "2026-09");
+  const late = await P.undoOpeningBatch({ companyId: co.id, reason: "too late" }).then(() => null, (e) => e.message);
+  check("once September depreciation is posted, the undo is refused", /posted depreciation .* TST-OPEN-1/.test(late ?? ""), (late ?? "").slice(0, 140));
+  check("  and the links stay", (await sql`select 1 from fa_journal_link where asset_id = ${a1.id}`).length === 1);
 } catch (e) {
   bad++;
   console.log(`  FAIL  ${e instanceof Error ? e.stack : e}`);

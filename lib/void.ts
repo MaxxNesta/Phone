@@ -77,7 +77,8 @@ export async function planVoid(documentId: string): Promise<VoidPlan | null> {
  * un-voidable between the confirmation screen and the button — someone else
  * billing the receipt, say — is caught rather than half-undone.
  */
-export async function planVoidIn(db: Db, documentId: string, opts: { viaOwner?: boolean } = {}): Promise<VoidPlan> {
+export async function planVoidIn(db: Db, documentId: string,
+  opts: { viaOwner?: boolean; /** Undo opening: its stock comes off like a receipt's. */ openingUndo?: boolean } = {}): Promise<VoidPlan> {
   const [doc] = await db`
     select d.id, d.company_id, d.doc_no, d.doc_type, d.status, d.gross_total,
            d.lifecycle_owner_id, d.ar_on_handover,
@@ -443,7 +444,7 @@ export async function planVoidIn(db: Db, documentId: string, opts: { viaOwner?: 
      * is in the way is named rather than answered with "use a return", which
      * would not explain how thirty units that never arrived came to be sold.
      */
-    const reversible = doc.doc_type === "GOODS_RECEIPT";
+    const reversible = doc.doc_type === "GOODS_RECEIPT" || (opts.openingUndo === true && doc.doc_type === "OPENING_BALANCE");
 
     if (!reversible) {
       const remedy =

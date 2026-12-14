@@ -1,13 +1,14 @@
 import { todayLocal } from "@/lib/format";
 import Link from "next/link";
 import { CheckCircle2 } from "lucide-react";
-import { getFinanceData, getFormData, createOpeningBatch } from "@/lib/actions";
+import { getFinanceData, getFormData, createOpeningBatch, undoOpening } from "@/lib/actions";
 import { getCompany, getOpeningBatch } from "@/lib/queries";
 import { money, sql } from "@/lib/db";
 import { OpeningSetup } from "@/components/opening-setup";
 import { HelpHint } from "@/components/help-hint";
 import { consignmentOn } from "@/lib/features";
 import { ClearOpeningDraft } from "@/components/opening-draft-clear";
+import { DeleteButton } from "@/components/confirm-delete";
 import { hasModule } from "@/lib/plans";
 import { openingAssets } from "@/lib/fa-opening";
 import { allCategories } from "@/lib/tree";
@@ -43,7 +44,8 @@ export default async function OpeningSetupPage() {
           <div>
             <strong>Opening balances are in.</strong>
             <div className="hint">
-              Opening balances are posted once. To correct a figure, reverse its document below.
+              Opening balances are posted once. To correct a figure, reverse its document below,
+              or undo the whole opening while nothing is built on it yet.
             </div>
           </div>
         </div>
@@ -92,13 +94,20 @@ export default async function OpeningSetupPage() {
         <div className="actions" style={{ marginTop: "1rem" }}>
           <Link href="/ledger" className="btn ghost">Check the trial balance</Link>
           <Link href="/items/stock" className="btn ghost">Check opening stock</Link>
+          <DeleteButton action={undoOpening} className="btn ghost danger" label="Undo opening"
+            pendingLabel="Undoing…" confirmLabel="Undo opening" failTitle="The opening cannot be undone yet"
+            title={`Undo the opening as at ${batch.cutover_date}?`}
+            detail={`All ${documents.length} documents are voided together and stay in the history. The opening screen comes back with the entries filled in, to correct and post again. Refused if anything is built on it: a paid invoice, a used deposit, opening stock sold or moved, or depreciation posted since.`}>
+            <input name="reason" required maxLength={300} placeholder="Why (required)" aria-label="Why the opening is undone"
+              style={{ flexBasis: "100%" }} />
+          </DeleteButton>
         </div>
       </>
     );
   }
 
   const faOn = hasModule(company as never, "fixed_assets");
-  const [finance, form, held, fa, categories, early] = await Promise.all([getFinanceData(), getFormData(),
+  const [finance, form, held, fa, categories, early, undone] = await Promise.all([getFinanceData(), getFormData(),
     // Deposits go in per customer or supplier (steps 3 and 4), so the
     // advances accounts are not offered as a nameless line in step 5.
     sql`select account_id from system_account
@@ -107,9 +116,14 @@ export default async function OpeningSetupPage() {
     faOn ? openingAssets(company.id) : null, allCategories(company.id),
     // The posting refuses a start date after any posted document (they would
     // count twice); the earliest ones let the screen say so before Post.
-    sql`select id, doc_no, to_char(doc_date, 'YYYY-MM-DD') as date, coalesce(memo, '') as memo from document
-         where company_id = ${company.id} and status in ('POSTED', 'REVERSED')
-         order by doc_date, doc_no limit 50`]);
+    // An undone opening and its reversals net to nothing and do not count.
+    sql`select id, doc_no, to_char(doc_date, 'YYYY-MM-DD') as date, coalesce(memo, '') as memo from document d
+         where company_id = ${company.id} and status in ('POSTED', 'REVERSED') and opening_batch_id is null
+           and not exists (select 1 from document o where o.id = d.reverses_document_id and o.opening_batch_id is not null)
+         order by doc_date, doc_no limit 50`,
+    // The entries of the last undone opening, for a browser that holds no draft.
+    sql`select draft from opening_batch where company_id = ${company.id} and status = 'REVERSED' and draft is not null
+         order by reversed_at desc nulls last limit 1`]);
   const today = todayLocal();
 
   return (
@@ -136,6 +150,7 @@ export default async function OpeningSetupPage() {
         consignmentHref={consignmentOn(company as never) ? "/inventory/consignment/receive" : null}
         fa={fa}
         early={early as never}
+        restore={undone[0]?.draft ?? null}
       />
     </>
   );

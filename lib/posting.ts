@@ -10561,7 +10561,9 @@ async function voidDocumentIn(
   tx: TransactionSql,
   input: { documentId: string; reason?: string | null; goodsBack?: boolean; claimed?: boolean;
            /** Set only when the document's owner is being voided and takes this with it. */
-           viaOwner?: boolean }
+           viaOwner?: boolean;
+           /** Set only by undoOpeningBatch: opening stock comes off the shelf like a receipt's. */
+           openingUndo?: boolean }
 ) {
   const { documentId } = input;
   {
@@ -10587,7 +10589,7 @@ async function voidDocumentIn(
     // database as it is now rather than as it was when the screen was drawn.
     // Something downstream can be posted between looking and confirming, and
     // that is exactly the case worth catching.
-    const plan = await planVoidIn(tx, documentId, { viaOwner: input.viaOwner === true });
+    const plan = await planVoidIn(tx, documentId, { viaOwner: input.viaOwner === true, openingUndo: input.openingUndo === true });
     if (!plan.canVoid) {
       throw new Error(plan.blockers.map((b: VoidBlocker) => b.reason).join(" "));
     }
@@ -10949,7 +10951,7 @@ async function voidDocumentIn(
       }
     }
 
-    if (doc.doc_type === "GOODS_RECEIPT") {
+    if (doc.doc_type === "GOODS_RECEIPT" || (input.openingUndo && doc.doc_type === "OPENING_BALANCE")) {
       const lots = await tx`
         select l.id, l.item_id, l.location_id, l.qty_received, l.unit_cost
           from stock_lot l
@@ -12382,6 +12384,8 @@ export type OpeningBatchInput = {
   /** The day the business starts using this system. */
   cutoverDate: string;
   memo?: string | null;
+  /** The entries as the screen held them, kept so an undone opening comes back filled in. */
+  draft?: unknown;
   stock?: OpeningStockLine[];
   receivables?: OpeningPartnerLine[];
   payables?: OpeningPartnerLine[];
@@ -12488,11 +12492,14 @@ export async function postOpeningBatch(input: OpeningBatchInput, outer?: Transac
 
     // Opening figures sit the day before the start date, so trading already
     // entered before that date would be counted twice: once in the opening
-    // balances and once as itself.
+    // balances and once as itself. An undone opening and its reversals are
+    // not trading: they net to nothing.
     const [early] = await tx`
-      select count(*)::int as n, min(doc_date)::text as first from document
-       where company_id = ${companyId} and status in ('POSTED', 'REVERSED')
-         and doc_date < ${input.cutoverDate}::date`;
+      select count(*)::int as n, min(doc_date)::text as first from document d
+       where d.company_id = ${companyId} and d.status in ('POSTED', 'REVERSED')
+         and d.doc_date < ${input.cutoverDate}::date
+         and d.opening_batch_id is null
+         and not exists (select 1 from document o where o.id = d.reverses_document_id and o.opening_batch_id is not null)`;
     if (early.n > 0) {
       throw new Error(
         `${early.n} document${early.n === 1 ? " is" : "s are"} already dated before ${input.cutoverDate} `
@@ -12513,8 +12520,9 @@ export async function postOpeningBatch(input: OpeningBatchInput, outer?: Transac
     }
 
     const [batch] = await tx`
-      insert into opening_batch (company_id, cutover_date, status, memo, posted_at)
-      values (${companyId}, ${input.cutoverDate}::date, 'POSTED', ${input.memo ?? null}, now())
+      insert into opening_batch (company_id, cutover_date, status, memo, posted_at, draft)
+      values (${companyId}, ${input.cutoverDate}::date, 'POSTED', ${input.memo ?? null}, now(),
+              ${input.draft == null ? null : tx.json(input.draft as never)})
       returning id`;
 
     const documents: { id: string; docNo: string; kind: string }[] = [];
@@ -12615,23 +12623,39 @@ export async function postOpeningBatch(input: OpeningBatchInput, outer?: Transac
               if (bad) throw new Error(bad);
             }
           }
+          // A unit an undone opening brought in and took off again comes back
+          // as itself, the way a receipt re-acquires a phone; anything else is
+          // a second unit with the same number.
           const clash = await tx`
-            select serial_no from stock_serial
-             where company_id = ${companyId}
-               and (serial_no = any(${units.map((u) => u.serial)}) or imei2 = any(${units.map((u) => u.serial)}))`;
-          if (clash.length) throw new Error(`${clash[0].serial_no} is already recorded.`);
+            select s.id, s.serial_no, s.serial_no = any(${units.map((u) => u.serial)}) as same,
+                   exists (select 1 from v_stock_serial_available a where a.serial_id = s.id) as on_shelf,
+                   exists (select 1 from stock_movement m join document o on o.id = m.document_id
+                            where m.id = s.stock_movement_id and o.opening_batch_id is not null
+                              and o.status = 'REVERSED') as undone
+              from stock_serial s
+             where s.company_id = ${companyId}
+               and (s.serial_no = any(${units.map((u) => u.serial)}) or s.imei2 = any(${units.map((u) => u.serial)}))`;
+          const bad = clash.find((c) => !c.same || c.on_shelf || !c.undone);
+          if (bad) throw new Error(`${bad.serial_no} is already recorded.`);
+          const back = new Map(clash.map((c) => [c.serial_no as string, c.id as string]));
           for (const u of units) {
             const cost = Number(u.unitCost ?? l.unitCost);
             const lotId = await createFifoLot(tx, companyId, l.itemId, locationId, docDate, cost, 1, movement.id);
-            const [unit] = await tx`
-              insert into stock_serial
-                (company_id, item_id, serial_no, stock_lot_id, stock_movement_id, imei2, device_serial)
-              values (${companyId}, ${l.itemId}, ${u.serial}, ${lotId}, ${movement.id},
-                      ${u.imei2?.trim() || null}, ${u.deviceSerial?.trim() || null})
-              returning id`;
+            const again = back.get(u.serial);
+            const [unit] = again
+              ? await tx`
+                  update stock_serial set item_id = ${l.itemId}, stock_lot_id = ${lotId}, stock_movement_id = ${movement.id},
+                         imei2 = ${u.imei2?.trim() || null}, device_serial = ${u.deviceSerial?.trim() || null}
+                   where id = ${again} returning id`
+              : await tx`
+                  insert into stock_serial
+                    (company_id, item_id, serial_no, stock_lot_id, stock_movement_id, imei2, device_serial)
+                  values (${companyId}, ${l.itemId}, ${u.serial}, ${lotId}, ${movement.id},
+                          ${u.imei2?.trim() || null}, ${u.deviceSerial?.trim() || null})
+                  returning id`;
             await tx`
               insert into stock_serial_event (company_id, serial_id, event, document_id, to_location_id, lot_id, note)
-              values (${companyId}, ${unit.id}, 'RECEIVED', ${doc.id}, ${locationId}, ${lotId}, 'Opening stock')`;
+              values (${companyId}, ${unit.id}, ${again ? "REACQUIRED" : "RECEIVED"}, ${doc.id}, ${locationId}, ${lotId}, 'Opening stock')`;
           }
         } else {
           await createFifoLot(tx, companyId, l.itemId, locationId, docDate,
@@ -12853,6 +12877,93 @@ export async function postOpeningBatch(input: OpeningBatchInput, outer?: Transac
     }
 
     return { batchId: batch.id as string, docDate, documents };
+  });
+}
+
+/**
+ * Undo the opening (2026-12-14, owner; the way SAP, Business Central and
+ * ERPNext treat a posted opening: reversed whole, never edited, and only
+ * while nothing depends on it).
+ *
+ * Every document of the batch is voided in one transaction with the same
+ * engine and the same refusals as a single void: a paid opening invoice, a
+ * used deposit, opening stock that has been sold or moved, or depreciation
+ * posted on an opening asset since, and nothing happens. The batch is marked
+ * REVERSED, which frees the start date for a corrected opening, and keeps the
+ * entries as typed so the screen comes back filled in.
+ *
+ * shortcut: plans and voids document by document (a few dozen queries each);
+ * fine for hundreds of opening lines, batch it if an opening ever has thousands.
+ */
+export async function undoOpeningBatch(input: { companyId: string; reason: string }, outer?: TransactionSql) {
+  const reason = input.reason.trim();
+  if (!reason) throw new Error("Say why the opening is being undone");
+  return inTransaction(outer, async (tx) => {
+    const { companyId } = input;
+    const [batch] = await tx`
+      select id, to_char(cutover_date - 1, 'YYYY-MM-DD') as as_at from opening_batch
+       where company_id = ${companyId} and status = 'POSTED' for update`;
+    if (!batch) throw new Error("There is no posted opening to undo");
+    const docs = await tx`
+      select id, doc_no, journal_entry_id from document
+       where opening_batch_id = ${batch.id} and status = 'POSTED' order by doc_no`;
+    const entries = docs.map((d) => d.journal_entry_id as string).filter(Boolean);
+    const blockers: string[] = [];
+
+    // Depreciation, a disposal or any other posting on an asset the opening
+    // brought in was worked out from the opening's cost: it goes first.
+    const assets = (await tx`
+      select k.asset_id from fa_journal_link k join journal_line jl on jl.id = k.journal_line_id
+       where jl.journal_entry_id = any(${entries})
+      union
+      select x.asset_id from fa_depreciation x join journal_line jl on jl.id = x.journal_line_id
+       where jl.journal_entry_id = any(${entries})`).map((r) => r.asset_id as string);
+    if (assets.length) {
+      const built = await tx`
+        select distinct d.doc_no, f.code
+          from (select asset_id, journal_line_id from fa_depreciation where asset_id = any(${assets}) and journal_line_id is not null
+                union all
+                select asset_id, journal_line_id from fa_journal_link where asset_id = any(${assets})) t
+          join journal_line jl on jl.id = t.journal_line_id
+          join document d on d.journal_entry_id = jl.journal_entry_id and d.status = 'POSTED'
+          join fixed_asset f on f.id = t.asset_id
+         where not (jl.journal_entry_id = any(${entries}))
+         order by d.doc_no, f.code`;
+      for (const b of built) {
+        blockers.push(`${b.doc_no} posted depreciation or another figure for ${b.code}, worked out from the opening, and posted depreciation is not undone. Correct a wrong opening figure with a journal voucher instead.`);
+      }
+      // The opening's own links go with it; the register keeps the assets.
+      await tx`select set_config('opening.undo', 'on', true)`;
+      await tx`delete from fa_depreciation where journal_line_id in
+                 (select id from journal_line where journal_entry_id = any(${entries}))`;
+      await tx`delete from fa_journal_link where journal_line_id in
+                 (select id from journal_line where journal_entry_id = any(${entries}))`;
+      await tx`insert into fa_event ${tx(assets.map((a) => ({
+        company_id: companyId, asset_id: a, event_type: "HISTORY_UNLINKED", event_date: batch.as_at,
+        created_by: currentActor(), detail: tx.json({ opening: true, undone: true, reason }) })))}`;
+    }
+
+    // Each document's own refusals, all of them at once, before anything is voided.
+    for (const d of docs) {
+      const plan = await planVoidIn(tx, d.id as string, { openingUndo: true });
+      for (const b of plan.blockers) blockers.push(`${d.doc_no}: ${b.reason}`);
+      if (plan.canVoid && plan.reversalDate !== batch.as_at) {
+        blockers.push(`${d.doc_no}: the period of ${batch.as_at} is closed. Reopen it so the opening is undone on its own date.`);
+      }
+    }
+    if (blockers.length) {
+      const all = [...new Set(blockers)];
+      const more = all.length > 6 ? `\n…and ${all.length - 6} more like these.` : "";
+      throw new Error(`First clear what is built on it:\n${all.slice(0, 6).map((x) => `• ${x}`).join("\n")}${more}`);
+    }
+
+    for (const d of docs) {
+      await voidDocumentIn(tx, { documentId: d.id as string, reason: `Opening undone — ${reason}`, openingUndo: true });
+    }
+    await tx`
+      update opening_batch set status = 'REVERSED', reversed_at = now(), reverse_reason = ${reason}
+       where id = ${batch.id}`;
+    return { batchId: batch.id as string, documents: docs.length };
   });
 }
 

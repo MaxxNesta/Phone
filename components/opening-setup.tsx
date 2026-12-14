@@ -175,7 +175,7 @@ const DRAFT = "opening-draft-v1";
  * tab halfway through a long stock list loses nothing.
  */
 export function OpeningSetup({
-  action, items, categories, locations, branches, customers, suppliers, accounts, today, consignmentHref, fa, early = [],
+  action, items, categories, locations, branches, customers, suppliers, accounts, today, consignmentHref, fa, early = [], restore = null,
 }: {
   action: (prev: unknown, fd: FormData) => Promise<ActionResult>;
   items: Item[];
@@ -195,6 +195,8 @@ export function OpeningSetup({
   fa?: { assets: OpeningAsset[]; drafts: { id: string; code: string; name: string }[]; accounts: string[] } | null;
   /** The earliest posted documents (up to 50), oldest first: none may fall before the start date. */
   early?: { id: string; doc_no: string; date: string; memo: string }[];
+  /** The entries of an undone opening, used when this browser holds no draft. */
+  restore?: unknown;
 }) {
   const [state, formAction, pending] = useActionState<ActionResult | null, FormData>(action as never, null);
   useNotice(state);
@@ -224,8 +226,10 @@ export function OpeningSetup({
   // The draft in this browser: read once after mounting (never during render,
   // or the server's page and the browser's would disagree), saved on change.
   useEffect(() => {
+    // Once: a second run (React's dev double mount) would read back the blank rows saved in between.
+    if (loaded.current) return;
     try {
-      const d = JSON.parse(localStorage.getItem(DRAFT) ?? "null");
+      const d = JSON.parse(localStorage.getItem(DRAFT) ?? "null") ?? restore;
       if (d && typeof d === "object") {
         if (d.cutover) setCutover(d.cutover);
         if (d.stock?.length) setStock((d.stock as StockRow[]).map((r) => (r.units && !r.phones ? { ...r, phones: toPhones(r.units), units: undefined } : r)));
@@ -237,6 +241,7 @@ export function OpeningSetup({
       }
     } catch { /* a broken draft is ignored */ }
     loaded.current = true;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- read once on mount
   }, []);
   useEffect(() => {
     if (!loaded.current) return;
@@ -364,6 +369,8 @@ export function OpeningSetup({
     })),
     profitToDate: profitNet ? { amount: profitNet, locationId: profit.locationId || firstBranch } : null,
     fixedAssets: faIn.length > 0,
+    // Kept on the batch, so an undone opening comes back as it was typed.
+    draft: { cutover, stock, receivables, payables, others, profit },
   };
 
   const add = <T,>(set: React.Dispatch<React.SetStateAction<T[]>>, blank: (k: number) => T) =>

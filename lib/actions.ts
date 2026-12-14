@@ -41,7 +41,7 @@ import {
   amendOrder, planOrderAmendment, amendInvoice, planInvoiceAmendment,
   amendmentFingerprint, StalePlan, applyAdvance,
   type AmendmentPlan,
-  postCashTransfer, postAccountOpening, postOpeningBatch, resettleConsignmentSale,
+  postCashTransfer, postAccountOpening, postOpeningBatch, undoOpeningBatch, resettleConsignmentSale,
   amendVoucher, amendSettlement,
   postStockAdjustment, postStockTransfer,
   importItems, importVouchers, voidDocument, reconcileNegativeStock,
@@ -8897,6 +8897,7 @@ export async function createOpeningBatch(_prev: unknown, fd: FormData): Promise<
       accounts?: { accountId: string; amount: number; fcAmount?: number | null; locationId?: string | null }[];
       profitToDate?: { amount: number; locationId: string } | null;
       fixedAssets?: boolean;
+      draft?: unknown;
     };
     try {
       parsed = JSON.parse(raw);
@@ -8939,6 +8940,7 @@ export async function createOpeningBatch(_prev: unknown, fd: FormData): Promise<
       accounts: parsed.accounts ?? [],
       profitToDate: parsed.profitToDate ?? null,
       fixedAssets: parsed.fixedAssets === true,
+      draft: parsed.draft ?? null,
     });
     id = r.documents[0]?.id ?? "";
   } catch (e) {
@@ -8947,6 +8949,19 @@ export async function createOpeningBatch(_prev: unknown, fd: FormData): Promise<
   financeRevalidate();
   revalidatePath("/", "layout");
   redirectWithToast(id ? `/documents/${id}` : "/finance/opening", "Opening balances posted");
+}
+
+/** Undo the posted opening while nothing is built on it; the screen comes back filled in. */
+export async function undoOpening(_prev: unknown, fd: FormData): Promise<ActionResult> {
+  await requirePermission("accounting.post");
+  try {
+    await undoOpeningBatch({ companyId: await companyId(), reason: str(fd, "reason") });
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : String(e) };
+  }
+  financeRevalidate();
+  revalidatePath("/", "layout");
+  redirectWithToast("/finance/opening", "Opening undone. Correct the entries and post again.");
 }
 
 /**
