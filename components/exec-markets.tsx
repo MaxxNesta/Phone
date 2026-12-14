@@ -15,7 +15,9 @@ import { useMapZoom, MapZoomControls } from "@/components/map-zoom";
  */
 type Measure = keyof MarketFig;
 const MEASURES: Record<Measure, string> = { sales: "Net sales", gp: "Gross profit", units: "Units", invoices: "Invoices" };
-type TownFile = { region: string; view: { w: number; h: number }; townships: { name: string; d: string; cx: number; cy: number; my?: string }[]; dots: { name: string; x: number; y: number; my?: string }[] };
+type TownFile = { region: string; view: { w: number; h: number }; townships: { name: string; d: string; cx: number; cy: number; my?: string }[]; dots: { name: string; x: number; y: number; my?: string; towns?: string[]; box?: { x: number; y: number; w: number; h: number } }[] };
+const ZERO: MarketFig = { sales: 0, gp: 0, units: 0, invoices: 0 };
+const plus = (a: MarketFig, b: MarketFig | undefined): MarketFig => (b ? { sales: a.sales + b.sales, gp: a.gp + b.gp, units: a.units + b.units, invoices: a.invoices + b.invoices } : a);
 const ALL = [...MM_REGIONS.map((r) => r.name), MM_NAY_PYI_TAW.name];
 
 const placeKey = (s: string) => s.toLowerCase().replace(/[^a-z]/g, "");
@@ -38,6 +40,9 @@ export function ExecMarkets({ data, period }: { data: Markets; period: string })
   const [file, setFile] = useState<TownFile | null>(null);
   const [view, setView] = useState<{ x: number; y: number; w: number; h: number }>({ x: 0, y: 0, w: MM_VIEW.w, h: MM_VIEW.h });
   const [phase, setPhase] = useState<"country" | "flying" | "towns">("country");
+  // A city whose townships are too small at the region's scale (Mandalay's are a
+  // few units across) opens on its own from its dot, as on the sales report (2026-12-14).
+  const [city, setCity] = useState<string | null>(null);
   const stage = useRef<HTMLDivElement>(null);
   const paths = useRef<Record<string, SVGGraphicsElement | null>>({});
 
@@ -51,7 +56,11 @@ export function ExecMarkets({ data, period }: { data: Markets; period: string })
   const share = (n: number) => (totals.sales ? Math.round((n / totals.sales) * 100) : 0);
 
   // + / − and drag on top of the fly-in: at full extent the map is exactly `view`.
-  const z = useMapZoom(phase === "towns" && file ? { x: 0, y: 0, w: file.view.w, h: file.view.h } : view, `${zoom}|${phase}`);
+  const opensCity = (d: TownFile["dots"][number]) => !!(file && d.box && d.towns?.length && d.box.w < file.view.w / 2);
+  const cityDot = city && file ? file.dots.find((d) => d.name === city && opensCity(d)) : undefined;
+  const z = useMapZoom(phase === "towns" && file ? cityDot?.box ?? { x: 0, y: 0, w: file.view.w, h: file.view.h } : view, `${zoom}|${phase}|${cityDot?.name ?? ""}`);
+  // Labels and dots keep their size on screen in the city view too.
+  const zk = z.k * (file && cityDot?.box ? file.view.w / cityDot.box.w : 1);
   const fly = (to: typeof view, done: () => void, from: typeof view = view) => {
     const t0 = performance.now(), ms = 650;
     const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
@@ -70,7 +79,7 @@ export function ExecMarkets({ data, period }: { data: Markets; period: string })
     if (w / h > ratio) h = w / ratio; else w = h * ratio;
     // Zoomed in by hand: fly on from what is on screen, not from the whole country.
     const [vx, vy, vw, vh] = z.viewBox.split(" ").map(Number);
-    setZoom(name); setHover(null); setPhase("flying");
+    setZoom(name); setCity(null); setHover(null); setPhase("flying");
     const load = loadTowns(name).catch(() => null);
     fly({ x: b.x + b.width / 2 - w / 2, y: b.y + b.height / 2 - h / 2, w, h }, () => load.then((f) => { setFile(f); setPhase("towns"); }),
         { x: vx, y: vy, w: vw, h: vh });
@@ -78,6 +87,7 @@ export function ExecMarkets({ data, period }: { data: Markets; period: string })
   // Pointing at a region starts fetching its townships, so the click rarely waits (2026-11-29).
   const peek = (name: string) => { setHover(name); loadTowns(name).catch(() => {}); };
   const back = () => {
+    if (city) { setCity(null); setHover(null); return; }
     setPhase("flying"); setFile(null); setHover(null);
     fly({ x: 0, y: 0, w: MM_VIEW.w, h: MM_VIEW.h }, () => { setZoom(null); setPhase("country"); });
   };
@@ -104,9 +114,28 @@ export function ExecMarkets({ data, period }: { data: Markets; period: string })
     }
   });
 
-  const tv = zoom ? data.towns[zoom] ?? {} : {};
+  // Shapes are shaded by their own figures; the list, labels and dots show this
+  // level: in the region a city's dot is the whole city, in the city view only its townships.
+  const raw = zoom ? data.towns[zoom] ?? {} : {};
+  const rm = (k: string) => raw[k]?.[measure] ?? 0;
+  const townMax = Math.max(0, ...Object.keys(raw).map(rm));
+  const tv: Record<string, MarketFig> = {};
+  let cityOnly: MarketFig | undefined;
+  if (cityDot) {
+    for (const m of cityDot.towns ?? []) if (raw[m]) tv[m] = raw[m];
+    cityOnly = raw[`city:${cityDot.name}`];
+  } else {
+    Object.assign(tv, raw);
+    for (const d of file?.dots.filter(opensCity) ?? []) {
+      let f = tv[`city:${d.name}`];
+      for (const m of d.towns ?? []) if (tv[m]) { f = plus(f ?? ZERO, tv[m]); delete tv[m]; }
+      if (f) tv[`city:${d.name}`] = f;
+    }
+  }
   const tm = (k: string) => tv[k]?.[measure] ?? 0;
-  const townMax = Math.max(0, ...Object.keys(tv).map(tm));
+  const place = cityDot?.name ?? zoom;
+  const placeFig = cityDot ? Object.values(tv).reduce(plus, plus(ZERO, cityOnly)) : zoom ? R[zoom] : undefined;
+  const goCity = (n: string) => { setHover(null); setCity(n); };
   const keys = (e: React.KeyboardEvent, n: string) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(n); } };
   const isMoney = measure === "sales" || measure === "gp";
 
@@ -131,8 +160,8 @@ export function ExecMarkets({ data, period }: { data: Markets; period: string })
 
       <section className="xd-sec mk">
         <header>
-          <h2>{zoom ? `${zoom}, by township` : "Where it sold"}</h2>
-          <span>{zoom ? "Dots are cities of several townships · Esc to go back" : `${period} · click a region to fly into its townships`}</span>
+          <h2>{zoom ? `${cityDot ? `${place} city` : zoom}, by township` : "Where it sold"}</h2>
+          <span>{cityDot ? `Esc to go back to ${zoom}` : zoom ? "Dots are cities of several townships; click one for its townships · Esc to go back" : `${period} · click a region to fly into its townships`}</span>
           <div className="mk-seg" role="radiogroup" aria-label="Measure"
                style={{ "--i": (Object.keys(MEASURES) as Measure[]).indexOf(measure) } as React.CSSProperties}>
             <i className="mk-seg-thumb" aria-hidden="true" />
@@ -144,7 +173,7 @@ export function ExecMarkets({ data, period }: { data: Markets; period: string })
 
         <div className="mk-body">
           <div className="mk-stage" ref={stage} onMouseLeave={() => setHover(null)}>
-            {zoom && <button type="button" className="mk-back" onClick={back} disabled={phase !== "towns"}>← Myanmar</button>}
+            {zoom && <button type="button" className="mk-back" onClick={back} disabled={phase !== "towns"}>← {cityDot ? zoom : "Myanmar"}</button>}
 
             {phase !== "flying" && <MapZoomControls z={z} className="mk-zoom" />}
             <svg className={`mk-svg${phase === "towns" ? " gone" : ""}${z.panning && phase === "country" ? " pan" : ""}`}
@@ -170,17 +199,24 @@ export function ExecMarkets({ data, period }: { data: Markets; period: string })
             </svg>
 
             {phase === "towns" && file && (
-              <svg ref={townSvg} className={`mk-svg mk-towns${z.panning ? " pan" : ""}`} viewBox={z.viewBox} role="img" aria-label={`${zoom} by township`} style={z.style} {...z.handlers}>
+              <svg ref={townSvg} className={`mk-svg mk-towns${z.panning ? " pan" : ""}`} viewBox={z.viewBox} role="img" aria-label={`${place} by township`} style={{ ...z.style, "--zk": zk } as React.CSSProperties} {...z.handlers}>
                 {file.townships.map((t) => (
-                  <path key={t.name} d={t.d} fill={shade(tm(t.name), townMax)} className={hover === t.name ? "on" : undefined} onMouseEnter={() => setHover(t.name)} />
+                  <path key={t.name} d={t.d} fill={shade(rm(t.name), townMax)} className={hover === t.name ? "on" : undefined} onMouseEnter={() => setHover(t.name)} />
                 ))}
-                {file.dots.map((d) => (
-                  <circle key={d.name} cx={d.x} cy={d.y} r={11 / z.k} fill={shade(tm(`city:${d.name}`), townMax)} className={`mk-dot${hover === d.name ? " on" : ""}`} onMouseEnter={() => setHover(d.name)} />
-                ))}
+                {file.dots.filter((d) => d !== cityDot).map((d) => {
+                  const opens = opensCity(d);
+                  return (
+                    <circle key={d.name} cx={d.x} cy={d.y} r={11 / zk} fill={shade(tm(`city:${d.name}`), townMax)} className={`mk-dot${hover === d.name ? " on" : ""}`}
+                            onMouseEnter={() => setHover(d.name)} role={opens ? "button" : undefined} tabIndex={opens ? 0 : undefined}
+                            aria-label={opens ? `${d.name} city. Show its townships.` : undefined}
+                            onClick={opens ? () => goCity(d.name) : undefined}
+                            onKeyDown={opens ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); goCity(d.name); } } : undefined} />
+                  );
+                })}
                 {Object.keys(tv).filter((n) => tm(n) > 0).sort((a, b) => tm(b) - tm(a)).slice(0, 4).map((n) => {
                   const nm = n.replace(/^city:/, "");
                   const t = file.townships.find((x) => x.name === nm), d = file.dots.find((x) => x.name === nm);
-                  const at = t ? { x: t.cx, y: t.cy, my: t.my } : d ? { x: d.x, y: d.y - (d.my ? 34 : 18) / z.k, my: d.my } : null;
+                  const at = t ? { x: t.cx, y: t.cy, my: t.my } : d ? { x: d.x, y: d.y - (d.my ? 34 : 18) / zk, my: d.my } : null;
                   return at ? (
                     <text key={n} x={at.x} y={at.y} className="mk-label">
                       <tspan x={at.x} dy={at.my ? "-0.4em" : 0}>{nm}</tspan>
@@ -195,19 +231,22 @@ export function ExecMarkets({ data, period }: { data: Markets; period: string })
           </div>
 
           <div className="mk-side">
-          <Spotlight data={data} measure={measure} hover={hover} zoom={zoom} ranked={ranked} total={total}
+          <Spotlight data={data} measure={measure} hover={hover} zoom={zoom} place={place} placeFig={placeFig} level={tv} ranked={ranked} total={total}
                      my={file ? Object.fromEntries([...file.townships, ...file.dots].filter((x) => x.my).map((x) => [x.name, x.my!])) : {}} />
           <ol className="mk-rank">
             {(zoom ? Object.keys(tv).map((n) => [n.replace(/^city:/, ""), tm(n), n.startsWith("city:")] as const).sort((a, b) => b[1] - a[1])
                    : ranked.map(([n, f]) => [n, f[measure], false] as const)).map(([n, v, city], i, all) => (
-              <li key={n} className={hover === n ? "on" : undefined} onMouseEnter={() => (zoom ? setHover(n) : peek(n))} onMouseLeave={() => setHover(null)} onClick={() => !zoom && open(n)}>
+              <li key={n} className={hover === n ? "on" : undefined} onMouseEnter={() => (zoom ? setHover(n) : peek(n))} onMouseLeave={() => setHover(null)} onClick={() => (!zoom ? open(n) : city && file?.dots.some((d) => d.name === n && opensCity(d)) ? goCity(n) : undefined)}>
                 <span className="mk-rank-n">{i + 1}</span>
                 <span className="mk-rank-name">{n}{city && <em> city</em>}</span>
                 <span className="mk-rank-v">{isMoney ? short(v) : kyat(v)}</span>
                 <span className="mk-rank-bar"><i style={{ width: `${Math.max(0, (v / (all[0]?.[1] || 1)) * 100)}%` }} /></span>
               </li>
             ))}
-            {zoom && data.noTownship[zoom]?.[measure] ? (
+            {cityDot && cityOnly?.[measure] ? (
+              <li className="mk-rank-none"><span className="mk-rank-n">·</span><span className="mk-rank-name">{cityDot.name}, no township</span><span className="mk-rank-v">{isMoney ? short(cityOnly[measure]) : kyat(cityOnly[measure])}</span></li>
+            ) : null}
+            {zoom && !cityDot && data.noTownship[zoom]?.[measure] ? (
               <li className="mk-rank-none"><span className="mk-rank-n">·</span><span className="mk-rank-name">No township on the customer</span><span className="mk-rank-v">{isMoney ? short(data.noTownship[zoom][measure]) : kyat(data.noTownship[zoom][measure])}</span></li>
             ) : null}
             {!zoom && R["No region"]?.sales ? (
@@ -248,8 +287,10 @@ function Count({ v, fmt }: { v: number; fmt: (n: number) => string }) {
  * in the chosen measure, its share and rank, the four numbers that matter,
  * and where inside it the money came from.
  */
-function Spotlight({ data, measure, hover, zoom, ranked, total, my }: {
+function Spotlight({ data, measure, hover, zoom, place, placeFig, level, ranked, total, my }: {
   data: Markets; measure: Measure; hover: string | null; zoom: string | null;
+  /** Inside a region: the place shown (the region or one of its cities), its figures and its places. */
+  place: string | null; placeFig: MarketFig | undefined; level: Record<string, MarketFig>;
   ranked: [string, MarketFig][]; total: number; my: Record<string, string>;
 }) {
   const R = data.regions;
@@ -260,23 +301,25 @@ function Spotlight({ data, measure, hover, zoom, ranked, total, my }: {
     .map(([n, f]) => [n.replace(/^city:/, ""), f[measure]] as const).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
 
   if (zoom) {
-    const list = towns(zoom), z = R[zoom], regionSales = z?.sales ?? 0, regionV = z?.[measure] ?? 0;
+    const at = place ?? zoom;
+    const list = Object.entries(level).map(([n, f]) => [n.replace(/^city:/, ""), f[measure]] as const).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
+    const z = placeFig, regionV = z?.[measure] ?? 0;
     const i = hover ? list.findIndex(([n]) => n === hover) : -1;
     // Mandalay city shares its region's name: a place in the list is the place, not the region.
-    const town = hover && (i >= 0 || hover !== zoom) ? { name: hover, v: i >= 0 ? list[i][1] : 0 } : null;
+    const town = hover && (i >= 0 || hover !== at) ? { name: hover, v: i >= 0 ? list[i][1] : 0 } : null;
     const v = town ? town.v : regionV;
     const pct = regionV ? (v / regionV) * 100 : 0;
     return (
       <div className="mk-spot" aria-live="polite">
-        <div className="mk-spot-in" key={town?.name ?? zoom}>
-          <span className="mk-spot-eyebrow">{town ? (i >= 0 ? `#${i + 1} of ${list.length} places in ${zoom}` : `In ${zoom}`) : `${zoom} · all townships`}</span>
-          <h3 className="mk-spot-name">{town?.name ?? zoom}</h3>
+        <div className="mk-spot-in" key={town?.name ?? at}>
+          <span className="mk-spot-eyebrow">{town ? (i >= 0 ? `#${i + 1} of ${list.length} places in ${at}` : `In ${at}`) : `${at} · all townships`}</span>
+          <h3 className="mk-spot-name">{town?.name ?? at}</h3>
           {town && my[town.name] && <span className="mk-spot-my" lang="my">{my[town.name]}</span>}
           <p className="mk-spot-big"><Count v={v} fmt={(n) => kyat(Math.round(n))} /><small> {unit}</small></p>
           {town ? (
             <>
               <div className="mk-spot-share"><i style={{ width: `${Math.min(100, pct)}%` }} /></div>
-              <p className="mk-spot-sub">{v ? `${pct.toFixed(1)}% of ${zoom}` : "No sales here yet"}</p>
+              <p className="mk-spot-sub">{v ? `${pct.toFixed(1)}% of ${at}` : "No sales here yet"}</p>
             </>
           ) : (
             <>
