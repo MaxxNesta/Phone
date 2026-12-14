@@ -4,6 +4,7 @@ import { PrintButton } from "@/components/print-button";
 import { StatementSheet, type SheetRow } from "@/components/statement-sheet";
 import { getCashFlowData, SECTIONS, type Params } from "../data";
 import { getIndirectCashFlow } from "@/lib/indirect-cash-flow";
+import { FX_EFFECT } from "@/lib/queries";
 
 /**
  * The cash flow statement as paper.
@@ -22,7 +23,7 @@ export default async function CashFlowPrint({
   const data = await getCashFlowData(sp);
   if (!data) return <div className="empty">No company found.</div>;
   const {
-    company, typed, beginningCash, endingCash, netChange, difference,
+    company, typed, beginningCash, endingCash, netChange, fxEffect, difference,
     unreconciled, scope, range, branchId,
   } = data;
 
@@ -41,6 +42,7 @@ export default async function CashFlowPrint({
       rows.push({ kind: "total", label: `Net cash from ${label.toLowerCase()}`, amount: total });
     }
     rows.push({ kind: "rule", label: "Net increase / (decrease) in cash", amount: st.netChange });
+    if (Math.abs(st.fxEffect) > 0.004) rows.push({ kind: "line", label: FX_EFFECT, depth: 0, amount: st.fxEffect });
     rows.push({ kind: "note", label: "Cash and bank at beginning of period", amount: st.beginningCash });
     rows.push({ kind: "rule", label: "Cash and bank at end of period", amount: st.endingCash, strong: true });
     rows.push({ kind: "note", label: Math.abs(st.difference) > 0.01 ? "Unexplained difference" : "Reconciles", amount: st.difference });
@@ -56,6 +58,7 @@ export default async function CashFlowPrint({
     rows.push({ kind: "total", label: `Net ${sec.label.toLowerCase()}`, amount: total });
   }
   rows.push({ kind: "rule", label: "Net change in cash", amount: netChange });
+  if (Math.abs(fxEffect) > 0.004) rows.push({ kind: "line", label: FX_EFFECT, depth: 0, amount: fxEffect });
   rows.push({ kind: "note", label: "Cash at beginning of period", amount: Number(beginningCash) });
   rows.push({ kind: "rule", label: "Cash at end of period", amount: Number(endingCash), strong: true });
   rows.push({

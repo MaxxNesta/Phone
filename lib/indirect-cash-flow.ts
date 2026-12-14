@@ -34,6 +34,8 @@ export type IndirectStatement = {
   financing: IndirectLine[];
   netOperating: number; netInvesting: number; netFinancing: number;
   netChange: number; beginningCash: number; endingCash: number; difference: number;
+  /** Effect of exchange rate changes on cash held (IAS 7.28): after the net change, not part of it. */
+  fxEffect: number;
   /** Accounts whose cash flow classification is still only a suggestion. */
   toReview: number;
 };
@@ -71,7 +73,7 @@ async function entrySums(companyId: string, r: Range, branchId: string | null) {
   return sql<{
     entry_id: string; entry_date: string; entry_no: string | null; source_id: string | null; memo: string | null;
     c: number; p: number; d: number; t: number; inv: number; inv_fa: number; g: number; has_fa: boolean; cap: number;
-    fin: number; fin_borrow: number; fin_capital: number; fin_dist: number;
+    fin: number; fin_borrow: number; fin_capital: number; fin_dist: number; fx: number; fx_only: boolean;
   }[]>`
     select l.journal_entry_id::text as entry_id, je.entry_date::text as entry_date, je.entry_no,
            je.source_id::text as source_id, je.memo,
@@ -89,6 +91,8 @@ async function entrySums(companyId: string, r: Range, branchId: string | null) {
         select gain_account_id from fa_setting where company_id = ${companyId} and gain_account_id is not null
         union select loss_account_id from fa_setting where company_id = ${companyId} and loss_account_id is not null)), 0)::float as g,
       coalesce(bool_or(a.indirect_role = 'FIXED_ASSET'), false) as has_fa,
+      coalesce(sum(l.base_amount) filter (where a.id in (${fxAccounts(companyId)})), 0)::float as fx,
+      coalesce(bool_and(a.cash_flow_class = 'CASH' or a.id in (${fxAccounts(companyId)})), false) as fx_only,
       coalesce(sum(cx.amount), 0)::float as cap
       from (${periodLines(companyId, r, branchId)}) l
       join account a on a.id = l.account_id
@@ -96,6 +100,11 @@ async function entrySums(companyId: string, r: Range, branchId: string | null) {
       left join (${capexPayables(companyId)}) cx on cx.line_id = l.line_id
      group by l.journal_entry_id, je.entry_date, je.entry_no, je.source_id, je.memo`;
 }
+
+/** The exchange gain and loss accounts, realised and unrealised. */
+const fxAccounts = (companyId: string) => sql`
+  select account_id from system_account
+   where company_id = ${companyId} and role in ('FX_GAIN', 'FX_LOSS', 'FX_UNREALISED_GAIN', 'FX_UNREALISED_LOSS')`;
 
 /** The cash a class of lines X takes from the cash R still unexplained in an
  *  entry: only when X pulls against the cash, and never more than either. */
@@ -106,6 +115,8 @@ export type EntryFlow = {
   entryId: string; date: string; entryNo: string | null; sourceId: string | null; memo: string | null;
   cash: number; tax: number; inv: number; fin: number; dep: number; nonCash: number; gainLoss: number;
   invFa: number; invOther: number; borrow: number; capital: number; dist: number; finOther: number;
+  /** Exchange gain (−) or loss (+) on cash held: an entry of only cash and exchange lines (IAS 7.28). */
+  fx: number;
 };
 
 /** Each entry, its cash split into tax, investing and financing, and what
@@ -136,6 +147,9 @@ async function entryFlows(companyId: string, r: Range, branchId: string | null):
       invFa: share(invFaAll, invAll, inv), invOther: share(invAll - invFaAll, invAll, inv),
       borrow: share(e.fin_borrow, e.fin, fin), capital: share(e.fin_capital, e.fin, fin),
       dist: share(e.fin_dist, e.fin, fin), finOther: share(finOtherPart, e.fin, fin),
+      // Cash exchanged or restated at another rate: no cash came in or went out,
+      // the rate moved the cash held. Out of profit, onto its own line.
+      fx: e.fx_only ? e.fx : 0,
     };
   });
 }
@@ -189,6 +203,7 @@ export async function getIndirectCashFlow(
   const gainLoss = sum((e) => e.gainLoss);
   const nonCash = sum((e) => e.nonCash);
   const taxPaid = sum((e) => e.tax);
+  const fxAdj = sum((e) => e.fx);
 
   // Working capital: the change of each account, as a cash adjustment.
   const groupTotals = new Map<string, number>();
@@ -201,7 +216,7 @@ export async function getIndirectCashFlow(
   groupTotals.set("wc:tax", (groupTotals.get("wc:tax") ?? 0) - taxPaid);
   const wcTotal = [...groupTotals.values()].reduce((s, v) => s + v, 0);
 
-  const cashFromOps = netProfit + dep + gainLoss + nonCash + wcTotal;
+  const cashFromOps = netProfit + dep + gainLoss + nonCash + fxAdj + wcTotal;
   const netOperating = cashFromOps + taxPaid;
 
   const invPurchase = sum((e) => Math.min(0, e.invFa));
@@ -219,9 +234,10 @@ export async function getIndirectCashFlow(
   return {
     operating: [
       { key: "np", label: "Net profit for the period", amount: netProfit, drill: true },
-      { key: "adj", label: "Adjustments for non-cash items", amount: dep + gainLoss + nonCash },
+      { key: "adj", label: "Adjustments for non-cash items", amount: dep + gainLoss + nonCash + fxAdj },
       { key: "dep", label: "Depreciation and amortisation", amount: dep, indent: true, drill: true },
       ...(Math.abs(gainLoss) > 0.004 ? [{ key: "gl", label: "(Gain) / loss on disposal of fixed assets", amount: gainLoss, indent: true, drill: true }] : []),
+      ...(Math.abs(fxAdj) > 0.004 ? [{ key: "fx", label: "Exchange (gain) / loss on cash held", amount: fxAdj, indent: true, drill: true }] : []),
       { key: "noncash", label: "Other non-cash items", amount: nonCash, indent: true, drill: true },
       { key: "wc", label: "Change in working capital", amount: wcTotal },
       ...WC_GROUPS
@@ -244,8 +260,9 @@ export async function getIndirectCashFlow(
       { key: "fin:other", label: "Other financing cash flows", amount: finOther, drill: true },
     ],
     netOperating, netInvesting, netFinancing, netChange,
+    fxEffect: -fxAdj,
     beginningCash, endingCash,
-    difference: endingCash - (beginningCash + netChange),
+    difference: endingCash - (beginningCash + netChange - fxAdj),
     toReview: review.n as number,
   };
 }
@@ -375,6 +392,8 @@ export async function getIndirectDrill(
     dep: { title: "Depreciation and amortisation", f: (e) => e.dep },
     gl: { title: "(Gain) / loss on disposal of fixed assets", f: (e) => e.gainLoss },
     noncash: { title: "Other non-cash items", f: (e) => e.nonCash },
+    fx: { title: "Exchange (gain) / loss on cash held", f: (e) => e.fx },
+    "fx:effect": { title: "Effect of exchange rate changes on cash", f: (e) => -e.fx },
     tax: { title: "Income tax paid", f: (e) => e.tax },
     "inv:purchase": { title: "Purchase of fixed assets", f: (e) => Math.min(0, e.invFa) },
     "inv:proceeds": { title: "Proceeds from sale of fixed assets", f: (e) => Math.max(0, e.invFa) },

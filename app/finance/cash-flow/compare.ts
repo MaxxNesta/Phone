@@ -1,4 +1,4 @@
-import { getCashFlowByPeriod } from "@/lib/queries";
+import { getCashFlowByPeriod, FX_EFFECT } from "@/lib/queries";
 import { getIndirectCashFlow, type IndirectLine, type IndirectStatement } from "@/lib/indirect-cash-flow";
 import { periodsOf, type CompareRow, type Grain, type Period } from "@/lib/statement-compare";
 import { SECTIONS } from "./data";
@@ -38,6 +38,8 @@ export async function getDirectCompare(companyId: string, range: { from: string;
     if (cats.length) out.push(line(`t:${sec.key}`, "total", `Net ${sec.label.toLowerCase()}`, totals, sum(totals)));
   }
   const change = periods.map((_, i) => SECTIONS.reduce((t, s) => t + net[s.key][i], 0));
+  const fx = periods.map(() => 0);
+  for (const r of rows.filter((x) => x.section === "fx")) { const i = at.get(r.period); if (i !== undefined) fx[i] += Number(r.amount); }
   // Cash and bank as the ledger holds it: before the range, then period by period.
   let bal = Number(cash.find((c) => c.period === "open")?.balance ?? 0);
   const begin: number[] = [], end: number[] = [];
@@ -45,6 +47,7 @@ export async function getDirectCompare(companyId: string, range: { from: string;
   // Opening balances posted in a column start that column; the column before it never sees them.
   for (const p of periods) { bal += cashIn(`ob:${p.key}`); begin.push(bal); bal += cashIn(p.key); end.push(bal); }
   out.push(line("s:change", "subtotal", "Net change in cash", change, sum(change)));
+  if (fx.some((v) => Math.abs(v) > 0.004)) out.push({ ...line("s:fx", "account", FX_EFFECT, fx, sum(fx)), drill: FX_EFFECT });
   out.push(line("s:begin", "total", "Cash at beginning of period", begin, begin[0] ?? 0));
   out.push(line("s:end", "subtotal", "Cash at end of period", end, end[end.length - 1] ?? 0, true));
   return {
@@ -95,6 +98,8 @@ export function indirectRows(whole: IndirectStatement, cols: IndirectStatement[]
     out.push(line(`t:${k}`, "total", netLabel, cols.map((c) => c[netKey]), whole[netKey]));
   }
   out.push(line("s:change", "subtotal", "Net change in cash", cols.map((c) => c.netChange), whole.netChange));
+  if (cols.some((c) => Math.abs(c.fxEffect) > 0.004) || Math.abs(whole.fxEffect) > 0.004)
+    out.push({ ...line("s:fx", "account", FX_EFFECT, cols.map((c) => c.fxEffect), whole.fxEffect), drill: "fx:effect" });
   out.push(line("s:begin", "total", "Cash at beginning of period", cols.map((c) => c.beginningCash), whole.beginningCash));
   out.push(line("s:end", "subtotal", "Cash at end of period", cols.map((c) => c.endingCash), whole.endingCash, true));
   return out;
@@ -114,6 +119,8 @@ export function directRowsOf(typed: { category: string; section: string; amount:
     out.push(line(`t:${sec.key}`, "total", `Net ${sec.label.toLowerCase()}`, [t], t));
   }
   out.push(line("s:change", "subtotal", "Net change in cash", [change], change));
+  const fx = typed.filter((r) => r.section === "fx").reduce((t, r) => t + Number(r.amount), 0);
+  if (Math.abs(fx) > 0.004) out.push({ ...line("s:fx", "account", FX_EFFECT, [fx], fx), drill: FX_EFFECT });
   out.push(line("s:begin", "total", "Cash at beginning of period", [beginning], beginning));
   out.push(line("s:end", "subtotal", "Cash at end of period", [ending], ending, true));
   return out;

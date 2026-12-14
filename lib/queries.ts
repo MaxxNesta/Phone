@@ -5122,6 +5122,14 @@ export const capexPayables = (companyId: string) => sql`
     join account a on a.id = jl.account_id and a.subledger = 'SUPPLIER'
    where d.company_id = ${companyId}`;
 
+/** Cash and bank, and what restates foreign cash at month end (0275): the cash a cash flow statement explains. */
+const isCash = sql`(a.is_cash_account or a.is_bank_account or a.cash_flow_class = 'CASH')`;
+const fxAccounts = (companyId: string) => sql`
+  select account_id from system_account
+   where company_id = ${companyId} and role in ('FX_GAIN', 'FX_LOSS', 'FX_UNREALISED_GAIN', 'FX_UNREALISED_LOSS')`;
+/** The direct statement's line for it: after the net change, in section 'fx'. */
+export const FX_EFFECT = "Effect of exchange rate changes on cash";
+
 /** The disposal gain and loss accounts, counted with the sale only in an entry that removes a fixed asset. */
 const faGainLoss = (companyId: string) => sql`
   select gain_account_id as id from fa_setting where company_id = ${companyId} and gain_account_id is not null
@@ -5134,10 +5142,11 @@ function cashFlowPieces(companyId: string, from: string, to: string, branchId?: 
         from journal_line jl
         join account a on a.id = jl.account_id
        where jl.company_id = ${companyId}
-         and (a.is_cash_account or a.is_bank_account)
+         and ${isCash}
     ),
     contra as (
       select jl.id as line_id, jl.journal_entry_id, jl.base_amount, a.account_type, a.cash_flow_class,
+             a.id in (${fxAccounts(companyId)}) as fx,
              -- A gain or loss on disposal is part of the sale's proceeds (IAS 7.16(b)).
              case when a.id in (${faGainLoss(companyId)}) then exists (
                select 1 from journal_line j2 join account a2 on a2.id = j2.account_id
@@ -5145,17 +5154,20 @@ function cashFlowPieces(companyId: string, from: string, to: string, branchId?: 
         from journal_line jl
         join account a on a.id = jl.account_id
        where jl.company_id = ${companyId}
-         and not (a.is_cash_account or a.is_bank_account)
+         and not ${isCash}
     ),
     capex as (${capexPayables(companyId)}),
     contra_total as (
-      select journal_entry_id, sum(base_amount) as total
+      -- fx_only: the entry is cash and exchange lines only — cash exchanged or
+      -- restated at another rate, the effect of a rate change (IAS 7.28).
+      select journal_entry_id, sum(base_amount) as total, bool_and(fx) as fx_only
         from contra group by journal_entry_id
     )
     select
       c.journal_entry_id, c.account_id as cash_account_id,
       je.entry_no, je.entry_date, je.source_type, je.source_id,
       case
+        when ct.fx_only then ${FX_EFFECT}
         when part.capex or k.disposal then 'Purchase / sale of fixed assets'
         when je.source_type in ('CUSTOMER_RECEIPT', 'CUSTOMER_REFUND', 'SALES_INVOICE') then 'Received from customers'
         when je.source_type = 'SUPPLIER_PAYMENT' then 'Paid to suppliers'
@@ -5178,6 +5190,7 @@ function cashFlowPieces(companyId: string, from: string, to: string, branchId?: 
         else 'Other'
       end as category,
       case
+        when ct.fx_only then 'fx'
         when part.capex or k.disposal then 'investing'
         when je.source_type in ('CUSTOMER_RECEIPT', 'CUSTOMER_REFUND', 'SALES_INVOICE', 'SUPPLIER_PAYMENT')
           or k.account_type in ('REVENUE', 'COGS', 'EXPENSE') then 'operating'
@@ -5219,7 +5232,7 @@ export async function getCashFlowStatement(
         join journal_entry je on je.id = jl.journal_entry_id
         join account a on a.id = jl.account_id
        where jl.company_id = ${companyId}
-         and (a.is_cash_account or a.is_bank_account)
+         and ${isCash}
          and (je.entry_date < ${from}::date or (je.entry_date <= ${to}::date and ${openingEntry(sql`je`)}))
          ${branchFilter(branchId)}`,
     sql`
@@ -5228,7 +5241,7 @@ export async function getCashFlowStatement(
         join journal_entry je on je.id = jl.journal_entry_id
         join account a on a.id = jl.account_id
        where jl.company_id = ${companyId}
-         and (a.is_cash_account or a.is_bank_account)
+         and ${isCash}
          and je.entry_date <= ${to}::date
          ${branchFilter(branchId)}`,
   ]);
@@ -5265,7 +5278,7 @@ export async function getCashFlowByPeriod(
         join journal_entry je on je.id = jl.journal_entry_id
         join account a on a.id = jl.account_id
        where jl.company_id = ${companyId}
-         and (a.is_cash_account or a.is_bank_account)
+         and ${isCash}
          and je.entry_date <= ${to}::date
          ${branchFilter(branchId)}
        group by 1`,

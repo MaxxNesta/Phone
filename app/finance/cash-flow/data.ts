@@ -69,12 +69,14 @@ export async function getCashFlowData({ from, to, branch }: Params) {
   // holds. A branch view legitimately differs: a transfer between branches
   // moves that branch's cash but has no contra line to classify, so it shows
   // as a difference rather than being quietly folded into a category.
-  const difference = Number(endingCash) - (Number(beginningCash) + netChange);
+  // What rates did to the foreign cash held (IAS 7.28): after the net change, not part of it.
+  const fxEffect = typed.filter((r) => r.section === "fx").reduce((s, r) => s + Number(r.amount), 0);
+  const difference = Number(endingCash) - (Number(beginningCash) + netChange + fxEffect);
   const unreconciled = Math.abs(difference) > 0.01;
 
   return {
     company, branches, unassignedLines, branchId, branchName, range,
-    typed, beginningCash, endingCash, netChange, difference, unreconciled,
+    typed, beginningCash, endingCash, netChange, fxEffect, difference, unreconciled,
     scope: `${branchName} · ${range.from} to ${range.to}`,
   };
 }

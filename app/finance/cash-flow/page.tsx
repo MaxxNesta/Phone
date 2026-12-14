@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Printer, ChevronRight } from "lucide-react";
 import { money } from "@/lib/db";
 import { AutoApply } from "@/components/auto-apply";
-import { UNASSIGNED_BRANCH } from "@/lib/queries";
+import { UNASSIGNED_BRANCH, FX_EFFECT } from "@/lib/queries";
 import { HelpHint } from "@/components/help-hint";
 import { getCashFlowData, SECTIONS, type Params } from "./data";
 import { CashFlowPanel } from "./panel";
@@ -25,7 +25,7 @@ export default async function CashFlow({
   if (!data) return <div className="empty">No company found.</div>;
   const {
     company, branches, unassignedLines, branchId, range, typed,
-    beginningCash, endingCash, netChange, difference, unreconciled,
+    beginningCash, endingCash, netChange, fxEffect, difference, unreconciled,
   } = data;
   const indirect = sp.method === "indirect";
   // Compare (2026-11-28): the statement a column a month, quarter or year, either method.
@@ -44,6 +44,12 @@ export default async function CashFlow({
         columns: [...cmp.periods.map((p) => p.label), "Total"], rows: rowsToDoc(cmp.rows, { columns: cmp.periods.length, total: true }) }
     : { ...docBase, title: "Cash flow statement", columns: ["Amount"],
         rows: rowsToDoc(ind ? indirectRows(ind, [ind]) : directRowsOf(typed, Number(beginningCash), Number(endingCash)), { columns: 1, total: false }) };
+  const fxHref = (() => {
+    const q = new URLSearchParams();
+    for (const [k, v] of Object.entries({ from: range.from, to: range.to, branch: branchId ?? "" })) if (v) q.set(k, v);
+    if (sp.line !== FX_EFFECT) q.set("line", FX_EFFECT);
+    return `/finance/cash-flow?${q.toString()}`;
+  })();
   // The period a comparison figure opened its panel for; the whole range otherwise.
   const day = /^\d{4}-\d{2}-\d{2}$/;
   const pf = (sp as { pf?: string }).pf, pt = (sp as { pt?: string }).pt;
@@ -230,6 +236,12 @@ export default async function CashFlow({
               })}
               <tfoot>
                 <tr><td>Net change in cash</td><td className={`r${netChange < 0 ? " cf-neg" : ""}`} style={{ fontWeight: 700 }}>{money(netChange)}</td></tr>
+                {Math.abs(fxEffect) > 0.004 && (
+                  <tr className="cf-row" data-active={sp.line === FX_EFFECT || undefined}>
+                    <td className="wrap"><Link href={fxHref} scroll={false} className="cf-line">{FX_EFFECT}<ChevronRight size={15} aria-hidden="true" /></Link></td>
+                    <td className={`r${fxEffect < 0 ? " cf-neg" : ""}`}>{money(fxEffect)}</td>
+                  </tr>
+                )}
                 <tr><td>Cash at beginning of period</td><td className={`r${Number(beginningCash) < 0 ? " cf-neg" : ""}`}>{money(beginningCash)}</td></tr>
                 <tr><td>Cash at end of period</td><td className={`r${Number(endingCash) < 0 ? " cf-neg" : ""}`} style={{ fontWeight: 700 }}>{money(endingCash)}</td></tr>
                 {/* The statement's own proof. Ending cash is read straight

@@ -17,6 +17,8 @@ const SECTION = [
 const ABOUT: Record<string, string> = {
   np: "Profit for the period from the income statement: revenue less cost of sales and expenses, year-end closing left out.",
   dep: "Charges that reduced profit without any cash leaving: added back.",
+  fx: "Foreign cash exchanged or restated at month end at another rate: a gain or loss on the cash held, not a cash flow. Taken out of profit and shown as the effect of exchange rate changes.",
+  "fx:effect": "What changes in exchange rates did to the Yuan, THB and USD cash held (IAS 7.28): the exchange gain or loss of every entry made only of cash and exchange lines.",
   noncash: "Investing and financing movements that did not go through cash — an asset bought on credit or with a loan, opening balances entered against equity.",
   "wc:ar": "Reconciliation of accounts receivable to the cash it held back or released.",
   "wc:inv": "Reconciliation of inventory to the cash it absorbed or released.",
@@ -70,6 +72,7 @@ export function IndirectStatementView({ st, sp, range }: { st: IndirectStatement
         ))}
         <tfoot>
           <tr className="cf-total"><td>Net increase / (decrease) in cash</td><td className="r">{money(st.netChange)}</td></tr>
+          {Math.abs(st.fxEffect) > 0.004 && row({ key: "fx:effect", label: "Effect of exchange rate changes on cash", amount: st.fxEffect, drill: true })}
           <tr><td>Cash and bank at beginning of period ({shortDate(range.from)})</td><td className="r">{money(st.beginningCash)}</td></tr>
           <tr className="cf-total"><td>Cash and bank at end of period ({shortDate(range.to)})</td><td className="r">{money(st.endingCash)}</td></tr>
           <tr>
