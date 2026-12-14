@@ -1,6 +1,6 @@
-import { todayLocal } from "@/lib/format";
+import { shortDate, todayLocal } from "@/lib/format";
 import Link from "next/link";
-import { CheckCircle2 } from "lucide-react";
+import { ArrowUpRight, Building2, CheckCircle2, FileText, FileX, Landmark, Package, Undo2 } from "lucide-react";
 import { getFinanceData, getFormData, createOpeningBatch, undoOpening } from "@/lib/actions";
 import { getCompany, getOpeningBatch } from "@/lib/queries";
 import { money, sql } from "@/lib/db";
@@ -20,6 +20,22 @@ import { allCategories } from "@/lib/tree";
  * company opens its books once, and a screen that still offers to do it
  * again is an invitation to double every balance on it.
  */
+/** How to correct a posted opening: one card per kind of mistake; only the matching one applies. */
+const FIXES = [
+  { icon: FileText, wrong: "A customer owes less than entered", fix: "Issue a credit note for the difference.",
+    href: "/sales/credit-notes/new", cta: "New credit note" },
+  { icon: FileText, wrong: "A supplier is owed less than entered", fix: "Issue a debit note for the difference.",
+    href: "/purchases/debit-notes/new", cta: "New debit note" },
+  { icon: FileX, wrong: "A customer or supplier balance should not exist", fix: "Void that opening invoice on its own page, while nothing is paid against it.",
+    href: "#opening-documents", cta: "See the documents" },
+  { icon: Package, wrong: "Stock quantity or cost", fix: "Post a stock adjustment for the difference.",
+    href: "/inventory/adjustments/new", cta: "New stock adjustment" },
+  { icon: Landmark, wrong: "Cash, bank, capital or a loan", fix: "Post a journal voucher for the difference against Opening Balance Equity.",
+    href: "/finance/journal", cta: "Journal vouchers" },
+  { icon: Building2, wrong: "Fixed asset cost or depreciation", fix: "Post a journal voucher for the difference, then link it to the asset.",
+    href: "/fixed-assets/reconcile", cta: "Journal reconciliation" },
+];
+
 export default async function OpeningSetupPage() {
   const company = await getCompany();
   if (!company) return <div className="empty">No company found.</div>;
@@ -39,22 +55,58 @@ export default async function OpeningSetupPage() {
           </HelpHint>
         </div>
 
-        <div className="tb-verdict ok" style={{ marginBottom: "1rem" }}>
-          <CheckCircle2 size={16} aria-hidden="true" />
-          <div>
-            <strong>Opening balances are in.</strong>
-            <div className="hint">Posted once; never edited. To correct it, dated on or after the start date:</div>
-            <ul className="hint" style={{ margin: "0.35rem 0 0", paddingLeft: "1.1rem" }}>
-              <li><strong>Whole opening:</strong> Undo opening below, while nothing is built on it.</li>
-              <li><strong>Customer or supplier invoice:</strong> void it on its page, or a credit or debit note.</li>
-              <li><strong>Stock:</strong> a stock adjustment.</li>
-              <li><strong>Cash, bank, capital and other lines:</strong> a journal voucher against Opening Balance Equity.</li>
-              <li><strong>Fixed assets:</strong> a journal voucher, linked in Fixed Assets › Journal reconciliation.</li>
-            </ul>
+        <div className="ob-hero">
+          <div className="ob-hero-main">
+            <span className="pill posted"><CheckCircle2 size={13} aria-hidden="true" /> Posted</span>
+            <h2>Opening balances are in</h2>
+            <p>Figures as at {shortDate(batch.as_at)}. Trading in this system starts {shortDate(batch.cutover_date)}.</p>
           </div>
+          <dl className="ob-stats">
+            <div><dt>Documents</dt><dd>{documents.length}</dd></div>
+            <div><dt>Total</dt><dd>{money(total)}</dd></div>
+            <div><dt>Start date</dt><dd>{shortDate(batch.cutover_date)}</dd></div>
+          </dl>
         </div>
 
-        <section>
+        <section className="ob-fix" aria-labelledby="ob-fix-title">
+          <div className="ob-fix-head">
+            <h2 id="ob-fix-title">Something wrong?</h2>
+            <p>
+              Posted opening balances are never edited. Find the one case that matches and do only
+              that; everything else stays as it is. Date every correction on or after {shortDate(batch.cutover_date)}.
+            </p>
+          </div>
+          <div className="ob-fix-grid">
+            <div className="ob-fix-card lead">
+              <span className="ob-fix-icon"><Undo2 size={17} aria-hidden="true" /></span>
+              <h3>Several figures are wrong</h3>
+              <p>Undo the whole opening while nothing is recorded against it. The entries come back filled in to correct and post again.</p>
+              <DeleteButton action={undoOpening} className="btn ghost danger" label="Undo opening"
+                pendingLabel="Undoing…" confirmLabel="Undo opening" failTitle="The opening cannot be undone yet"
+                title={`Undo the opening as at ${batch.cutover_date}?`}
+                detail={
+                  <ul className="confirm-list" style={{ textAlign: "left" }}>
+                    <li>All {documents.length} documents are voided together and kept in the history.</li>
+                    <li>The opening screen returns with the entries filled in, to correct and post again.</li>
+                    <li>Refused while anything is built on it: a paid invoice, a used deposit, opening stock sold or moved, or depreciation posted since.</li>
+                  </ul>
+                }>
+                <input name="reason" required maxLength={300} placeholder="Why (required)" aria-label="Why the opening is undone"
+                  style={{ flexBasis: "100%" }} />
+              </DeleteButton>
+                </div>
+            {FIXES.map(({ icon: Icon, wrong, fix, href, cta }) => (
+              <Link key={wrong} href={href} className="ob-fix-card">
+                <span className="ob-fix-icon"><Icon size={17} aria-hidden="true" /></span>
+                <h3>{wrong}</h3>
+                <p>{fix}</p>
+                <span className="ob-fix-go">{cta} <ArrowUpRight size={14} aria-hidden="true" /></span>
+              </Link>
+            ))}
+          </div>
+        </section>
+
+        <section id="opening-documents">
           <div className="card">
             <div className="card-head">
               <h2>What it wrote</h2>
@@ -98,19 +150,6 @@ export default async function OpeningSetupPage() {
         <div className="actions" style={{ marginTop: "1rem" }}>
           <Link href="/ledger" className="btn ghost">Check the trial balance</Link>
           <Link href="/items/stock" className="btn ghost">Check opening stock</Link>
-          <DeleteButton action={undoOpening} className="btn ghost danger" label="Undo opening"
-            pendingLabel="Undoing…" confirmLabel="Undo opening" failTitle="The opening cannot be undone yet"
-            title={`Undo the opening as at ${batch.cutover_date}?`}
-            detail={
-              <ul className="confirm-list" style={{ textAlign: "left" }}>
-                <li>All {documents.length} documents are voided together and kept in the history.</li>
-                <li>The opening screen returns with the entries filled in, to correct and post again.</li>
-                <li>Refused while anything is built on it: a paid invoice, a used deposit, opening stock sold or moved, or depreciation posted since.</li>
-              </ul>
-            }>
-            <input name="reason" required maxLength={300} placeholder="Why (required)" aria-label="Why the opening is undone"
-              style={{ flexBasis: "100%" }} />
-          </DeleteButton>
         </div>
       </>
     );

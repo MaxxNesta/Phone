@@ -7158,7 +7158,7 @@ export async function getLedgerDetails(
 /** The posted cutover, if this company has had one. */
 export async function getOpeningBatch(companyId: string) {
   const [batch] = await sql`
-    select id, to_char(cutover_date, 'YYYY-MM-DD') as cutover_date, memo, posted_at
+    select id, to_char(cutover_date, 'YYYY-MM-DD') as cutover_date, to_char(cutover_date - 1, 'YYYY-MM-DD') as as_at, memo, posted_at
       from opening_batch
      where company_id = ${companyId} and status = 'POSTED'
      limit 1`;
