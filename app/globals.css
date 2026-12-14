@@ -13673,6 +13673,9 @@ body:has(.hrx-shell) .shell, body:has(.hrx-shell) .main, body:has(.hrx-shell) .i
 .hrf-f > legend { margin-bottom: 7px; }
 .hrf-f em { font-style: normal; color: var(--hx-pink-ink, #8E2C4C); margin-left: 4px; }
 .hrf-f small { color: var(--hx-sub, var(--ink-soft)); margin-left: 4px; opacity: .85; }
+.hrf-f small a { color: var(--link); text-decoration: underline; text-underline-offset: 2px; }
+.hrf-new { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.hrf-new > input { width: 100%; }
 .hrf input:not([type=checkbox]):not([type=radio]):not([type=hidden]), .hrf select, .hrf textarea { width: 100%; min-height: 48px; font-size: 15px; }
 .hrf textarea { padding-top: 12px; }
 .hrf input:disabled { opacity: .7; }

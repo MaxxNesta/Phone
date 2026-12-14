@@ -35,6 +35,29 @@ const Pick = ({ name, list, value, required, empty = "Choose…" }: { name: stri
   </select>
 );
 
+/**
+ * A list to pick from, with "+ New …" at the end for one not on it yet (2026-12-14):
+ * the typed name is saved with the employee and joins the list, as the import does.
+ * A plain text box with suggestions hid the list until something was typed.
+ */
+const NEW = "__new__";
+function PickOrNew({ name, options, value, onChange, noun }: { name: string; options: string[]; value: string; onChange: (v: string) => void; noun: string }) {
+  const listed = options.includes(value) || value === "";
+  const [typing, setTyping] = useState(!listed);
+  return typing ? (
+    <span className="hrf-new">
+      <input name={name} value={value} onChange={(e) => onChange(e.target.value)} placeholder={`New ${noun}`} autoComplete="off" autoFocus={listed} />
+      {options.length > 0 && <button type="button" className="ghost tiny" onClick={() => { setTyping(false); onChange(""); }}>Pick from the list</button>}
+    </span>
+  ) : (
+    <select name={name} value={value} onChange={(e) => { if (e.target.value === NEW) { setTyping(true); onChange(""); } else onChange(e.target.value); }}>
+      <option value="">{options.length ? "None" : `No ${noun}s yet`}</option>
+      {options.map((o) => <option key={o} value={o}>{o}</option>)}
+      <option value={NEW}>+ New {noun}…</option>
+    </select>
+  );
+}
+
 // ------------------------------------------------------------ employees --
 
 export type EmployeeValue = {
@@ -58,6 +81,10 @@ export function EmployeeForm({ action, value, branches, logins, showBank, shifts
   const [pay, setPay] = useState(value.pay_method);
   const [clock, setClock] = useState(value.clock_in ?? "SITE");
   const [name, setName] = useState(value.full_name);
+  const [dept, setDept] = useState(value.department ?? "");
+  const [pos, setPos] = useState(value.position ?? "");
+  // Positions of the chosen department first; any position when none is chosen.
+  const positions = [...new Set((org?.positions ?? []).filter((p) => !dept || !p.department || p.department === dept).map((p) => p.name))];
   const v = value;
   const words = name.trim().split(/\s+/).filter(Boolean);
   const ini = words.length ? words.slice(0, 2).map((w) => w[0]).join("").toUpperCase() : "+";
@@ -111,10 +138,10 @@ export function EmployeeForm({ action, value, branches, logins, showBank, shifts
             <div className="hrf-fields">
               <label className="hrf-f"><span>Branch <em>required</em></span><Pick name="branch_id" list={branches} value={v.branch_id} required /></label>
               <label className="hrf-f"><span>Line manager <small>approves first</small></span><Pick name="manager_id" list={managers.filter((m) => m.id !== v.id)} value={v.manager_id} empty="None" /></label>
-              <label className="hrf-f"><span>Department <small>pick or type a new one</small></span><input name="department" list="hr-departments" defaultValue={v.department ?? ""} autoComplete="off" /></label>
-              <label className="hrf-f"><span>Position</span><input name="position" list="hr-positions" defaultValue={v.position ?? ""} autoComplete="off" /></label>
-              <datalist id="hr-departments">{(org?.departments ?? []).map((d) => <option key={d} value={d} />)}</datalist>
-              <datalist id="hr-positions">{(org?.positions ?? []).map((p) => <option key={p.name} value={p.name}>{p.department ?? ""}</option>)}</datalist>
+              <div className="hrf-f"><span>Department <small><Link href="/hr/employees/departments" target="_blank">Manage departments</Link></small></span>
+                <PickOrNew name="department" noun="department" options={org?.departments ?? []} value={dept} onChange={(d) => { setDept(d); setPos(""); }} /></div>
+              <div className="hrf-f"><span>Position</span>
+                <PickOrNew key={dept} name="position" noun="position" options={positions} value={pos} onChange={setPos} /></div>
               <fieldset className="hrf-f">
                 <legend>Status</legend>
                 <div className="hrf-pills">
