@@ -2759,6 +2759,7 @@
       "title": "Exchange revaluation",
       "sub": "At month end, what is still owed or held in a foreign currency is restated at that day's rate. The difference is unrealised exchange, booked on the month end and taken back the next day.",
       "monthEnd": "Month end",
+      "revalueOn": "Date (usually the month end)",
       "rateFor": "{cur} rate ({base} for one {cur})",
       "ratePlaceholder": "Rate on the day",
       "preview": "Preview",

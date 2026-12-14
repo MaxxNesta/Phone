@@ -21,6 +21,8 @@ export async function postFxRevaluationAction(_prev: unknown, fd: FormData): Pro
   const user = await requirePermission("accounting.post");
   const periodEnd = String(fd.get("period_end") ?? "");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(periodEnd)) return { error: "Choose the month end." };
+  const [{ future }] = await sql`select ${periodEnd}::date > fn_shop_today() as future`;
+  if (future) return { error: "Revalue on today or an earlier day: a later day's rate is not known yet." };
   try {
     await postFxRevaluation({ companyId: user.companyId, periodEnd, rates: ratesFrom(fd), userId: user.id });
   } catch (e) {

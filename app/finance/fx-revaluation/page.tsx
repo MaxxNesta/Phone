@@ -23,10 +23,9 @@ export default async function FxRevaluation({ searchParams }: {
   const user = await requirePermission("accounting.view");
   const t = await getTranslations("finance");
   const sp = await searchParams;
-  const ends = (await sql`
-    select (date_trunc('month', fn_shop_today()) - make_interval(months => g) - interval '1 day')::date::text as d
-      from generate_series(0, 11) g`).map((r) => String(r.d));
-  const periodEnd = sp.period && /^\d{4}-\d{2}-\d{2}$/.test(sp.period) ? sp.period : ends[0];
+  const [{ today, lastEnd }] = await sql`
+    select fn_shop_today()::text as today, (date_trunc('month', fn_shop_today()) - interval '1 day')::date::text as "lastEnd"`;
+  const periodEnd = sp.period && /^\d{4}-\d{2}-\d{2}$/.test(sp.period) ? sp.period : String(lastEnd);
   const typed: Record<string, number> = {};
   for (const [k, v] of Object.entries(sp)) {
     const m = /^rate_([A-Z]{3})$/.exec(k);
@@ -67,11 +66,11 @@ export default async function FxRevaluation({ searchParams }: {
       <form className="card filters" method="get">
         <div className="card-body filter-row">
           <div className="field">
-            <label htmlFor="period">{t("fxr.monthEnd")}</label>
-            <select id="period" name="period" defaultValue={periodEnd}>
-              {/* A date asked for in the link stays chosen, so Preview keeps it (2026-12-14). */}
-              {(ends.includes(periodEnd) ? ends : [periodEnd, ...ends]).map((d) => <option key={d} value={d}>{shortDate(d)}</option>)}
-            </select>
+            <label htmlFor="period">{t("fxr.revalueOn")}</label>
+            {/* Any day up to today (2026-12-14): the last month end by default, a
+                mid-month date for a report or a test. Each run is reversed the next
+                day, so runs on two dates never add up. */}
+            <input id="period" name="period" type="date" defaultValue={periodEnd} max={today} required />
           </div>
           {!standing && Object.keys({ ...plan!.rates, ...Object.fromEntries(plan!.missingRates.map((c) => [c, 0])) }).map((cur) => (
             <div className="field" key={cur}>
