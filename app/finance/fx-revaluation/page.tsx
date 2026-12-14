@@ -69,7 +69,8 @@ export default async function FxRevaluation({ searchParams }: {
           <div className="field">
             <label htmlFor="period">{t("fxr.monthEnd")}</label>
             <select id="period" name="period" defaultValue={periodEnd}>
-              {ends.map((d) => <option key={d} value={d}>{shortDate(d)}</option>)}
+              {/* A date asked for in the link stays chosen, so Preview keeps it (2026-12-14). */}
+              {(ends.includes(periodEnd) ? ends : [periodEnd, ...ends]).map((d) => <option key={d} value={d}>{shortDate(d)}</option>)}
             </select>
           </div>
           {!standing && Object.keys({ ...plan!.rates, ...Object.fromEntries(plan!.missingRates.map((c) => [c, 0])) }).map((cur) => (
@@ -123,7 +124,7 @@ export default async function FxRevaluation({ searchParams }: {
                 </td>
               </tr>
             ))}
-            {rows.length === 0 && <tr><td colSpan={7} className="page-sub">{t("fxr.nothing")}</td></tr>}
+            {rows.length === 0 && <tr><td colSpan={7} className="page-sub">{t(!standing && plan!.missingRates.length ? "fxr.needRate" : "fxr.nothing")}</td></tr>}
           </tbody>
           {rows.length > 0 && (
             <tfoot><tr><td colSpan={6}><strong>{t("fxr.net")}</strong></td>

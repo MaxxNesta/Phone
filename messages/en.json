@@ -2778,6 +2778,7 @@
       "loss": "{v} loss",
       "gain": "{v} gain",
       "net": "Net",
+      "needRate": "Type the rate above and preview to see what would be restated.",
       "nothing": "Nothing open in a foreign currency at this month end.",
       "post": "Post the revaluation for {d}",
       "postNote": "Run it before the month is locked. A wrong rate is put right by voiding this run and running it again.",
