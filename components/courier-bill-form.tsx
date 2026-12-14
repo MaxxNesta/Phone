@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useRef, useState, useTransition } from "react";
+import { Fragment, useActionState, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { CalendarDays, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Eye, FileText, Hash, Layers, Package, Smartphone, StickyNote, Wallet, X } from "lucide-react";
 import type { PreviewShare } from "@/lib/courier-payables";
@@ -47,38 +47,48 @@ export function CourierBillForm({ action, preview, couriers, receipts, types, ca
     });
   };
   const [chosen, setChosen] = useState<string[]>(initialReceiptId ? [initialReceiptId] : []);
-  const [amount, setAmount] = useState("");
   const [method, setMethod] = useState<Spread>("EQUAL");
   // "" = owed to the courier, paid later; otherwise the account it is paid from now.
   const [payment, setPayment] = useState("");
   const paidNow = payment !== "";
   const paidLabel = paidFrom.find((a) => a.id === payment)?.label;
   const phones = receipts.filter((r) => chosen.includes(r.id)).reduce((s, r) => s + r.units, 0);
-  const value = Number(amount) || 0;
-  const total = method === "PER" ? value * phones : value;
-  const each = phones > 0 && value > 0 ? (method === "PER" ? value : value / phones) : 0;
   const defaultType = types.find((t) => t.code === "CARRIAGE") ?? types[0];
-  const [typeId, setTypeId] = useState(defaultType?.id ?? "");
-  const type = types.find((t) => t.id === typeId) ?? defaultType;
-  const carriage = type?.code === "CARRIAGE";
+  // One bill may carry several costs (carriage and insurance, 2026-12-14): each
+  // type picked keeps its own amount, and all of them spread together.
+  const [picked, setPicked] = useState<string[]>(defaultType ? [defaultType.id] : []);
+  const [amounts, setAmounts] = useState<Record<string, string>>({});
+  const toggle = (id: string) => setPicked((p) => (p.includes(id) ? (p.length > 1 ? p.filter((x) => x !== id) : p) : types.filter((x) => x.id === id || p.includes(x.id)).map((x) => x.id)));
+  const lines = types.filter((x) => picked.includes(x.id)).map((x) => {
+    const v = Number(amounts[x.id]) || 0;
+    return { ...x, entered: amounts[x.id] ?? "", value: v, total: method === "PER" ? v * phones : v, carriage: x.code === "CARRIAGE" };
+  });
+  const value = lines.reduce((t, l) => t + l.value, 0);
+  const total = lines.reduce((t, l) => t + l.total, 0);
+  const each = phones > 0 && value > 0 ? (method === "PER" ? value : value / phones) : 0;
+  const type = lines.length === 1 ? lines[0] : undefined;
+  const carriage = lines.length === 1 && lines[0].carriage;
+  const costName = type ? type.label.toLowerCase() : lines.map((l) => l.label.toLowerCase()).join(" + ");
   // What the debit side is called: carriage reads as the shop's books do,
   // anything else waits in clearing when paid now, or goes straight on when owed.
-  const via = carriage ? (carriageAccount ?? "Carriage Inward") : (clearingAccount ?? "Landed Cost Clearing");
+  const viaOf = (c: boolean) => (c ? (carriageAccount ?? "Carriage Inward") : (clearingAccount ?? "Landed Cost Clearing"));
   const credit = paidNow ? t("paidNowSuffix", { label: String(paidLabel) }) : t("owedSuffix", { label: payableAccount ?? "Payable (Other)" });
 
   return (
     <form ref={formRef} action={formAction} className="form wide docsheet">
       {(previewError || state?.error) && <div className="alert">{previewError ?? state?.error}</div>}
-      <input type="hidden" name="cost_type_id" value={typeId} />
+      {lines.filter((l) => l.total > 0).map((l) => (
+        <span key={l.id} hidden><input type="hidden" name="charge_type_id" value={l.id} /><input type="hidden" name="charge_amount" value={String(l.total)} /></span>
+      ))}
       <div className="card doc-info">
         {/* With more than carriage in use, the first question is what the cost is. */}
         {types.length > 1 && (
           <div className="receive-row cost-type-row">
-            <span className="receive-q" id="cost-type-q">{t("whatCost")}</span>
-            <div className="segmented" role="radiogroup" aria-labelledby="cost-type-q">
+            <span className="receive-q" id="cost-type-q">{t("whatCost")} <span className="page-sub">{t("pickMore")}</span></span>
+            <div className="segmented" role="group" aria-labelledby="cost-type-q">
               {types.map((t) => (
-                <button key={t.id} type="button" role="radio" aria-checked={typeId === t.id}
-                  className={`seg${typeId === t.id ? " on" : ""}`} onClick={() => setTypeId(t.id)}>{t.label}</button>
+                <button key={t.id} type="button" aria-pressed={picked.includes(t.id)}
+                  className={`seg${picked.includes(t.id) ? " on" : ""}`} onClick={() => toggle(t.id)}>{t.label}</button>
               ))}
             </div>
           </div>
@@ -91,16 +101,18 @@ export function CourierBillForm({ action, preview, couriers, receipts, types, ca
               <label htmlFor="doc_date"><CalendarDays size={13} aria-hidden="true" />{t("billDate")}</label>
               <input id="doc_date" name="doc_date" type="date" defaultValue={today} max={today} required />
             </div>
-            <div className="field">
-              <label htmlFor="amount"><Hash size={13} aria-hidden="true" />{method === "PER" ? t("perItem") : t("totalCharge")}</label>
-              <input id="amount" type="number" min="0" step="any" inputMode="decimal" value={amount}
-                onChange={(e) => setAmount(e.target.value)} placeholder={method === "PER" ? t("egPer") : t("egTotal")} required />
-              <input type="hidden" name="amount" value={total > 0 ? String(total) : ""} />
-            </div>
+            {lines.map((l) => (
+              <div className="field" key={l.id}>
+                <label htmlFor={`amount-${l.id}`}><Hash size={13} aria-hidden="true" />{lines.length > 1 || types.length > 1 ? `${l.label} · ` : ""}{method === "PER" ? t("perItem") : t("totalCharge")}</label>
+                <input id={`amount-${l.id}`} type="number" min="0" step="any" inputMode="decimal" value={l.entered}
+                  onChange={(e) => setAmounts((a) => ({ ...a, [l.id]: e.target.value }))} placeholder={method === "PER" ? t("egPer") : t("egTotal")} required />
+              </div>
+            ))}
+            <input type="hidden" name="amount" value={total > 0 ? String(total) : ""} />
             <div className="field">
               <label htmlFor="payment"><Wallet size={13} aria-hidden="true" />{t("payment")}</label>
               <select id="payment" value={payment} onChange={(e) => setPayment(e.target.value)}>
-                <option value="">{carriage ? t("payLaterCourier") : t("payLaterOwed")}</option>
+                <option value="">{lines.some((l) => l.carriage) ? t("payLaterCourier") : t("payLaterOwed")}</option>
                 {paidFrom.map((a) => <option key={a.id} value={a.id}>{t("paidNow", { label: a.label })}</option>)}
               </select>
               <input type="hidden" name="paid_from" value={payment} />
@@ -127,7 +139,7 @@ export function CourierBillForm({ action, preview, couriers, receipts, types, ca
       </div>
 
       <section className="card">
-        <div className="card-head"><h2><Package size={15} aria-hidden="true" style={{ verticalAlign: "-2px" }} /> {carriage ? t("whichGoodsCarried") : t("whichGoodsFor", { cost: type?.label.toLowerCase() ?? t("cost") })}</h2>
+        <div className="card-head"><h2><Package size={15} aria-hidden="true" style={{ verticalAlign: "-2px" }} /> {carriage ? t("whichGoodsCarried") : t("whichGoodsFor", { cost: costName || t("cost") })}</h2>
           <span className="page-sub">{chosen.length ? t("unitsChosen", { n: phones }) : t("chooseReceipts")}</span></div>
         <div className="tablewrap" style={{ maxHeight: 340, overflow: "auto" }}>
           <table>
@@ -160,19 +172,19 @@ export function CourierBillForm({ action, preview, couriers, receipts, types, ca
             <table>
               <thead><tr><th>{t("colEntry")}</th><th>{t("colAccount")}</th><th className="r">{t("colDebit")}</th><th className="r">{t("colCredit")}</th></tr></thead>
               <tbody>
-                {carriage || paidNow ? (
-                  <>
-                    <tr><td>{type?.label ?? t("charge")}</td><td>{via}</td><td className="r">{fmt(total)}</td><td /></tr>
-                    <tr><td /><td>{credit}</td><td /><td className="r">{fmt(total)}</td></tr>
-                    <tr><td>{t("spreadOntoGoods")}</td><td>{phones ? t("inventoryUnits", { n: phones }) : t("inventoryChosen")}</td><td className="r">{fmt(total)}</td><td /></tr>
-                    <tr><td /><td>{via}</td><td /><td className="r">{fmt(total)}</td></tr>
-                  </>
+                {lines.filter((l) => l.total > 0).map((l) => l.carriage || paidNow ? (
+                  <Fragment key={l.id}>
+                    <tr><td>{l.label}</td><td>{viaOf(l.carriage)}</td><td className="r">{fmt(l.total)}</td><td /></tr>
+                    <tr><td /><td>{credit}</td><td /><td className="r">{fmt(l.total)}</td></tr>
+                    <tr><td>{t("spreadOntoGoods")}</td><td>{phones ? t("inventoryUnits", { n: phones }) : t("inventoryChosen")}</td><td className="r">{fmt(l.total)}</td><td /></tr>
+                    <tr><td /><td>{viaOf(l.carriage)}</td><td /><td className="r">{fmt(l.total)}</td></tr>
+                  </Fragment>
                 ) : (
-                  <>
-                    <tr><td>{t("ontoGoods", { label: type?.label ?? t("charge") })}</td><td>{phones ? t("inventoryUnits", { n: phones }) : t("inventoryChosen")}</td><td className="r">{fmt(total)}</td><td /></tr>
-                    <tr><td /><td>{credit}</td><td /><td className="r">{fmt(total)}</td></tr>
-                  </>
-                )}
+                  <Fragment key={l.id}>
+                    <tr><td>{t("ontoGoods", { label: l.label })}</td><td>{phones ? t("inventoryUnits", { n: phones }) : t("inventoryChosen")}</td><td className="r">{fmt(l.total)}</td><td /></tr>
+                    <tr><td /><td>{credit}</td><td /><td className="r">{fmt(l.total)}</td></tr>
+                  </Fragment>
+                ))}
               </tbody>
             </table>
           </div>
@@ -191,11 +203,11 @@ export function CourierBillForm({ action, preview, couriers, receipts, types, ca
       <dialog ref={dialogRef} className="cbp" aria-labelledby="cbp-title" onClose={() => setShown(null)}>
         {shown && (
           <CarriagePreview
-            shares={shown.shares} title={carriage ? t("previewCarriage") : t("previewOf", { cost: type?.label.toLowerCase() ?? t("cost") })}
+            shares={shown.shares} title={carriage ? t("previewCarriage") : t("previewOf", { cost: costName || t("cost") })}
             costLabel={carriage ? t("carriage") : (type?.label ?? t("costLabel"))}
             details={[
               { icon: CalendarDays, label: t("billDate"), value: shown.date ? new Date(shown.date).toLocaleDateString("en-GB", { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" }) : "—" },
-              { icon: Hash, label: t("amount"), value: `${fmt(total)} MMK` },
+              { icon: Hash, label: t("amount"), value: lines.length > 1 ? `${lines.map((l) => `${l.label} ${fmt(l.total)}`).join(" + ")} = ${fmt(total)} MMK` : `${fmt(total)} MMK` },
               { icon: Wallet, label: t("payment"), value: paidNow ? t("paidNow", { label: String(paidLabel) }) : t("payLater") },
               { icon: Layers, label: t("spread"), value: SPREAD[method].label },
               { icon: FileText, label: t("reference"), value: shown.reference || "—" },
@@ -237,7 +249,7 @@ export function CarriagePreview({ shares, title, costLabel, details, note, posti
   const each = (list: PreviewShare[]) => {
     const per = list.map((x) => x.amount / (x.qty || 1));
     const lo = Math.min(...per), hi = Math.max(...per);
-    return lo === hi ? `+${fmt(lo)}` : `+${fmt(lo)} – ${fmt(hi)}`;
+    return fmt(lo) === fmt(hi) ? `+${fmt(lo)}` : `+${fmt(lo)} – ${fmt(hi)}`;
   };
   const units = (list: PreviewShare[]) => list.reduce((s, x) => s + (x.qty || 1), 0);
 

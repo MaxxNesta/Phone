@@ -182,6 +182,9 @@ export async function payCourier(input: PayCourierInput) {
 export type CourierBillInput = {
   companyId: string; userId: string | null; partnerId: string | null; docDate: string; receiptIds: string[];
   amount: number; method?: "EQUAL" | "VALUE" | "WEIGHT"; costTypeId?: string | null; reference?: string | null; notes?: string | null;
+  /** Several costs on one bill (carriage and insurance, 2026-12-14): each its own charge on the one
+   *  landed cost, spread together. Without it the bill is the one charge `amount` of `costTypeId`. */
+  charges?: { costTypeId: string | null; amount: number }[];
   /** Paid on the spot from this cash or bank account: nothing is owed, so no courier is needed. */
   paidFromAccountId?: string | null;
   /** Stop once every phone's share is worked out; the caller rolls back. */
@@ -200,7 +203,8 @@ export type PreviewShare = { receiptNo: string; serial: string; item: string; be
  * its courier's charge, so the receipt and the charge post or fail together.
  */
 export async function courierBill(tx: TransactionSql, input: CourierBillInput) {
-  if (!(input.amount > 0)) throw new Error("Enter the courier's charge.");
+  const wanted = input.charges?.length ? input.charges : [{ costTypeId: input.costTypeId ?? null, amount: input.amount }];
+  if (!wanted.every((c) => c.amount > 0)) throw new Error("Enter the courier's charge.");
   const paid = input.paidFromAccountId || null;
   // Owed with no name given: kept under one Unnamed courier, made the first
   // time it is needed, so the shop never has to set drivers up to pay later.
@@ -217,56 +221,62 @@ export async function courierBill(tx: TransactionSql, input: CourierBillInput) {
   const [courier] = input.partnerId
     ? await tx`select name from business_partner where id = ${input.partnerId} and company_id = ${input.companyId}` : [{ name: null }];
   if (!courier) throw new Error("That courier was not found.");
-  let costTypeId = input.costTypeId || null;
-  if (!costTypeId) {
-    const [t] = await tx`
-      select id from landed_cost_type where company_id = ${input.companyId} and is_active
-       order by (code = 'CARRIAGE') desc, (code = 'LOCAL') desc, name limit 1`;
-    if (!t) throw new Error("Set up a landed cost type first (Settings → Purchasing → Landed cost types).");
-    costTypeId = t.id as string;
-  }
   const actor = { companyId: input.companyId, userId: input.userId };
   const head = { docDate: input.docDate, receiptIds: input.receiptIds, shipmentRef: input.reference ?? null,
                  carrierRef: (courier.name as string | null) ?? null, notes: input.notes ?? null };
+  const charges = [];
+  for (const want of wanted) {
+    let costTypeId = want.costTypeId || null;
+    if (!costTypeId) {
+      const [t] = await tx`
+        select id from landed_cost_type where company_id = ${input.companyId} and is_active
+         order by (code = 'CARRIAGE') desc, (code = 'LOCAL') desc, name limit 1`;
+      if (!t) throw new Error("Set up a landed cost type first (Settings → Purchasing → Landed cost types).");
+      costTypeId = t.id as string;
+    }
+    const [kind] = await tx`select code, name from landed_cost_type where id = ${costTypeId} and company_id = ${input.companyId}`;
+    if (!kind) throw new Error("That landed cost type was not found.");
 
-  // Paid on the spot: the money leaves the till now, Dr Carriage Inward /
-  // Cr the till, and the landed cost spreads that line onto the phones, so
-  // nothing is owed and the courier's name is optional.
-  let sourceJournalLineId: string | null = null;
-  if (paid && !input.preview) {
-    const [money] = await tx`
-      select id, is_cash_account from account
-       where id = ${paid} and company_id = ${input.companyId} and (is_cash_account or is_bank_account)`;
-    if (!money) throw new Error("Choose the cash or bank account the courier was paid from.");
-    // Carriage is paid through Carriage Inward, any other cost through Landed Cost Clearing.
-    const [kind] = await tx`select code from landed_cost_type where id = ${costTypeId}`;
-    const [via] = await tx`
-      select account_id from system_account where company_id = ${input.companyId}
-         and role in ('CARRIAGE_INWARD', 'LANDED_COST_CLEARING')
-       order by (role = 'CARRIAGE_INWARD') = (${kind?.code ?? ""} = 'CARRIAGE') desc limit 1`;
-    if (!via) throw new Error("Set the Carriage Inward account first (Settings → Accounts).");
-    const [branch] = await tx`
-      select coalesce(l.parent_id, l.id) as id from document d join location l on l.id = d.location_id
-       where d.id = ${input.receiptIds[0]}`;
-    const voucher = {
-      companyId: input.companyId, docDate: input.docDate, locationId: branch?.id ?? null,
-      partnerId: input.partnerId || null, reference: input.reference ?? null,
-      memo: input.notes ?? "Courier charge, paid on delivery",
-      lines: [{ accountId: via.account_id as string, amount: input.amount, partnerId: input.partnerId || null },
-              { accountId: money.id as string, amount: -input.amount }],
-    };
-    const v = money.is_cash_account ? await postCashVoucher(voucher, tx) : await postBankVoucher(voucher, tx);
-    const [line] = await tx`
-      select jl.id from journal_line jl join document d on d.journal_entry_id = jl.journal_entry_id
-       where d.id = ${v.id} and jl.base_amount > 0`;
-    sourceJournalLineId = line.id as string;
+    // Paid on the spot: the money leaves the till now, Dr Carriage Inward /
+    // Cr the till, and the landed cost spreads that line onto the phones, so
+    // nothing is owed and the courier's name is optional. One voucher per
+    // cost, so each charge spreads the line it was paid by.
+    let sourceJournalLineId: string | null = null;
+    if (paid && !input.preview) {
+      const [money] = await tx`
+        select id, is_cash_account from account
+         where id = ${paid} and company_id = ${input.companyId} and (is_cash_account or is_bank_account)`;
+      if (!money) throw new Error("Choose the cash or bank account the courier was paid from.");
+      // Carriage is paid through Carriage Inward, any other cost through Landed Cost Clearing.
+      const [via] = await tx`
+        select account_id from system_account where company_id = ${input.companyId}
+           and role in ('CARRIAGE_INWARD', 'LANDED_COST_CLEARING')
+         order by (role = 'CARRIAGE_INWARD') = (${kind.code as string} = 'CARRIAGE') desc limit 1`;
+      if (!via) throw new Error("Set the Carriage Inward account first (Settings → Accounts).");
+      const [branch] = await tx`
+        select coalesce(l.parent_id, l.id) as id from document d join location l on l.id = d.location_id
+         where d.id = ${input.receiptIds[0]}`;
+      const voucher = {
+        companyId: input.companyId, docDate: input.docDate, locationId: branch?.id ?? null,
+        partnerId: input.partnerId || null, reference: input.reference ?? null,
+        memo: input.notes ?? (wanted.length > 1 ? `${kind.name as string}, paid on delivery` : "Courier charge, paid on delivery"),
+        lines: [{ accountId: via.account_id as string, amount: want.amount, partnerId: input.partnerId || null },
+                { accountId: money.id as string, amount: -want.amount }],
+      };
+      const v = money.is_cash_account ? await postCashVoucher(voucher, tx) : await postBankVoucher(voucher, tx);
+      const [line] = await tx`
+        select jl.id from journal_line jl join document d on d.journal_entry_id = jl.journal_entry_id
+         where d.id = ${v.id} and jl.base_amount > 0`;
+      sourceJournalLineId = line.id as string;
+    }
+    charges.push({ costTypeId, partnerId: input.partnerId || null, amount: want.amount, method: input.method ?? "EQUAL",
+                   sourceJournalLineId, reference: input.reference ?? null, description: input.notes ?? null });
   }
 
   const lc = await L.createLandedCost({ ...actor, ...head }, tx);
   await L.saveLandedCost({
     ...actor, ...head, id: lc.id,
-    charges: [{ costTypeId, partnerId: input.partnerId || null, amount: input.amount, method: input.method ?? "EQUAL",
-                sourceJournalLineId, reference: input.reference ?? null, description: input.notes ?? null }],
+    charges,
   }, tx);
   await L.acknowledgeExcluded({ ...actor, id: lc.id }, tx);
   await L.calculateLandedCost({ ...actor, id: lc.id }, tx);

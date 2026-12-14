@@ -43,7 +43,12 @@ export async function payCourierAction(_prev: Result, fd: FormData): Promise<Res
 async function billInput(u: { id: string; companyId: string }, fd: FormData) {
   if (!can(u as never, "cost.view")) throw new Error("Your account cannot see stock costs, so it cannot spread a charge onto phones.");
   const receiptIds = fd.getAll("receipt_id").map(String).filter(Boolean);
-  const amount = Number(str(fd, "amount"));
+  // Several costs on one bill come as pairs: charge_type_id[i] with charge_amount[i].
+  const types = fd.getAll("charge_type_id").map(String), amounts = fd.getAll("charge_amount").map(Number);
+  const charges = types.map((costTypeId, i) => ({ costTypeId: costTypeId || null, amount: amounts[i] }))
+    .filter((c) => Number.isFinite(c.amount) && c.amount > 0);
+  if (new Set(charges.map((c) => c.costTypeId)).size < charges.length) throw new Error("Enter each cost once.");
+  const amount = charges.length ? charges.reduce((t, c) => t + c.amount, 0) : Number(str(fd, "amount"));
   if (receiptIds.length === 0) throw new Error("Choose the goods receipt whose phones the courier carried.");
   if (!(amount > 0)) throw new Error("Enter the amount of the bill.");
   const rows = await sql`select location_id from document where company_id = ${u.companyId} and id = any(${receiptIds})`;
@@ -52,7 +57,7 @@ async function billInput(u: { id: string; companyId: string }, fd: FormData) {
     companyId: u.companyId, userId: u.id, partnerId: str(fd, "partner_id"), receiptIds, amount,
     docDate: str(fd, "doc_date") || todayLocal(),
     method: (["VALUE", "WEIGHT"] as const).find((m) => m === str(fd, "method")) ?? ("EQUAL" as const),
-    costTypeId: str(fd, "cost_type_id") || null,
+    costTypeId: str(fd, "cost_type_id") || null, charges: charges.length ? charges : undefined,
     reference: str(fd, "reference") || null, notes: str(fd, "memo") || null,
     paidFromAccountId: str(fd, "paid_from") || null,
   };
