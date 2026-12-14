@@ -94,13 +94,14 @@ try {
   const planNoRate = await P.planFxRevaluation({ companyId: co.id, periodEnd: DAY });
   check("without a typed rate, the rate on file is used", planNoRate.rates.CNY === 450);
 
-  const before = { ap: await bal("2110"), u: await bal("6341") };
+  const before = { ap: await bal("2110"), u: await bal("7220"), uc: await bal("7230") };
   const run = await P.postFxRevaluation({ companyId: co.id, periodEnd: DAY, rates: { CNY: 460 } });
   check("posted, two balances restated", run.lines === 2);
-  check("month end: unrealised loss of 50,000 (60,000 on the bill, 10,000 back on the yuan held)", r2((await bal("6341", DAY)) - before.u) === 50_000);
+  check("month end: unrealised loss of 60,000 on the bill (7220)", r2((await bal("7220", DAY)) - before.u) === 60_000);
+  check("…and 10,000 back on the yuan held, in its own account (7230)", r2((await bal("7230", DAY)) - before.uc) === -10_000);
   check("…beside the balances, not in them", (await bal("2160", DAY)) === -60_000 && (await bal("1150", DAY)) === 10_000
     && (await bal("2110")) === before.ap);
-  check("next morning it is all taken back", (await bal("6341")) === before.u && (await bal("2160")) === 0 && (await bal("1150")) === 0);
+  check("next morning it is all taken back", (await bal("7220")) === before.u && (await bal("7230")) === before.uc && (await bal("2160")) === 0 && (await bal("1150")) === 0);
   const [{ v: tb }] = await sql`select coalesce(sum(base_amount),0)::float v from journal_line where company_id = ${co.id}`;
   check("trial balance balances", r2(tb) === 0);
   const [apOpen] = await sql`select coalesce(sum(outstanding),0)::float v from v_open_item
@@ -113,7 +114,7 @@ try {
   await refuses("voiding needs a reason",
     () => P.voidFxRevaluation({ companyId: co.id, revaluationId: run.id, reason: " " }), /why/);
   await P.voidFxRevaluation({ companyId: co.id, revaluationId: run.id, reason: "wrong rate" });
-  check("voided: nothing left at the month end either", (await bal("6341", DAY)) === before.u && (await bal("2160", DAY)) === 0);
+  check("voided: nothing left at the month end either", (await bal("7220", DAY)) === before.u && (await bal("7230", DAY)) === before.uc && (await bal("2160", DAY)) === 0);
   const rerun = await P.postFxRevaluation({ companyId: co.id, periodEnd: DAY, rates: { CNY: 455 } });
   check("and it can be run again at the right rate", !!rerun.id && (await bal("2160", DAY)) === -30_000);
 

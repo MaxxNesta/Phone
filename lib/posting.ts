@@ -13162,6 +13162,10 @@ export async function postFxRevaluation(
     const apAdj = await acct("FX_REVALUATION_AP");
     const cashAdj = await acct("FX_REVALUATION_CASH");
     const unrealised = await acct("FX_UNREALISED_LOSS");
+    // Foreign cash restated has its own account (0276), apart from what is owed;
+    // a chart without one keeps both in the unrealised account.
+    const [uc] = await tx`select account_id as a from system_account where company_id = ${companyId} and role = 'FX_UNREALISED_CASH'`;
+    const unrealisedCash = (uc?.a as string | null) ?? unrealised;
 
     const [{ next }] = await tx`select (${periodEnd}::date + 1)::text as next`;
     const [run] = await tx`
@@ -13173,7 +13177,7 @@ export async function postFxRevaluation(
     for (const l of plan.lines) {
       journal.push({ accountId: l.kind === "PAYABLE" ? apAdj : cashAdj, amount: l.difference,
                      partnerId: l.partnerId });
-      journal.push({ accountId: unrealised, amount: -l.difference });
+      journal.push({ accountId: l.kind === "PAYABLE" ? unrealised : unrealisedCash, amount: -l.difference });
     }
     const label = `Exchange revaluation at ${periodEnd}`;
     const entryId = await writeJournal(tx, companyId, periodEnd, "FX_REVALUATION", run.id, label, journal);

@@ -261,10 +261,6 @@ export const CHART = [
   ["6323", "Other Materials",                          "EXPENSE",   true,  { from: "66123" }],
   ["6330", "Inventory Loss",                           "EXPENSE",   true,  { from: "61504" }],
   ["6331", "Office Use",                               "EXPENSE",   true,  { from: "61506" }],
-  ["6340", "Exchange Rate Gain/Loss",                  "EXPENSE",   true,  { from: "66001" }],
-  // Month-end restatement of what is still owed in yuan (0222): not money
-  // gained or lost yet, and reversed the next day, so kept apart from 6340.
-  ["6341", "Unrealised Exchange Gain/Loss",            "EXPENSE",   true,  { added: true }],
   ["6350", "Warranty Service Expenses",                "EXPENSE",   true,  { from: "66002" }],
   ["64",   "Depreciation and Amortisation",            "EXPENSE",   false, { under: "6", from: ["663", "664", "665", "666"] }],
   ["6401", "Depreciation For Buildings",               "EXPENSE",   true],
@@ -291,6 +287,14 @@ export const CHART = [
   ["7130", "Sale Tax",                                 "REVENUE",   true,  { from: "71204" }],
   ["7140", "Currency Conversion Adjust",               "REVENUE",   true,  { from: "75501" }],
   ["7150", "Trial Adjust",                             "REVENUE",   true,  { from: "75502" }],
+  // Exchange results are not the cost of running the shop (0276): below
+  // operating profit, a gain as income and a loss as negative income.
+  ["72",   "Exchange Gains and Losses",                "REVENUE",   false, { under: "7" }],
+  ["7210", "Exchange Rate Gain/Loss",                  "REVENUE",   true,  { from: "66001" }],
+  // Month-end restatement (0222), reversed the next day: what is owed in a
+  // foreign currency, and the foreign cash held (its own line on the cash flow).
+  ["7220", "Unrealised Exchange Gain/Loss - Payables", "REVENUE",   true,  { added: true }],
+  ["7230", "Unrealised Exchange Gain/Loss - Cash",     "REVENUE",   true,  { added: true }],
 ];
 
 // Where the posting engine resolves each role. Getting one of these wrong
@@ -303,9 +307,9 @@ export const SYSTEM = {
 
   // A rounding difference is a miscellaneous cost and stays one. The customer
   // keeps both exchange directions in one account.
-  FX_GAIN: "6340", FX_LOSS: "6340", ROUNDING_DIFFERENCE: "6321",
+  FX_GAIN: "7210", FX_LOSS: "7210", ROUNDING_DIFFERENCE: "6321",
   // The month-end revaluation (0223), apart from what was realised.
-  FX_UNREALISED_GAIN: "6341", FX_UNREALISED_LOSS: "6341",
+  FX_UNREALISED_GAIN: "7220", FX_UNREALISED_LOSS: "7220", FX_UNREALISED_CASH: "7230",
   FX_REVALUATION_CASH: "1150", FX_REVALUATION_AP: "2160",
   DELIVERY_INCOME: "4130",
 

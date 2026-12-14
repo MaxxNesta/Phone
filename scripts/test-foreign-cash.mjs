@@ -77,7 +77,7 @@ try {
   check("Yuan Cash holds ¥27,500 that cost 16,480,000 (average 599.27)", y.f === 27_500 && y.k === 16_480_000, JSON.stringify(y));
   check("the bank paid 15,300,000 and a fee of 5,000", r2(bank0.k - (await bal(uab.id)).k) === 15_305_000);
   check("the fee is a bank charge, not part of the yuan's cost", (await code("6309")) === 5000);
-  check("an exchange is no gain or loss", (await code("6340")) === 0);
+  check("an exchange is no gain or loss", (await code("7210")) === 0);
   await refuses("kyat cannot be posted straight into Yuan Cash",
     () => P.postCashVoucher({ companyId: co.id, docDate: DAY, locationId: wh.id,
       lines: [{ accountId: yuan.id, amount: 1000 }, { accountId: till.id, amount: -1000 }] }), /denominated in CNY/);
@@ -93,7 +93,7 @@ try {
   y = await bal(yuan.id);
   check("¥10,000 left Yuan Cash at its cost: 5,992,727.27, not at 620", y.f === 17_500 && r2(16_480_000 - y.k) === 5_992_727.27, JSON.stringify(y));
   check("the bill was relieved at its own rate: 6,100,000", r2((await code("2110")) - ap0) === 6_100_000);
-  check("exchange gain 107,272.73 (bill 6,100,000 against yuan costing 5,992,727.27)", (await code("6340")) === -107_272.73);
+  check("exchange gain 107,272.73 (bill 6,100,000 against yuan costing 5,992,727.27)", (await code("7210")) === -107_272.73);
   const [open1] = await sql`select outstanding::float o from v_open_item where document_id = ${bill.id}`;
   check("the bill is settled", r2(open1?.o) === 0);
 
@@ -110,10 +110,10 @@ try {
 
   console.log("\n  yuan sold back for kyat");
   await move({ fromAccountId: uab.id, toAccountId: yuan.id, amount: 600_000, fcAmount: 1000 });
-  const g0 = await code("6340");
+  const g0 = await code("7210");
   await move({ fromAccountId: yuan.id, toAccountId: uab.id, amount: 650_000, fcAmount: 1000 });
   y = await bal(yuan.id);
-  check("¥1,000 bought at 600 and sold at 650: gain 50,000", r2((await code("6340")) - g0) === -50_000 && y.f === 0 && y.k === 0);
+  check("¥1,000 bought at 600 and sold at 650: gain 50,000", r2((await code("7210")) - g0) === -50_000 && y.f === 0 && y.k === 0);
 
   const [{ v: tb }] = await sql`select coalesce(sum(base_amount),0)::float v from journal_line where company_id = ${co.id}`;
   check("trial balance balances", r2(tb) === 0);

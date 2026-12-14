@@ -5126,7 +5126,7 @@ export const capexPayables = (companyId: string) => sql`
 const isCash = sql`(a.is_cash_account or a.is_bank_account or a.cash_flow_class = 'CASH')`;
 const fxAccounts = (companyId: string) => sql`
   select account_id from system_account
-   where company_id = ${companyId} and role in ('FX_GAIN', 'FX_LOSS', 'FX_UNREALISED_GAIN', 'FX_UNREALISED_LOSS')`;
+   where company_id = ${companyId} and role in ('FX_GAIN', 'FX_LOSS', 'FX_UNREALISED_GAIN', 'FX_UNREALISED_LOSS', 'FX_UNREALISED_CASH')`;
 /** The direct statement's line for it: after the net change, in section 'fx'. */
 export const FX_EFFECT = "Effect of exchange rate changes on cash";
 
@@ -5167,7 +5167,8 @@ function cashFlowPieces(companyId: string, from: string, to: string, branchId?: 
       c.journal_entry_id, c.account_id as cash_account_id,
       je.entry_no, je.entry_date, je.source_type, je.source_id,
       case
-        when ct.fx_only then ${FX_EFFECT}
+        -- A revaluation's cash lines are foreign cash restated, whatever else it restates.
+        when ct.fx_only or je.source_type = 'FX_REVALUATION' then ${FX_EFFECT}
         when part.capex or k.disposal then 'Purchase / sale of fixed assets'
         when je.source_type in ('CUSTOMER_RECEIPT', 'CUSTOMER_REFUND', 'SALES_INVOICE') then 'Received from customers'
         when je.source_type = 'SUPPLIER_PAYMENT' then 'Paid to suppliers'
@@ -5190,7 +5191,7 @@ function cashFlowPieces(companyId: string, from: string, to: string, branchId?: 
         else 'Other'
       end as category,
       case
-        when ct.fx_only then 'fx'
+        when ct.fx_only or je.source_type = 'FX_REVALUATION' then 'fx'
         when part.capex or k.disposal then 'investing'
         when je.source_type in ('CUSTOMER_RECEIPT', 'CUSTOMER_REFUND', 'SALES_INVOICE', 'SUPPLIER_PAYMENT')
           or k.account_type in ('REVENUE', 'COGS', 'EXPENSE') then 'operating'

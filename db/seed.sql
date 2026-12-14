@@ -101,7 +101,7 @@ end loop;
 
 -- -------------------------------------------------------------- accounts --
 -- The MTK chart, generated from db/chart.mjs by scripts/gen-seed-chart.mjs.
--- The same 194 accounts lib/setup.ts scaffolds and scripts/load-coa.mjs
+-- The same 208 accounts lib/setup.ts scaffolds and scripts/load-coa.mjs
 -- loads: the demo and a real company are the same shape, so a report that
 -- reads right here reads right there. Regenerate after changing the chart.
 
@@ -126,6 +126,7 @@ from (values
     ('3', '31', 'Share Capital',                       'EQUITY'::account_type),
     ('3', '32', 'Retained Earnings',                   'EQUITY'::account_type),
     ('3', '33', 'Opening Balance',                     'EQUITY'::account_type),
+    ('3', '34', 'Drawings',                            'EQUITY'::account_type),
     ('4', '41', 'Sales',                               'REVENUE'::account_type),
     ('4', '42', 'Other Operating Income',              'REVENUE'::account_type),
     ('5', '51', 'Cost of Goods Sold',                  'COGS'::account_type),
@@ -135,7 +136,8 @@ from (values
     ('6', '63', 'Administrative',                      'EXPENSE'::account_type),
     ('6', '64', 'Depreciation and Amortisation',       'EXPENSE'::account_type),
     ('6', '69', 'Finance Costs',                       'EXPENSE'::account_type),
-    ('7', '71', 'Other Income',                        'REVENUE'::account_type)
+    ('7', '71', 'Other Income',                        'REVENUE'::account_type),
+    ('7', '72', 'Exchange Gains and Losses',           'REVENUE'::account_type)
 ) as x(parent, code, name, atype)
 join account p on p.company_id = co and p.code = x.parent;
 
@@ -169,6 +171,9 @@ from (values
     ('11', '1110', 'Cash Account',                        'ASSET'::account_type,   false,  true,   false),
     ('11', '1111', 'Suspense Cash',                       'ASSET'::account_type,   false,  true,   false),
     ('11', '1112', 'Yuan Cash',                           'ASSET'::account_type,   false,  true,   false),
+    ('11', '1113', 'Cash with Drivers',                   'ASSET'::account_type,   false,  false,  false),
+    ('11', '1114', 'THB Cash',                            'ASSET'::account_type,   false,  true,   false),
+    ('11', '1115', 'USD Cash',                            'ASSET'::account_type,   false,  true,   false),
     ('11', '1120', 'UAB Bank Call Account',               'ASSET'::account_type,   false,  true,   true),
     ('11', '1121', 'KBZ Bank Current Account',            'ASSET'::account_type,   false,  true,   true),
     ('11', '1122', 'Yoma Bank Flexi Account',             'ASSET'::account_type,   false,  true,   true),
@@ -182,8 +187,10 @@ from (values
     ('11', '1130', 'AYA Bank (Cheque) Account',           'ASSET'::account_type,   false,  true,   true),
     ('11', '1131', 'CB Bank (Cheque) Account',            'ASSET'::account_type,   false,  true,   true),
     ('11', '1140', 'Credit Card',                         'ASSET'::account_type,   false,  true,   true),
+    ('11', '1150', 'Foreign Cash Revaluation',            'ASSET'::account_type,   false,  false,  false),
     ('12', '1210', 'Accounts Receivable',                 'ASSET'::account_type,   true,   false,  false),
     ('12', '1220', 'Advance (Other Department)',          'ASSET'::account_type,   false,  false,  false),
+    ('12', '1230', 'COD Receivable (Courier)',            'ASSET'::account_type,   false,  false,  false),
     ('13', '1310', 'Inventory',                           'ASSET'::account_type,   false,  false,  false),
     ('13', '1320', 'Branch Stock Transfer',               'ASSET'::account_type,   false,  false,  false),
     ('14', '1410', 'GR/IR Clearing',                      'ASSET'::account_type,   false,  false,  false),
@@ -226,11 +233,14 @@ from (values
     ('21', '2130', 'Payable (Other)',                     'LIABILITY'::account_type,  false,  false,  false),
     ('21', '2140', 'Accrued Expense',                     'LIABILITY'::account_type,  false,  false,  false),
     ('21', '2150', 'Salary Payable',                      'LIABILITY'::account_type,  false,  false,  false),
+    ('21', '2160', 'Foreign Payables Revaluation',        'LIABILITY'::account_type,  false,  false,  false),
     ('22', '2210', 'Sale Advance',                        'LIABILITY'::account_type,  false,  false,  false),
     ('22', '2220', 'Prereceive Customer',                 'LIABILITY'::account_type,  false,  false,  false),
     ('22', '2230', 'Billed Not Delivered (Unearned Revenue)',  'LIABILITY'::account_type,  false,  false,  false),
     ('22', '2240', 'Sale Cash',                           'LIABILITY'::account_type,  false,  false,  false),
     ('22', '2250', 'Rebates Payable (Refund Liability)',  'LIABILITY'::account_type,  false,  false,  false),
+    ('22', '2260', 'Gift Cards Outstanding',              'LIABILITY'::account_type,  false,  false,  false),
+    ('22', '2270', 'Loyalty Points Outstanding',          'LIABILITY'::account_type,  false,  false,  false),
     ('23', '2310', 'Consign Stock',                       'LIABILITY'::account_type,  false,  false,  false),
     ('23', '2320', 'Unpaid Sold Consign',                 'LIABILITY'::account_type,  false,  false,  false),
     ('24', '2410', 'Commercial Tax Payable',              'LIABILITY'::account_type,  false,  false,  false),
@@ -244,6 +254,7 @@ from (values
     ('31', '3150', 'Shares -RD',                          'EQUITY'::account_type,  false,  false,  false),
     ('32', '3210', 'Profit and Loss',                     'EQUITY'::account_type,  false,  false,  false),
     ('33', '3310', 'Opening Balance Equity',              'EQUITY'::account_type,  false,  false,  false),
+    ('34', '3410', 'Owner Drawings',                      'EQUITY'::account_type,  false,  false,  false),
     ('41', '4110', 'Sales',                               'REVENUE'::account_type,  false,  false,  false),
     ('41', '4120', 'Sales (Consignment)',                 'REVENUE'::account_type,  false,  false,  false),
     ('41', '4130', 'Delivery Income',                     'REVENUE'::account_type,  false,  false,  false),
@@ -254,6 +265,7 @@ from (values
     ('41', '4183', 'Sales Returns - Charges',             'REVENUE'::account_type,  false,  false,  false),
     ('41', '4190', 'Sales Discounts',                     'REVENUE'::account_type,  false,  false,  false),
     ('41', '4191', 'Sales Commission',                    'REVENUE'::account_type,  false,  false,  false),
+    ('41', '4192', 'Loyalty Points Deferred',             'REVENUE'::account_type,  false,  false,  false),
     ('42', '4210', 'Other Incomes',                       'REVENUE'::account_type,  false,  false,  false),
     ('51', '5110', 'Cost of Goods Sold',                  'COGS'::account_type,    false,  false,  false),
     ('51', '5120', 'Carriage Inward',                     'COGS'::account_type,    false,  false,  false),
@@ -302,7 +314,6 @@ from (values
     ('63', '6323', 'Other Materials',                     'EXPENSE'::account_type,  false,  false,  false),
     ('63', '6330', 'Inventory Loss',                      'EXPENSE'::account_type,  false,  false,  false),
     ('63', '6331', 'Office Use',                          'EXPENSE'::account_type,  false,  false,  false),
-    ('63', '6340', 'Exchange Rate Gain/Loss',             'EXPENSE'::account_type,  false,  false,  false),
     ('63', '6350', 'Warranty Service Expenses',           'EXPENSE'::account_type,  false,  false,  false),
     ('64', '6401', 'Depreciation For Buildings',          'EXPENSE'::account_type,  false,  false,  false),
     ('64', '6410', 'Depreciation For Generator/Solar',    'EXPENSE'::account_type,  false,  false,  false),
@@ -320,7 +331,10 @@ from (values
     ('71', '7120', 'Bank Interest',                       'REVENUE'::account_type,  false,  false,  false),
     ('71', '7130', 'Sale Tax',                            'REVENUE'::account_type,  false,  false,  false),
     ('71', '7140', 'Currency Conversion Adjust',          'REVENUE'::account_type,  false,  false,  false),
-    ('71', '7150', 'Trial Adjust',                        'REVENUE'::account_type,  false,  false,  false)
+    ('71', '7150', 'Trial Adjust',                        'REVENUE'::account_type,  false,  false,  false),
+    ('72', '7210', 'Exchange Rate Gain/Loss',             'REVENUE'::account_type,  false,  false,  false),
+    ('72', '7220', 'Unrealised Exchange Gain/Loss - Payables',  'REVENUE'::account_type,  false,  false,  false),
+    ('72', '7230', 'Unrealised Exchange Gain/Loss - Cash',  'REVENUE'::account_type,  false,  false,  false)
 ) as x(parent, code, name, atype, ctrl, cash, bank)
 join account p on p.company_id = co and p.code = x.parent;
 
@@ -335,20 +349,34 @@ from (values
     ('SALES_DISCOUNT_ALLOWED',      '4190'),
     ('PROMOTION_EXPENSE',           '6230'),
     ('STOCK_ADJUSTMENT',            '5910'),
-    ('FX_GAIN',                     '6340'),
-    ('FX_LOSS',                     '6340'),
+    ('FX_GAIN',                     '7210'),
+    ('FX_LOSS',                     '7210'),
     ('ROUNDING_DIFFERENCE',         '6321'),
+    ('FX_UNREALISED_GAIN',          '7220'),
+    ('FX_UNREALISED_LOSS',          '7220'),
+    ('FX_UNREALISED_CASH',          '7230'),
+    ('FX_REVALUATION_CASH',         '1150'),
+    ('FX_REVALUATION_AP',           '2160'),
     ('DELIVERY_INCOME',             '4130'),
     ('SHIPPED_NOT_INVOICED',        '1420'),
     ('LANDED_COST_CLEARING',        '1430'),
     ('OTHER_PAYABLE',               '2130'),
     ('CARRIAGE_INWARD',             '5120'),
+    ('COD_RECEIVABLE',              '1230'),
+    ('CARRIAGE_OUTWARD',            '6130'),
+    ('CASH_WITH_DRIVERS',           '1113'),
+    ('BANK_CHARGES',                '6309'),
     ('CUSTOMER_ADVANCE',            '2210'),
     ('SUPPLIER_ADVANCE',            '1520'),
     ('BILLED_NOT_DELIVERED',        '2230'),
     ('TRADE_IN_CLEARING',           '1450'),
     ('OUTPUT_TAX',                  '2410'),
-    ('INPUT_TAX',                   '1440')
+    ('INPUT_TAX',                   '1440'),
+    ('GIFT_CARDS_OUTSTANDING',      '2260'),
+    ('GIFT_CARD_BREAKAGE',          '4210'),
+    ('LOYALTY_POINTS_OUTSTANDING',  '2270'),
+    ('LOYALTY_POINTS_DEFERRED',     '4192'),
+    ('CASH_OVER_SHORT',             '6321')
 ) as r(role, code)
 join account a on a.company_id = co and a.code = r.code;
 

@@ -72,11 +72,11 @@ function periodLines(companyId: string, r: Range, branchId: string | null) {
 async function entrySums(companyId: string, r: Range, branchId: string | null) {
   return sql<{
     entry_id: string; entry_date: string; entry_no: string | null; source_id: string | null; memo: string | null;
-    c: number; p: number; d: number; t: number; inv: number; inv_fa: number; g: number; has_fa: boolean; cap: number;
+    source_type: string | null; c: number; p: number; d: number; t: number; inv: number; inv_fa: number; g: number; has_fa: boolean; cap: number;
     fin: number; fin_borrow: number; fin_capital: number; fin_dist: number; fx: number; fx_only: boolean;
   }[]>`
     select l.journal_entry_id::text as entry_id, je.entry_date::text as entry_date, je.entry_no,
-           je.source_id::text as source_id, je.memo,
+           je.source_id::text as source_id, je.memo, je.source_type,
       coalesce(sum(l.base_amount) filter (where a.cash_flow_class = 'CASH'), 0)::float as c,
       coalesce(sum(l.base_amount) filter (where a.account_type in ('REVENUE','COGS','EXPENSE')), 0)::float as p,
       coalesce(sum(l.base_amount) filter (where a.account_type in ('REVENUE','COGS','EXPENSE') and a.indirect_role = 'NON_CASH'), 0)::float as d,
@@ -98,13 +98,13 @@ async function entrySums(companyId: string, r: Range, branchId: string | null) {
       join account a on a.id = l.account_id
       join journal_entry je on je.id = l.journal_entry_id
       left join (${capexPayables(companyId)}) cx on cx.line_id = l.line_id
-     group by l.journal_entry_id, je.entry_date, je.entry_no, je.source_id, je.memo`;
+     group by l.journal_entry_id, je.entry_date, je.entry_no, je.source_id, je.memo, je.source_type`;
 }
 
 /** The exchange gain and loss accounts, realised and unrealised. */
 const fxAccounts = (companyId: string) => sql`
   select account_id from system_account
-   where company_id = ${companyId} and role in ('FX_GAIN', 'FX_LOSS', 'FX_UNREALISED_GAIN', 'FX_UNREALISED_LOSS')`;
+   where company_id = ${companyId} and role in ('FX_GAIN', 'FX_LOSS', 'FX_UNREALISED_GAIN', 'FX_UNREALISED_LOSS', 'FX_UNREALISED_CASH')`;
 
 /** The cash a class of lines X takes from the cash R still unexplained in an
  *  entry: only when X pulls against the cash, and never more than either. */
@@ -149,7 +149,8 @@ async function entryFlows(companyId: string, r: Range, branchId: string | null):
       dist: share(e.fin_dist, e.fin, fin), finOther: share(finOtherPart, e.fin, fin),
       // Cash exchanged or restated at another rate: no cash came in or went out,
       // the rate moved the cash held. Out of profit, onto its own line.
-      fx: e.fx_only ? e.fx : 0,
+      // A revaluation restating payables too: its cash lines are the foreign cash restated.
+      fx: e.fx_only ? e.fx : e.source_type === "FX_REVALUATION" ? -e.c : 0,
     };
   });
 }

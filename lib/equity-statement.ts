@@ -67,9 +67,9 @@ export async function equityStatement(companyId: string, year: number, through: 
     )
     select p::text as p,
       coalesce(sum(amt) filter (where account_type in ('REVENUE','COGS','EXPENSE')
-        and id not in (select account_id from roles where role in ('FX_GAIN','FX_LOSS','FX_UNREALISED_GAIN','FX_UNREALISED_LOSS'))), 0)::float as profit,
+        and id not in (select account_id from roles where role in ('FX_GAIN','FX_LOSS','FX_UNREALISED_GAIN','FX_UNREALISED_LOSS','FX_UNREALISED_CASH'))), 0)::float as profit,
       coalesce(sum(amt) filter (where account_type in ('REVENUE','COGS','EXPENSE')
-        and id in (select account_id from roles where role in ('FX_GAIN','FX_LOSS','FX_UNREALISED_GAIN','FX_UNREALISED_LOSS'))), 0)::float as fx,
+        and id in (select account_id from roles where role in ('FX_GAIN','FX_LOSS','FX_UNREALISED_GAIN','FX_UNREALISED_LOSS','FX_UNREALISED_CASH'))), 0)::float as fx,
       coalesce(sum(amt) filter (where account_type = 'EQUITY' and name ilike '%drawing%'), 0)::float as drawings,
       coalesce(sum(amt) filter (where account_type = 'EQUITY' and name not ilike '%drawing%'
         and id in (select account_id from roles where role = 'RETAINED_EARNINGS')), 0)::float as retained,
