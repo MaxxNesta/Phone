@@ -7164,10 +7164,12 @@ export async function getOpeningBatch(companyId: string) {
      limit 1`;
   if (!batch) return null;
   const documents = await sql`
-    select d.id, d.doc_no, d.doc_type, d.gross_total, d.reference,
-           to_char(d.doc_date, 'YYYY-MM-DD') as doc_date, p.name as partner_name
+    select d.id, d.doc_no, d.doc_type, d.gross_total, d.reference, d.status,
+           to_char(d.doc_date, 'YYYY-MM-DD') as doc_date, p.name as partner_name,
+           r.id as reversal_id, r.doc_no as reversal_no
       from document d
       left join business_partner p on p.id = d.partner_id
+      left join document r on r.id = d.reversed_by_document_id
      where d.opening_batch_id = ${batch.id}
      order by d.doc_type, d.doc_no`;
   return { batch, documents };

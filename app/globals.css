@@ -16555,3 +16555,5 @@ a.ob-fix-card:focus-visible { outline: 2px solid var(--focus); outline-offset: 2
 .ob-fix-card.lead .btn { align-self: flex-start; }
 @media (prefers-reduced-motion: reduce) { .ob-fix-card { transition: none; } a.ob-fix-card:hover { transform: none; } }
 @media (min-width: 760px) { .ob-fix-card.lead { grid-column: span 2; } }
+.ob-stat-note { font-size: var(--t-sm); font-weight: 400; color: var(--muted); }
+tr.ob-voided td { color: var(--muted); }

@@ -44,7 +44,10 @@ export default async function OpeningSetupPage() {
 
   if (posted) {
     const { batch, documents } = posted as any;
-    const total = (documents as any[]).reduce((s, d) => s + Number(d.gross_total), 0);
+    // A voided opening document stays listed, marked, and out of the totals.
+    const standing = (documents as any[]).filter((d) => d.status !== "REVERSED");
+    const voided = documents.length - standing.length;
+    const total = standing.reduce((s, d) => s + Number(d.gross_total), 0);
     return (
       <>
         <ClearOpeningDraft />
@@ -62,7 +65,7 @@ export default async function OpeningSetupPage() {
             <p>Figures as at {shortDate(batch.as_at)}. Trading in this system starts {shortDate(batch.cutover_date)}.</p>
           </div>
           <dl className="ob-stats">
-            <div><dt>Documents</dt><dd>{documents.length}</dd></div>
+            <div><dt>Documents</dt><dd>{standing.length}{voided > 0 && <small className="ob-stat-note"> + {voided} voided</small>}</dd></div>
             <div><dt>Total</dt><dd>{money(total)}</dd></div>
             <div><dt>Start date</dt><dd>{shortDate(batch.cutover_date)}</dd></div>
           </dl>
@@ -86,7 +89,7 @@ export default async function OpeningSetupPage() {
                 title={`Undo the opening as at ${batch.cutover_date}?`}
                 detail={
                   <ul className="confirm-list" style={{ textAlign: "left" }}>
-                    <li>All {documents.length} documents are voided together and kept in the history.</li>
+                    <li>All {standing.length} standing documents are voided together and kept in the history.</li>
                     <li>The opening screen returns with the entries filled in, to correct and post again.</li>
                     <li>Refused while anything is built on it: a paid invoice, a used deposit, opening stock sold or moved, or depreciation posted since.</li>
                   </ul>
@@ -110,19 +113,19 @@ export default async function OpeningSetupPage() {
           <div className="card">
             <div className="card-head">
               <h2>What it wrote</h2>
-              <span className="page-sub">{documents.length} documents</span>
+              <span className="page-sub">{documents.length} documents{voided > 0 ? `, ${voided} voided` : ""}</span>
             </div>
             <div className="tablewrap">
               <table>
                 <thead>
                   <tr>
                     <th>Document</th><th>Type</th><th>Partner</th>
-                    <th>Their reference</th><th className="r">Amount</th>
+                    <th>Their reference</th><th>Status</th><th className="r">Amount</th>
                   </tr>
                 </thead>
                 <tbody>
                   {(documents as any[]).map((d) => (
-                    <tr key={d.id}>
+                    <tr key={d.id} className={d.status === "REVERSED" ? "ob-voided" : undefined}>
                       <td className="code">
                         <Link href={`/documents/${d.id}`} style={{ color: "var(--link)" }}>
                           {d.doc_no}
@@ -135,12 +138,17 @@ export default async function OpeningSetupPage() {
                           : "Opening payable"}</td>
                       <td>{d.partner_name ?? ""}</td>
                       <td className="code">{d.reference ?? ""}</td>
-                      <td className="r">{money(d.gross_total)}</td>
+                      <td>
+                        {d.status === "REVERSED"
+                          ? <span className="pill reversed" style={{ gap: "0.3em" }}>Voided{d.reversal_no ? <> by <Link href={`/documents/${d.reversal_id}`}>{d.reversal_no}</Link></> : null}</span>
+                          : <span className="pill posted">Posted</span>}
+                      </td>
+                      <td className="r">{d.status === "REVERSED" ? <s aria-label={`${money(d.gross_total)}, voided`}>{money(d.gross_total)}</s> : money(d.gross_total)}</td>
                     </tr>
                   ))}
                 </tbody>
                 <tfoot>
-                  <tr><td colSpan={4}>Total</td><td className="r">{money(total)}</td></tr>
+                  <tr><td colSpan={5}>Total{voided > 0 ? " standing (voided not counted)" : ""}</td><td className="r">{money(total)}</td></tr>
                 </tfoot>
               </table>
             </div>
