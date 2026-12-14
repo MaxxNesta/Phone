@@ -97,6 +97,10 @@ try {
   const before = { ap: await bal("2110"), u: await bal("7220"), uc: await bal("7230") };
   const run = await P.postFxRevaluation({ companyId: co.id, periodEnd: DAY, rates: { CNY: 460 } });
   check("posted, two balances restated", run.lines === 2);
+  const [{ nobranch }] = await sql`
+    select count(*)::int as nobranch from journal_line jl join journal_entry je on je.id = jl.journal_entry_id
+     where je.source_type = 'FX_REVALUATION' and je.source_id = ${run.id} and jl.location_id is null`;
+  check("every line is posted at the branch that holds the balance", nobranch === 0, `${nobranch} without a branch`);
   check("month end: unrealised loss of 60,000 on the bill (7220)", r2((await bal("7220", DAY)) - before.u) === 60_000);
   check("…and 10,000 back on the yuan held, in its own account (7230)", r2((await bal("7230", DAY)) - before.uc) === -10_000);
   check("…beside the balances, not in them", (await bal("2160", DAY)) === -60_000 && (await bal("1150", DAY)) === 10_000

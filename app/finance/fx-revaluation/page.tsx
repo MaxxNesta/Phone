@@ -36,9 +36,10 @@ export default async function FxRevaluation({ searchParams }: {
     select r.*, r.reversal_date::text as reversal_date, u.name as by_name from fx_revaluation r left join app_user u on u.id = r.created_by
      where r.company_id = ${user.companyId} and r.period_end = ${periodEnd}::date and r.status = 'POSTED'`;
   const posted = standing ? await sql`
-    select l.*, a.name as account_name, bp.name as partner_name
+    select l.*, a.name as account_name, bp.name as partner_name, loc.code as location_code
       from fx_revaluation_line l join account a on a.id = l.account_id
       left join business_partner bp on bp.id = l.partner_id
+      left join location loc on loc.id = l.location_id
      where l.revaluation_id = ${standing.id} order by l.kind desc, bp.name, a.name` : [];
   const plan = standing ? null : await planFxRevaluation({ companyId: user.companyId, periodEnd, rates: typed });
   const history = await sql`
@@ -50,11 +51,13 @@ export default async function FxRevaluation({ searchParams }: {
 
   const rows: any[] = standing
     ? posted.map((l: any) => ({ kind: l.kind, name: l.kind === "PAYABLE" ? l.partner_name : l.account_name,
-        currency: l.currency, fc: Number(l.fc_balance), carried: Number(l.carried), rate: Number(l.rate),
+        branch: l.location_code, currency: l.currency, fc: Number(l.fc_balance), carried: Number(l.carried), rate: Number(l.rate),
         revalued: Number(l.revalued), difference: Number(l.difference) }))
     : plan!.lines.map((l) => ({ kind: l.kind, name: l.kind === "PAYABLE" ? l.partnerName : l.accountName,
-        currency: l.currency, fc: l.fcBalance, carried: l.carried, rate: l.rate, revalued: l.revalued, difference: l.difference }));
+        branch: l.locationCode, currency: l.currency, fc: l.fcBalance, carried: l.carried, rate: l.rate, revalued: l.revalued, difference: l.difference }));
   const total = rows.reduce((s, r) => s + r.difference, 0);
+  // Name the branch only when the balances sit in more than one.
+  const manyBranches = new Set(rows.map((r) => r.branch)).size > 1;
 
   return (
     <>
@@ -110,7 +113,7 @@ export default async function FxRevaluation({ searchParams }: {
           <tbody>
             {rows.map((r, i) => (
               <tr key={i}>
-                <td>{r.name ?? "—"} <span className="subline">{r.kind === "PAYABLE" ? t("fxr.owed") : t("fxr.held")}</span></td>
+                <td>{r.name ?? "—"} <span className="subline">{r.kind === "PAYABLE" ? t("fxr.owed") : t("fxr.held")}{manyBranches && r.branch ? ` · ${r.branch}` : ""}</span></td>
                 <td>{r.currency}</td>
                 <td className="r">{money(Math.abs(r.fc))}</td>
                 <td className="r">{money(Math.abs(r.carried))}</td>

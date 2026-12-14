@@ -13048,6 +13048,9 @@ export type FxRevaluationLine = {
   accountName: string;
   partnerId: string | null;
   partnerName: string | null;
+  /** The branch whose balance this is; the restatement posts there. */
+  locationId: string | null;
+  locationCode: string | null;
   currency: string;
   /** Signed, as the ledger carries it: a payable is negative. */
   fcBalance: number;
@@ -13076,29 +13079,33 @@ export async function planFxRevaluation(
 
     const payables = await tx`
       select jl.account_id, a.name as account_name, jl.partner_id, bp.name as partner_name,
+             jl.location_id, l.code as location_code,
              jl.currency, sum(jl.amount)::float as fc, sum(jl.base_amount)::float as carried
         from journal_line jl
         join journal_entry je on je.id = jl.journal_entry_id
         join account a on a.id = jl.account_id and a.subledger = 'SUPPLIER'
         left join business_partner bp on bp.id = jl.partner_id
+        left join location l on l.id = jl.location_id
        where jl.company_id = ${companyId} and jl.currency <> ${base}
          and je.entry_date <= ${periodEnd}::date
-       group by jl.account_id, a.name, jl.partner_id, bp.name, jl.currency
+       group by jl.account_id, a.name, jl.partner_id, bp.name, jl.location_id, l.code, jl.currency
       having round(sum(jl.amount), 4) <> 0 or round(sum(jl.base_amount), 4) <> 0
-       order by bp.name, jl.currency`;
+       order by bp.name, jl.currency, l.code`;
     const cash = await tx`
       select a.id as account_id, a.name as account_name, a.currency,
+             jl.location_id, l.code as location_code,
              coalesce(sum(jl.amount) filter (where jl.currency = a.currency), 0)::float as fc,
              coalesce(sum(jl.base_amount), 0)::float as carried
         from account a
         join journal_line jl on jl.account_id = a.id
         join journal_entry je on je.id = jl.journal_entry_id and je.entry_date <= ${periodEnd}::date
+        left join location l on l.id = jl.location_id
        where a.company_id = ${companyId} and a.currency is not null and a.currency <> ${base}
          and a.subledger is null
-       group by a.id, a.name, a.currency
+       group by a.id, a.name, a.code, a.currency, jl.location_id, l.code
       having round(coalesce(sum(jl.amount) filter (where jl.currency = a.currency), 0), 4) <> 0
           or round(coalesce(sum(jl.base_amount), 0), 4) <> 0
-       order by a.code`;
+       order by a.code, l.code`;
 
     const currencies = [...new Set([...payables, ...cash].map((r: any) => String(r.currency).trim()))];
     const rates: Record<string, number> = {};
@@ -13122,6 +13129,7 @@ export async function planFxRevaluation(
       lines.push({
         kind, accountId: r.account_id, accountName: r.account_name,
         partnerId: r.partner_id ?? null, partnerName: r.partner_name ?? null,
+        locationId: r.location_id ?? null, locationCode: r.location_code ?? null,
         currency: cur, fcBalance: round4(Number(r.fc)), carried: round4(Number(r.carried)),
         rate, revalued, difference,
       });
@@ -13176,8 +13184,9 @@ export async function postFxRevaluation(
     const journal: JournalLine[] = [];
     for (const l of plan.lines) {
       journal.push({ accountId: l.kind === "PAYABLE" ? apAdj : cashAdj, amount: l.difference,
-                     partnerId: l.partnerId });
-      journal.push({ accountId: l.kind === "PAYABLE" ? unrealised : unrealisedCash, amount: -l.difference });
+                     partnerId: l.partnerId, locationId: l.locationId });
+      journal.push({ accountId: l.kind === "PAYABLE" ? unrealised : unrealisedCash, amount: -l.difference,
+                     locationId: l.locationId });
     }
     const label = `Exchange revaluation at ${periodEnd}`;
     const entryId = await writeJournal(tx, companyId, periodEnd, "FX_REVALUATION", run.id, label, journal);
@@ -13186,7 +13195,7 @@ export async function postFxRevaluation(
     await tx`update fx_revaluation set entry_id = ${entryId}, reversal_entry_id = ${reversalId} where id = ${run.id}`;
     await insertInChunks(tx, "fx_revaluation_line", plan.lines.map((l) => ({
       revaluation_id: run.id, kind: l.kind, account_id: l.accountId, partner_id: l.partnerId,
-      currency: l.currency, fc_balance: l.fcBalance, carried: l.carried, rate: l.rate,
+      location_id: l.locationId, currency: l.currency, fc_balance: l.fcBalance, carried: l.carried, rate: l.rate,
       revalued: l.revalued, difference: l.difference,
     })));
     return { id: run.id as string, lines: plan.lines.length };
