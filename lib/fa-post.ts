@@ -36,7 +36,7 @@ type Planned = { assetId: string; code: string; amount: bigint; opening: bigint;
                  earlierOpen: Month | null };
 
 /** What the branch should depreciate for the month, from the same engine every screen uses. */
-async function planned(tx: TransactionSql, co: string, branchId: string, month: Month): Promise<Planned[]> {
+async function planned(tx: TransactionSql, co: string, branchId: string, month: Month): Promise<Planned[] & { waiting: string[] }> {
   const [setting] = await tx`select start_convention from fa_setting where company_id = ${co}`;
   const fallback = (setting?.start_convention ?? "SAME_MONTH") as Convention;
   const assets = await tx`
@@ -44,13 +44,15 @@ async function planned(tx: TransactionSql, co: string, branchId: string, month: 
            f.start_convention, to_char(f.in_service_date, 'YYYY-MM-DD') as in_service, to_char(f.disposed_on, 'YYYY-MM-DD') as disposed_on,
            to_char(f.depreciation_start, 'YYYY-MM') as start_month, f.opening_accumulated::text as opening_amount,
            to_char(f.opening_through, 'YYYY-MM') as opening_through, f.quantity::float as quantity,
-           c.expense_account_id, c.accum_account_id
+           c.expense_account_id, c.accum_account_id,
+           exists (select 1 from fa_journal_link k where k.asset_id = f.id and k.kind = 'ACQUISITION') as on_books
       from fixed_asset f join fa_category c on c.id = f.category_id
      -- An idle (inactive) asset is still depreciated: IAS 16.55, IFRS for SMEs 17.20.
      where f.company_id = ${co} and coalesce(f.posting_branch_id, f.branch_id) = ${branchId} and f.status in ('ACTIVE', 'INACTIVE')
      order by f.code
        for update of f`;
-  if (assets.length === 0) return [];
+  const out = Object.assign([] as Planned[], { waiting: [] as string[] });
+  if (assets.length === 0) return out;
   const ids = (assets as any[]).map((a) => a.id);
   const [estimates, posted] = await Promise.all([
     tx`select asset_id, to_char(effective_month, 'YYYY-MM') as m, useful_life_months, residual_value::text as residual
@@ -58,7 +60,6 @@ async function planned(tx: TransactionSql, co: string, branchId: string, month: 
     tx`select asset_id, to_char(period_month, 'YYYY-MM') as m, sum(amount)::text as amount, bool_or(source = 'OPENING') as opening
          from fa_depreciation where asset_id = any(${ids}) and journal_line_id is not null group by 1, 2`,
   ]);
-  const out: Planned[] = [];
   for (const a of assets as any[]) {
     const rows = schedule(
       { cost: toUnits(a.cost), residual: toUnits(a.residual), lifeMonths: a.useful_life_months, inService: a.in_service,
@@ -71,6 +72,9 @@ async function planned(tx: TransactionSql, co: string, branchId: string, month: 
         openingThrough: (posted as any[]).find((p) => p.asset_id === a.id && p.opening)?.m ?? null });
     const r = rows.find((x) => x.month === month);
     if (!r || r.state !== "PLANNED" || r.amount <= 0n) continue;
+    // Depreciation of a cost the ledger does not hold would leave the asset
+    // negative on the balance sheet, and the opening would then skip it.
+    if (!a.on_books) { out.waiting.push(a.code); continue; }
     const earlier = rows.find((x) => x.month < month && x.state === "PLANNED" && x.amount > 0n);
     out.push({ assetId: a.id, code: a.code, amount: r.amount, opening: r.opening, closing: r.closing,
                expenseAccountId: a.expense_account_id, accumAccountId: a.accum_account_id, residual: r.residual,
@@ -80,8 +84,14 @@ async function planned(tx: TransactionSql, co: string, branchId: string, month: 
 }
 
 /** Everything that must hold before a month can be drafted or posted. */
-async function checks(tx: TransactionSql, co: string, branchId: string, month: Month, now: Month, rows: Planned[]) {
+async function checks(tx: TransactionSql, co: string, branchId: string, month: Month, now: Month, rows: Planned[] & { waiting: string[] }) {
   if (month > now) throw new Error(`${month} is still to come; a month posts once it has begun.`);
+  if (rows.length === 0 && rows.waiting.length) {
+    const w = rows.waiting;
+    throw new Error(`${w.join(", ")} ${w.length === 1 ? "is" : "are"} not on the books yet: no purchase or opening balance is linked, `
+      + `so there is no cost to depreciate. Post ${w.length === 1 ? "its" : "their"} opening balance (Accounting > Opening balances > Fixed assets) `
+      + `or link ${w.length === 1 ? "its" : "their"} purchase in Fixed Assets > Journal reconciliation first.`);
+  }
   if (rows.length === 0) throw new Error("Nothing is left to depreciate at this branch for that month.");
   // Months post in order, so the schedule never runs ahead of a gap.
   const gap = rows.map((r) => r.earlierOpen).filter(Boolean).sort()[0];
@@ -218,7 +228,8 @@ export async function postRun(co: string, runId: string, userId: string, now: Mo
 /** Months up to now with depreciation still to post, per branch: what the popup offers. */
 export async function readyToPost(co: string, branches: string[] | null, now: Month) {
   const { loadSchedules } = await import("./fa-schedule");
-  const assets = (await loadSchedules(co, { branches })).filter((a) => a.status === "ACTIVE");
+  // Not on the books yet: nothing to depreciate in the ledger until its purchase or opening is linked.
+  const assets = (await loadSchedules(co, { branches })).filter((a) => a.status === "ACTIVE" && a.onBooks);
   const by = new Map<string, { branchId: string; branch: string; month: Month; amount: bigint; assets: number }>();
   for (const a of assets) for (const r of a.rows) {
     if (r.state !== "PLANNED" || r.amount <= 0n || r.month > now) continue;

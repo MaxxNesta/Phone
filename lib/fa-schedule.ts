@@ -24,6 +24,8 @@ export type LoadedAsset = {
   openingMonth: Month | null;
   /** Set apart from where it is used, so a transfer does not move its postings. */
   postsElsewhere: boolean;
+  /** Its cost is on the ledger (a purchase or opening line is linked): only then may depreciation post. */
+  onBooks: boolean;
   accumAccountId: string; expenseAccountId: string;
   inService: string | null; disposedOn: string | null;
   engine: EngineAsset;
@@ -42,7 +44,8 @@ export async function loadSchedules(co: string, f: { branches?: string[] | null;
            to_char(f.in_service_date, 'YYYY-MM-DD') as in_service, to_char(f.disposed_on, 'YYYY-MM-DD') as disposed_on,
            f.acquisition_cost::text as cost, f.residual_value::text as residual, f.useful_life_months, f.start_convention,
            to_char(f.depreciation_start, 'YYYY-MM') as start_month, f.opening_accumulated::text as opening_amount,
-           to_char(f.opening_through, 'YYYY-MM') as opening_through, f.quantity::float as quantity
+           to_char(f.opening_through, 'YYYY-MM') as opening_through, f.quantity::float as quantity,
+           exists (select 1 from fa_journal_link k where k.asset_id = f.id and k.kind = 'ACQUISITION') as on_books
       from fixed_asset f join fa_category c on c.id = f.category_id join location b on b.id = f.branch_id
       left join location pb on pb.id = f.posting_branch_id
      where f.company_id = ${co} and f.status <> 'DRAFT'
@@ -83,7 +86,7 @@ export async function loadSchedules(co: string, f: { branches?: string[] | null;
       id: a.id, code: a.code, name: a.name, status: a.status, branchId: a.branch_id, branch: a.branch,
       postBranchId: a.post_branch_id, postBranch: a.post_branch,
       categoryId: a.category_id, category: a.category, assetClass: a.asset_class,
-      heading: a.heading, acquired: a.acquired, postsElsewhere: a.posts_elsewhere, quantity: a.quantity,
+      heading: a.heading, acquired: a.acquired, postsElsewhere: a.posts_elsewhere, onBooks: a.on_books, quantity: a.quantity,
       carried: a.opening_through && !openingBy.get(a.id) ? toUnits(a.opening_amount) : 0n,
       openingMonth: openingBy.get(a.id) ?? null,
       accumAccountId: a.accum_account_id, expenseAccountId: a.expense_account_id,

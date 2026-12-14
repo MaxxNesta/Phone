@@ -20,17 +20,18 @@ export const HOWTO: GuideSection[] = [
     "6. Roles, smallest that fits: Cashier sells at the till; Salesperson sells and takes payments; Inventory clerk and Purchaser handle stock and buying; Accountant posts money and the books; Manager runs the shop; Admin also manages users and settings.",
     "7. Then products (manual chapter 1), customers and suppliers (Partners > Customers / Suppliers, each with a code), then Opening balances.",
   ]),
-  sec("h2", "Opening balances", "Opening balances at the start date: stock, customers, suppliers, fixed assets, cash and bank; paste from Excel; names shared by two records", [
+  sec("h2", "Opening balances", "Opening balances at the start date: stock, customers, suppliers, fixed assets, cash and bank; paste from Excel; names shared by two records; document dated before the start date; fixed assets order", [
     "Accounting > Opening Balances. Work down the steps on the left; each can be typed row by row or pasted from Excel.",
     "1. Start date: the first day the app runs, usually the 1st of a month. Figures are as at the day before.",
     "2. Stock: everything on the shelf with quantity and unit cost; every phone with its IMEI.",
     "3. Customers: each unpaid invoice (Invoice no. = the number in your old books, date, amount). A deposit a customer paid goes in as Paid you in advance.",
     "4. Suppliers: each unpaid bill, and any advance the shop paid them.",
-    "5. Fixed assets: taken from Fixed Assets > Asset Register, nothing typed twice.",
+    "5. Fixed assets: taken from Fixed Assets > Asset Register, nothing typed twice. Order: register the assets owned before the start date first (Add asset or Import, with cost, month in use, life and depreciation already taken), then post them here. Never type fixed asset accounts under Cash, bank & others: that is refused. Do not post depreciation for those assets in Fixed Assets before the opening is posted: the app refuses it, because their cost is not on the books yet.",
     "6. Cash, bank & others: cash in each till, each bank balance, capital, loans, this year's profit so far.",
     "7. Review & post: fix every red line under Before you post, then post. This is done once.",
     "Pasting by name: when two customers, suppliers or products share a name, the row comes in red with Choose which ...: pick the right one by its code. Post stays blocked until every such row is chosen. A branch or warehouse name shared by two is refused: paste its code instead.",
     "Phones counted at the opening show on their IMEI 360 page as Opening stock, with Before the app for supplier and purchase invoice.",
+    "Red line \"N posted documents are dated before <start date>\" (shown on Start date, Review & post and Before you post, with links to the documents): opening figures sit on the day before the start, so anything already posted earlier would be counted twice. Post stays blocked. Choose a start date on or before the first of those documents. Reversing them does not help: a reversed document still counts.",
   ]),
   sec("h3", "Sell at the till", "Counter sale at the till: scan, customer, payment method, split payment, complete sale", [
     "1. Open Counter Sale.",
@@ -108,10 +109,11 @@ export const HOWTO: GuideSection[] = [
     "- First statement only: entries before its first date are taken as agreed with the bank, so our balance then must equal the bank's opening balance; the difference is that gap.",
     "- Match the obvious ones left a line: two of our entries have the same amount within 7 days. Match by hand using date and cheque or reference number.",
   ]),
-  sec("h12", "Fixed assets after purchase", "Fixed assets: import existing assets, register a purchase, monthly depreciation, depreciation calendar, transfer or dispose of an asset", [
+  sec("h12", "Fixed assets after purchase", "Fixed assets: import existing assets, register a purchase, monthly depreciation, depreciation calendar, depreciation refused or not offered (not on the books yet), transfer or dispose of an asset", [
     "- Assets the shop already owns: Fixed Assets > Asset Register > Import (paste from Excel) or Add asset. Give cost, month it went into use, life in months and depreciation already taken. Opening balances take them from the register.",
     "- A new asset: post the payment or purchase invoice, open it and press Register as fixed asset; cost and date come with it. Depreciation starts in the month it goes into use, for the whole month.",
     "- Every month: Fixed Assets > Overview. When a month is ready a popup offers it: check the amounts and press Post depreciation. Depreciation Calendar shows each month, posted and coming.",
+    "- Depreciation posts only for an asset whose cost is on the books: a linked purchase or its opening balance. An asset only in the register is left out of the popup, shows Not on the books yet in the Depreciation Calendar, and posting it alone is refused. Fix: post its opening balance (Accounting > Opening balances > Fixed assets) if the shop owned it before the start date, or link its purchase in Fixed Assets > Journal Reconciliation.",
     "- Moving an asset to another branch, selling or scrapping it: Fixed Assets > Disposals & Transfers (part of a group can move alone).",
     "- Journal Reconciliation checks the register against the books; Reports lists cost, depreciation and book value.",
   ]),

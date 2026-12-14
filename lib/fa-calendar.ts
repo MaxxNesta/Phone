@@ -82,7 +82,7 @@ export async function calendar(co: string, year: number, month: Month, f: CalFil
     const expected = sum(rows.map(({ r }) => r.amount));
     const posted = sum(rows.filter(({ r }) => r.state === "POSTED").map(({ r }) => r.amount));
     const open = rows.some(({ r }) => r.state === "PLANNED");
-    const warnings = rows.filter(({ a, r }) => r.state === "PLANNED" && badCategory.has(a.categoryId)).length
+    const warnings = rows.filter(({ a, r }) => r.state === "PLANNED" && (badCategory.has(a.categoryId) || !a.onBooks)).length
       + [...new Set(rows.map(({ a }) => a.postBranch))].filter((b) => failedMonth.has(`${m}|${b}`)).length
       // Something to post and no open period to post it into.
       + (open && m <= now && !openMonth.has(m) ? 1 : 0);
@@ -105,6 +105,7 @@ export async function calendar(co: string, year: number, month: Month, f: CalFil
     amount: fromUnits(r.amount), posted: r.posted === null ? null : fromUnits(r.posted),
     opening: fromUnits(r.opening), closing: fromUnits(r.closing), state: r.state,
     warning: r.state === "PLANNED" ? (badCategory.get(a.categoryId)
+      ?? (!a.onBooks ? "Not on the books yet: post its opening balance or link its purchase first" : null)
       ?? (month <= now && !openMonth.has(month) ? "No open fiscal period: link its history, or open the year" : null)) : null,
   }));
 

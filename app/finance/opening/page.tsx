@@ -98,13 +98,18 @@ export default async function OpeningSetupPage() {
   }
 
   const faOn = hasModule(company as never, "fixed_assets");
-  const [finance, form, held, fa, categories] = await Promise.all([getFinanceData(), getFormData(),
+  const [finance, form, held, fa, categories, early] = await Promise.all([getFinanceData(), getFormData(),
     // Deposits go in per customer or supplier (steps 3 and 4), so the
     // advances accounts are not offered as a nameless line in step 5.
     sql`select account_id from system_account
          where company_id = ${company.id} and role in ('CUSTOMER_ADVANCE', 'SUPPLIER_ADVANCE')`,
     // The asset register fills the fixed assets step; its accounts are then not typed.
-    faOn ? openingAssets(company.id) : null, allCategories(company.id)]);
+    faOn ? openingAssets(company.id) : null, allCategories(company.id),
+    // The posting refuses a start date after any posted document (they would
+    // count twice); the earliest ones let the screen say so before Post.
+    sql`select id, doc_no, to_char(doc_date, 'YYYY-MM-DD') as date, coalesce(memo, '') as memo from document
+         where company_id = ${company.id} and status in ('POSTED', 'REVERSED')
+         order by doc_date, doc_no limit 50`]);
   const today = todayLocal();
 
   return (
@@ -130,6 +135,7 @@ export default async function OpeningSetupPage() {
         today={today}
         consignmentHref={consignmentOn(company as never) ? "/inventory/consignment/receive" : null}
         fa={fa}
+        early={early as never}
       />
     </>
   );

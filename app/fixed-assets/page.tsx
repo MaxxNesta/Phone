@@ -94,7 +94,7 @@ export default async function FixedAssetsOverview() {
           <span><b className="fpx-num">{acc.v}</b><small>{acc.u}</small><span className="fpx-sub">MMK · {kyat(o.accumulated)}</span></span>
         </Notch>
         <Notch href={o.exceptionCount > 0 ? "#exceptions" : "/fixed-assets/settings"} label="Posting exceptions" tone={o.exceptionCount > 0 ? "bad" : undefined}
-          title="A category whose accounts cannot be posted to, or a run that failed.">
+          title="A category whose accounts cannot be posted to, a run that failed, or an asset not on the books yet.">
           <span className="fpx-label">Posting exceptions</span>
           <span className="fpx-row"><b className="fpx-num">{o.exceptionCount}</b>
             {o.exceptionCount === 0 ? <span className="fpx-ok">All clear</span> : <span className="fpx-bad">Needs a look</span>}</span>
@@ -115,6 +115,10 @@ export default async function FixedAssetsOverview() {
             ))}
             {o.exceptions.failed.map((f) => (
               <p key={f.id}><strong>{f.branch} · {f.month}</strong>: the run failed{f.error ? `: ${f.error}` : ""}.</p>
+            ))}
+            {o.offBooks.map((a) => (
+              <p key={a.id}><Link href={`/fixed-assets/${a.id}`}><strong>{a.code} · {a.name}</strong></Link>: not on the books yet, so its depreciation cannot post.
+                Post its opening balance (Accounting &gt; Opening balances &gt; Fixed assets) or link its purchase in Journal Reconciliation.</p>
             ))}
           </div>
         </section>

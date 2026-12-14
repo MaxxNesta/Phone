@@ -175,7 +175,7 @@ const DRAFT = "opening-draft-v1";
  * tab halfway through a long stock list loses nothing.
  */
 export function OpeningSetup({
-  action, items, categories, locations, branches, customers, suppliers, accounts, today, consignmentHref, fa,
+  action, items, categories, locations, branches, customers, suppliers, accounts, today, consignmentHref, fa, early = [],
 }: {
   action: (prev: unknown, fd: FormData) => Promise<ActionResult>;
   items: Item[];
@@ -193,6 +193,8 @@ export function OpeningSetup({
   consignmentHref?: string | null;
   /** The asset register, when the Fixed Assets module is on. */
   fa?: { assets: OpeningAsset[]; drafts: { id: string; code: string; name: string }[]; accounts: string[] } | null;
+  /** The earliest posted documents (up to 50), oldest first: none may fall before the start date. */
+  early?: { id: string; doc_no: string; date: string; memo: string }[];
 }) {
   const [state, formAction, pending] = useActionState<ActionResult | null, FormData>(action as never, null);
   useNotice(state);
@@ -319,6 +321,20 @@ export function OpeningSetup({
     return c;
   }, 0);
   const fcMissing = otherRows.filter((r) => accountOf(r.accountId)?.currency && !(n(r.fc) > 0)).length;
+  // The same rule the posting enforces: opening figures sit on the day before
+  // the start, so a posted document dated earlier would be counted twice.
+  const before = early.filter((d) => d.date < cutover);
+  const beforeNote = before.length > 0 && (
+    <>
+      {before.length === early.length && early.length >= 50 ? "50 or more" : before.length} posted
+      document{before.length === 1 ? " is" : "s are"} dated before {nice(cutover)}:{" "}
+      {before.slice(0, 3).map((d, i) => (
+        <span key={d.id}>{i > 0 && ", "}<Link href={`/documents/${d.id}`}>{d.doc_no}</Link> ({nice(d.date)}{d.memo ? `, ${d.memo}` : ""})</span>
+      ))}
+      {before.length > 3 && ` and ${before.length - 3} more`}.
+      {" "}{before.length === 1 ? "It" : "They"} would count twice next to the opening figures. Choose a start date on or before {nice(before[0].date)}.
+    </>
+  );
 
   const lineCount = stockRows.length + live(receivables).length + live(payables).length
     + faIn.length + otherRows.length + (profitNet ? 1 : 0);
@@ -408,6 +424,7 @@ export function OpeningSetup({
 
   type Check = { tone: "ok" | "warn" | "bad" | "todo"; text: React.ReactNode };
   const checks: Check[] = [
+    beforeNote ? { tone: "bad", text: beforeNote } : null,
     unchosen ? { tone: "bad", text: `${unchosen} pasted row${unchosen === 1 ? " needs" : "s need"} a choice: the name belongs to more than one customer, supplier or item` } : null,
     phoneQty === 0 ? null
       : phoneUnits === phoneQty ? { tone: "ok", text: `Every phone has an IMEI (${phoneUnits} of ${phoneQty})` }
@@ -656,6 +673,7 @@ export function OpeningSetup({
               Enter sales and purchases from {nice(cutover)} as usual.
             </span>
           </div>
+          {beforeNote && <div className="alert" role="status" style={{ marginTop: "0.75rem" }}><TriangleAlert size={15} aria-hidden="true" /><div>{beforeNote}</div></div>}
           <ul className="ob-list">
             <li><strong>Stock:</strong> items on hand on {nice(asAt)} at cost, each phone with its IMEI.</li>
             <li><strong>Customers:</strong> unpaid invoices, one row each, and deposits received.</li>
@@ -886,6 +904,7 @@ export function OpeningSetup({
         );
       default: return (
         <div className="ob-pad">
+          {beforeNote && <div className="alert" role="status" style={{ marginBottom: "0.75rem" }}><TriangleAlert size={15} aria-hidden="true" /><div>{beforeNote}</div></div>}
           <dl className="ob-review">
             <dt>Stock</dt><dd>{stockRows.length} lines{phoneQty ? ` · ${phoneQty} phones` : ""}</dd><dd className="m">{money(stockValue)}</dd>
             <dt>Customers owe you, less deposits</dt><dd>{live(receivables).length} rows</dd><dd className="m">{money(arTotal)}</dd>

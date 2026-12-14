@@ -78,7 +78,8 @@ export async function faOverview(co: string, branches: string[] | null) {
   // Company Depreciation Manager: this month by the branch that posts it.
   const byBranch = new Map<string, { branchId: string; branch: string; amount: bigint; posted: bigint; assets: number }>();
   for (const a of held) {
-    if (a.status !== "ACTIVE" && a.status !== "FULLY_DEPRECIATED") continue;
+    // Not on the books: nothing of it can post, so it is listed as an exception instead.
+    if ((a.status !== "ACTIVE" && a.status !== "FULLY_DEPRECIATED") || !a.onBooks) continue;
     const r = a.rows.find((x) => x.month === now);
     if (!r || r.amount === 0n) continue;
     const b = byBranch.get(a.postBranchId) ?? { branchId: a.postBranchId, branch: a.postBranch, amount: 0n, posted: 0n, assets: 0 };
@@ -86,15 +87,19 @@ export async function faOverview(co: string, branches: string[] | null) {
     byBranch.set(a.postBranchId, b);
   }
 
+  const offBooks = held.filter((a) => (a.status === "ACTIVE" || a.status === "INACTIVE") && !a.onBooks)
+    .map((a) => ({ id: a.id, code: a.code, name: a.name }));
+
   return {
     now,
+    offBooks,
     branches: [...byBranch.values()].sort((x, y) => (y.amount > x.amount ? 1 : -1)),
     counts: counts[0] as { total: number; active: number; disposed: number; draft: number },
     cost, accumulated, nbv: cost - accumulated,
     thisMonth: monthOf(now),
     pending: { amount: sum(pend.map((x) => x.v)), assets: pend.length },
     exceptions,
-    exceptionCount: exceptions.mapping.length + exceptions.failed.length,
+    exceptionCount: exceptions.mapping.length + exceptions.failed.length + offBooks.length,
     trend,
     categories: [...byCat.values()].sort((x, y) => (y.cost > x.cost ? 1 : -1)),
   };

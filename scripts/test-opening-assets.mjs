@@ -56,6 +56,15 @@ try {
   // No opening figure: March to August by its schedule, 10,000 a month.
   const [a3] = await asset("TST-OPEN-3", tables, { acquired: "2026-03-01", cost: 120000, life: 12 });
 
+  // Before the opening their cost is not on the books, so no depreciation may
+  // post (2026-12-14: mytest posted August for such an asset and the opening
+  // then refused its start date).
+  const FA = await import("../lib/fa-post.ts");
+  const offered = await FA.readyToPost(co.id, null, "2026-08");
+  check("the popup offers nothing for assets not on the books", offered.length === 0, offered.map((o) => o.month).join(" "));
+  const early = await FA.draftRun(co.id, branch.id, "2026-08", null, "MANUAL", "2026-08").then(() => null, (e) => e.message);
+  check("  and posting their depreciation is refused", /not on the books/.test(early ?? ""), early);
+
   const refused = await P.postOpeningBatch({ companyId: co.id, cutoverDate: "2026-09-01", fixedAssets: true,
     accounts: [{ accountId: computers.asset_account_id, amount: 100, locationId: branch.id }] }).then(() => null, (e) => e.message);
   check("an asset account typed by hand is refused alongside the register", /asset register/.test(refused ?? ""), refused);
@@ -86,6 +95,10 @@ try {
   const [s3] = await loadSchedules(co.id, { assetId: a3.id });
   const sep3 = s3.rows.find((r) => r.month === "2026-09");
   check("the scheduled asset carries on too: 10,000", sep3 && n(sep3.amount) / 10000 === 10000, String(sep3 && n(sep3.amount) / 10000));
+
+  const after = await FA.readyToPost(co.id, null, "2026-09");
+  check("once the opening links them, September is offered", after.some((o) => o.month === "2026-09" && o.assets === 2),
+    after.map((o) => `${o.month}:${o.assets}`).join(" "));
 
   const waiting = await unregisteredPurchases(co.id, {});
   check("nothing shows as bought and not registered", waiting.length === 0, String(waiting.length));
