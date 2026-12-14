@@ -20,7 +20,7 @@ export const HOWTO: GuideSection[] = [
     "6. Roles, smallest that fits: Cashier sells at the till; Salesperson sells and takes payments; Inventory clerk and Purchaser handle stock and buying; Accountant posts money and the books; Manager runs the shop; Admin also manages users and settings.",
     "7. Then products (manual chapter 1), customers and suppliers (Partners > Customers / Suppliers, each with a code), then Opening balances.",
   ]),
-  sec("h2", "Opening balances", "Opening balances at the start date: stock, customers, suppliers, fixed assets, cash and bank; paste from Excel; names shared by two records; document dated before the start date; fixed assets order", [
+  sec("h2", "Opening balances", "Opening balances at the start date: stock, customers, suppliers, fixed assets, cash and bank; paste from Excel; names shared by two records; document dated before the start date; fixed assets order; correct or undo a posted opening", [
     "Accounting > Opening Balances. Work down the steps on the left; each can be typed row by row or pasted from Excel.",
     "1. Start date: the first day the app runs, usually the 1st of a month. Figures are as at the day before.",
     "2. Stock: everything on the shelf with quantity and unit cost; every phone with its IMEI.",
@@ -31,6 +31,7 @@ export const HOWTO: GuideSection[] = [
     "7. Review & post: fix every red line under Before you post, then post. This is done once.",
     "Pasting by name: when two customers, suppliers or products share a name, the row comes in red with Choose which ...: pick the right one by its code. Post stays blocked until every such row is chosen. A branch or warehouse name shared by two is refused: paste its code instead.",
     "Phones counted at the opening show on their IMEI 360 page as Opening stock, with Before the app for supplier and purchase invoice.",
+    "Wrong figure after the opening is posted: it is never edited or posted a second time; each part is corrected on its own, dated on or after the start date. Customer or supplier invoice: Void this document on its page (refused once a payment is against it) or a credit / debit note. Stock: a stock adjustment (stock opening cannot be voided). Cash, bank, capital and other lines: a journal voucher for the difference against Opening Balance Equity. The opening document that carries fixed assets cannot be voided: post a journal voucher for the difference and link the asset's part in Fixed Assets > Journal Reconciliation.",
     "Red line \"N posted documents are dated before <start date>\" (shown on Start date, Review & post and Before you post, with links to the documents): opening figures sit on the day before the start, so anything already posted earlier would be counted twice. Post stays blocked. Choose a start date on or before the first of those documents. Reversing them does not help: a reversed document still counts.",
   ]),
   sec("h3", "Sell at the till", "Counter sale at the till: scan, customer, payment method, split payment, complete sale", [
