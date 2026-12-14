@@ -8952,8 +8952,14 @@ export async function createOpeningBatch(_prev: unknown, fd: FormData): Promise<
 }
 
 /** Undo the posted opening while nothing is built on it; the screen comes back filled in. */
-export async function undoOpening(_prev: unknown, fd: FormData): Promise<ActionResult> {
+export async function undoOpening(prev: unknown, fd: FormData): Promise<ActionResult> {
+  // Named on the reversals and the asset history, as a single void is.
+  return asActor((await currentUser())?.id, () => undoOpeningInner(prev, fd));
+}
+async function undoOpeningInner(_prev: unknown, fd: FormData): Promise<ActionResult> {
+  // It posts against the opening and voids documents: both permissions.
   await requirePermission("accounting.post");
+  await requirePermission("documents.void");
   try {
     await undoOpeningBatch({ companyId: await companyId(), reason: str(fd, "reason") });
   } catch (e) {
