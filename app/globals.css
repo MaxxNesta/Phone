@@ -708,7 +708,8 @@ tfoot td { font-weight: 600; border-top: 1px solid var(--line); font-variant-num
 }
 .optrow:last-child { border-bottom: none; }
 .optrow-name { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
-.optrow form { flex: none; display: inline-flex; }
+/* Not the rename form: it must grow and wrap, or Save runs off the card. */
+.optrow form:not(.optrow-edit) { flex: none; display: inline-flex; }
 /* The first move button carries the gap that separates the value from its
    controls, so the three sit as a group rather than drifting apart. */
 .optrow-move { margin-left: auto; }

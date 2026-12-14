@@ -145,7 +145,9 @@ export function AttributeCard({
                 <span className="optrow-name">
                   {o.name}
                   {o.name !== o.code && <span className="m optrow-code">{o.code}</span>}
-                  {o.physical_value && o.physical_value !== o.name.toLowerCase() && (
+                  {/* Same spelling rule as fn_variant_value_canon (0151), so
+                      "Hong Kong" is not shown as "= hongkong". */}
+                  {o.physical_value && o.physical_value !== o.name.toLowerCase().replace(/[^a-z0-9.]/g, "") && (
                     <span className="m optrow-code" title="What this value physically is">= {o.physical_value}</span>
                   )}
                   {o.used > 0 && (
@@ -195,7 +197,7 @@ export function AttributeCard({
           <input type="hidden" name="attribute_id" value={attribute.id} />
           <input
             name="code" value={value} onChange={(e) => setValue(e.target.value)}
-            placeholder={attribute.code === "SIZE" ? "M" : "Red"}
+            placeholder={t("newValue", { name: attribute.name })}
             aria-label={t("newValue", { name: attribute.name })}
           />
           <button type="submit" className="btn ghost" disabled={!value.trim() || adding}>
