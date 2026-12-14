@@ -45,7 +45,8 @@ export function ConfirmDelete({
   error?: string | null;
   /** Names the exact record, so nobody confirms the wrong row. */
   title: string;
-  detail?: string;
+  /** A sentence, or a list (<ul className="confirm-list">) when there are several points. */
+  detail?: React.ReactNode;
   /** The trigger's content — text, or an icon with `ariaLabel`. */
   label?: React.ReactNode;
   pendingLabel?: string;
@@ -112,7 +113,7 @@ export function ConfirmDelete({
               ? <div className="confirm-icon" aria-hidden="true"><Trash2 size={18} strokeWidth={2.25} /></div>
               : <div className="confirm-icon info" aria-hidden="true"><Info size={18} strokeWidth={2.25} /></div>}
             <h2 className="confirm-title">{title}</h2>
-            {detail && <p className="confirm-detail">{detail}</p>}
+            {detail && (typeof detail === "string" ? <p className="confirm-detail">{detail}</p> : detail)}
             <form action={action} className="confirm-actions">
               {children}
               <button type="button" className="ghost" autoFocus disabled={pending} onClick={close}>

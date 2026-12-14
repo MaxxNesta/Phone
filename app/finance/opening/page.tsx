@@ -43,10 +43,14 @@ export default async function OpeningSetupPage() {
           <CheckCircle2 size={16} aria-hidden="true" />
           <div>
             <strong>Opening balances are in.</strong>
-            <div className="hint">
-              Opening balances are posted once. To correct a figure, reverse its document below,
-              or undo the whole opening while nothing is built on it yet.
-            </div>
+            <div className="hint">Posted once; never edited. To correct it, dated on or after the start date:</div>
+            <ul className="hint" style={{ margin: "0.35rem 0 0", paddingLeft: "1.1rem" }}>
+              <li><strong>Whole opening:</strong> Undo opening below, while nothing is built on it.</li>
+              <li><strong>Customer or supplier invoice:</strong> void it on its page, or a credit or debit note.</li>
+              <li><strong>Stock:</strong> a stock adjustment.</li>
+              <li><strong>Cash, bank, capital and other lines:</strong> a journal voucher against Opening Balance Equity.</li>
+              <li><strong>Fixed assets:</strong> a journal voucher, linked in Fixed Assets › Journal reconciliation.</li>
+            </ul>
           </div>
         </div>
 
@@ -97,7 +101,13 @@ export default async function OpeningSetupPage() {
           <DeleteButton action={undoOpening} className="btn ghost danger" label="Undo opening"
             pendingLabel="Undoing…" confirmLabel="Undo opening" failTitle="The opening cannot be undone yet"
             title={`Undo the opening as at ${batch.cutover_date}?`}
-            detail={`All ${documents.length} documents are voided together and stay in the history. The opening screen comes back with the entries filled in, to correct and post again. Refused if anything is built on it: a paid invoice, a used deposit, opening stock sold or moved, or depreciation posted since.`}>
+            detail={
+              <ul className="confirm-list" style={{ textAlign: "left" }}>
+                <li>All {documents.length} documents are voided together and kept in the history.</li>
+                <li>The opening screen returns with the entries filled in, to correct and post again.</li>
+                <li>Refused while anything is built on it: a paid invoice, a used deposit, opening stock sold or moved, or depreciation posted since.</li>
+              </ul>
+            }>
             <input name="reason" required maxLength={300} placeholder="Why (required)" aria-label="Why the opening is undone"
               style={{ flexBasis: "100%" }} />
           </DeleteButton>
