@@ -5121,6 +5121,16 @@ async function _postGoodsReceipt(tx: TransactionSql, input: FulfillmentInput) {
       // so only a receipt in its own right converts what was typed.
       : fx && !billFx && l.unitCost != null ? { ...l, unitCost: toBase(l.unitCost, fx) } : l);
 
+  // Goods with no cost would sell at a 100% margin until the bill came. The
+  // screen asks for one; this holds for imports and scripts too. Free goods
+  // say why (FOC reason); a line priced by its bill takes the bill's cost.
+  const unpriced = lines.find((l) => !billed.has(l.itemId) && !(Number(l.unitCost) > 0) && !l.focReasonId);
+  if (unpriced) {
+    const [it] = await tx`select code from item where id = ${unpriced.itemId}`;
+    throw new Error(`${it?.code ?? "A line"} needs a unit cost. If the bill has not come yet, receive at your best estimate `
+      + `(the order or quoted price); the bill corrects it when it is posted. Goods that came free need a free-goods (FOC) reason.`);
+  }
+
   const netTotal = round4(lines.reduce((s, l) => s + l.qty * (l.unitCost ?? 0), 0));
 
   const [doc] = await tx`

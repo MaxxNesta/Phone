@@ -131,6 +131,13 @@ try {
 
   console.log(`\n  ${co.name}  ·  item ${item.code}  ·  ${loc.code}`);
 
+  // ---- A receipt with no cost is refused ---------------------------------
+
+  const noCost = await postGoodsReceipt({ ...base, lines: [{ itemId: item.id, qty: 5, unitCost: 0 }] })
+    .then(() => "posted", (e) => e.message);
+  check("a receipt at zero cost with no free-goods reason is refused", /needs a unit cost/.test(noCost), noCost);
+  check("  and posts nothing", (await sql`select count(*)::int as c from document where doc_type = 'GOODS_RECEIPT'`)[0].c === 0);
+
   // ---- Goods first, one receipt holding two different costs --------------
 
   console.log("\n  goods first — 50 @ 1,000 and 50 @ 2,000 on one receipt\n");
