@@ -36,7 +36,7 @@ export async function giveToHundiAction(_prev: Result, fd: FormData): Promise<Re
   } catch (e) {
     return { error: e instanceof Error ? e.message : String(e) };
   }
-  revalidatePath("/payables/hundi");
+  revalidatePath("/payables/hundi", "layout");
   redirect(`/payables/hundi?toast=${encodeURIComponent(`${docNo} posted: money handed to the agent`)}`);
 }
 
@@ -56,6 +56,6 @@ export async function hundiReturnedAction(_prev: Result, fd: FormData): Promise<
   } catch (e) {
     return { error: e instanceof Error ? e.message : String(e) };
   }
-  revalidatePath("/payables/hundi");
+  revalidatePath("/payables/hundi", "layout");
   redirect(`/payables/hundi?toast=${encodeURIComponent(`${docNo} posted: money back from the agent`)}`);
 }

@@ -110,3 +110,29 @@ export async function hundiReturned(input: {
     }, tx);
   });
 }
+
+export type HundiMovement = {
+  id: string; docId: string | null; docNo: string | null; docType: string | null; status: string | null;
+  reversal: boolean; date: string; supplier: string | null; reference: string | null; memo: string | null;
+  /** + towards the agent (handed over), − away from it (paid a supplier, money back). */
+  amount: number;
+};
+
+/** One agent's movements on Hundi Advance and Hundi Payable, oldest first, one row per entry. */
+export async function hundiMovements(companyId: string, agentId: string): Promise<HundiMovement[]> {
+  const acc = await hundiAccounts(sql, companyId);
+  const ids = [acc.advance, acc.payable].filter(Boolean) as string[];
+  const rows = await sql`
+    select je.id, d.id as "docId", d.doc_no as "docNo", d.doc_type as "docType", d.status,
+           d.reverses_document_id is not null as reversal, je.entry_date::text as date,
+           sp.name as supplier, d.reference, coalesce(d.memo, je.memo) as memo,
+           sum(jl.base_amount)::float as amount
+      from journal_line jl
+      join journal_entry je on je.id = jl.journal_entry_id
+      left join document d on d.journal_entry_id = je.id
+      left join business_partner sp on sp.id = d.partner_id and sp.id <> ${agentId}
+     where jl.company_id = ${companyId} and jl.partner_id = ${agentId} and jl.account_id = any(${ids}::uuid[])
+     group by je.id, d.id, sp.name
+     order by je.entry_date, je.created_at, je.id`;
+  return rows as unknown as HundiMovement[];
+}
