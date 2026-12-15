@@ -118,7 +118,8 @@ try {
   // ---- the history log ----------------------------------------------------
   const hist = await sql`
     select action, reason, related_id, detail, acted_by
-      from document_history where document_id = ${rec.id}`;
+      from document_history where document_id = ${rec.id} and action = 'VOID'`;
+  // The log also records the posting itself (POST); the void is its own row.
   check("the void is in the history log", hist.length === 1 && hist[0].action === "VOID");
   check("with the reason and the reversal", hist[0].reason === "entered twice" &&
     hist[0].related_id === done.reversalId);
