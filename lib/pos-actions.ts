@@ -9,7 +9,7 @@ import type { InvoiceLine } from "./posting";
 import { posSearch, unitsOnShelf, stripCost } from "./phone";
 import { serverT } from "./i18n-server";
 import { priceProblem, withVoucher } from "./price-guard";
-import { postTillSale } from "./pos-sale";
+import { postTillSale, tillAttemptKey } from "./pos-sale";
 import { consignedAt, ownerRuleProblem, type ConsignedHere } from "./consignment-rule";
 import { sql } from "./db";
 import { tierOf } from "./offers";
@@ -76,7 +76,7 @@ export type PosSale = {
   attempt: string;
 };
 
-export type PosResult = { ok: true; id: string; docNo: string } | { ok: false; error: string };
+export type PosResult = { ok: true; id: string; docNo: string } | { ok: false; error: string; newAttempt?: true };
 
 export async function posPostSale(sale: PosSale): Promise<PosResult> {
   try {
@@ -85,6 +85,19 @@ export async function posPostSale(sale: PosSale): Promise<PosResult> {
     // The till sells at the cashier's own branch, whatever the request names.
     await assertMyBranch(sale.locationId);
     const co = user.companyId;
+    // A retry of a sale that already posted is answered with that sale before
+    // anything is checked again: the first attempt moved the stock and costs
+    // those checks read, so they could refuse a sale that stands.
+    const key = tillAttemptKey(sale.attempt);
+    const [prior] = key ? await sql`
+      select d.id, d.doc_no, d.status, d.superseded_by_document_id as amended
+        from posting_attempt pa join document d on d.id = pa.document_id
+       where pa.company_id = ${co} and pa.key = ${key}` : [];
+    if (prior) {
+      // Voided since: never posted again by a retry; the till starts a new attempt.
+      if (prior.status === "REVERSED" && !prior.amended) return { ok: false, error: tr("saleVoided", { no: prior.doc_no }), newAttempt: true };
+      return { ok: true, id: prior.id, docNo: prior.doc_no };
+    }
     // The sale arrives as an object, not a form: its shape is checked here,
     // because TypeScript's types do not exist by the time it reaches the server.
     if (!Array.isArray(sale.lines) || sale.lines.length > 300) return { ok: false, error: "Too many lines on one sale." };

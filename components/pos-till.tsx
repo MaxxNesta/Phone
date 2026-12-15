@@ -63,7 +63,7 @@ type Line = {
 /** Stock units in one of the line's unit: 1 unless it is sold in a pack. */
 const facOf = (l: Line) => (l.uomId ? l.packs?.find((p) => p.uomId === l.uomId)?.factor ?? 1 : 1);
 
-const newKey = () => Math.random().toString(36).slice(2);
+const newKey = () => crypto.randomUUID();
 /** What kind of thing a card is, by its type, for a product with no photo. */
 const TYPE_ICON: [RegExp, typeof Package][] = [
   [/phone/i, Smartphone], [/ipad|tablet/i, Tablet], [/mac|laptop|notebook/i, Laptop], [/watch/i, Watch],
@@ -498,6 +498,8 @@ export function PosTill(props: {
     start(async () => {
       try {
         setMessage(null);
+        // No answer is not a refusal: the sale may have posted. The cart and
+        // its attempt key stay, so pressing again is answered with that sale.
         const r = await posPostSale({
           locationId, partnerId: partnerId || null, salesmanId: salesmanId || null,
           priceIncludesTax: inclusive, memo: null,
@@ -512,8 +514,12 @@ export function PosTill(props: {
           giftCards: cards.map((c) => ({ code: c.code, amount: c.amount })),
           voucher: totals.voucher > 0 ? (voucher.kind === "pct" ? { pct: Number(voucher.value) } : { amount: Number(voucher.value) }) : null,
           payments: payments(),
-        });
-        if (!r.ok) return flash("error", r.error);
+        }).catch(() => null);
+        if (!r) return flash("error", tr("noConnection"));
+        if (!r.ok) {
+          if (r.newAttempt) setAttempt(newKey());
+          return flash("error", r.error);
+        }
         // The popup is the confirmation. If the receipt cannot be read back the
         // sale still stands, so fall back to the line at the top rather than say nothing.
         const receipt = await posReceiptAction(r.id).catch(() => null);
@@ -534,7 +540,7 @@ export function PosTill(props: {
         setReceived("");
         setSplit([]);
         setAttempt(newKey());
-        await loadShelf();
+        await loadShelf().catch(() => {});
         scan.current?.focus();
       } finally {
         posting.current = false;

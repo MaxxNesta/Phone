@@ -42,6 +42,10 @@ export async function walkIn(companyId: string): Promise<string> {
   return (made?.id as string) ?? walkIn(companyId);
 }
 
+/** The posting key a till attempt is held under. */
+export const tillAttemptKey = (attempt: string | null | undefined) =>
+  attempt ? `POS:${String(attempt).slice(0, 96)}` : null;
+
 export async function postTillSale(sale: TillSale, tr: Tr): Promise<{ id: string; docNo: string }> {
   const co = sale.companyId;
   // Each tender's channel, resolved to the account it pays into at this
@@ -60,7 +64,7 @@ export async function postTillSale(sale: TillSale, tr: Tr): Promise<{ id: string
   // six copies of one sale sent at once posted six sales (found by testing
   // retries over HTTP). postOnce claims the attempt in the transaction that
   // posts it, so a second request waits for the first and is handed its sale.
-  const attemptKey = sale.attempt ? `POS:${String(sale.attempt).slice(0, 96)}` : null;
+  const attemptKey = tillAttemptKey(sale.attempt);
   const pointsPaid = Math.max(0, Math.round((sale.points ?? 0) * 100) / 100);
   const cards = (sale.giftCards ?? []).filter((g) => g.code?.trim() && g.amount > 0);
   // Points and gift cards are paid as their own receipts against the sale,
