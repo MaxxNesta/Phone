@@ -36,6 +36,8 @@ export function TillNet({ labels }: { labels: { online: string; offline: string;
     };
     const down = () => { setUp(false); check(); };
     check();
+    // Keeps the till page and its files, so it opens without internet (app/pos/sw).
+    if ("serviceWorker" in navigator && process.env.NODE_ENV === "production") navigator.serviceWorker.register("/pos/sw", { scope: "/pos" }).catch(() => {});
     addEventListener("online", check); addEventListener("offline", down); addEventListener(TILL_NET_FAIL, down);
     return () => {
       live = false; clearTimeout(timer);

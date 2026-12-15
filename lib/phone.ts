@@ -161,6 +161,16 @@ export async function unitsOnShelf(companyId: string, itemId: string, locationId
      order by received_date, imei`;
 }
 
+/** Every unit on the shelf here, kept by the till to scan from without internet. */
+export async function unitsHere(companyId: string, locationId: string) {
+  return sql<(ScannedUnit & { device_serial: string | null })[]>`
+    select serial_id, imei, imei2, device_serial, item_id, item_name, status, location_id,
+           location_name, unit_cost::float
+      from v_stock_serial
+     where company_id = ${companyId} and location_id = ${locationId} and status = 'IN_STOCK'
+     order by received_date, imei`;
+}
+
 // ---------------------------------------------------------- phone stock ----
 
 export type PhoneStockFilter = {

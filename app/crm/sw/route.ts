@@ -9,7 +9,7 @@ const WORKER = `
 const PAGES = "crm-pages-v1", FILES = "crm-files-v1";
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => e.waitUntil((async () => {
-  for (const k of await caches.keys()) if (k !== PAGES && k !== FILES) await caches.delete(k);
+  for (const k of await caches.keys()) if (k.startsWith("crm-") && k !== PAGES && k !== FILES) await caches.delete(k);
   await self.clients.claim();
 })()));
 self.addEventListener("fetch", (e) => {

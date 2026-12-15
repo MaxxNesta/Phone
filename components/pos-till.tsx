@@ -8,7 +8,9 @@ import {
   ScanLine, X, Minus, Plus, Trash2, Gift, ChevronDown, ShoppingCart, SlidersHorizontal,
   Store, TriangleAlert, Smartphone, Tablet, Laptop, Watch, Headphones, Fan, CreditCard, Wrench, Package,
 } from "lucide-react";
-import { posSearchAction, posUnitsAction, posPostSale, posReceiptAction, tillConsigned, posCustomerAction, posGiftCardAction, type PosSale } from "@/lib/pos-actions";
+import { tillGet, tillSet } from "@/lib/till-store";
+import { lookupKeys } from "@/lib/imei";
+import { posSearchAction, posUnitsAction, posUnitsHereAction, posPostSale, posReceiptAction, tillConsigned, posCustomerAction, posGiftCardAction, type PosSale } from "@/lib/pos-actions";
 import { applyOffers, type Offer } from "@/lib/offers";
 import type { ConsignedHere } from "@/lib/consignment-rule";
 import type { ReceiptView } from "@/lib/receipt";
@@ -155,11 +157,28 @@ export function PosTill(props: {
   /** Consigned units on this shelf, per item, with whose go first (0262). */
   const [consigned, setConsigned] = useState<Record<string, ConsignedHere[]>>({});
 
+  // Every unit on the shelf here, for scanning and picking without internet.
+  const shelfUnits = useRef<(ScannedUnit & { device_serial?: string | null })[]>([]);
   // The whole shelf at this location, once: filtering never asks the server again.
+  // Each load is kept on this computer; without internet the last one is sold from.
   const loadShelf = async () => {
-    const [r, c] = await Promise.all([posSearchAction(locationId, ""), tillConsigned(locationId).catch(() => ({}))]);
-    setConsigned(c);
-    setItems(r.items);
+    const key = `shelf:${locationId}`;
+    try {
+      const [r, c, u] = await Promise.all([posSearchAction(locationId, ""), tillConsigned(locationId).catch(() => ({})), posUnitsHereAction(locationId)]);
+      setConsigned(c);
+      setItems(r.items);
+      shelfUnits.current = u;
+      void tillSet(key, { items: r.items, consigned: c, units: u, at: Date.now() });
+    } catch {
+      dispatchEvent(new Event(TILL_NET_FAIL));
+      const kept = await tillGet<{ items: SellableItem[]; consigned: Record<string, ConsignedHere[]>; units: typeof shelfUnits.current; at: number }>(key);
+      if (kept) {
+        setConsigned(kept.consigned);
+        setItems(kept.items);
+        shelfUnits.current = kept.units;
+        flash("ok", tr("net.keptShelf", { time: new Date(kept.at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) }));
+      } else flash("error", tr("net.noShelf"));
+    }
     setLoaded(true);
     searched.current = false;
   };
@@ -322,7 +341,7 @@ export function PosTill(props: {
 
   const addItem = async (item: SellableItem, uomId: string | null = null) => {
     if (item.tracks_serial) {
-      const units = (await posUnitsAction(item.id, locationId))
+      const units = (await posUnitsAction(item.id, locationId).catch(() => shelfUnits.current.filter((u) => u.item_id === item.id)))
         .filter((u) => u.status === "IN_STOCK" && !lines.some((l) => l.serial === u.imei));
       setPicking({ item, units });
       return;
@@ -362,7 +381,12 @@ export function PosTill(props: {
   const search = (term: string) => start(async () => {
     const t = term.trim();
     if (!t) return;
-    const r = await posSearchAction(locationId, t);
+    // Without internet: the units and products kept on this computer.
+    const r = await posSearchAction(locationId, t).catch(() => {
+      dispatchEvent(new Event(TILL_NET_FAIL));
+      const keys = lookupKeys(t);
+      return { units: shelfUnits.current.filter((u) => keys.includes(u.imei) || (!!u.imei2 && keys.includes(u.imei2)) || u.device_serial === t), items };
+    });
     if (r.units.length === 1) {
       const unit = r.units[0];
       addUnit(unit, r.items.find((i) => i.id === unit.item_id) ?? items.find((i) => i.id === unit.item_id));

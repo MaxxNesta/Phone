@@ -6,7 +6,7 @@ import { requirePermission, can } from "./auth";
 import { assertMyBranch, seenLocations } from "./branch-scope";
 import { receiptView, type ReceiptView } from "./receipt";
 import type { InvoiceLine } from "./posting";
-import { posSearch, unitsOnShelf, stripCost } from "./phone";
+import { posSearch, unitsOnShelf, unitsHere, stripCost } from "./phone";
 import { serverT } from "./i18n-server";
 import { priceProblem, withVoucher } from "./price-guard";
 import { postTillSale, tillAttemptKey } from "./pos-sale";
@@ -31,6 +31,12 @@ export async function posUnitsAction(itemId: string, locationId: string) {
   const user = await requirePermission("pos.sell");
   await assertMyBranch(locationId);
   return stripCost(await unitsOnShelf(user.companyId, itemId, locationId), can(user, "cost.view"));
+}
+
+export async function posUnitsHereAction(locationId: string) {
+  const user = await requirePermission("pos.sell");
+  await assertMyBranch(locationId);
+  return stripCost(await unitsHere(user.companyId, locationId), can(user, "cost.view"));
 }
 
 /**

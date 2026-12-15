@@ -1094,7 +1094,9 @@
     "net": {
       "online": "Online",
       "offline": "Offline",
-      "offlineHint": "The server does not answer. Sales cannot be completed until the connection is back."
+      "offlineHint": "The server does not answer. Sales cannot be completed until the connection is back.",
+      "keptShelf": "Offline: products, prices and IMEIs as saved on this computer at {time}.",
+      "noShelf": "Offline, and nothing is saved on this computer yet. Open the till once with internet so it can keep the products."
     },
     "noConnection": "No answer from the server. The sale is still here: check the connection, then press Complete sale again. It will not be posted twice.",
     "saleVoided": "This sale was posted as {no} and has since been voided. Press Complete sale again to post it as a new sale.",
