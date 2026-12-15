@@ -138,16 +138,25 @@ const BASE_COLUMNS = ["No", "Barcode", "Stock ID", "Stock Name", "Category", "Su
  * The header and example rows for one industry. `options` are this company's
  * variant attributes (Storage, Color…): each becomes a column, after Model
  * and Model Code. A company with none gets the plain sheet.
+ *
+ * `ownColumns`: a shop type picked by hand shows only that type's option
+ * columns (Size and Color for clothes, none for spare parts), named as this
+ * shop names them where it has them, instead of every option the shop has.
  */
-export function importTemplateRows(industry: ImportIndustry, options: { name: string; code: string }[]) {
+export function importTemplateRows(industry: ImportIndustry, shopOptions: { name: string; code: string }[], ownColumns = false) {
+  const n = (s: string) => s.trim().toLowerCase().replace("colour", "color");
+  const same = (x: { name: string; code: string }, key: string) => n(x.name) === n(key) || n(x.code) === n(key)
+    || (n(key) === "color" && n(x.code) === "col") || (n(key) === "storage" && n(x.code) === "sto");
+  const exampleKeys = [...new Set(EXAMPLES[industry].flatMap((e) => Object.keys(e)))]
+    .filter((k) => !BASE_COLUMNS.includes(k) && k !== "Model" && k !== "Model Code");
+  const options = ownColumns
+    ? exampleKeys.map((k) => shopOptions.find((x) => same(x, k)) ?? { name: k, code: k })
+    : shopOptions;
   const variantCols = options.length ? ["Model", "Model Code", ...options.map((o) => o.name)] : [];
   const header = [...BASE_COLUMNS, ...variantCols];
-  const n = (s: string) => s.trim().toLowerCase().replace("colour", "color");
   const colFor = (key: string) => {
     if (header.includes(key)) return key;
-    const o = options.find((x) => n(x.name) === n(key) || n(x.code) === n(key)
-      || (n(key) === "color" && n(x.code) === "col") || (n(key) === "storage" && n(x.code) === "sto"));
-    return o?.name ?? null;
+    return options.find((x) => same(x, key))?.name ?? null;
   };
   const examples = EXAMPLES[industry]
     .filter((e) => options.length || !e["Model"])
@@ -160,15 +169,15 @@ export function importTemplateRows(industry: ImportIndustry, options: { name: st
       }
       return row;
     });
-  return { header, examples };
+  return { header, examples, options };
 }
 
 export async function buildImportTemplate(industry: ImportIndustry = "general",
-  options: { name: string; code: string }[] = []): Promise<string> {
+  shopOptions: { name: string; code: string }[] = [], ownColumns = false): Promise<string> {
   const wb = new ExcelJS.Workbook();
   wb.creator = "ERP";
   const ws = wb.addWorksheet("Items");
-  const { header, examples } = importTemplateRows(industry, options);
+  const { header, examples, options } = importTemplateRows(industry, shopOptions, ownColumns);
 
   ws.addRow(header);
   ws.getRow(1).font = { bold: true };

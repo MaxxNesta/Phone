@@ -8599,18 +8599,18 @@ export async function itemImportTemplate(industry?: string, format: "xlsx" | "cs
   // Which shop this is decides the examples, unless someone picked another:
   // phones where IMEIs are on, else general; spare parts when picked.
   const [c] = await sql`select features from company where id = ${co}`;
-  const picked = (Object.keys(IMPORT_INDUSTRIES) as (keyof typeof IMPORT_INDUSTRIES)[]).find((k) => k === industry)
-    ?? (serialTrackingOn(c) ? "phone" : "general");
+  const chosen = (Object.keys(IMPORT_INDUSTRIES) as (keyof typeof IMPORT_INDUSTRIES)[]).find((k) => k === industry);
+  const picked = chosen ?? (serialTrackingOn(c) ? "phone" : "general");
   // This company's own variant options become columns, so the sheet is the one it can import.
   const options = (await sql`select name, code from variant_attribute where company_id = ${co} and is_active
                               order by sort_order, name`) as unknown as { name: string; code: string }[];
   if (format === "csv") {
-    const { header, examples } = importTemplateRows(picked, options);
+    const { header, examples } = importTemplateRows(picked, options, Boolean(chosen));
     const q = (v: string | number) => (/[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
     const NL = String.fromCharCode(10);
     return { csv: [header, ...examples].map((r) => r.map(q).join(",")).join(NL) + NL, industry: picked };
   }
-  return { base64: await buildImportTemplate(picked, options), industry: picked };
+  return { base64: await buildImportTemplate(picked, options, Boolean(chosen)), industry: picked };
 }
 
 // ------------------------------------------ cash / bank receipt import --

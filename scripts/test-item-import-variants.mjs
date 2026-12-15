@@ -92,6 +92,17 @@ try {
   check("its examples fill the options", tpl.examples[0][tpl.header.indexOf("Storage")] === "256GB", tpl.examples[0]);
   const plain = importTemplateRows("apparel", []);
   check("a shop with no variant options gets the plain sheet", !plain.header.includes("Model") && plain.examples.length === 1, plain);
+  // A shop type picked by hand: only that type's option columns, in the shop's own names.
+  const phoneShop = [{ name: "Storage", code: "STO" }, { name: "Colour", code: "COL" }, { name: "SIM", code: "SIM" }, { name: "Chip", code: "CHIP" }];
+  const optical = importTemplateRows("optical", phoneShop, true);
+  check("an optical template from a phone shop has no phone columns",
+    !["Storage", "SIM", "Chip"].some((c) => optical.header.includes(c)) && optical.header.includes("Size") && optical.header.includes("Colour"), optical.header);
+  check("  and its frames fill Size and the shop's Colour", optical.examples[0][optical.header.indexOf("Size")] === "54"
+    && optical.examples[0][optical.header.indexOf("Colour")] === "Gold", optical.examples[0]);
+  const parts = importTemplateRows("parts", phoneShop, true);
+  check("a spare parts template has no variant columns", !parts.header.includes("Model") && !parts.header.includes("SIM"), parts.header);
+  const mine = importTemplateRows("phone", phoneShop);
+  check("this shop's own template keeps all its options", ["Storage", "Colour", "SIM", "Chip"].every((c) => mine.header.includes(c)), mine.header);
 } catch (e) {
   console.error("  error:", e.message); failed++;
 } finally {
