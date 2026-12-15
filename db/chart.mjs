@@ -92,6 +92,8 @@ export const CHART = [
   ["1550", "Prepaid Delivery",                         "ASSET",     true,  { from: "15203" }],
   // A supplier rebate earned before their credit note (0207).
   ["1560", "Supplier Rebates Receivable",              "ASSET",     true],
+  // Kyat handed to a hundi agent to pay suppliers, per agent (0282).
+  ["1570", "Hundi Advance",                            "ASSET",     true],
   ["1-NC", "Non-current Assets",                       "ASSET",     false, { under: "1" }],
   ["16",   "Property, Plant and Equipment",            "ASSET",     false, { under: "1-NC", from: ["11", "113", "114", "115"] }],
   ["1601", "Land",                                     "ASSET",     true],
@@ -135,6 +137,8 @@ export const CHART = [
   // The same for what suppliers are owed in yuan (0223), beside AP so the
   // supplier ledger keeps agreeing with the open bills.
   ["2160", "Foreign Payables Revaluation",             "LIABILITY", true,  { added: true }],
+  // What a hundi agent paid for us before we gave it the money, per agent (0282).
+  ["2170", "Hundi Payable",                            "LIABILITY", true],
   ["22",   "Advances and Deferred Revenue",            "LIABILITY", false, { under: "2-CL", from: ["213"] }],
   // Taken from a customer before we billed them. Theirs until we do.
   ["2210", "Sale Advance",                             "LIABILITY", true,  { from: "21301" }],
@@ -326,6 +330,8 @@ export const SYSTEM = {
   CASH_WITH_DRIVERS: "1113",
   // What a bank or money changer keeps on a currency exchange (0249).
   BANK_CHARGES: "6309",
+  // Kyat a hundi agent holds for us, and what we owe one (0282).
+  HUNDI_ADVANCE: "1570", HUNDI_PAYABLE: "2170",
 
   // Money that moved before the invoice did. Deliberately not the control
   // accounts: an advance has no open item.

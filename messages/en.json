@@ -173,6 +173,7 @@
     "delivery": "Delivery",
     "driverCash": "Driver cash",
     "codCouriers": "COD couriers",
+    "hundiAgents": "Hundi agents",
     "aiReports": "AI assistant",
     "questionLog": "Question log",
     "retail": "Retail",
@@ -678,6 +679,8 @@
     "creditAllowedNoHint": "Cash only: every sale is paid when it is made.",
     "courier": "Courier",
     "isCourier": "Courier — delivers for us and collects cash on delivery",
+    "hundi": "Hundi agent",
+    "isHundi": "Hundi agent — holds kyat for us and pays our suppliers",
     "codFeeMode": "Courier fee on cash on delivery",
     "codFeeDeducted": "Kept back from the pay-in",
     "codFeeBilled": "Billed separately later"

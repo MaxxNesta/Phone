@@ -109,7 +109,8 @@ export function buildNav({ company, user, linked, t, en }: {
           it("supplierReturns", "/purchases/returns", true), it("debitNotes", "/purchases/debit-notes", true)]),
         group("landedCosts", [when(may("cost.view") && mod("landed_cost"), it("landedCosts", "/purchases/landed-costs")),
           when(may("cost.view") && mod("landed_cost"), it("landedCostClearing", "/purchases/landed-cost-clearing"))]),
-        group("payables", [when(may("accounting.view"), it("payables", "/payables", true)), when(may("accounting.view"), it("supplierAdvances", "/payables/advances"))]),
+        group("payables", [when(may("accounting.view"), it("payables", "/payables", true)), when(may("accounting.view"), it("supplierAdvances", "/payables/advances")),
+          when(may("accounting.view"), it("hundiAgents", "/payables/hundi"))]),
       ],
     } : null,
 

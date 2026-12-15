@@ -2,7 +2,7 @@ import { currentActor } from "./actor";
 import { assetAtCutover, openingThrough } from "./opening-assets";
 import { imeiProblem, lookupKeys } from "./imei";
 import { todayLocal } from "@/lib/format";
-import type { TransactionSql } from "postgres";
+import type { Sql, TransactionSql } from "postgres";
 import { sql } from "./db";
 import { landedOn } from "./landed-cost";
 import { planVoidIn, type VoidBlocker } from "./void";
@@ -2900,6 +2900,55 @@ function consolidate(lines: JournalLine[]): JournalLine[] {
  * explicit location and a defaulted line at that same location still
  * collapse together, rather than surviving as two rows on one account.
  */
+/** Hundi Advance and Hundi Payable (0282), or null where the chart has none. */
+export async function hundiAccounts(db: Sql | TransactionSql, companyId: string) {
+  const rows = await db`select role, account_id from system_account
+    where company_id = ${companyId} and role in ('HUNDI_ADVANCE', 'HUNDI_PAYABLE')`;
+  const of = (role: string) => ((rows as any[]).find((r) => r.role === role)?.account_id as string | undefined) ?? null;
+  return { advance: of("HUNDI_ADVANCE"), payable: of("HUNDI_PAYABLE") };
+}
+
+/**
+ * What one hundi agent holds for the shop and what the shop owes it. With a
+ * transaction, the agent's row is locked first, so two postings spending the
+ * same money wait for each other instead of both seeing it.
+ */
+export async function hundiBalances(db: Sql | TransactionSql, companyId: string, agentId: string, lock = false) {
+  const [agent] = lock
+    ? await db`select name from business_partner where id = ${agentId} and company_id = ${companyId} and is_hundi for update`
+    : await db`select name from business_partner where id = ${agentId} and company_id = ${companyId} and is_hundi`;
+  if (!agent) throw new Error("That is not one of this shop's hundi agents");
+  const acc = await hundiAccounts(db, companyId);
+  if (!acc.advance || !acc.payable) throw new Error("No accounts are set for Hundi Advance and Hundi Payable.");
+  const [b] = await db`
+    select coalesce(sum(base_amount) filter (where account_id = ${acc.advance}), 0)::float as held,
+           -coalesce(sum(base_amount) filter (where account_id = ${acc.payable}), 0)::float as owed
+      from journal_line where company_id = ${companyId} and partner_id = ${agentId}
+       and account_id in (${acc.advance}, ${acc.payable})`;
+  return { name: agent.name as string, held: round4(b.held), owed: round4(b.owed), ...acc } as
+    { name: string; held: number; owed: number; advance: string; payable: string };
+}
+
+/**
+ * Where a movement with a hundi agent lands (0282), in kyat on each account.
+ * Towards the agent (money handed over, debits): a negative advance is filled,
+ * then what the shop owes is cleared, then the rest is held. From the agent's
+ * side (it paid a bill or gave money back, credits): a payable a void left in
+ * debit is used first, then what it holds, then the rest is owed to it. A
+ * balance a void left on the wrong side is used up by the next movement, so
+ * both accounts keep their natural sign.
+ */
+export function hundiSplit(agent: { held: number; owed: number }, amount: number, towardsAgent: boolean) {
+  if (towardsAgent) {
+    const fill = Math.min(Math.max(0, -agent.held), amount);
+    const clear = Math.min(Math.max(0, agent.owed), amount - fill);
+    return { advance: round4(amount - clear), payable: round4(clear) };
+  }
+  const spare = Math.min(Math.max(0, -agent.owed), amount);
+  const fromHeld = Math.min(Math.max(0, agent.held), amount - spare);
+  return { advance: round4(fromHeld), payable: round4(amount - fromHeld) };
+}
+
 export async function writeJournal(
   tx: TransactionSql,
   companyId: string,
@@ -2919,6 +2968,20 @@ export async function writeJournal(
   if (total !== 0) {
     // The database would reject this anyway; failing here gives a better message.
     throw new Error(`Posting does not balance — debits and credits differ by ${total}`);
+  }
+
+  // Hundi Advance and Payable keep a balance per agent (0282): a line on
+  // either without its agent leaves the account and the agents disagreeing.
+  const hundi = await hundiAccounts(tx, companyId);
+  const onHundi = consolidated.filter((l) => l.accountId === hundi.advance || l.accountId === hundi.payable);
+  if (onHundi.length) {
+    const named = [...new Set(onHundi.map((l) => l.partnerId).filter(Boolean))] as string[];
+    const [{ n }] = named.length
+      ? await tx`select count(*)::int as n from business_partner where id = any(${named}) and company_id = ${companyId} and is_hundi`
+      : [{ n: 0 }];
+    if (onHundi.some((l) => !l.partnerId) || n !== named.length) {
+      throw new Error("Every line on Hundi Advance or Hundi Payable must name the hundi agent. Use the Hundi agents page.");
+    }
   }
 
   const fyRows = await tx`select fn_fiscal_year_for(${companyId}, ${entryDate}::date) as fy`;
@@ -8931,7 +8994,18 @@ async function postSettlement(
         }
       }
     }
-    journal.push({
+    /* Paid by a hundi agent (0282): out of what the agent holds for us, and
+       anything beyond it is owed to the agent, in this one document so that
+       a void takes both back. */
+    const hundi = input.cashPartnerId ? await hundiAccounts(tx, companyId) : null;
+    if (hundi?.advance && input.cashAccountId === hundi.advance) {
+      if (!isPayment) throw new Error("A hundi agent pays suppliers here; it does not receive from customers.");
+      if (fx) throw new Error("A hundi agent pays kyat bills here.");
+      const agent = await hundiBalances(tx, companyId, input.cashPartnerId!, true);
+      const split = hundiSplit(agent, total, false);
+      if (split.advance > 0) journal.push({ accountId: agent.advance, amount: -split.advance, locationId: cashLocationId, partnerId: input.cashPartnerId! });
+      if (split.payable > 0) journal.push({ accountId: agent.payable, amount: -split.payable, locationId: cashLocationId, partnerId: input.cashPartnerId! });
+    } else journal.push({
       accountId: input.cashAccountId, amount: round4(-sign * total), locationId: cashLocationId,
       ...(input.cashPartnerId ? { partnerId: input.cashPartnerId } : {}),
       ...(fx && await isFcAccount(tx, input.cashAccountId, fx)

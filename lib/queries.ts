@@ -1814,12 +1814,40 @@ export async function getSettlementForCorrection(documentId: string) {
        and (vi.outstanding <> 0 or mine.amt is not null)
      order by vi.due_date nulls last, d.doc_no`;
 
-  const cashAccounts = await sql`
+  const [cashAccounts, money] = await Promise.all([sql`
     select id, code, name from account
      where company_id = ${doc.company_id} and is_cash_account and is_active
-     order by code`;
+     order by code`, settlementMoneySide(documentId)]);
 
-  return { doc, invoices, cashAccounts };
+  // Paid by a hundi agent (0282): corrected through the same agent, nothing else offered.
+  if (money?.agentId) {
+    return { doc, invoices, cashAccountId: money.accountId,
+      cashAccounts: [{ id: money.accountId, code: "Hundi", name: `paid by ${money.agentName}` }] };
+  }
+  return { doc, invoices, cashAccounts, cashAccountId: money?.accountId ?? null };
+}
+
+/**
+ * The money side of a receipt or payment: the cash or bank account it went
+ * through, or for one a hundi agent paid (0282), Hundi Advance and the agent.
+ */
+export async function settlementMoneySide(documentId: string) {
+  const [m] = await sql`
+    select jl.account_id, jl.partner_id, bp.name as agent_name, s.role
+      from document d
+      join journal_line jl on jl.journal_entry_id = d.journal_entry_id
+      join account a on a.id = jl.account_id
+      left join system_account s on s.account_id = a.id and s.company_id = d.company_id
+                                and s.role in ('HUNDI_ADVANCE', 'HUNDI_PAYABLE')
+      left join business_partner bp on bp.id = jl.partner_id
+     where d.id = ${documentId} and (a.is_cash_account or s.role is not null)
+     order by s.role is null, jl.line_no
+     limit 1`;
+  if (!m) return null;
+  if (!m.role) return { accountId: m.account_id as string, agentId: null, agentName: null };
+  const [adv] = await sql`select s.account_id from system_account s join document d on d.company_id = s.company_id
+                           where d.id = ${documentId} and s.role = 'HUNDI_ADVANCE'`;
+  return { accountId: adv.account_id as string, agentId: m.partner_id as string, agentName: m.agent_name as string };
 }
 
 export async function getDownstream(documentId: string) {
@@ -2294,7 +2322,7 @@ export async function getPartners(companyId: string, id?: string) {
   return sql`
     select bp.id, bp.code, bp.name, bp.name_my, bp.company_name, bp.member_card_id,
            bp.contact_person, bp.email, bp.notes, bp.created_at,
-           bp.is_customer, bp.is_supplier, bp.is_courier, bp.cod_fee_mode, bp.is_active,
+           bp.is_customer, bp.is_supplier, bp.is_courier, bp.is_hundi, bp.cod_fee_mode, bp.is_active,
            bp.region, bp.township, bp.city, bp.place_code, bp.address, bp.phone,
            bp.payment_terms_days, bp.currency, bp.lead_time_days, bp.credit_limit, bp.price_level_id,
            (select pl.name from price_level pl where pl.id = coalesce(bp.price_level_id, fn_default_price_level(bp.company_id))) as price_level_name,

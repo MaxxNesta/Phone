@@ -13,7 +13,7 @@ export type Partner = {
   member_card_id: string | null;
   contact_person?: string | null; email?: string | null; notes?: string | null;
   created_at?: string | Date | null;
-  is_customer: boolean; is_supplier: boolean; is_courier?: boolean; cod_fee_mode?: string | null; is_active: boolean;
+  is_customer: boolean; is_supplier: boolean; is_courier?: boolean; is_hundi?: boolean; cod_fee_mode?: string | null; is_active: boolean;
   region: string | null;
   /** Which column of the price list this customer buys from. */
   price_level_id: string | null; price_level_name: string | null;

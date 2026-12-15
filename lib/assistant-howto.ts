@@ -161,4 +161,11 @@ export const HOWTO: GuideSection[] = [
     "3. All variants in Price levels opens every variant of the model. When setting one, tick Same price for all N variants of the model to give them all that price.",
     "Prices change only in Price levels, so every price keeps its date and history.",
   ]),
+  sec("h18", "Hundi agents", "Pay suppliers through a hundi agent (ငွေလွှဲ): hand kyat to the agent, record the agent paying a supplier, money back, what each agent holds or is owed", [
+    "1. Add the agent once: Partners > new partner with Hundi agent ticked (or Purchases > Payables > Hundi agents > Add agent). No account per agent: all agents share Hundi Advance and Hundi Payable, each line under the agent's name.",
+    "2. Hand money over: Hundi agents > Hand money to an agent: the agent, the cash or bank account, the amount, and the part that is the agent's fee if any (Bank Charges). The supplier is not paid yet: the money is the shop's, held by the agent.",
+    "3. When the agent confirms paying the supplier: Pay supplier, tick the bills, Paid by: Hundi agent, choose the agent, type the agent's slip number, post. The bill is paid out of what the agent holds; if the agent paid more than it held, the rest is owed to the agent (Hundi Payable) and the next hand-over clears it first.",
+    "4. Money the agent gives back: Hundi agents > Money back from an agent (no more than it holds).",
+    "5. Hundi agents lists each agent: Holds ... K for you, or You owe ... K. Void or correct any of these documents on its page as usual; a correction stays with the same agent. Kyat bills only.",
+  ]),
 ];

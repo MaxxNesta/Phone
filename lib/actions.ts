@@ -16,7 +16,7 @@ import { parseCsv, planImport, type MasterData } from "./import-items";
 import { xlsxToRows, type UploadFormat } from "./read-spreadsheet";
 import { planVoucherImport, voucherColumns, type VoucherMasterData, type VoucherKind }
   from "./import-vouchers";
-import { getImportMasterData, getVoucherImportMasterData, getPendingDeliveryLines, getBrandsInUse, advAppliedByInvoice, getCompany, getNotForSaleAccounts } from "./queries";
+import { getImportMasterData, getVoucherImportMasterData, getPendingDeliveryLines, getBrandsInUse, advAppliedByInvoice, getCompany, getNotForSaleAccounts, settlementMoneySide } from "./queries";
 import { scaffoldCompany } from "./setup";
 import { limitFor, planSwitchable, planIncludes, type Plan, type Feature, MODULES, isCore, isPackageModule, addonAllowed, hasModule } from "./plans";
 import { requirePermission, requireUser, can, permissionForDocument, assertShopWritable } from "./auth";
@@ -35,7 +35,7 @@ import {
   postSalesInvoice, postPurchaseInvoice, postSaleWithDelivery, postRetailSale, postPurchaseWithReceipt,
   postCreditNote, postDebitNote, postSupplierRefund,
   postSalesOrder, postPurchaseOrder, postDelivery, postGoodsReceipt,
-  postSupplierPayment, postCustomerReceipt,
+  postSupplierPayment, postCustomerReceipt, hundiAccounts,
   postCashVoucher, postBankVoucher, postJournalVoucher,
   linkFulfilmentToOrder, closeOrderRemaining, reopenOrder,
   amendOrder, planOrderAmendment, amendInvoice, planInvoiceAmendment,
@@ -248,10 +248,11 @@ export async function createPartner(_prev: unknown, fd: FormData): Promise<Actio
     const isCustomer = fd.get("is_customer") === "on";
     const isSupplier = fd.get("is_supplier") === "on";
     const isCourier = fd.get("is_courier") === "on";
+    const isHundi = fd.get("is_hundi") === "on";
 
     if (!code) return { error: await m("codeRequired") };
     if (!name) return { error: await m("nameRequired") };
-    if (!isCustomer && !isSupplier && !isCourier) return { error: await m("chooseRole") };
+    if (!isCustomer && !isSupplier && !isCourier && !isHundi) return { error: await m("chooseRole") };
     // Where a customer is, from the township list (0239). An answer is
     // required, and "Not sure yet" is one.
     const place = await placeFields(str(fd, "place_code"));
@@ -263,13 +264,13 @@ export async function createPartner(_prev: unknown, fd: FormData): Promise<Actio
 
     await sql`
       insert into business_partner
-        (company_id, code, name, name_my, company_name, is_customer, is_supplier, is_courier, cod_fee_mode,
+        (company_id, code, name, name_my, company_name, is_customer, is_supplier, is_courier, is_hundi, cod_fee_mode,
          place_code, city, region, township, address, phone, payment_terms_days, credit_limit, price_level_id,
          category_id, supplier_category_id, currency, member_card_id,
          contact_person, email, notes)
       values
         (${co}, ${code}, ${name}, ${str(fd, "name_my") || null},
-         ${str(fd, "company_name") || null}, ${isCustomer}, ${isSupplier}, ${isCourier}, ${feeMode(fd) ?? "DEDUCTED"},
+         ${str(fd, "company_name") || null}, ${isCustomer}, ${isSupplier}, ${isCourier}, ${isHundi}, ${feeMode(fd) ?? "DEDUCTED"},
          ${place?.place_code ?? null}, ${place?.city ?? null}, ${place?.region ?? null}, ${place?.township ?? null},
          ${str(fd, "address") || null},
          ${str(fd, "phone") || null}, ${num(fd, "payment_terms_days")},
@@ -322,11 +323,12 @@ export async function updatePartner(_prev: unknown, fd: FormData): Promise<Actio
     const isCustomer = fd.get("is_customer") === "on";
     const isSupplier = fd.get("is_supplier") === "on";
     const isCourier = fd.get("is_courier") === "on";
+    const isHundi = fd.get("is_hundi") === "on";
 
     if (!id) return { error: await m("choosePartner") };
     if (!code) return { error: await m("codeRequired") };
     if (!name) return { error: await m("nameRequired") };
-    if (!isCustomer && !isSupplier && !isCourier) return { error: await m("chooseRole") };
+    if (!isCustomer && !isSupplier && !isCourier && !isHundi) return { error: await m("chooseRole") };
 
     const dup = await sql`
       select 1 from business_partner where company_id = ${co} and code = ${code} and id <> ${id}`;
@@ -341,7 +343,7 @@ export async function updatePartner(_prev: unknown, fd: FormData): Promise<Actio
         member_card_id = ${str(fd, "member_card_id") || null},
         contact_person = ${str(fd, "contact_person") || null}, email = ${str(fd, "email") || null},
         notes = ${str(fd, "notes") || null},
-        is_customer = ${isCustomer}, is_supplier = ${isSupplier}, is_courier = ${isCourier},
+        is_customer = ${isCustomer}, is_supplier = ${isSupplier}, is_courier = ${isCourier}, is_hundi = ${isHundi},
         -- How a courier charges for COD (0234); kept when the form does not ask.
         cod_fee_mode = coalesce(${feeMode(fd)}, cod_fee_mode),
         ${place ? sql`place_code = ${place.place_code}, city = ${place.city}, region = ${place.region}, township = ${place.township},` : sql``}
@@ -3493,7 +3495,19 @@ async function settle(
   const foreign = Boolean(fxFields(fd).currency && fxFields(fd).currency !== "MMK");
   // Only advances and no new money: nothing leaves the till, so no account is asked for.
   const cashMoves = advance > 0 || leftover > 0 || allocations.length > 0;
-  const channelId = foreign || !cashMoves ? "" : str(fd, "payment_channel_id");
+  /* Paid by a hundi agent (0282): out of Hundi Advance under the agent, a
+     kyat bill only. The engine decides how much the agent held and how much
+     is now owed to it. */
+  const hundiAgentId = kind === "pay" && !foreign && cashMoves && str(fd, "payment_channel_id") === "HUNDI"
+    ? str(fd, "hundi_agent_id") : "";
+  if (kind === "pay" && !foreign && cashMoves && str(fd, "payment_channel_id") === "HUNDI") {
+    if (!hundiAgentId) return { error: "Choose which hundi agent paid" };
+    const { advance: hundiAccount } = await hundiAccounts(sql, co);
+    if (!hundiAccount) return { error: "No account is set for Hundi Advance." };
+    fd.set("cash_account_id", hundiAccount);
+    if (!str(fd, "reference") && str(fd, "payment_reference")) fd.set("reference", str(fd, "payment_reference"));
+  }
+  const channelId = foreign || !cashMoves || hundiAgentId ? "" : str(fd, "payment_channel_id");
   let channelRef: string | null = null;
   if (channelId) {
     let where = str(fd, "location_id") || null;
@@ -3520,6 +3534,7 @@ async function settle(
     partnerId: str(fd, "partner_id"),
     docDate: str(fd, "doc_date"),
     cashAccountId: str(fd, "cash_account_id"),
+    cashPartnerId: hundiAgentId || null,
     reference: str(fd, "reference") || null,
     memo: str(fd, "memo") || null,
     // Blank means "follow the invoices being settled", which postSettlement
@@ -4287,6 +4302,8 @@ async function correctSettlementInner(
         from document where id = ${documentId} and company_id = ${co}`;
     if (!orig) return { error: "That document no longer exists" };
 
+    // Paid by a hundi agent: corrected through the same agent, whatever the form sent (0282).
+    const money = await settlementMoneySide(documentId);
     const posted = await postOnce(co, attemptKey(fd), (tx) =>
       amendSettlement({
         companyId: co,
@@ -4295,7 +4312,8 @@ async function correctSettlementInner(
         settlement: {
           partnerId: orig.partner_id as string,
           docDate: String(orig.doc_date),
-          cashAccountId: str(fd, "cash_account_id"),
+          cashAccountId: money?.agentId ? money.accountId : str(fd, "cash_account_id"),
+          cashPartnerId: money?.agentId ?? null,
           locationId: (orig.location_id as string) ?? null,
           memo: str(fd, "memo") || null,
           reference: (orig.reference as string) ?? null,

@@ -5,6 +5,7 @@ import { getSettlementData, createSupplierPayment } from "@/lib/actions";
 import { getCompany, getBranches } from "@/lib/queries";
 import { SettlementForm } from "@/components/settlement-form";
 import { channelsAt } from "@/lib/payment-channels";
+import { hundiAgents } from "@/lib/hundi";
 import { ErpCrumbs } from "@/components/erp-worklist";
 import { HelpHint } from "@/components/help-hint";
 
@@ -49,6 +50,7 @@ export default async function PaySupplier({
         kind="pay"
         action={createSupplierPayment}
         channels={channels}
+        hundiAgents={(company ? await hundiAgents(company.id) : []).map((a) => ({ id: a.id, name: a.name, held: a.held, owed: a.owed }))}
         partners={partners as never}
         invoices={invoices as never}
         cashAccounts={cashAccounts as never}

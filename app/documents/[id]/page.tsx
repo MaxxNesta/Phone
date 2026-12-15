@@ -330,8 +330,13 @@ export default async function DocumentPage({
   const MONEY_DOCS = ["CASH_VOUCHER", "BANK_VOUCHER", "CUSTOMER_RECEIPT", "SUPPLIER_PAYMENT", "CUSTOMER_REFUND", "SUPPLIER_REFUND", "CASH_TRANSFER"];
   const isInvoiceDoc = doc.doc_type === "SALES_INVOICE" || doc.doc_type === "PURCHASE_INVOICE";
   const moneyAccounts = MONEY_DOCS.includes(doc.doc_type) && doc.journal_entry_id
-    ? ((await sql`select distinct a.code, a.name from journal_line jl join account a on a.id = jl.account_id
-                   where jl.journal_entry_id = ${doc.journal_entry_id} and a.is_cash_account order by a.code`) as unknown as { code: string; name: string }[])
+    // Money a hundi agent holds or paid (0282) counts too, with the agent named.
+    ? ((await sql`select distinct a.code, case when s.role is null then a.name else a.name || ' · ' || bp.name end as name
+                    from journal_line jl join account a on a.id = jl.account_id
+                    left join system_account s on s.account_id = a.id and s.role in ('HUNDI_ADVANCE', 'HUNDI_PAYABLE')
+                    left join business_partner bp on bp.id = jl.partner_id
+                   where jl.journal_entry_id = ${doc.journal_entry_id} and (a.is_cash_account or s.role is not null)
+                   order by a.code`) as unknown as { code: string; name: string }[])
     : [];
   /** True on the document that moves goods, false on the one that bills. */
   const movesGoods = isGr || isDel;
@@ -956,7 +961,7 @@ export default async function DocumentPage({
       partnerName={(settlementData.doc.partner_name as string) ?? null}
       invoices={settlementData.invoices as never}
       cashAccounts={settlementData.cashAccounts as never}
-      cashAccountId={null}
+      cashAccountId={settlementData.cashAccountId}
       memo={(doc.memo as string) ?? null}
       total={Number(doc.gross_total)}
     />

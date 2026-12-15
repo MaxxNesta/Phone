@@ -7,7 +7,9 @@ import { PlacePicker } from "@/components/place-picker";
 import { sql } from "@/lib/db";
 import { getTranslations } from "next-intl/server";
 
-export default async function NewPartner() {
+export default async function NewPartner({ searchParams }: { searchParams: Promise<{ role?: string }> }) {
+  // From the Hundi agents page: the new partner is an agent, not a customer.
+  const hundi = (await searchParams).role === "hundi";
   // The layout already read the company; this is that same cached read.
   const co = await getCompany();
   const t = await getTranslations("partners");
@@ -69,7 +71,7 @@ export default async function NewPartner() {
           <div className="card-body">
             <div className="row">
               <label className="check" htmlFor="is_customer">
-                <input id="is_customer" name="is_customer" type="checkbox" defaultChecked />
+                <input id="is_customer" name="is_customer" type="checkbox" defaultChecked={!hundi} />
                 {t("isCustomer")}
               </label>
               <label className="check" htmlFor="is_supplier">
@@ -79,6 +81,10 @@ export default async function NewPartner() {
               <label className="check" htmlFor="is_courier">
                 <input id="is_courier" name="is_courier" type="checkbox" />
                 {t("isCourier")}
+              </label>
+              <label className="check" htmlFor="is_hundi">
+                <input id="is_hundi" name="is_hundi" type="checkbox" defaultChecked={hundi} />
+                {t("isHundi")}
               </label>
         <div className="field cod-fee">
           <label htmlFor="cod_fee_mode">{t("codFeeMode")}</label>

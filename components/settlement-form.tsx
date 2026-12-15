@@ -83,6 +83,7 @@ export function SettlementForm({
   advances = [],
   fx,
   channels,
+  hundiAgents,
 }: {
   /** The page's help, beside the title. */
   help?: React.ReactNode;
@@ -93,6 +94,8 @@ export function SettlementForm({
   advances?: OpenAdvance[];
   /** How the money moved. Replaces the account picker when given (kyat payments). */
   channels?: Channel[];
+  /** Agents who can pay a kyat bill for the shop (0282). */
+  hundiAgents?: { id: string; name: string; held: number; owed: number }[];
   /** Currencies and latest rates: a bill owed in yuan is paid in yuan. */
   fx?: { base: string; options: FxOption[] };
   kind: "pay" | "receive";
@@ -321,7 +324,7 @@ export function SettlementForm({
             </div>
 
             {usable.length > 0 && (!isPay || currency === base) ? (
-              <ChannelPicker channels={channels ?? []} direction={isPay ? "out" : "in"}
+              <ChannelPicker channels={channels ?? []} direction={isPay ? "out" : "in"} hundiAgents={hundiAgents}
                 label={isPay ? "Paid by" : "Received by"}
                 disabled={purpose === "settle" && applied <= 0 && advUsed > 0} />
             ) : (
