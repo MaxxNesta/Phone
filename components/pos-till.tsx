@@ -168,7 +168,8 @@ export function PosTill(props: {
       setConsigned(c);
       setItems(r.items);
       shelfUnits.current = u;
-      void tillSet(key, { items: r.items, consigned: c, units: u, at: Date.now() });
+      // Never with costs: whoever uses this computer next could read them.
+      void tillSet(key, { items: r.items, consigned: c, units: u.map(({ unit_cost: _c, ...rest }) => rest), at: Date.now() });
     } catch {
       dispatchEvent(new Event(TILL_NET_FAIL));
       const kept = await tillGet<{ items: SellableItem[]; consigned: Record<string, ConsignedHere[]>; units: typeof shelfUnits.current; at: number }>(key);

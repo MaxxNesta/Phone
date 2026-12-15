@@ -1,6 +1,7 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useEffect, useState } from "react";
+import { tillForget } from "@/lib/till-store";
 import { Eye, EyeOff } from "lucide-react";
 import { signIn, createFirstAdmin } from "@/lib/auth-actions";
 import { useNotice } from "@/components/toast";
@@ -8,6 +9,8 @@ import { useNotice } from "@/components/toast";
 export function LoginForm({ firstRun, next }: { firstRun: boolean; next: string }) {
   const [state, action, pending] = useActionState(firstRun ? createFirstAdmin : signIn, null);
   useNotice(state);
+  // Signed out or timed out: the till's offline copy of the shop goes with the session.
+  useEffect(() => { void tillForget(); }, []);
   // Typing a password on a phone keyboard blind is where most failed sign-ins
   // come from; showing it is the person's choice and never the default.
   const [reveal, setReveal] = useState(false);

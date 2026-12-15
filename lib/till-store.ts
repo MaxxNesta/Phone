@@ -28,3 +28,13 @@ async function run<T>(mode: IDBTransactionMode, op: (s: IDBObjectStore) => IDBRe
 
 export const tillGet = <T>(key: string) => run<T>("readonly", (s) => s.get(key));
 export const tillSet = (key: string, value: unknown) => run("readwrite", (s) => s.put(value, key));
+
+/**
+ * Forgets the till's copy of the shop (products, prices, IMEIs, the page
+ * itself), for the sign-in page: whoever signs in next starts from the
+ * server. Only that copy: sales waiting to be sent are never forgotten here.
+ */
+export async function tillForget() {
+  await run("readwrite", (s) => s.delete(IDBKeyRange.bound("shelf:", "shelf:￿")));
+  try { for (const k of await caches.keys()) if (k.startsWith("pos-")) await caches.delete(k); } catch { /* no cache storage */ }
+}
