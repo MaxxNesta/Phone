@@ -57,6 +57,16 @@ export async function bankRecPosition(companyId: string, statementId: string, sq
      where v.company_id = ${companyId} and v.account_id = ${st.account_id}
        and v.entry_date between ${st.start}::date and ${st.to_date}::date
        and (v.match_id is null or bl.txn_date > ${st.to_date}::date)
+       -- A void and what it voided, both booked by the last date and neither
+       -- matched, never reached the bank: together they are nothing to clear.
+       -- Either one matched (a bounced cheque) and both stay to be matched.
+       and not exists (
+         select 1 from document o
+           join document r on r.id = o.reversed_by_document_id
+           join journal_entry rje on rje.id = r.journal_entry_id
+          where v.document_id in (o.id, r.id) and rje.entry_date <= ${st.to_date}::date
+            and not exists (select 1 from v_bank_ledger_line x
+                             where x.document_id in (o.id, r.id) and x.account_id = v.account_id and x.match_id is not null))
      order by v.entry_date, v.entry_no`) as unknown as RecItem[];
 
   // On the bank by then, not in our books by then.

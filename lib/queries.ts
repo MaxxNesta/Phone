@@ -5217,6 +5217,7 @@ function cashFlowPieces(companyId: string, from: string, to: string, branchId?: 
      where part.f <> 0
        and je.entry_date between ${from}::date and ${to}::date
        and not ${openingEntry(sql`je`)}
+       ${liveEntriesOnly()}
        ${branchFilterOn(sql`c`, branchId)}`;
 }
 
