@@ -16557,3 +16557,14 @@ a.ob-fix-card:focus-visible { outline: 2px solid var(--focus); outline-offset: 2
 @media (min-width: 760px) { .ob-fix-card.lead { grid-column: span 2; } }
 .ob-stat-note { font-size: var(--t-sm); font-weight: 400; color: var(--muted); }
 tr.ob-voided td { color: var(--muted); }
+
+/* Till line status (till-net.tsx): the middle of the top bar, green while the server answers, red when not. */
+.till-net { display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 14px 0 11px; border-radius: 99px; font: 600 13px var(--sans); white-space: nowrap; background: color-mix(in srgb, currentColor 11%, transparent); border: 1px solid color-mix(in srgb, currentColor 22%, transparent); }
+.till-net.on { color: #1E7A4C; }
+.till-net.off { color: #B42318; animation: tillNetPulse 2s ease-in-out infinite; }
+@keyframes tillNetPulse { 50% { background: color-mix(in srgb, currentColor 20%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .till-net.off { animation: none; } }
+:root[data-theme="dark"] .till-net.on { color: #5FBF8F; }
+:root[data-theme="dark"] .till-net.off { color: #F07B72; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .till-net.on { color: #5FBF8F; } :root:not([data-theme="light"]) .till-net.off { color: #F07B72; } }
+@media (min-width: 901px) { .pos3-top { display: grid; grid-template-columns: 1fr auto 1fr; } .pos3-top .pos3-branch { justify-self: end; } }

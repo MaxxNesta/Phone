@@ -1091,6 +1091,11 @@
     "cashInvalid": "Enter the cash received as an amount, zero or more.",
     "cashShort": "Cash received is {amount} short.",
     "salePosted": "Sale {no} posted",
+    "net": {
+      "online": "Online",
+      "offline": "Offline",
+      "offlineHint": "The server does not answer. Sales cannot be completed until the connection is back."
+    },
     "noConnection": "No answer from the server. The sale is still here: check the connection, then press Complete sale again. It will not be posted twice.",
     "saleVoided": "This sale was posted as {no} and has since been voided. Press Complete sale again to post it as a new sale.",
     "unitOnSale": "{imei} is already on this sale.",

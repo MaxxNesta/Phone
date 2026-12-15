@@ -1,6 +1,7 @@
 "use client";
 
 import { UnitToggle, priceInUnit, startLine, type Pack } from "./unit-toggle";
+import { TillNet, TILL_NET_FAIL } from "./till-net";
 import { Fragment, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import {
@@ -515,7 +516,7 @@ export function PosTill(props: {
           voucher: totals.voucher > 0 ? (voucher.kind === "pct" ? { pct: Number(voucher.value) } : { amount: Number(voucher.value) }) : null,
           payments: payments(),
         }).catch(() => null);
-        if (!r) return flash("error", tr("noConnection"));
+        if (!r) { dispatchEvent(new Event(TILL_NET_FAIL)); return flash("error", tr("noConnection")); }
         if (!r.ok) {
           if (r.newAttempt) setAttempt(newKey());
           return flash("error", r.error);
@@ -746,6 +747,7 @@ export function PosTill(props: {
         <div className="page-head hero">
           <h1 className="pos-title"><PosNavToggle />{tr("title")}</h1>
         </div>
+        <TillNet labels={{ online: tr("net.online"), offline: tr("net.offline"), offlineHint: tr("net.offlineHint") }} />
         {/* Where the sale is made: chosen when there are several, shown when
               a cashier has only their own branch, so the till always says where. */}
           <label className="pos3-branch">
