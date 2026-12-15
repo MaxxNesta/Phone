@@ -36,11 +36,11 @@ export async function monthPace(co: string, locs: string[] | null) {
           coalesce(sum(d.net_total) filter (where d.posting_date >= (date_trunc('month', fn_shop_today()) - interval '1 month')::date
                                               and d.posting_date <= (fn_shop_today() - interval '1 month')::date), 0)::float as before
           from document d
-         where d.company_id = ${co} and d.doc_type = 'SALES_INVOICE' and d.status = 'POSTED' and d.opening_batch_id is null
+         where d.company_id = ${co} and d.doc_type = 'SALES_INVOICE' and d.status = 'POSTED' and d.opening_batch_id is null and d.reverses_document_id is null
            and d.posting_date >= (date_trunc('month', fn_shop_today()) - interval '1 month')::date ${at}`,
     sql`select to_char(date_trunc('week', d.posting_date), 'YYYY-MM-DD') as week, sum(d.net_total)::float as v
           from document d
-         where d.company_id = ${co} and d.doc_type = 'SALES_INVOICE' and d.status = 'POSTED' and d.opening_batch_id is null
+         where d.company_id = ${co} and d.doc_type = 'SALES_INVOICE' and d.status = 'POSTED' and d.opening_batch_id is null and d.reverses_document_id is null
            and d.posting_date >= date_trunc('month', fn_shop_today())::date ${at}
          group by 1 order by 1`,
   ]);

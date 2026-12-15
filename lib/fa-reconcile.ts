@@ -67,7 +67,7 @@ export async function reconLines(co: string, f: ReconFilters, lineId?: string): 
       left join location l on l.id = jl.location_id
       left join location b on b.id = coalesce(l.parent_id, l.id)
      where jl.company_id = ${co}
-       and (d.id is null or d.status = 'POSTED')
+       and (d.id is null or (d.status = 'POSTED' and d.reverses_document_id is null))
        and not exists (select 1 from fa_run r where r.document_id = d.id)
        ${lineId ? sql`and jl.id = ${lineId}` : sql``}
        ${f.accountId ? sql`and jl.account_id = ${f.accountId}` : sql``}
@@ -135,7 +135,7 @@ export async function unlinkedDepreciation(q: typeof sql, co: string, f: { month
         left join document d on d.id = je.source_id left join location l on l.id = jl.location_id
        where jl.company_id = ${co} and jl.base_amount < 0
          and jl.account_id in (select accum_account_id from fa_category where company_id = ${co})
-         and (d.id is null or d.status = 'POSTED')
+         and (d.id is null or (d.status = 'POSTED' and d.reverses_document_id is null))
          and not exists (select 1 from fa_run r where r.document_id = d.id)
          ${f.months?.length ? q`and to_char(je.entry_date, 'YYYY-MM') = any(${f.months})` : q``}
     )
@@ -191,7 +191,7 @@ export async function unregisteredPurchases(co: string, f: { branches?: string[]
      where jl.company_id = ${co}
        and jl.account_id in (select asset_account_id from fa_category where company_id = ${co})
        and jl.base_amount > 0
-       and (d.id is null or d.status = 'POSTED')
+       and (d.id is null or (d.status = 'POSTED' and d.reverses_document_id is null))
        and not coalesce(d.reference like 'FA-%', false)
        and not exists (select 1 from fa_run r where r.document_id = d.id)
        and jl.base_amount > coalesce((select u.amount from used u where u.id = jl.id), 0) + 0.0001

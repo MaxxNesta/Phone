@@ -84,7 +84,7 @@ export default async function SalesReports({ searchParams }: {
     tab === "overview" && cmp ? getSalesSeries(company.id, prevFrom, prevTo, scope) : Promise.resolve(null),
     tab === "overview" ? sql`
       select (select count(distinct d.partner_id) from document d
-               where d.company_id = ${company.id} and d.doc_type = 'SALES_INVOICE' and d.status = 'POSTED'
+               where d.company_id = ${company.id} and d.doc_type = 'SALES_INVOICE' and d.status = 'POSTED' and d.reverses_document_id is null
                  and d.posting_date between ${range.from}::date and ${range.to}::date ${scope})::int as bought,
              (select count(*) from business_partner where company_id = ${company.id} and is_customer and is_active)::int as active` as unknown as Promise<{ bought: number; active: number }[]>
       : Promise.resolve(null),

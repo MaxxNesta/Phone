@@ -61,7 +61,7 @@ export async function consignmentSpace(co: string, locs: string[] | null, monthS
       select * from (
         select d.partner_id as consignor_id, d.doc_date::text as at, 'RECEIVED' as kind, d.doc_no as no, d.id, 0::float as amount,
                (select coalesce(sum(qty_received), 0)::float from consignment_lot where receipt_document_id = d.id) as units
-          from document d where d.company_id = ${co} and d.doc_type = 'CONSIGNMENT_RECEIPT' and d.status = 'POSTED'
+          from document d where d.company_id = ${co} and d.doc_type = 'CONSIGNMENT_RECEIPT' and d.status = 'POSTED' and d.reverses_document_id is null
         union all
         select d.partner_id, d.doc_date::text, 'BILLED', d.doc_no, d.id, d.gross_total::float, 0
           from document d where d.company_id = ${co} and d.doc_type = 'PURCHASE_INVOICE' and d.status = 'POSTED'

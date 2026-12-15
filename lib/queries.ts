@@ -167,7 +167,7 @@ export async function getActionItems(companyId: string) {
              where fn_shop_today() - d.doc_date > ${GRIR_AGE_DAYS}), 0) as aged_total,
            coalesce(max(fn_shop_today() - d.doc_date), 0)::int as oldest_days
       from document d
-     where d.company_id = ${companyId} and d.doc_type = 'DELIVERY' and d.status = 'POSTED'
+     where d.company_id = ${companyId} and d.doc_type = 'DELIVERY' and d.status = 'POSTED' and d.reverses_document_id is null
        and not exists (
          select 1 from document si
           where si.doc_type = 'SALES_INVOICE' and si.status = 'POSTED'
@@ -4837,7 +4837,7 @@ export async function getRevenueByRegion(companyId: string, from: string, to: st
       join business_partner p on p.id = d.partner_id
      where d.company_id = ${companyId}
        and d.doc_type = 'SALES_INVOICE' and d.opening_batch_id is null
-       and d.status = 'POSTED'
+       and d.status = 'POSTED' and d.reverses_document_id is null
        and d.posting_date >= ${from}::date and d.posting_date < ${to}::date
      group by 1, 2
      having sum(d.net_total) > 0
@@ -4866,7 +4866,7 @@ export async function getRevenueByBranch(
       join location br on br.id = coalesce(l.parent_id, l.id)
      where d.company_id = ${companyId}
        and d.doc_type = 'SALES_INVOICE' and d.opening_batch_id is null
-       and d.status = 'POSTED'
+       and d.status = 'POSTED' and d.reverses_document_id is null
        and d.posting_date >= ${from}::date and d.posting_date < ${to}::date
        ${locs ? sql`and d.location_id = any(${locs})` : sql``}
      group by 1, 2
@@ -4902,7 +4902,7 @@ export async function getReceiptsByAccount(
       left join payment_channel pc on pc.id = d.payment_channel_id
      where d.company_id = ${companyId}
        and d.doc_type in ('CUSTOMER_RECEIPT', 'CUSTOMER_REFUND')
-       and d.status = 'POSTED'
+       and d.status = 'POSTED' and d.reverses_document_id is null
        and d.posting_date >= ${from}::date and d.posting_date < ${to}::date
        ${locs ? sql`and d.location_id = any(${locs})` : sql``}
      group by 1, 2
@@ -4920,7 +4920,7 @@ export async function getTopCustomers(companyId: string, months: number = 6, lim
       join business_partner p on p.id = d.partner_id
      where d.company_id = ${companyId}
        and d.doc_type = 'SALES_INVOICE' and d.opening_batch_id is null
-       and d.status = 'POSTED'
+       and d.status = 'POSTED' and d.reverses_document_id is null
        and d.posting_date >= date_trunc('month', fn_shop_today()) - (${months} - 1 || ' months')::interval
      group by p.id, p.code, p.name
      order by revenue desc
@@ -5654,7 +5654,7 @@ export async function getRevenueByCustomerCategory(
       left join partner_category c on c.id = p.category_id and c.kind = 'CUSTOMER'
      where d.company_id = ${companyId}
        and d.doc_type = 'SALES_INVOICE' and d.opening_batch_id is null
-       and d.status = 'POSTED'
+       and d.status = 'POSTED' and d.reverses_document_id is null
        and d.posting_date >= ${from}::date and d.posting_date < ${to}::date
      group by 1, 2
      having sum(d.net_total) > 0
@@ -5688,7 +5688,7 @@ export async function getSpendBySupplierCategory(
              on c.id = p.supplier_category_id and c.kind = 'SUPPLIER'
      where d.company_id = ${companyId}
        and d.doc_type = 'PURCHASE_INVOICE' and d.opening_batch_id is null
-       and d.status = 'POSTED'
+       and d.status = 'POSTED' and d.reverses_document_id is null
        and d.posting_date >= ${from}::date and d.posting_date < ${to}::date
      group by 1, 2
      having sum(d.net_total) > 0
@@ -7708,7 +7708,7 @@ export async function getSupplierSpend(
       from document d
       join business_partner bp on bp.id = d.partner_id
      where d.company_id = ${companyId}
-       and d.doc_type = 'PURCHASE_INVOICE' and d.opening_batch_id is null and d.status = 'POSTED'
+       and d.doc_type = 'PURCHASE_INVOICE' and d.opening_batch_id is null and d.status = 'POSTED' and d.reverses_document_id is null
        and d.doc_date >= ${from}::date and d.doc_date <= ${to}::date
      group by d.partner_id, bp.code, bp.name`;
 
@@ -9117,7 +9117,7 @@ export async function getRefundableReturns(companyId: string, locs: string[] | n
                           and f.status = 'POSTED'), 0)::float as refunded
         from document d
        where d.company_id = ${companyId} and d.doc_type in ('SALES_RETURN', 'CREDIT_NOTE') and d.status = 'POSTED'
-         and d.reversed_by_document_id is null
+         and d.reversed_by_document_id is null and d.reverses_document_id is null
          ${locs ? sql`and d.location_id = any(${locs})` : sql``}
          ${onlyId ? sql`and d.id = ${onlyId}` : sql``}
     )
