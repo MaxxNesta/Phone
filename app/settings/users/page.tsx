@@ -222,7 +222,13 @@ export default async function Users({ searchParams }: { searchParams: Promise<{ 
               </div>
 
               <div className="perm">
-                <p className="perm-note">What {/^[AEIOU]/.test(ROLE_LABEL[picked.role as Role]) ? "an" : "a"} {ROLE_LABEL[picked.role as Role]} can do. The role decides; to change it, edit the person’s role.</p>
+                <p className="perm-note">
+                  <Lock size={15} aria-hidden="true" />
+                  <span>
+                    <strong>Set by the role. You can’t change these here.</strong>{" "}
+                    This is what {/^[AEIOU]/.test(ROLE_LABEL[picked.role as Role]) ? "an" : "a"} {ROLE_LABEL[picked.role as Role]} can do. To change what {picked.name.split(" ")[0]} can do, click Edit and choose another role.
+                  </span>
+                </p>
                 {GROUPS.filter((g) => !g.module || hasModule(theirs, g.module)).map((g) => {
                   const rows = g.rows.filter((r) => !r.module || hasModule(theirs, r.module));
                   if (rows.length === 0) return null;
@@ -261,7 +267,7 @@ export default async function Users({ searchParams }: { searchParams: Promise<{ 
 function Tick({ on, locked }: { on: boolean | null; locked?: boolean }) {
   if (on === null) return <span className="tick na" aria-label="not applicable" />;
   return (
-    <span className={`tick${on ? " yes" : ""}${locked ? " locked" : ""}`} title={locked ? "Comes with Work in" : undefined}>
+    <span className={`tick${on ? " yes" : ""}${locked ? " locked" : ""}`} title={locked ? "Comes with Work in · set by the role" : "Set by the role"}>
       <span className="tick-box">{locked ? <Lock size={10} strokeWidth={2.5} aria-hidden="true" /> : on ? <Check size={12} strokeWidth={3} aria-hidden="true" /> : <Minus size={10} aria-hidden="true" />}</span>
       <span className="tick-text">{locked ? "Included" : on ? "Yes" : "No"}</span>
     </span>

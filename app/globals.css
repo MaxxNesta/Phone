@@ -10804,7 +10804,11 @@ dialog.denied::backdrop { background: rgb(0 0 0 / .35); backdrop-filter: blur(2p
 .ppl-edit-pop { position: absolute; right: 1rem; top: calc(100% - 0.5rem); z-index: 20; width: min(440px, calc(100% - 2rem));
   padding: 1rem; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 16px 40px -12px rgb(0 0 0 / .25); }
 .perm { padding: 0.5rem 1.5rem 1.5rem; }
-.perm-note { margin: 0.75rem 0 0.25rem; font-size: var(--t-xs); color: var(--muted); }
+/* Says plainly that the ticks are fixed by the role, so nobody takes them for broken checkboxes. */
+.perm-note { display: flex; gap: 0.6rem; align-items: flex-start; margin: 1rem 0 0.25rem; padding: 0.75rem 0.9rem;
+  border-radius: 12px; background: var(--line-soft); font-size: var(--t-sm); color: var(--ink-soft); line-height: 1.45; }
+.perm-note svg { flex: none; margin-top: 2px; color: var(--muted); }
+.perm-note strong { color: var(--ink); font-weight: 600; }
 .perm-table { width: 100%; border-collapse: collapse; margin-top: 1.25rem; table-layout: fixed; }
 .perm-table .perm-col { width: 120px; }
 .perm-table th, .perm-table td { border: 0 !important; background: none !important; padding: 0.7rem 0.25rem; text-align: left; }
@@ -10816,13 +10820,13 @@ dialog.denied::backdrop { background: rgb(0 0 0 / .35); backdrop-filter: blur(2p
 .perm-label svg { flex: none; }
 .perm-table td:first-child { white-space: normal; padding-right: 0.75rem; }
 .perm-label svg { color: var(--muted); }
-.tick { display: inline-flex; align-items: center; gap: 0.45rem; font-size: var(--t-sm); color: var(--muted); }
-.tick-box { width: 18px; height: 18px; border-radius: 5px; display: grid; place-items: center; border: 1.5px solid var(--line); color: var(--line); }
+.tick { display: inline-flex; align-items: center; gap: 0.45rem; font-size: var(--t-sm); color: var(--muted); cursor: default; user-select: none; }
+.tick-box { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; background: var(--line-soft); color: var(--muted); }
 .tick.yes { color: var(--ink); }
-.tick.yes .tick-box { background: var(--blue); border-color: var(--blue); color: #fff; }
+.tick.yes .tick-box { background: color-mix(in srgb, var(--blue) 14%, var(--surface)); color: var(--blue); }
 .tick.na::before { content: "—"; color: var(--line); }
 /* View that comes with Work in: on, and not separately grantable. */
-.tick.locked .tick-box { background: color-mix(in srgb, var(--blue) 45%, var(--surface)); border-color: transparent; }
+.tick.locked .tick-box { background: color-mix(in srgb, var(--blue) 14%, var(--surface)); color: var(--blue); }
 .tick.locked { color: var(--ink-soft); }
 /* The hand-over choices: full-width buttons; stepping down in red, still a button. */
 .ppl-edit-pop .btn { width: 100%; justify-content: center; }
