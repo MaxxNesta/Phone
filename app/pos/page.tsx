@@ -49,6 +49,7 @@ export default async function PosPage() {
   return (
     <>
       <PosTill
+        cashierId={user.id} cashierName={user.name}
         locations={mine as never}
         channels={channels}
         customers={customers as never}

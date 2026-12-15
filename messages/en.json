@@ -1095,7 +1095,9 @@
       "saved": "No connection: the sale is kept on this computer as {no} and sent by itself when the connection is back.",
       "notAllowed": "No connection: points, gift cards, credit and part payments need the internet. Take the full amount another way, or wait for the connection.",
       "tooOld": "Receipt {no} was sold more than 7 days ago. Post it by hand as a sales invoice.",
-      "noPerks": "A sale kept offline cannot be paid with points or gift cards."
+      "noPerks": "A sale kept offline cannot be paid with points or gift cards.",
+      "otherCashier": "Receipt {no} was rung up by another cashier. It is sent when they sign in on this till.",
+      "shiftClosed": "Receipt {no} was sold before the last shift close, so the cash-up did not count it. A manager posts it by hand as a sales invoice."
     },
     "net": {
       "online": "Online",
@@ -1111,6 +1113,7 @@
       "sheetOnline": "They are sent by themselves while the connection is on, oldest first.",
       "sheetEmpty": "Nothing waiting. Every sale is on the server.",
       "stateWaiting": "Waiting",
+      "otherCashier": "Another cashier's: sent when they sign in",
       "tryAgain": "Try again",
       "sendNow": "Send now",
       "close": "Close",

@@ -4,7 +4,8 @@ import { isUuid, cleanStr } from "./input";
 import { revalidatePath } from "next/cache";
 import { requirePermission, can } from "./auth";
 import { assertMyBranch, seenLocations } from "./branch-scope";
-import { receiptView, type ReceiptView } from "./receipt";
+import { receiptView, resolveTemplate, currentIdentity, type ReceiptView } from "./receipt";
+import { sanitizeConfig, defaultConfig } from "./receipt-config";
 import type { InvoiceLine } from "./posting";
 import { posSearch, unitsOnShelf, unitsHere, stripCost } from "./phone";
 import { serverT } from "./i18n-server";
@@ -52,6 +53,27 @@ export async function posReceiptAction(id: string): Promise<{ view: ReceiptView;
   return view ? { view, logoUrl: view.identity.hasLogo ? "/api/company-logo" : null } : null;
 }
 
+/**
+ * What a receipt at this till looks like, without a sale in it: the template
+ * its branch prints with and the shop's details. Kept on the computer, so a
+ * sale made without internet still prints the shop's own receipt.
+ */
+export async function posReceiptKitAction(locationId: string) {
+  const user = await requirePermission("pos.sell");
+  await assertMyBranch(locationId);
+  const co = user.companyId;
+  const [l] = await sql`select coalesce(parent_id, id) as branch_id from location where id = ${locationId} and company_id = ${co}`;
+  const branchId = (l?.branch_id as string) ?? null;
+  const [t, identity] = await Promise.all([resolveTemplate(co, branchId), currentIdentity(co, branchId)]);
+  const paper = t?.paper ?? "80";
+  return {
+    paper, config: sanitizeConfig(t?.config ?? defaultConfig(paper), paper), identity,
+    template: t ? { id: t.id, name: t.name, version: t.version } : null,
+    logoUrl: identity.hasLogo ? "/api/company-logo" : null,
+  };
+}
+export type ReceiptKit = Awaited<ReturnType<typeof posReceiptKitAction>>;
+
 export type PosSale = {
   locationId: string;
   partnerId: string | null;           // null = walk-in
@@ -81,10 +103,11 @@ export type PosSale = {
   /** A key the till generated for this attempt, so a double click posts once. */
   attempt: string;
   /** Rung up without internet and kept on the till until now. */
-  offline?: { soldAt: string; no: string; tierKnown: boolean } | null;
+  offline?: { soldAt: string; no: string; tierKnown: boolean; cashierId: string } | null;
 };
 
-export type PosResult = { ok: true; id: string; docNo: string } | { ok: false; error: string; newAttempt?: true };
+export type PosResult = { ok: true; id: string; docNo: string }
+  | { ok: false; error: string; newAttempt?: true; /** Not refused: it waits for the right person. */ wait?: true };
 
 export async function posPostSale(sale: PosSale): Promise<PosResult> {
   try {
@@ -162,17 +185,24 @@ export async function posPostSale(sale: PosSale): Promise<PosResult> {
       }
     }
 
-    // Sold offline: the day it was sold, at most a week back (an older one is
-    // posted by hand), and only what the till can take offline.
+    // Sold offline: sent by the cashier who rang it up, so it is posted under
+    // their name; dated at most a week back and never before the branch's
+    // last shift close, so no closed cash-up takes a sale it did not count.
     let offline: { soldOn: string; no: string; tierKnown: boolean } | null = null;
     if (sale.offline) {
       const at = new Date(String(sale.offline.soldAt));
       const no = String(sale.offline.no ?? "");
       if (Number.isNaN(at.getTime()) || !/^T[A-Z0-9]{4}-\d{5,7}$/.test(no)) return { ok: false, error: "The offline sale is not valid." };
+      if (sale.offline.cashierId !== user.id) return { ok: false, error: tr("offline.otherCashier", { no }), wait: true };
+      const iso = at.toISOString();
       const [d] = await sql`
-        select to_char(${at.toISOString()}::timestamptz::date, 'YYYY-MM-DD') as day,
-               ${at.toISOString()}::timestamptz::date between fn_shop_today() - 7 and fn_shop_today() as recent`;
+        select to_char(${iso}::timestamptz::date, 'YYYY-MM-DD') as day,
+               ${iso}::timestamptz::date between fn_shop_today() - 7 and fn_shop_today() and ${iso}::timestamptz <= now() + interval '5 minutes' as recent,
+               ${iso}::timestamptz > coalesce((select max(closed_at) from till_shift
+                                                where company_id = ${co} and fn_location_branch(location_id) = fn_location_branch(${sale.locationId}::uuid)),
+                                               '-infinity') as shift_open`;
       if (!d.recent) return { ok: false, error: tr("offline.tooOld", { no }) };
+      if (!d.shift_open) return { ok: false, error: tr("offline.shiftClosed", { no }) };
       if (points > 0 || cards.length > 0) return { ok: false, error: tr("offline.noPerks") };
       offline = { soldOn: d.day as string, no, tierKnown: sale.offline.tierKnown === true };
     }

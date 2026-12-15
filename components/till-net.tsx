@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Cloud, CloudAlert, CloudCheck, CloudOff, LoaderCircle, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { money } from "@/lib/format";
-import { tillQueue, tillDrop, tillSet, QUEUE_EVENT, type Queued } from "@/lib/till-store";
+import { tillQueue, tillDrop, tillUpdate, askBackgroundSend, QUEUE_EVENT, type Queued } from "@/lib/till-store";
 
 /** Fired by the till when a request to the server gets no answer. */
 export const TILL_NET_FAIL = "till-net-fail";
@@ -28,7 +28,7 @@ async function reachable(): Promise<boolean> {
  * kept and shown for a person, never dropped; no answer stops the round and
  * waits for the next. Tapping the status lists what is waiting.
  */
-export function TillNet() {
+export function TillNet({ userId }: { userId: string }) {
   const t = useTranslations("pos.net");
   const [up, setUp] = useState(true);
   const [q, setQ] = useState<Queued[]>([]);
@@ -42,7 +42,8 @@ export function TillNet() {
 
   const sync = useCallback(async () => {
     if (busy.current) return;
-    const waiting = (await tillQueue()).filter((x) => x.state === "waiting");
+    // Only this cashier's: a sale is posted under the name of whoever sends it.
+    const waiting = (await tillQueue()).filter((x) => x.state === "waiting" && (!x.owner || x.owner === userId));
     if (!waiting.length) return;
     busy.current = true; setSyncing(waiting.length);
     const started = Date.now();
@@ -58,10 +59,10 @@ export function TillNet() {
       // Sent to the sign-in page: the session ended. The sales wait for the next one.
       if (res.type === "opaqueredirect") { setSignIn(true); break; }
       setSignIn(false);
-      const r = (await res.json().catch(() => null)) as { ok: boolean; error?: string } | null;
+      const r = (await res.json().catch(() => null)) as { ok: boolean; error?: string; wait?: true } | null;
       if (!r) break;
       if (r.ok) { await tillDrop(x.key); sent++; }
-      else await tillSet(x.key, { ...x, state: "failed", error: r.error ?? "" });
+      else if (!r.wait) await tillUpdate(x.key, { state: "failed", error: r.error ?? "" });
       await reload();
     }
     // Long enough to be seen, so the spinner is not a flicker.
@@ -69,7 +70,7 @@ export function TillNet() {
     busy.current = false; setSyncing(0);
     await reload();
     if (sent) { setDone(true); setTimeout(() => setDone(false), 3500); }
-  }, [reload]);
+  }, [reload, userId]);
 
   useEffect(() => {
     let live = true, timer: ReturnType<typeof setTimeout>;
@@ -82,17 +83,26 @@ export function TillNet() {
       timer = setTimeout(check, ok ? 30_000 : 5_000);
     };
     const down = () => { setUp(false); check(); };
-    const queued = () => { void reload(); };
+    // A sale kept: counted, handed to the browser to send even if the till is
+    // closed, and tried at once in case the line is already back.
+    const queued = () => { void reload(); void askBackgroundSend(); check(); };
+    // The background sender finished a round; or the till came back into view.
+    const fromWorker = (e: MessageEvent) => { if (e.data?.type === "till-outbox") void reload(); };
+    const seen = () => { if (document.visibilityState === "visible") check(); };
     void reload();
     check();
     // Keeps the till page and its files, so it opens without internet (app/pos/sw).
     if ("serviceWorker" in navigator && process.env.NODE_ENV === "production") navigator.serviceWorker.register("/pos/sw", { scope: "/pos" }).catch(() => {});
     addEventListener("online", check); addEventListener("offline", down);
     addEventListener(TILL_NET_FAIL, down); addEventListener(QUEUE_EVENT, queued);
+    document.addEventListener("visibilitychange", seen);
+    navigator.serviceWorker?.addEventListener("message", fromWorker);
     return () => {
       live = false; clearTimeout(timer);
       removeEventListener("online", check); removeEventListener("offline", down);
       removeEventListener(TILL_NET_FAIL, down); removeEventListener(QUEUE_EVENT, queued);
+      document.removeEventListener("visibilitychange", seen);
+      navigator.serviceWorker?.removeEventListener("message", fromWorker);
     };
   }, [sync, reload]);
 
@@ -129,8 +139,8 @@ export function TillNet() {
                       {x.error && <small className="till-net-err">{x.error}</small>}</span>
                     <span className="till-net-amt">{money(x.total)}</span>
                     {x.state === "failed"
-                      ? <button type="button" className="btn tiny" onClick={async () => { await tillSet(x.key, { ...x, state: "waiting", error: undefined }); await reload(); void sync(); }}>{t("tryAgain")}</button>
-                      : <em>{t("stateWaiting")}</em>}
+                      ? <button type="button" className="btn tiny" onClick={async () => { await tillUpdate(x.key, { state: "waiting", error: undefined }); await reload(); void sync(); }}>{t("tryAgain")}</button>
+                      : <em>{x.owner && x.owner !== userId ? t("otherCashier") : t("stateWaiting")}</em>}
                   </li>
                 ))}
               </ul>

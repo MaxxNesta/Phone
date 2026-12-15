@@ -42,6 +42,8 @@ export async function tillForget() {
 /** A sale kept on this computer until the server has it. */
 export type Queued = {
   key: string; no: string; at: number; total: number; customer: string;
+  /** The cashier who rang it up: only their session sends it. */
+  owner?: string;
   sale: unknown; state: "waiting" | "failed"; error?: string;
 };
 /** Fired when a sale is added to the queue, so the status can count it. */
@@ -52,6 +54,31 @@ export async function tillQueue(): Promise<Queued[]> {
   return ((await run<Queued[]>("readonly", (s) => s.getAll(OUT))) ?? []).sort((a, b) => a.at - b.at);
 }
 export const tillDrop = (key: string) => run("readwrite", (s) => s.delete(key));
+
+/** Changes a kept sale only while it is still kept: the till page and the
+ *  background sender may both be at it, and one may have sent it already. */
+export async function tillUpdate(key: string, patch: Partial<Queued>) {
+  try {
+    const db = await open();
+    await new Promise<void>((ok, no) => {
+      const t = db.transaction(STORE, "readwrite");
+      const s = t.objectStore(STORE);
+      const r = s.get(key);
+      r.onsuccess = () => { if (r.result) s.put({ ...r.result, ...patch }, key); };
+      t.oncomplete = () => { db.close(); ok(); };
+      t.onerror = t.onabort = () => { db.close(); no(t.error); };
+    });
+  } catch { /* storage refused: nothing kept to change */ }
+}
+
+/** Asks the browser to send kept sales when the line is back, even with the
+ *  till closed (Chrome, Edge; app/pos/sw). Elsewhere the till page sends them. */
+export async function askBackgroundSend() {
+  try {
+    const reg = await navigator.serviceWorker?.getRegistration("/pos");
+    await (reg as (ServiceWorkerRegistration & { sync?: { register(tag: string): Promise<void> } }) | undefined)?.sync?.register("till-outbox");
+  } catch { /* not offered: the page sends them */ }
+}
 
 /**
  * The next receipt number this computer gives a sale it keeps offline:

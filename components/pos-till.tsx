@@ -10,7 +10,8 @@ import {
 } from "lucide-react";
 import { tillGet, tillSet, nextTillNo, QUEUE_EVENT } from "@/lib/till-store";
 import { lookupKeys } from "@/lib/imei";
-import { posSearchAction, posUnitsAction, posUnitsHereAction, posPostSale, posReceiptAction, tillConsigned, posCustomerAction, posGiftCardAction, type PosSale } from "@/lib/pos-actions";
+import type { ReceiptData } from "@/lib/receipt-config";
+import { posReceiptKitAction, type ReceiptKit, posSearchAction, posUnitsAction, posUnitsHereAction, posPostSale, posReceiptAction, tillConsigned, posCustomerAction, posGiftCardAction, type PosSale } from "@/lib/pos-actions";
 import { applyOffers, type Offer } from "@/lib/offers";
 import type { ConsignedHere } from "@/lib/consignment-rule";
 import type { ReceiptView } from "@/lib/receipt";
@@ -81,6 +82,8 @@ const maskImei = (s: string) => (s.length > 8 ? `${s.slice(0, 4)}•••••
 const PAGE = 30;
 
 export function PosTill(props: {
+  /** Who is at the till: a sale kept offline is sent only by them. */
+  cashierId: string; cashierName: string;
   locations: Loc[]; customers: Opt[]; salesmen: Opt[]; taxCodes: Tax[];
   /** Active payment channels, keyed by stock location, as its branch maps them. */
   channels: Record<string, Channel[]>;
@@ -170,6 +173,11 @@ export function PosTill(props: {
       shelfUnits.current = u;
       // Never with costs: whoever uses this computer next could read them.
       void tillSet(key, { items: r.items, consigned: c, units: u.map(({ unit_cost: _c, ...rest }) => rest), at: Date.now() });
+      // The receipt it prints, kept for a sale made offline; the logo with it (app/pos/sw).
+      posReceiptKitAction(locationId).then((k) => {
+        void tillSet(`receipt:${locationId}`, k);
+        if (k.logoUrl) void fetch(k.logoUrl).catch(() => {});
+      }).catch(() => {});
     } catch {
       dispatchEvent(new Event(TILL_NET_FAIL));
       const kept = await tillGet<{ items: SellableItem[]; consigned: Record<string, ConsignedHere[]>; units: typeof shelfUnits.current; at: number }>(key);
@@ -284,7 +292,7 @@ export function PosTill(props: {
     return { sub, disc, volume, offer, memberOff, offerNames: [...offerNames].filter(Boolean).join(", "),
              voucher: priced.voucher, voucherPct: afterLines > 0 ? (priced.voucher / afterLines) * 100 : 0,
              earned: [...earned].join(", "), net, tax, total: net + tax,
-             cost, freeValue, freeQty, units };
+             cost, freeValue, freeQty, units, priced: priced.lines };
   }, [lines, inclusive, props.taxCodes, props.volumeDiscounts, voucher, offerRun, member]);
 
   // Points and gift cards pay first (0271); the payment method takes what is left.
@@ -551,8 +559,8 @@ export function PosTill(props: {
           const no = await nextTillNo();
           const key = `outbox:${attempt}`;
           const kept = no && await tillSet(key, {
-            key, no, at: Date.now(), total: postedAmount(due), customer: customerName, state: "waiting",
-            sale: { ...sale, offline: { soldAt: new Date().toISOString(), no, tierKnown: !!member } },
+            key, no, at: Date.now(), total: postedAmount(due), customer: customerName, state: "waiting", owner: props.cashierId,
+            sale: { ...sale, offline: { soldAt: new Date().toISOString(), no, tierKnown: !!member, cashierId: props.cashierId } },
           });
           if (!kept) return flash("error", tr("noConnection"));
           dispatchEvent(new Event(QUEUE_EVENT));
@@ -566,6 +574,9 @@ export function PosTill(props: {
           const shelf = await tillGet<Record<string, unknown>>(`shelf:${locationId}`);
           if (shelf) void tillSet(`shelf:${locationId}`, { ...shelf, items: nextItems, units: shelfUnits.current.map(({ unit_cost: _c, ...u }) => u) });
           flash("ok", tr("offline.saved", { no }));
+          // The shop's own receipt, numbered by the till, from the layout kept here.
+          const kit = await tillGet<ReceiptKit>(`receipt:${locationId}`);
+          if (kit) setDone({ view: { ...kit, data: offlineReceipt(no, sale.payments) }, logoUrl: kit.logoUrl });
           resetSale();
           return;
         }
@@ -587,6 +598,46 @@ export function PosTill(props: {
         setSaving(false);
       }
     });
+  };
+
+  /**
+   * The receipt of a sale kept offline, read from the cart the way
+   * lib/receipt.ts › getReceipt reads a posted sale, so the slip matches the
+   * one the server would print. Numbered by the till (T…), not the server.
+   */
+  const offlineReceipt = (no: string, paidWith: PosSale["payments"]): ReceiptData => {
+    const now = new Date();
+    const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    const until = (months: number) => { const d = new Date(now); d.setMonth(d.getMonth() + months); return d.toISOString().slice(0, 10); };
+    const charged = lines.filter((l) => !l.focReasonId);
+    const paid = paidWith.map((p) => ({ name: byId(p.channelId)?.name ?? "", amount: p.amount }));
+    let discount = 0, voucherOff = 0;
+    const rows = lines.map((l, i) => {
+      const at = charged.indexOf(l), p = at >= 0 ? totals.priced[at] : null;
+      const r = taxRate(l.taxCodeId) / 100;
+      if (p) { discount += p.itemDiscountAmount + p.volumeDiscountAmount + p.offerDiscountAmount + p.memberDiscountAmount; voucherOff += p.invoiceDiscountAmount; }
+      return {
+        lineNo: i + 1, productName: l.name, itemName: l.name, variant: l.variant,
+        qty: l.qty, unitPrice: l.unitPrice, discountPct: l.focReasonId ? 0 : l.discountPct,
+        // Before the voucher, as the server's slip shows it.
+        amount: p ? (p.net + p.invoiceDiscountAmount) * (inclusive ? 1 : 1 + r) : 0,
+        imeis: l.serial ? [l.serial] : [], warrantyMonths: l.warrantyMonths ?? null,
+        warrantyEnd: l.warrantyMonths ? until(l.warrantyMonths) : null,
+        freeReason: l.focReasonId ? props.focReasons.find((f) => f.id === l.focReasonId)?.name ?? "Free" : null,
+        perks: p ? [p.offerDiscountAmount > 0.005 ? offerRun.lines[i]?.offerName ?? "Offer" : null,
+          p.memberDiscountAmount > 0.005 ? `Member ${member?.tier?.discountPct ?? 0}%` : null].filter(Boolean).join(" · ") || null : null,
+      };
+    });
+    return {
+      docNo: no, version: 1, status: "POSTED", date,
+      time: now.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }),
+      customer: customerName, salesman: props.salesmen.find((s) => s.id === salesmanId)?.name ?? null, cashier: props.cashierName,
+      paymentMethod: [...new Set(paid.map((p) => p.name))].join(" + "),
+      net: totals.net, tax: totals.tax, total: totals.total,
+      subtotal: totals.sub, discount, voucher: voucherOff,
+      freeCount: totals.freeQty, freeValue: totals.freeValue,
+      lines: rows, paid, onAccount: 0,
+    };
   };
 
   /** A clean till for the next customer. */
@@ -804,7 +855,7 @@ export function PosTill(props: {
         <div className="page-head hero">
           <h1 className="pos-title"><PosNavToggle />{tr("title")}</h1>
         </div>
-        <TillNet />
+        <TillNet userId={props.cashierId} />
         {/* Where the sale is made: chosen when there are several, shown when
               a cashier has only their own branch, so the till always says where. */}
           <label className="pos3-branch">
