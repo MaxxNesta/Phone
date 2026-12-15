@@ -1,5 +1,5 @@
 import { todayLocal } from "@/lib/format";
-import { onlyMyLocations } from "@/lib/branch-scope";
+import { onlyMyLocations, seenLocations } from "@/lib/branch-scope";
 import Link from "next/link";
 import { getSettlementData, createSupplierPayment } from "@/lib/actions";
 import { getCompany, getBranches } from "@/lib/queries";
@@ -50,7 +50,7 @@ export default async function PaySupplier({
         kind="pay"
         action={createSupplierPayment}
         channels={channels}
-        hundiAgents={(company ? await hundiAgents(company.id) : []).map((a) => ({ id: a.id, name: a.name, held: a.held, owed: a.owed }))}
+        hundiAgents={(company ? await hundiAgents(company.id, await seenLocations()) : []).map((a) => ({ id: a.id, name: a.name, held: a.held, owed: a.owed }))}
         partners={partners as never}
         invoices={invoices as never}
         cashAccounts={cashAccounts as never}

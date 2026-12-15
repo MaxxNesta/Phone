@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { sql, money } from "@/lib/db";
 import { requirePermission } from "@/lib/auth";
+import { seenLocations } from "@/lib/branch-scope";
 import { can } from "@/lib/auth-core";
 import { hundiMovements, type HundiMovement } from "@/lib/hundi";
 import { hundiPosition } from "@/lib/hundi-position";
@@ -27,7 +28,7 @@ export default async function HundiAgentPage({ params }: { params: Promise<{ id:
   const [agent] = await sql`
     select id, code, name, phone from business_partner where id = ${id} and company_id = ${user.companyId} and is_hundi`;
   if (!agent) notFound();
-  const all = await hundiMovements(user.companyId, id);
+  const all = await hundiMovements(user.companyId, id, await seenLocations());
   // A voided document and its void cancel out: leave both out and run the position over the rest.
   let run = 0;
   const moves = all.filter((m) => m.status !== "REVERSED" && !m.reversal).map((m) => ({ ...m, balance: (run += m.amount) }));

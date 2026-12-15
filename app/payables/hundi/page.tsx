@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { requirePermission } from "@/lib/auth";
+import { seenLocations } from "@/lib/branch-scope";
 import { can } from "@/lib/auth-core";
 import { money } from "@/lib/db";
 import { hundiAgents } from "@/lib/hundi";
@@ -18,7 +19,7 @@ const amount = (n: number) => (n > 0.005 ? money(n) : "—");
  */
 export default async function HundiAgents() {
   const user = await requirePermission("accounting.view");
-  const agents = await hundiAgents(user.companyId);
+  const agents = await hundiAgents(user.companyId, await seenLocations());
   // Net per agent, so one holding and owed at once (after a void) counts once.
   const net = agents.map((a) => a.held - a.owed);
   const held = net.reduce((s, n) => s + Math.max(0, n), 0);

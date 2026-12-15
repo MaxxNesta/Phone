@@ -105,7 +105,7 @@ try {
   p = await pos();
   check("voiding bill B's payment: bill B owed again, the agent's 50,000 back on its side",
     (await owedOn(billB.id)) === 50_000 && p.held - p.owed === 50_000, JSON.stringify({ held: p.held, owed: p.owed }));
-  const agents = await H.hundiAgents(co.id);
+  const agents = await H.hundiAgents(co.id, null);
   const mine = agents.find((a) => a.id === agent.id);
   check("the agents list shows the same", mine && mine.held === p.held && mine.owed === p.owed);
 

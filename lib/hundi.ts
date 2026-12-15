@@ -21,8 +21,11 @@ export type HundiAgent = {
   lastMoved: string | null;
 };
 
-/** Every active agent, and any inactive one still holding or owed money. */
-export async function hundiAgents(companyId: string): Promise<HundiAgent[]> {
+/** Lines on branches the viewer may see: `seen` from seenLocations(), null for every branch. */
+const onBranches = (seen: string[] | null) => (seen ? sql`and jl.location_id = any(${seen}::uuid[])` : sql``);
+
+/** Every active agent, and any inactive one still holding or owed money, on the branches in `seen`. */
+export async function hundiAgents(companyId: string, seen: string[] | null): Promise<HundiAgent[]> {
   const acc = await hundiAccounts(sql, companyId);
   const ids = [acc.advance, acc.payable].filter(Boolean) as string[];
   const rows = await sql`
@@ -32,7 +35,7 @@ export async function hundiAgents(companyId: string): Promise<HundiAgent[]> {
              -coalesce(sum(jl.base_amount) filter (where jl.account_id = ${acc.payable}), 0) as owed,
              max(je.entry_date) as last_moved
         from journal_line jl join journal_entry je on je.id = jl.journal_entry_id
-       where jl.company_id = ${companyId} and jl.account_id = any(${ids}::uuid[])
+       where jl.company_id = ${companyId} and jl.account_id = any(${ids}::uuid[]) ${onBranches(seen)}
        group by jl.partner_id)
     select bp.id, bp.code, bp.name, bp.phone, coalesce(b.held, 0)::float as held, coalesce(b.owed, 0)::float as owed,
            b.last_moved::text as "lastMoved"
@@ -119,7 +122,7 @@ export type HundiMovement = {
 };
 
 /** One agent's movements on Hundi Advance and Hundi Payable, oldest first, one row per entry. */
-export async function hundiMovements(companyId: string, agentId: string): Promise<HundiMovement[]> {
+export async function hundiMovements(companyId: string, agentId: string, seen: string[] | null): Promise<HundiMovement[]> {
   const acc = await hundiAccounts(sql, companyId);
   const ids = [acc.advance, acc.payable].filter(Boolean) as string[];
   const rows = await sql`
@@ -131,7 +134,7 @@ export async function hundiMovements(companyId: string, agentId: string): Promis
       join journal_entry je on je.id = jl.journal_entry_id
       left join document d on d.journal_entry_id = je.id
       left join business_partner sp on sp.id = d.partner_id and sp.id <> ${agentId}
-     where jl.company_id = ${companyId} and jl.partner_id = ${agentId} and jl.account_id = any(${ids}::uuid[])
+     where jl.company_id = ${companyId} and jl.partner_id = ${agentId} and jl.account_id = any(${ids}::uuid[]) ${onBranches(seen)}
      group by je.id, d.id, sp.name
      order by je.entry_date, je.created_at, je.id`;
   return rows as unknown as HundiMovement[];

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { todayLocal } from "@/lib/format";
 import { requirePermission } from "@/lib/auth";
 import { sql } from "@/lib/db";
-import { onlyMyLocations } from "@/lib/branch-scope";
+import { onlyMyLocations, seenLocations } from "@/lib/branch-scope";
 import { getBranches } from "@/lib/queries";
 import { hundiAgents } from "@/lib/hundi";
 import { giveToHundiAction, hundiReturnedAction } from "@/lib/hundi-actions";
@@ -14,7 +14,7 @@ import { HundiForm } from "@/components/hundi-form";
 export async function HundiFormPage({ mode, agent }: { mode: "give" | "back"; agent?: string }) {
   const user = await requirePermission("accounting.post");
   const [agents, branches, accounts] = await Promise.all([
-    hundiAgents(user.companyId),
+    seenLocations().then((seen) => hundiAgents(user.companyId, seen)),
     getBranches(user.companyId).then((b) => onlyMyLocations(b as unknown as { id: string; code: string; name: string }[])),
     sql`select id, code, name from account
          where company_id = ${user.companyId} and is_active and is_postable and is_cash_account and currency is null
