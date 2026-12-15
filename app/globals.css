@@ -10793,13 +10793,15 @@ dialog.denied::backdrop { background: rgb(0 0 0 / .35); backdrop-filter: blur(2p
 .ppl-who span { font-size: var(--t-xs); color: var(--muted); }
 .ppl-empty { padding: 0.6rem; }
 .ppl-detail { margin: 0; padding: 0; }
-.ppl-head { display: flex; align-items: center; gap: 1rem; padding: 1.25rem 1.5rem; border-bottom: 1px solid var(--line-soft); flex-wrap: wrap; }
+.ppl-head { display: flex; align-items: center; gap: 1rem; padding: 1.25rem 1.5rem; border-bottom: 1px solid var(--line-soft); flex-wrap: wrap; position: relative; }
 .ppl-head h2 { margin: 0; font-size: 1.2rem; display: flex; align-items: center; gap: 0.5rem; }
-.ppl-head-who { min-width: 0; flex: 1; }
-.ppl-head-actions { display: flex; gap: 0.5rem; align-items: center; position: relative; }
+/* Wraps the buttons under the name on a narrow card instead of squeezing the name. */
+.ppl-head-who { min-width: 0; flex: 1 1 220px; }
+.ppl-head-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
 .ppl-edit > summary { list-style: none; cursor: pointer; }
 .ppl-edit > summary::-webkit-details-marker { display: none; }
-.ppl-edit-pop { position: absolute; right: 0; top: calc(100% + 0.5rem); z-index: 20; width: 440px; max-width: calc(100vw - 48px);
+/* Anchored to the card's header, not the button, so it never runs off the card's edge. */
+.ppl-edit-pop { position: absolute; right: 1rem; top: calc(100% - 0.5rem); z-index: 20; width: min(440px, calc(100% - 2rem));
   padding: 1rem; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 16px 40px -12px rgb(0 0 0 / .25); }
 .perm { padding: 0.5rem 1.5rem 1.5rem; }
 .perm-note { margin: 0.75rem 0 0.25rem; font-size: var(--t-xs); color: var(--muted); }
@@ -10810,7 +10812,9 @@ dialog.denied::backdrop { background: rgb(0 0 0 / .35); backdrop-filter: blur(2p
 .perm-table thead th { font-size: var(--t-xs); font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
 .perm-table thead th:first-child { color: var(--ink); font-size: var(--t-base); text-transform: none; letter-spacing: 0; }
 .perm-table tbody tr:nth-child(n) { background: none !important; }
-.perm-label { display: inline-flex; align-items: center; gap: 0.65rem; font-size: var(--t-sm); }
+.perm-label { display: flex; align-items: center; gap: 0.65rem; font-size: var(--t-sm); min-width: 0; }
+.perm-label svg { flex: none; }
+.perm-table td:first-child { white-space: normal; padding-right: 0.75rem; }
 .perm-label svg { color: var(--muted); }
 .tick { display: inline-flex; align-items: center; gap: 0.45rem; font-size: var(--t-sm); color: var(--muted); }
 .tick-box { width: 18px; height: 18px; border-radius: 5px; display: grid; place-items: center; border: 1.5px solid var(--line); color: var(--line); }
@@ -10819,7 +10823,7 @@ dialog.denied::backdrop { background: rgb(0 0 0 / .35); backdrop-filter: blur(2p
 .tick.na::before { content: "—"; color: var(--line); }
 /* View that comes with Work in: on, and not separately grantable. */
 .tick.locked .tick-box { background: color-mix(in srgb, var(--blue) 45%, var(--surface)); border-color: transparent; }
-.tick.locked { color: var(--muted); }
+.tick.locked { color: var(--ink-soft); }
 .ppl-edit > summary.btn { display: inline-flex; align-items: center; height: 36px; padding: 0 0.9rem; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
 /* Stacked on a phone, the list scrolls with the page: pinned, it slid over the
    permissions. After the base rules so it wins. */

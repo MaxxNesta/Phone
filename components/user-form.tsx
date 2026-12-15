@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 import { saveUser } from "@/lib/auth-actions";
 import { ROLES, ROLE_LABEL } from "@/lib/roles";
 import { useNotice } from "@/components/toast";
@@ -31,6 +31,9 @@ export function UserForm({ user, branches = [], free, companyPlan = "ENTERPRISE"
 }) {
   const [state, action, pending] = useActionState(saveUser, null);
   useNotice(state);
+  // Saved: fold the Edit panel away so the updated ticks show.
+  const formRef = useRef<HTMLFormElement>(null);
+  useEffect(() => { if (state && "ok" in state) formRef.current?.closest("details")?.removeAttribute("open"); }, [state]);
   const [role, setRole] = useState(user?.role ?? "CASHIER");
   const [seat, setSeat] = useState(user?.seat ?? "package");
   const allowed = SEAT_OPTS.find((s) => s.key === seat)?.roles ?? null;
@@ -38,7 +41,7 @@ export function UserForm({ user, branches = [], free, companyPlan = "ENTERPRISE"
   const across = ACROSS_BRANCHES.includes(role);
   const k = user?.id ?? "new";
   return (
-    <form action={action} className="form" style={{ maxWidth: 420 }}>
+    <form ref={formRef} action={action} className="form" style={{ maxWidth: 420 }}>
       {state && "error" in state && <div className="alert" role="alert">{state.error}</div>}
       {user && <input type="hidden" name="id" value={user.id} />}
       <div className="field">
