@@ -8881,6 +8881,28 @@ export async function createMissingBrands(
  * `stock[0][qty]` names would only mean parsing the same structure back out
  * again on this side.
  */
+/**
+ * IMEIs on the opening form that are already recorded, so the form can say so
+ * while they are typed. The same rule the opening posts with (posting.ts):
+ * a number on another unit, or on a unit still on the shelf, is taken; a
+ * phone an undone opening took off again comes back as itself.
+ */
+export async function openingImeisTaken(list: string[]): Promise<string[]> {
+  const user = await requirePermission("accounting.post");
+  const vals = [...new Set((Array.isArray(list) ? list : []).map((v) => String(v).trim()).filter((v) => /^[A-Za-z0-9-]{1,40}$/.test(v)))].slice(0, 5000);
+  if (!vals.length) return [];
+  const rows = await sql`
+    select v from unnest(${vals}::text[]) as v
+     where exists (
+       select 1 from stock_serial s
+        where s.company_id = ${user.companyId} and (s.serial_no = v or s.imei2 = v)
+          and (s.serial_no <> v
+               or exists (select 1 from v_stock_serial_available a where a.serial_id = s.id)
+               or not exists (select 1 from stock_movement m join document o on o.id = m.document_id
+                               where m.id = s.stock_movement_id and o.opening_batch_id is not null and o.status = 'REVERSED')))`;
+  return rows.map((r) => r.v as string);
+}
+
 export async function createOpeningBatch(_prev: unknown, fd: FormData): Promise<ActionResult> {
   await requirePermission("accounting.post");
   let id: string;

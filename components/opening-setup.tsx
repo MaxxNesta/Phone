@@ -6,6 +6,8 @@ import Link from "next/link";
 import { ArrowUpRight, Check, ChevronLeft, ChevronRight, Landmark, TriangleAlert } from "lucide-react";
 import { money } from "@/lib/format";
 import type { ActionResult } from "@/lib/actions";
+import { openingImeisTaken } from "@/lib/actions";
+import { imeiProblem } from "@/lib/imei";
 import { useNotice } from "@/components/toast";
 import { PartnerPicker } from "@/components/partner-picker";
 import { AddItemsBar, type Pick } from "@/components/add-items-bar";
@@ -13,7 +15,7 @@ import type { PickerItem } from "@/lib/actions";
 import { parseAccountPaste, parsePartnerPaste, parseStockPaste, type PasteError } from "@/lib/opening-paste";
 import { assetAtCutover, monthLabel, openingThrough, type OpeningAsset } from "@/lib/opening-assets";
 
-type Item = { id: string; code: string; name: string; is_stocked?: boolean; tracks_serial?: boolean };
+type Item = { id: string; code: string; name: string; is_stocked?: boolean; tracks_serial?: boolean; identity?: string };
 type Named = { id: string; code: string; name: string; phone?: string | null; township?: string | null };
 type Account = Named & { account_type: string; is_control: boolean; subledger?: string | null; currency?: string | null };
 
@@ -84,6 +86,14 @@ const pastePhones = (text: string): Phone[] => text.split(/\r?\n/).flatMap((row)
   return [long(c[1]) ? { serial: c[0], imei2: c[1], cost: cost(c[2]) } : { serial: c[0], imei2: "", cost: cost(c[1]) }];
 });
 const phonesOf = (r: StockRow): Phone[] => r.phones ?? (r.units ? toPhones(r.units) : []);
+/** A phone row shows one IMEI place per unit of its quantity: blanks until scanned. */
+const slotsOf = (r: StockRow): Phone[] => {
+  const list = phonesOf(r);
+  const want = Math.min(5000, Math.max(0, Math.floor(n(r.qty))));
+  return list.length >= want ? list : [...list, ...Array.from({ length: want - list.length }, () => ({ serial: "", imei2: "", cost: "" }))];
+};
+/** Long lists fold away past this many phones, leaving the ones with a problem in view. */
+const FOLD_AT = 10;
 
 const n = (v: string | undefined) => {
   const x = Number(String(v ?? "").replace(/,/g, ""));
@@ -267,6 +277,7 @@ export function OpeningSetup({
   const itemOf = (id: string) => items.find((i) => i.id === id);
   const accountOf = (id: string) => accounts.find((a) => a.id === id);
   const isPhone = (id: string) => Boolean(itemOf(id)?.tracks_serial);
+  const needsImei = (id: string) => itemOf(id)?.identity === "IMEI";
 
   const rowValue = (r: StockRow) => isPhone(r.itemId)
     ? phonesOf(r).filter((p) => p.serial.trim()).reduce((s, p) => s + (p.cost.trim() ? n(p.cost) : n(r.unitCost)), 0)
@@ -279,11 +290,25 @@ export function OpeningSetup({
   const phoneQty = phones.reduce((s, r) => s + n(r.qty), 0);
   const phoneUnits = phones.reduce((s, r) => s + phonesOf(r).filter((p) => p.serial.trim()).length, 0);
   // Every IMEI on the step, with the items it is under: the same handset twice is refused.
+  // IMEI 2 counts too: a second SIM's number is the same handset.
   const imeiAt = new Map<string, string[]>();
-  for (const r of stock) if (isPhone(r.itemId)) for (const p of phonesOf(r)) {
-    const k = p.serial.trim();
-    if (k) imeiAt.set(k, [...(imeiAt.get(k) ?? []), itemOf(r.itemId)?.code ?? ""]);
+  let imeiBad = 0;
+  for (const r of stock) if (isPhone(r.itemId)) for (const p of phonesOf(r)) for (const v of [p.serial.trim(), p.imei2.trim()]) {
+    if (!v) continue;
+    imeiAt.set(v, [...(imeiAt.get(v) ?? []), itemOf(r.itemId)?.code ?? ""]);
+    if (needsImei(r.itemId) && imeiProblem(v)) imeiBad++;
   }
+  // Already recorded in the books, by the rule the opening posts with: asked
+  // as the list settles, so a clash shows while typing, not at Post.
+  const imeiKey = [...imeiAt.keys()].sort().join("\n");
+  const [taken, setTaken] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    if (!imeiKey) { setTaken(new Set()); return; }
+    const t = setTimeout(() => { openingImeisTaken(imeiKey.split("\n")).then((r) => setTaken(new Set(r))).catch(() => {}); }, 600);
+    return () => clearTimeout(t);
+  }, [imeiKey]);
+  const imeiTaken = [...imeiAt.keys()].filter((k) => taken.has(k)).length;
+  const [unfolded, setUnfolded] = useState<Set<number>>(new Set());
   const noCost = phones.reduce((c, r) => c + phonesOf(r).filter((p) => p.serial.trim() && !(p.cost.trim() ? n(p.cost) : n(r.unitCost))).length, 0);
   const imeiTwice = [...imeiAt.values()].filter((v) => v.length > 1).length;
 
@@ -438,6 +463,8 @@ export function OpeningSetup({
       : { tone: "bad", text: `${phoneQty - phoneUnits} phone${phoneQty - phoneUnits === 1 ? "" : "s"} still need an IMEI (${phoneUnits} of ${phoneQty})` },
     noCost ? { tone: "warn", text: `${noCost} phone${noCost === 1 ? " has" : "s have"} no cost: give a unit cost or the phone's own` } : null,
     imeiTwice ? { tone: "bad", text: `${imeiTwice} IMEI${imeiTwice === 1 ? " is" : "s are"} entered twice` } : null,
+    imeiTaken ? { tone: "bad", text: `${imeiTaken} IMEI${imeiTaken === 1 ? " is" : "s are"} already recorded in the system` } : null,
+    imeiBad ? { tone: "bad", text: `${imeiBad} IMEI${imeiBad === 1 ? " is" : "s are"} not 15 digits` } : null,
     dupes ? { tone: "bad", text: `${dupes} invoice${dupes === 1 ? " is" : "s are"} entered twice for the same customer or supplier` } : null,
     fcMissing ? { tone: "bad", text: `${fcMissing} foreign cash line${fcMissing === 1 ? " needs" : "s need"} the foreign amount` } : null,
     faProblems.length ? { tone: "bad", text: `${faProblems.length} fixed asset${faProblems.length === 1 ? " has" : "s have"} depreciation past ${monthLabel(faThrough)}` } : null,
@@ -734,9 +761,17 @@ export function OpeningSetup({
                         </td>
                       )}
                       <td className="r">
-                        <input type="number" step="any" min="0" value={r.qty} aria-label="Quantity" className="r"
-                               readOnly={isPhone(r.itemId)} title={isPhone(r.itemId) ? "Counts the IMEIs below" : undefined}
-                               onChange={(e) => update(setStock, r.key, { qty: e.target.value })} />
+                        <input type="number" step={isPhone(r.itemId) ? 1 : "any"} min="0" value={r.qty} aria-label="Quantity" className="r"
+                               title={isPhone(r.itemId) ? "One IMEI place per phone" : undefined}
+                               onChange={(e) => {
+                                 if (!isPhone(r.itemId)) { update(setStock, r.key, { qty: e.target.value }); return; }
+                                 // Fewer: only empty places go; a typed IMEI is removed with its ×.
+                                 const want = Math.min(5000, Math.max(0, Math.floor(n(e.target.value))));
+                                 const list = slotsOf(r);
+                                 let keep = list.length;
+                                 while (keep > want && !list[keep - 1].serial.trim() && !list[keep - 1].imei2.trim()) keep--;
+                                 update(setStock, r.key, { phones: list.slice(0, keep), units: undefined, qty: e.target.value === "" ? "" : String(Math.max(want, keep)) });
+                               }} />
                       </td>
                       <td className="r">
                         <input type="number" step="any" min="0" value={r.unitCost} aria-label="Unit cost" className="r"
@@ -746,30 +781,60 @@ export function OpeningSetup({
                       <td><button type="button" className="ghost tiny" aria-label="Remove row" onClick={() => drop(setStock, r.key)}>×</button></td>
                     </tr>
                     {isPhone(r.itemId) && (() => {
-                      const list = phonesOf(r);
+                      const list = slotsOf(r);
                       const span = locations.length > 1 ? 2 : 1;
-                      const put = (next: Phone[]) => update(setStock, r.key,
-                        { phones: next, units: undefined, qty: String(next.filter((p) => p.serial.trim()).length) });
+                      // The quantity is the number of places, filled or not.
+                      const put = (next: Phone[]) => update(setStock, r.key, { phones: next, units: undefined, qty: String(next.length) });
                       const edit = (i: number, patch: Partial<Phone>) => put(list.map((p, j) => (j === i ? { ...p, ...patch } : p)));
-                      const addPhones = (more: Phone[]) => { if (more.length) put([...list, ...more]); };
+                      // A scan fills the next empty place first, then adds one.
+                      const addPhones = (more: Phone[]) => {
+                        if (!more.length) return;
+                        const next = [...list];
+                        for (const m of more) {
+                          const gap = next.findIndex((p) => !p.serial.trim() && !p.imei2.trim());
+                          if (gap >= 0) next[gap] = m; else next.push(m);
+                        }
+                        put(next);
+                      };
+                      const problem = (v: string) => {
+                        const k = v.trim();
+                        if (!k) return null;
+                        const at = imeiAt.get(k) ?? [];
+                        if (at.length > 1) return `Entered twice${new Set(at).size > 1 ? `: also under ${[...new Set(at)].filter((c) => c !== itemOf(r.itemId)?.code).join(", ")}` : " in this item"}`;
+                        if (taken.has(k)) return "Already recorded in the system";
+                        return needsImei(r.itemId) ? imeiProblem(k) : null;
+                      };
+                      const filled = list.filter((p) => p.serial.trim()).length;
+                      const folded = list.length > FOLD_AT && !unfolded.has(r.key);
+                      // Folded: the phones with a problem, and the last few scanned.
+                      const lastFilled = list.map((p, i) => (p.serial.trim() ? i : -1)).filter((i) => i >= 0).slice(-3);
+                      const shown = list.map((p, i) => ({ p, i })).filter(({ p, i }) =>
+                        !folded || problem(p.serial) || problem(p.imei2) || lastFilled.includes(i));
+                      const fold = (open: boolean) => setUnfolded((u) => { const x = new Set(u); if (open) x.add(r.key); else x.delete(r.key); return x; });
                       return (
                         <>
-                          {list.map((p, i) => {
-                            const at = imeiAt.get(p.serial.trim()) ?? [];
-                            const twice = at.length > 1;
+                          {list.length > FOLD_AT && (
+                            <tr className="ob-phone ob-phone-sum">
+                              <td colSpan={span + 4}>
+                                <span>{filled} of {list.length} IMEIs entered{filled < list.length ? ` · ${list.length - filled} to scan` : ""}</span>
+                                <button type="button" className="ghost tiny" onClick={() => fold(folded)}>{folded ? `Show all ${list.length}` : "Show fewer"}</button>
+                              </td>
+                            </tr>
+                          )}
+                          {shown.map(({ p, i }) => {
+                            const why = problem(p.serial), why2 = problem(p.imei2);
                             return (
                               <tr key={i} className="ob-phone">
                                 <td colSpan={span}>
                                   <div className="ob-phone-ids">
                                     <span className="ob-phone-n" aria-hidden="true">{i + 1}</span>
                                     <input value={p.serial} inputMode="numeric" placeholder="IMEI" aria-label={`Phone ${i + 1} IMEI`}
-                                      aria-invalid={twice || undefined} onChange={(e) => edit(i, { serial: e.target.value.replace(/\s/g, "") })} />
+                                      aria-invalid={Boolean(why) || undefined} onChange={(e) => edit(i, { serial: e.target.value.replace(/\s/g, "") })} />
                                     <input value={p.imei2} inputMode="numeric" placeholder="IMEI 2 (dual SIM)" aria-label={`Phone ${i + 1} IMEI 2`}
-                                      onChange={(e) => edit(i, { imei2: e.target.value.replace(/\s/g, "") })} />
+                                      aria-invalid={Boolean(why2) || undefined} onChange={(e) => edit(i, { imei2: e.target.value.replace(/\s/g, "") })} />
                                   </div>
-                                  {/^\d+$/.test(p.serial) && p.serial.length !== 15 && !twice &&
-                                    <span className="ob-phone-dup warn">{p.serial.length} digits: an IMEI has 15</span>}
-                                  {twice && <span className="ob-phone-dup">Entered twice{at.length > 1 && new Set(at).size > 1 ? `: also under ${[...new Set(at)].filter((c) => c !== itemOf(r.itemId)?.code).join(", ")}` : " in this item"}</span>}
+                                  {why && <span className="ob-phone-dup">{why}</span>}
+                                  {why2 && <span className="ob-phone-dup">IMEI 2: {why2}</span>}
                                 </td>
                                 <td />
                                 <td className="r">

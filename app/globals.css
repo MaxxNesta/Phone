@@ -6123,14 +6123,18 @@ button.danger-solid:hover { opacity: 0.9; }
 /* IMEI entry, as a token field: label and count on one line, the chosen
    IMEIs as tokens inside the box, the shelf behind a button. */
 /* Opening balances (2026-12-11): guided steps, a live position beside them. */
-.ob { display: grid; grid-template-columns: 252px minmax(0, 1fr); grid-template-rows: auto 1fr;
-  grid-template-areas: "steps main" "rail main"; gap: 16px 20px; align-items: start; }
-.ob-steps { grid-area: steps; display: flex; flex-direction: column; gap: 2px; }
+/* The steps run across the top so the tables get the full width (owner,
+   2026-12-15: the stock form felt squeezed between the menu and the rail);
+   the position and checks sit beside the form only on a very wide screen. */
+.ob { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px 20px; align-items: start;
+  grid-template-areas: "steps" "main" "rail"; }
+.ob-steps { grid-area: steps; display: flex; flex-direction: row; overflow-x: auto; gap: 6px; padding-bottom: 2px; }
+.ob-steps .ob-step { flex: 1 1 0; min-width: 150px; }
 .ob-main { grid-area: main; }
-.ob-rail { grid-area: rail; }
+.ob-rail { grid-area: rail; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
 @media (min-width: 1640px) {
-  .ob { grid-template-columns: 236px minmax(0, 1fr) 300px; grid-template-rows: auto; grid-template-areas: "steps main rail"; }
-  .ob-rail { position: sticky; top: 12px; }
+  .ob { grid-template-columns: minmax(0, 1fr) 300px; grid-template-areas: "steps steps" "main rail"; }
+  .ob-rail { position: sticky; top: 12px; grid-template-columns: 1fr; }
 }
 .ob-step { all: unset; box-sizing: border-box; display: grid; grid-template-columns: 26px 1fr; gap: 10px; padding: 10px 12px;
   border-radius: 12px; cursor: pointer; align-items: start; }
@@ -6225,14 +6229,8 @@ button.danger-solid:hover { opacity: 0.9; }
   background: color-mix(in srgb, var(--blue) 5%, var(--surface)); }
 .ob-paste-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .ob-errs { margin: 0.3rem 0 0 1rem; padding: 0; }
-@media (max-width: 1180px) {
-  .ob { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; grid-template-areas: "steps" "main" "rail"; }
-  .ob-steps { position: static; flex-direction: row; overflow-x: auto; gap: 6px; padding-bottom: 2px; }
-  .ob-step { min-width: 180px; }
-  .ob-rail { position: static; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
-}
 @media (max-width: 640px) {
-  .ob-step { min-width: 0; grid-template-columns: 26px; }
+  .ob-steps .ob-step { min-width: 0; grid-template-columns: 26px; }
   .ob-step .ob-s, .ob-step:not(.on) .ob-t { display: none; }
   .ob-head h2 { font-size: 19px; }
 }
@@ -16366,6 +16364,8 @@ table.fq-table > tbody > tr.fq-pick { cursor: pointer; } table.fq-table > tbody 
 .ob-phone-add input { width: 100%; box-sizing: border-box; }
 .ob-table tr.ob-phone-add > td { padding-bottom: 10px; }
 .ob-phone-hint { font-size: 12px; color: color-mix(in srgb, var(--ink) 60%, var(--surface)); }
+.ob-phone-sum td { font-size: 12.5px; color: color-mix(in srgb, var(--ink) 66%, transparent); }
+.ob-phone-sum button { margin-left: 10px; }
 .ob-phone input::placeholder { color: color-mix(in srgb, var(--ink) 62%, var(--surface)); font-style: italic; }
 .ob-phone-dup.warn { color: #8A5A00; }
 .doc-opening-note { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 12px; font-size: 13px; color: color-mix(in srgb, var(--ink) 70%, var(--surface)); }
