@@ -74,18 +74,20 @@ try {
   const custA = await party("PH-A", "Customer A", { is_customer: true, payment_terms_days: 30 });
   const custB = await party("PH-B", "Customer B", { is_customer: true, payment_terms_days: 30 });
 
-  const [grp] = await sql`select id from item_group where company_id = ${co.id} limit 1`;
+  // A sellable category: office/asset ones (0267) force their items to non-stock.
+  const [grp] = await sql`select id from item_group where company_id = ${co.id} and not purchase_only order by code limit 1`;
   const [uom] = await sql`select id from uom where company_id = ${co.id} limit 1`;
   const ensureItem = async (serial, name, cols = {}) => {
     const [f] = await sql`select id from item where company_id = ${co.id} and serial = ${serial}`;
-    if (f) { await sql`update item set ${sql(cols)} where id = ${f.id}`.catch(() => {}); return f; }
+    if (f) { await sql`update item set ${sql({ item_group_id: grp.id, is_stocked: true, ...cols })} where id = ${f.id}`.catch(() => {}); return f; }
     return (await sql`insert into item ${sql({ company_id: co.id, item_group_id: grp.id,
       code: serial, serial, name, base_uom_id: uom.id, is_stocked: true, ...cols })} returning id`)[0];
   };
+  // SERIAL, not IMEI: the suite names units "IMEI-A1", which the 15-digit IMEI rule refuses.
   const phone = await ensureItem("PH-IP16-256-BK", "iPhone 16 256GB Black",
-    { tracks_serial: true, warranty_months: 12, supplier_warranty_months: 12 });
+    { tracks_serial: true, identity: "SERIAL", warranty_months: 12, supplier_warranty_months: 12 });
   const phone2 = await ensureItem("PH-S26-512-BL", "Galaxy S26 512GB Blue",
-    { tracks_serial: true, warranty_months: 6 });
+    { tracks_serial: true, identity: "SERIAL", warranty_months: 6 });
   const caseItem = await ensureItem("PH-CASE", "Clear case", { tracks_serial: false });
   const [ct5] = await sql`select id from tax_code where company_id = ${co.id} and code = 'CT5'`;
   const [cash] = await sql`select id from account where company_id = ${co.id} and code = '1110'`;
