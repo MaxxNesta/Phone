@@ -19,7 +19,9 @@ const SEAT_OPTS: { key: string; name: string; roles: string[] | null }[] = [
 
 const LEVELS: [string, string][] = [["STARTER", "Essential"], ["BUSINESS", "Standard"], ["ENTERPRISE", "Advanced"]];
 
-export function UserForm({ user, branches = [], free, companyPlan = "ENTERPRISE" }: {
+export function UserForm({ user, branches = [], free, companyPlan = "ENTERPRISE", noAdmin = false }: {
+  /** Only the owner may make someone an administrator (0280). */
+  noAdmin?: boolean;
   /** The company's package: no seat above it. */
   companyPlan?: string;
   /** Seats free by type, shown beside each choice. */
@@ -82,7 +84,7 @@ export function UserForm({ user, branches = [], free, companyPlan = "ENTERPRISE"
       <div className="field">
         <label htmlFor={`ur-${k}`}>Role</label>
         <select id={`ur-${k}`} name="role" value={role} onChange={(e) => setRole(e.target.value)}>
-          {ROLES.filter((r) => !allowed || allowed.includes(r)).map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}
+          {ROLES.filter((r) => (!allowed || allowed.includes(r)) && !(noAdmin && r === "ADMIN")).map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}
         </select>
         {!roleOk && <span className="hint">This seat can’t hold that role.</span>}
       </div>

@@ -112,7 +112,7 @@ const sessionUser = cache(async (): Promise<SessionUser | null> => {
     // A branch id means "works at this branch only"; none means all branches.
     const branch = jar.get(PREVIEW_BRANCH_COOKIE)?.value || null;
     const plan = jar.get(PREVIEW_PLAN_COOKIE)?.value || null;
-    return { ...owner, role: as as SessionUser["role"], branchId: branch, seesAllBranches: !branch, seatPlan: plan };
+    return { ...owner, role: as as SessionUser["role"], branchId: branch, seesAllBranches: !branch, seatPlan: plan, isOwner: false };
   }
   return userForToken((await cookies()).get(SESSION_COOKIE)?.value);
 });

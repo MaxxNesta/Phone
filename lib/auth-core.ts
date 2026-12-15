@@ -106,13 +106,39 @@ export type SessionUser = {
   seatPlan?: string | null;
   /** package, or the one module this person's seat is for (0197). */
   seat?: string;
+  /** The company's one owner (0280): the only one who may add or change administrators. */
+  isOwner?: boolean;
 };
 
 /** Only these roles may work across every branch. */
 export const ALL_BRANCH_ROLES: Role[] = ["ADMIN", "MANAGER"];
 
-export function can(user: Pick<SessionUser, "role"> | null | undefined, p: Permission) {
+export function can(user: (Pick<SessionUser, "role"> & { branchId?: string | null }) | null | undefined, p: Permission) {
+  // Company settings belong to company-wide administrators; a branch admin keeps the rest.
+  if (p === "settings.manage" && user?.branchId) return false;
   return Boolean(user && ROLE_PERMISSIONS[user.role]?.includes(p));
+}
+
+/**
+ * Who may change whom (0280), or why not: the owner changes anyone; a company
+ * admin everyone but administrators and the owner; a branch admin only the
+ * people of their own branch. `was` is the account as stored, null when new.
+ */
+export function userChangeRefused(
+  admin: Pick<SessionUser, "id" | "branchId" | "isOwner">,
+  was: { id: string; role: string; isOwner: boolean; branchId: string | null } | null,
+  next: { role: string; branchId: string | null },
+): string | null {
+  const self = was?.id === admin.id;
+  if (was?.isOwner && !self) return "Only the owner can change the owner's account.";
+  if (self && admin.isOwner && next.branchId) return "The owner works across every branch.";
+  if (admin.isOwner) return null;
+  if (!self && (was?.role === "ADMIN" || next.role === "ADMIN")) return "Only the owner can add or change administrators.";
+  if (self && next.branchId !== (was?.branchId ?? null)) return "Only the owner can move an administrator to another branch.";
+  if (admin.branchId && !self && (next.branchId !== admin.branchId || (was && was.branchId !== admin.branchId))) {
+    return "You manage the people of your own branch only.";
+  }
+  return null;
 }
 
 /** The whole-business dashboard is the owner's and manager's; everyone else starts on their own overview. */
@@ -163,7 +189,7 @@ export async function userForToken(token: string | undefined): Promise<SessionUs
   if (!token) return null;
   const hash = tokenHash(token);
   const [u] = await sql`
-    select u.id, u.company_id, u.name, u.initials, u.email, u.role, u.branch_id, u.sees_all_branches, u.seat_plan, u.seat,
+    select u.id, u.company_id, u.name, u.initials, u.email, u.role, u.branch_id, u.sees_all_branches, u.seat_plan, u.seat, u.is_owner,
            s.last_seen_at < now() - interval '5 minutes' as stale
       from user_session s join app_user u on u.id = s.user_id
      where s.token_hash = ${hash} and s.expires_at > now()
@@ -174,19 +200,19 @@ export async function userForToken(token: string | undefined): Promise<SessionUs
   if (u.stale) await sql`update user_session set last_seen_at = now() where token_hash = ${hash}`;
   return { id: u.id, companyId: u.company_id, name: u.name, initials: u.initials,
            email: u.email, role: u.role as Role, branchId: u.branch_id ?? null,
-           seesAllBranches: Boolean(u.sees_all_branches), seatPlan: (u.seat_plan as string | null) ?? null, seat: (u.seat as string) ?? "package" };
+           seesAllBranches: Boolean(u.sees_all_branches), seatPlan: (u.seat_plan as string | null) ?? null, seat: (u.seat as string) ?? "package", isOwner: Boolean(u.is_owner) };
 }
 
 /** An active login by id, as a session would carry it: the staff phone app acts as its employee's login. */
 export async function userById(id: string | null | undefined): Promise<SessionUser | null> {
   if (!id) return null;
   const [u] = await sql`
-    select u.id, u.company_id, u.name, u.initials, u.email, u.role, u.branch_id, u.sees_all_branches, u.seat_plan, u.seat
+    select u.id, u.company_id, u.name, u.initials, u.email, u.role, u.branch_id, u.sees_all_branches, u.seat_plan, u.seat, u.is_owner
       from app_user u where u.id = ${id} and u.is_active`;
   if (!u) return null;
   return { id: u.id, companyId: u.company_id, name: u.name, initials: u.initials,
            email: u.email, role: u.role as Role, branchId: u.branch_id ?? null,
-           seesAllBranches: Boolean(u.sees_all_branches), seatPlan: (u.seat_plan as string | null) ?? null, seat: (u.seat as string) ?? "package" };
+           seesAllBranches: Boolean(u.sees_all_branches), seatPlan: (u.seat_plan as string | null) ?? null, seat: (u.seat as string) ?? "package", isOwner: Boolean(u.is_owner) };
 }
 
 /**
@@ -219,7 +245,7 @@ export async function ownerUser(): Promise<SessionUser | null> {
   const toUser = (u: Record<string, any>): SessionUser => ({
     id: u.id, companyId: u.company_id, name: u.name, initials: u.initials,
     // With sign-in off there is one person, the owner, and the owner works everywhere.
-    email: u.email ?? "", role: u.role as Role, branchId: null, seesAllBranches: true });
+    email: u.email ?? "", role: u.role as Role, branchId: null, seesAllBranches: true, isOwner: true });
   // The company is found inside the same statement, with no parameters: one
   // round trip, and it need not wait for the layout's own company lookup.
   const [found] = await sql`
@@ -232,9 +258,9 @@ export async function ownerUser(): Promise<SessionUser | null> {
   if (!co) return null;
   const coId = co.id;
   const [u] = await sql`
-    insert into app_user (company_id, name, initials, role)
-    values (${coId}, 'Owner', 'OW', 'ADMIN')
-    on conflict (company_id, name) do update set role = 'ADMIN', is_active = true
+    insert into app_user (company_id, name, initials, role, is_owner)
+    values (${coId}, 'Owner', 'OW', 'ADMIN', not exists (select 1 from app_user where company_id = ${coId} and is_owner))
+    on conflict (company_id, name) do update set role = 'ADMIN', is_active = true, branch_id = null
     returning id, company_id, name, initials, email, role`;
   return toUser(u);
 }

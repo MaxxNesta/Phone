@@ -182,7 +182,7 @@ export function buildNav({ company, user, linked, t, en }: {
           when(mod("landed_cost"), it("landedCostTemplates", "/settings/landed-cost-templates")), it("supplierDiscounts", "/settings/supplier-discounts")] : []),
         group("accounting", may("settings.manage") ? [it("chartOfAccounts", "/settings/accounts"), it("taxCodes", "/settings/tax-codes"),
           it("currencies", "/settings/currencies"), it("paymentMethods", "/settings/payment-methods")] : []),
-        group("account", may("settings.manage") ? [it("package", "/settings/plan"), when(may("users.manage"), it("users", "/settings/users"))] : []),
+        group("account", [when(may("settings.manage"), it("package", "/settings/plan")), when(may("users.manage"), it("users", "/settings/users"))]),
       ],
     } : null,
 

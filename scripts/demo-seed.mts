@@ -233,6 +233,9 @@ for (const [name, email, role] of USERS) {
             ${across ? null : branch?.id ?? null}, ${across}, 'package', null)
     on conflict (company_id, name) do update set email = excluded.email, password_hash = excluded.password_hash, role = excluded.role, is_active = true`;
 }
+// The demo's owner (0280), unless the database already has one.
+await sql`update app_user set is_owner = true where company_id = ${co.id} and email = 'owner@demo.local'
+  and not exists (select 1 from app_user o where o.company_id = ${co.id} and o.is_owner)`;
 await sql`update company set package_seats = coalesce(package_seats, '{}'::jsonb) || jsonb_build_object(plan, ${USERS.length}::int) where id = ${co.id}`;
 
 // Owners for the follow-up space, a few calls and promises on overdue shops.

@@ -14,6 +14,7 @@ import {
   createSession, endSession, hashPassword, verifyPassword, requirePermission,
   ROLES, ROLE_LABEL, ALL_BRANCH_ROLES, type Role,
 } from "./auth";
+import { userChangeRefused } from "./auth-core";
 
 type Result = { error: string } | { ok: string } | null;
 
@@ -109,11 +110,14 @@ export async function createFirstAdmin(_prev: Result, fd: FormData): Promise<Res
     if (!co) return { error: "Set up the company first." };
     const [any] = await tx`select 1 as yes from app_user where password_hash is not null limit 1`;
     if (any) return { error: "An administrator already exists. Sign in instead." };
+    // The first account is the company's owner (0280), in place of the sign-in-off stand-in.
+    await tx`update app_user set is_owner = false where company_id = ${co.id} and is_owner`;
     const [u] = await tx`
-      insert into app_user (company_id, name, initials, email, password_hash, role)
-      values (${co.id}, ${name}, ${initialsOf(name)}, ${email}, ${hash}, 'ADMIN')
+      insert into app_user (company_id, name, initials, email, password_hash, role, is_owner)
+      values (${co.id}, ${name}, ${initialsOf(name)}, ${email}, ${hash}, 'ADMIN', true)
       on conflict (company_id, name) do update
-        set email = excluded.email, password_hash = excluded.password_hash, role = 'ADMIN', is_active = true
+        set email = excluded.email, password_hash = excluded.password_hash, role = 'ADMIN', is_active = true,
+            branch_id = null, is_owner = true
       returning id`;
     return { id: u.id as string };
   });
@@ -130,8 +134,7 @@ export async function saveUser(_prev: Result, fd: FormData): Promise<Result> {
   const role = str(fd, "role") as Role;
   const password = String(fd.get("password") ?? "");
   const active = fd.get("is_active") !== null;
-  const branchId = str(fd, "branch_id") || null;
-  const seesAll = fd.get("sees_all_branches") !== null;
+  let branchId = str(fd, "branch_id") || null;
   const seat = (str(fd, "seat") || "package") as Seat;
   const level = seat === "package" ? (str(fd, "seat_plan") || null) : null;
   if (level && !PLAN_ORDER.includes(level as Plan)) return { error: "Choose a package level." };
@@ -157,6 +160,16 @@ export async function saveUser(_prev: Result, fd: FormData): Promise<Result> {
   if (!branchId && !ALL_BRANCH_ROLES.includes(role) && branches.length > 1) {
     return { error: "Choose the branch this person works at. Only an administrator or a manager can work across all branches." };
   }
+  // With one branch, an administrator or a manager works company-wide: the form sends the branch anyway.
+  if (branches.length <= 1 && ALL_BRANCH_ROLES.includes(role)) branchId = null;
+  const [was] = id ? await sql`
+    select role, is_owner, branch_id, sees_all_branches from app_user
+     where id = ${id} and company_id = ${admin.companyId}` : [];
+  if (id && !was) return { error: "That account no longer exists." };
+  const refused = userChangeRefused(admin, was ? { id, role: was.role, isOwner: was.is_owner, branchId: was.branch_id ?? null } : null, { role, branchId });
+  if (refused) return { error: refused };
+  // Seeing every branch is a company admin's to grant; a branch admin's form keeps what was there.
+  const seesAll = admin.branchId ? Boolean(was?.sees_all_branches) : fd.get("sees_all_branches") !== null;
 
   // Seats: the package's included user plus those bought. Only adding a
   // person, or reactivating one, needs a free seat; editing never does.
@@ -218,4 +231,32 @@ export async function saveUser(_prev: Result, fd: FormData): Promise<Result> {
   }
   revalidatePath("/settings/users");
   return { ok: id ? "Account updated" : "Account created" };
+}
+
+/**
+ * The owner hands the company to another administrator who works across every
+ * branch and can sign in. Both rows change in one transaction, so there is
+ * never a moment with no owner or two.
+ */
+export async function handOverOwnership(fd: FormData): Promise<void> {
+  const owner = await requirePermission("users.manage");
+  const to = str(fd, "id");
+  let toast = "Only the owner can hand over the company.";
+  if (owner.isOwner && to && to !== owner.id) {
+    toast = await sql.begin(async (tx) => {
+      const [u] = await tx`
+        select id from app_user
+         where id = ${to} and company_id = ${owner.companyId} and role = 'ADMIN'
+           and branch_id is null and is_active and password_hash is not null
+         for update`;
+      if (!u) return "The new owner must be an active administrator for every branch who can sign in.";
+      const [me] = await tx`update app_user set is_owner = false
+                             where id = ${owner.id} and company_id = ${owner.companyId} and is_owner returning id`;
+      if (!me) return "Only the owner can hand over the company.";
+      await tx`update app_user set is_owner = true where id = ${to}`;
+      return "Ownership handed over";
+    });
+  }
+  revalidatePath("/settings/users");
+  redirect(`/settings/users?u=${encodeURIComponent(to)}&toast=${encodeURIComponent(toast)}`);
 }

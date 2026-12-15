@@ -12,6 +12,7 @@ import { dateTime } from "@/lib/format";
 import { getCompany } from "@/lib/queries";
 import { hasModule, PLAN_NAME, PLAN_ORDER, packageSeatsAt, type Module, type Plan } from "@/lib/plans";
 import { previewRole } from "@/lib/preview-actions";
+import { handOverOwnership } from "@/lib/auth-actions";
 
 export const metadata = { title: "Users" };
 
@@ -65,11 +66,15 @@ export default async function Users({ searchParams }: { searchParams: Promise<{ 
   const admin = await requirePermission("users.manage");
   const sp = await searchParams;
   const [users, branches, company, [seat]] = await Promise.all([
-    sql`select u.id, u.name, u.initials, u.email, u.role, u.seat, u.seat_plan, u.is_active, u.password_hash is not null as can_sign_in, u.last_login_at, u.branch_id, u.sees_all_branches, b.name as branch_name
+    sql`select u.id, u.name, u.initials, u.email, u.role, u.seat, u.seat_plan, u.is_active, u.password_hash is not null as can_sign_in, u.last_login_at, u.branch_id, u.sees_all_branches, u.is_owner, b.name as branch_name
           from app_user u left join location b on b.id = u.branch_id
-         where u.company_id = ${admin.companyId} order by u.is_active desc, u.name`,
+         where u.company_id = ${admin.companyId}
+           -- A branch admin manages the people of their own branch only.
+           and (${admin.branchId}::uuid is null or u.branch_id = ${admin.branchId})
+         order by u.is_active desc, u.name`,
     sql`select id, code, name from location
-         where company_id = ${admin.companyId} and parent_id is null and is_active order by code`,
+         where company_id = ${admin.companyId} and parent_id is null and is_active
+           and (${admin.branchId}::uuid is null or id = ${admin.branchId}) order by code`,
     getCompany(),
     sql`select plan, package_seats, module_seats from company where id = ${admin.companyId}`,
   ]);
@@ -97,7 +102,10 @@ export default async function Users({ searchParams }: { searchParams: Promise<{ 
   }
   const SEAT_NAME: Record<string, string> = { package: "Package seat", sales: "Sales seat", purchases: "Purchases seat", inventory: "Inventory seat", accounting: "Accounting seat" };
   const perms = picked ? (ROLE_PERMISSIONS[picked.role as Role] as string[]) : [];
-  const has = (p: string | null) => !!p && perms.includes(p);
+  // Company settings are for company-wide administrators only (lib/auth-core can()).
+  const has = (p: string | null) => !!p && perms.includes(p) && !(p === "settings.manage" && picked?.branch_id);
+  // The owner changes anyone; others leave administrators and the owner alone, themselves aside.
+  const mayEdit = (u: any) => admin.isOwner || u.id === admin.id || (u.role !== "ADMIN" && !u.is_owner);
   const canPreview = previewAllowed();
   const href = (o: Record<string, string | undefined>) => {
     const s = new URLSearchParams();
@@ -138,7 +146,7 @@ export default async function Users({ searchParams }: { searchParams: Promise<{ 
                   <span className="ppl-avatar">{u.initials ?? u.name.slice(0, 2).toUpperCase()}</span>
                   <span className="ppl-who">
                     <strong>{u.name}</strong>
-                    <span>{ROLE_LABEL[u.role as Role] ?? u.role}{u.is_active ? "" : " · inactive"}</span>
+                    <span>{ROLE_LABEL[u.role as Role] ?? u.role}{u.is_owner ? " · Owner" : ""}{u.is_active ? "" : " · inactive"}</span>
                   </span>
                   {/* Which seat they hold: the package level, or the module. */}
                   {u.is_active && u.can_sign_in && (
@@ -159,7 +167,7 @@ export default async function Users({ searchParams }: { searchParams: Promise<{ 
           {adding ? (
             <>
               <div className="ppl-head"><div><h2>Add a person</h2><span className="page-sub">They sign in with their email and this password.</span></div></div>
-              <div className="card-body"><UserForm branches={branches as never} free={free} companyPlan={companyPlan} /></div>
+              <div className="card-body"><UserForm branches={branches as never} free={free} companyPlan={companyPlan} noAdmin={!admin.isOwner} /></div>
             </>
           ) : picked ? (
             <>
@@ -168,7 +176,7 @@ export default async function Users({ searchParams }: { searchParams: Promise<{ 
                 <div className="ppl-head-who">
                   <h2>{picked.name}{!picked.is_active && <span className="pill reversed">inactive</span>}</h2>
                   <span className="page-sub">
-                    {ROLE_LABEL[picked.role as Role] ?? picked.role}
+                    {ROLE_LABEL[picked.role as Role] ?? picked.role}{picked.is_owner ? " · Owner" : ""}
                     {(picked.seat ?? "package") === "package" ? ` · ${PLAN_NAME[levelOf(picked)]} seat` : ` · ${SEAT_NAME[picked.seat]}`}
                     {scope(picked) ? ` · ${scope(picked)}` : ""}
                     {` · last sign-in ${picked.last_login_at ? dateTime(picked.last_login_at) : "never"}`}
@@ -183,12 +191,22 @@ export default async function Users({ searchParams }: { searchParams: Promise<{ 
                       <button type="submit" className="btn">View as {picked.name.split(" ")[0]}</button>
                     </form>
                   )}
-                  <details className="ppl-edit">
+                  {admin.isOwner && picked.id !== admin.id && picked.role === "ADMIN" && !picked.branch_id && picked.is_active && picked.can_sign_in && (
+                    <details className="ppl-edit">
+                      <summary className="btn">Make owner</summary>
+                      <form action={handOverOwnership} className="ppl-edit-pop form">
+                        <input type="hidden" name="id" value={picked.id} />
+                        <p className="page-sub">{picked.name} becomes the owner and the only one who can add or change administrators. You stay an administrator.</p>
+                        <button type="submit" className="btn">Hand over to {picked.name.split(" ")[0]}</button>
+                      </form>
+                    </details>
+                  )}
+                  {mayEdit(picked) && <details className="ppl-edit">
                     <summary className="btn">Edit</summary>
                     <div className="ppl-edit-pop">
-                      <UserForm branches={branches as never} free={free} companyPlan={companyPlan} user={{ id: picked.id, name: picked.name, email: picked.email ?? "", role: picked.role, is_active: picked.is_active, branch_id: picked.branch_id, sees_all_branches: picked.sees_all_branches, seat: picked.seat ?? "package", seat_plan: picked.seat_plan }} />
+                      <UserForm branches={branches as never} free={free} companyPlan={companyPlan} noAdmin={!admin.isOwner && picked.id !== admin.id} user={{ id: picked.id, name: picked.name, email: picked.email ?? "", role: picked.role, is_active: picked.is_active, branch_id: picked.branch_id, sees_all_branches: picked.sees_all_branches, seat: picked.seat ?? "package", seat_plan: picked.seat_plan }} />
                     </div>
-                  </details>
+                  </details>}
                 </div>
               </div>
 

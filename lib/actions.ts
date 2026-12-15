@@ -7860,7 +7860,7 @@ function moneyFlags(kind: string): { cash: boolean; bank: boolean } {
 }
 
 export async function createAccount(_prev: unknown, fd: FormData): Promise<ActionResult> {
-  await requirePermission("accounting.post");
+  await requirePermission("settings.manage");
   const toastMsg = "Account added";
   const code = str(fd, "code");
 
@@ -7938,7 +7938,7 @@ async function foreignOnly(co: string, code: string): Promise<string | null> {
 }
 
 export async function updateAccount(_prev: unknown, fd: FormData): Promise<ActionResult> {
-  await requirePermission("accounting.post");
+  await requirePermission("settings.manage");
   const toastMsg = "Account updated";
 
   try {
@@ -8069,7 +8069,7 @@ export async function updateAccount(_prev: unknown, fd: FormData): Promise<Actio
 }
 
 export async function deactivateAccount(_prev: unknown, fd: FormData): Promise<ActionResult> {
-  await requirePermission("accounting.post");
+  await requirePermission("settings.manage");
   try {
     const co = await companyId();
     const id = str(fd, "id");
@@ -8112,7 +8112,7 @@ export async function activateAccount(_prev: unknown, fd: FormData): Promise<Act
  * deactivated instead.
  */
 export async function deleteAccount(_prev: unknown, fd: FormData): Promise<ActionResult> {
-  await requirePermission("accounting.post");
+  await requirePermission("settings.manage");
   try {
     const co = await companyId();
     const id = str(fd, "id");
