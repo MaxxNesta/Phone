@@ -237,26 +237,48 @@ export async function saveUser(_prev: Result, fd: FormData): Promise<Result> {
  * The owner hands the company to another administrator who works across every
  * branch and can sign in. Both rows change in one transaction, so there is
  * never a moment with no owner or two.
+ *
+ * mode "stay": the old owner stays an administrator; the new one must already
+ * be active, in a seat of their own. mode "leave": the old owner steps down
+ * and the new one takes over their seat, so a one-seat package can hand over
+ * to someone added with sign-in off. Stepping down ends the old owner's sessions.
  */
 export async function handOverOwnership(fd: FormData): Promise<void> {
   const owner = await requirePermission("users.manage");
   const to = str(fd, "id");
+  const leave = str(fd, "mode") === "leave";
   let toast = "Only the owner can hand over the company.";
+  let done = false;
   if (owner.isOwner && to && to !== owner.id) {
     toast = await sql.begin(async (tx) => {
       const [u] = await tx`
-        select id from app_user
+        select id, is_active from app_user
          where id = ${to} and company_id = ${owner.companyId} and role = 'ADMIN'
-           and branch_id is null and is_active and password_hash is not null
+           and branch_id is null and password_hash is not null
          for update`;
-      if (!u) return "The new owner must be an active administrator for every branch who can sign in.";
-      const [me] = await tx`update app_user set is_owner = false
-                             where id = ${owner.id} and company_id = ${owner.companyId} and is_owner returning id`;
+      if (!u || (!leave && !u.is_active)) {
+        return leave ? "The new owner must be an administrator for every branch with a password."
+          : "The new owner must be an active administrator for every branch who can sign in.";
+      }
+      const [me] = await tx`
+        update app_user set is_owner = false, is_active = ${!leave}
+         where id = ${owner.id} and company_id = ${owner.companyId} and is_owner
+        returning seat, seat_plan`;
       if (!me) return "Only the owner can hand over the company.";
-      await tx`update app_user set is_owner = true where id = ${to}`;
+      if (leave) {
+        await tx`update app_user set is_owner = true, is_active = true, seat = ${me.seat}, seat_plan = ${me.seat_plan} where id = ${to}`;
+        await tx`
+          with gone as (delete from user_session where user_id = ${owner.id} returning sign_in_id)
+          update user_sign_in l set signed_out_at = now(), ended_by = 'REVOKED'
+            from gone g where l.id = g.sign_in_id and l.signed_out_at is null`;
+      } else {
+        await tx`update app_user set is_owner = true where id = ${to}`;
+      }
+      done = true;
       return "Ownership handed over";
     });
   }
   revalidatePath("/settings/users");
+  if (done && leave) redirect("/login");
   redirect(`/settings/users?u=${encodeURIComponent(to)}&toast=${encodeURIComponent(toast)}`);
 }

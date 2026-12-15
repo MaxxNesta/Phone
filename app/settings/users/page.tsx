@@ -191,14 +191,25 @@ export default async function Users({ searchParams }: { searchParams: Promise<{ 
                       <button type="submit" className="btn">View as {picked.name.split(" ")[0]}</button>
                     </form>
                   )}
-                  {admin.isOwner && picked.id !== admin.id && picked.role === "ADMIN" && !picked.branch_id && picked.is_active && picked.can_sign_in && (
+                  {admin.isOwner && picked.id !== admin.id && picked.role === "ADMIN" && !picked.branch_id && picked.can_sign_in && (
                     <details className="ppl-edit">
                       <summary className="btn">Make owner</summary>
-                      <form action={handOverOwnership} className="ppl-edit-pop form">
-                        <input type="hidden" name="id" value={picked.id} />
-                        <p className="page-sub">{picked.name} becomes the owner and the only one who can add or change administrators. You stay an administrator.</p>
-                        <button type="submit" className="btn">Hand over to {picked.name.split(" ")[0]}</button>
-                      </form>
+                      <div className="ppl-edit-pop form">
+                        <p className="page-sub">{picked.name} becomes the owner and the only one who can add or change administrators.</p>
+                        {picked.is_active && (
+                          <form action={handOverOwnership}>
+                            <input type="hidden" name="id" value={picked.id} />
+                            <input type="hidden" name="mode" value="stay" />
+                            <button type="submit" className="btn">Hand over, I stay an administrator</button>
+                          </form>
+                        )}
+                        <form action={handOverOwnership}>
+                          <input type="hidden" name="id" value={picked.id} />
+                          <input type="hidden" name="mode" value="leave" />
+                          <button type="submit" className="btn danger">Hand over and step down</button>
+                        </form>
+                        <span className="hint">Stepping down signs you out and switches your account off. {picked.name.split(" ")[0]} takes over your seat, so no extra seat is needed.</span>
+                      </div>
                     </details>
                   )}
                   {mayEdit(picked) && <details className="ppl-edit">

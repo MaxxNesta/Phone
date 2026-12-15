@@ -10824,6 +10824,10 @@ dialog.denied::backdrop { background: rgb(0 0 0 / .35); backdrop-filter: blur(2p
 /* View that comes with Work in: on, and not separately grantable. */
 .tick.locked .tick-box { background: color-mix(in srgb, var(--blue) 45%, var(--surface)); border-color: transparent; }
 .tick.locked { color: var(--ink-soft); }
+/* The hand-over choices: full-width buttons; stepping down in red, still a button. */
+.ppl-edit-pop .btn { width: 100%; justify-content: center; }
+.ppl-edit-pop .btn.danger { background: color-mix(in srgb, var(--bad) 8%, var(--surface)); border: 1px solid color-mix(in srgb, var(--bad) 35%, transparent); color: var(--bad); }
+.ppl-edit-pop .btn.danger:hover { background: color-mix(in srgb, var(--bad) 14%, var(--surface)); }
 .ppl-edit > summary.btn { display: inline-flex; align-items: center; height: 36px; padding: 0 0.9rem; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
 /* Stacked on a phone, the list scrolls with the page: pinned, it slid over the
    permissions. After the base rules so it wins. */
