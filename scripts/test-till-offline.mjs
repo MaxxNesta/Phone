@@ -75,12 +75,17 @@ try {
   check("  in stock, so not marked short", da.short === false);
 
   console.log("\n  the books are short: it posts and says so\n");
-  const b = await sale([{ itemId: CASE, qty: 3, unitPrice: 30_000 }], 90_000, off("TABCD-00002"));
+  // As the POS action does: the flag is written in the posting's own transaction.
+  const b = await sale([{ itemId: CASE, qty: 3, unitPrice: 30_000 }], 90_000, { ...off("TABCD-00002"),
+    afterPost: (tx, r) => noteOfflineSale(co.id, { attempt: "to-short", no: "TABCD-00002", locationId: loc.id, cashierId: null,
+      soldAt: new Date().toISOString(), sale: { payments: [{ amount: 90_000 }] }, documentId: r.id, flags: r.short ? ["short"] : [] }, tx) });
   const db = await doc(b.id);
   check("a shortfall from an offline sale posts", !!b.id);
   check("  marked short, naming the receipt", db.short === true && /TABCD-00002/.test(db.why ?? ""), db.why);
   const [{ q }] = await sql`select fn_qty_on_hand(${co.id}, ${CASE}, ${loc.id})::float as q`;
   check("  the shelf shows what is missing", q === -3, `${q}`);
+  const [flag] = await sql`select document_id, flags from till_offline_sale where company_id = ${co.id} and attempt = 'POS:to-short'`;
+  check("  on the list to check, with the sale and the flag", flag?.document_id === b.id && flag.flags.join() === "short");
   const online = await refused(() => sale([{ itemId: CASE, unitPrice: 30_000 }], 30_000));
   check("  an online sale is still refused when short", online != null, online ?? "posted");
 

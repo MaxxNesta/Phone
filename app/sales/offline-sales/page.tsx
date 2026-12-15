@@ -15,7 +15,7 @@ const when = (iso: string) => new Date(iso).toLocaleString("en-GB", { timeZone: 
 
 /**
  * Offline till sales a manager should look at (0279): posted with a flag
- * (short stock, a price under the guard) or refused by the server and kept
+ * (short stock) or refused by the server (a low price among them) and kept
  * here whole. Managers and owners: the people who may correct a posted sale.
  */
 export default async function OfflineSales({ searchParams }: { searchParams: Promise<{ show?: string }> }) {
@@ -23,7 +23,7 @@ export default async function OfflineSales({ searchParams }: { searchParams: Pro
   const t = await getTranslations("offlineSales");
   const checked = (await searchParams).show === "checked";
   const rows = await seenRows(await sql`
-    select s.id, s.till_no, s.location_id, s.sold_at, s.total::float as total, s.problem, s.flags, s.price_note,
+    select s.id, s.till_no, s.location_id, s.sold_at, s.total::float as total, s.problem, s.flags,
            s.handled_at, s.handled_note, s.document_id, d.doc_no, u.name as cashier, h.name as handled_by,
            coalesce(b.name, l.name) as branch, jsonb_array_length(coalesce(s.sale->'lines', '[]')) as lines
       from till_offline_sale s
@@ -67,8 +67,7 @@ export default async function OfflineSales({ searchParams }: { searchParams: Pro
                       ? <span className="csg-tag rs-ok">{t("posted")}</span>
                       : <span className="csg-tag rs-short">{t("refused")}</span>}
                     {flags.includes("short") && <> <span className="csg-tag rs-kind">{t("short")}</span></>}
-                    {flags.includes("price") && <> <span className="csg-tag rs-kind">{t("price")}</span></>}
-                    {Boolean(r.problem || r.price_note) && <><br /><small>{(r.problem ?? r.price_note) as string}</small></>}
+                    {Boolean(r.problem) && <><br /><small>{r.problem as string}</small></>}
                     {checked && <><br /><small>{t("by", { name: (r.handled_by as string) ?? "—", when: when(String(r.handled_at)) })}{r.handled_note ? ` · ${r.handled_note}` : ""}</small></>}
                   </td>
                   <td>

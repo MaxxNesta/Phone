@@ -31,6 +31,8 @@ export type TillSale = {
   /** Rung up without internet and sent later: posted on the day it was sold,
    *  at the price on the receipt, numbered on the receipt by the till. */
   offline?: { soldOn: string; no: string; tierKnown: boolean } | null;
+  /** Runs in the posting's own transaction: what must stand or fall with the sale. */
+  afterPost?: (tx: typeof sql, posted: { id: string; short: boolean }) => Promise<void>;
 };
 
 /** The shop's walk-in customer, made the first time it is needed. */
@@ -176,33 +178,37 @@ export async function postTillSale(sale: TillSale, tr: Tr): Promise<{ id: string
         locationId: sale.locationId, base: doc.total - pointsPaid,
       });
     }
+    await sale.afterPost?.(tx as never, { id: posted.id as string, short });
     return { id: posted.id as string, docNo: posted.docNo as string, short };
   });
 }
 
 /**
  * An offline sale for a manager to look at (0279): posted with a flag
- * (short stock, a price under the guard) or refused and kept whole, so the
- * till can forget it. A later clean post of the same attempt clears it.
+ * (short stock) or refused and kept whole, so the POS can forget it. A later
+ * clean post of the same attempt clears it. Only the same cashier at the same
+ * place can change a row: an attempt key sent by someone else touches nothing.
  */
 export async function noteOfflineSale(co: string, p: {
   attempt: string; no: string; locationId: string; cashierId: string | null; soldAt: string;
   sale: { payments?: { amount: number }[] }; documentId?: string | null; problem?: string | null;
-  flags?: string[]; priceNote?: string | null;
-}) {
+  flags?: string[];
+}, db: typeof sql = sql) {
   const key = tillAttemptKey(p.attempt)!;
   if (p.documentId && !p.flags?.length) {
-    await sql`delete from till_offline_sale where company_id = ${co} and attempt = ${key} and handled_at is null`;
+    await db`delete from till_offline_sale where company_id = ${co} and attempt = ${key} and handled_at is null
+               and location_id = ${p.locationId} and cashier_id is not distinct from ${p.cashierId}`;
     return;
   }
   // Offline sales are paid in full, so what was paid is the sale's total.
   const total = (p.sale.payments ?? []).reduce((s, x) => s + (Number(x.amount) || 0), 0);
-  await sql`
+  await db`
     insert into till_offline_sale (company_id, attempt, till_no, location_id, cashier_id, sold_at, total, sale,
-                                   document_id, problem, flags, price_note)
-    values (${co}, ${key}, ${p.no}, ${p.locationId}, ${p.cashierId}, ${p.soldAt}, ${total}, ${sql.json(p.sale as never)},
-            ${p.documentId ?? null}, ${p.problem ?? null}, ${p.flags ?? []}, ${p.priceNote ?? null})
+                                   document_id, problem, flags)
+    values (${co}, ${key}, ${p.no}, ${p.locationId}, ${p.cashierId}, ${p.soldAt}, ${total}, ${db.json(p.sale as never)},
+            ${p.documentId ?? null}, ${p.problem ?? null}, ${p.flags ?? []})
     on conflict (company_id, attempt) do update
-       set document_id = excluded.document_id, problem = excluded.problem,
-           flags = excluded.flags, price_note = excluded.price_note`;
+       set document_id = excluded.document_id, problem = excluded.problem, flags = excluded.flags
+     where till_offline_sale.handled_at is null and till_offline_sale.location_id = excluded.location_id
+       and till_offline_sale.cashier_id is not distinct from excluded.cashier_id`;
 }

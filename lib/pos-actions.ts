@@ -114,7 +114,7 @@ export type PosResult = { ok: true; id: string; docNo: string }
 
 /** A manager posting a kept offline sale from the list, in the name of the cashier who rang it up. */
 type Review = { cashierId: string | null };
-type Posted = { ok: true; id: string; docNo: string; flags: string[]; priceNote: string | null };
+type Posted = { ok: true; id: string; docNo: string; flags: string[] };
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export async function posPostSale(sale: PosSale): Promise<PosResult> {
@@ -202,10 +202,10 @@ async function postSale(user: Awaited<ReturnType<typeof requirePermission>>, tr:
     // Discount, typed price, free goods and the voucher, checked together
     // against the price list on the server: what the customer finally pays.
     const problem = await priceProblem(user, co, withVoucher(lines, { pct: vPct, amount: vAmt }), sale.partnerId);
-    // Sold offline, the customer paid the receipt price and left: it posts at
-    // that price and goes on the list for a manager (owner, 2026-12-15).
-    if (problem && !sale.offline) return { ok: false, error: tr(problem.key, problem.values) };
-    const priceNote = problem ? tr(problem.key, problem.values) : null;
+    // Refused offline too: "sold offline" is the POS's own word, so a low price
+    // is kept on the manager's list rather than posted, and a manager (whose
+    // discount has no ceiling) posts it from there.
+    if (problem) return { ok: false, error: tr(problem.key, problem.values) };
 
     const points = Number(sale.points ?? 0);
     if (!Number.isFinite(points) || points < 0) return { ok: false, error: "The points paid are not valid." };
@@ -253,17 +253,16 @@ async function postSale(user: Awaited<ReturnType<typeof requirePermission>>, tr:
       points, giftCards: cards.map((g) => ({ code: g.code.trim(), amount: Number(g.amount) })),
       voucherDiscountAmount: vAmt > 0 ? vAmt : null, voucherDiscountPct: vAmt > 0 ? null : (vPct || null),
       offline,
+      // Posted offline: on the list when short, in the same transaction, so a
+      // short sale never posts without its flag.
+      afterPost: sale.offline && offline && !review ? (tx, r) => noteOfflineSale(co, {
+        attempt: sale.attempt, no: offline!.no, locationId: sale.locationId, cashierId: user.id,
+        soldAt: new Date(String(sale.offline!.soldAt)).toISOString(), sale, documentId: r.id, flags: r.short ? ["short"] : [] }, tx) : undefined,
     }, tr);
 
-    const flags = [result.short && "short", priceNote && "price"].filter(Boolean) as string[];
-    if (sale.offline && offline && !review) {
-      // Posted: on the list only when worth a look. The sale stands either way.
-      await noteOfflineSale(co, { attempt: sale.attempt, no: offline.no, locationId: sale.locationId, cashierId: user.id,
-        soldAt: new Date(String(sale.offline.soldAt)).toISOString(), sale, documentId: result.id, flags, priceNote }).catch(() => {});
-    }
     revalidatePath("/pos");
     revalidatePath("/");
-    return { ok: true, id: result.id, docNo: result.docNo, flags, priceNote };
+    return { ok: true, id: result.id, docNo: result.docNo, flags: result.short ? ["short"] : [] };
   } catch (e) {
     return { ok: false, error: errText(e) };
   }
@@ -299,7 +298,7 @@ export async function offlineSalePostAction(fd: FormData) {
   const done = r as Posted;
   await sql`
     update till_offline_sale
-       set document_id = ${done.id}, problem = null, flags = ${done.flags}, price_note = ${done.priceNote},
+       set document_id = ${done.id}, problem = null, flags = ${done.flags},
            handled_at = now(), handled_by_id = ${user.id}, handled_note = ${`Posted from the list as ${done.docNo}`}
      where id = ${row.id}`;
   revalidatePath("/sales/offline-sales");
