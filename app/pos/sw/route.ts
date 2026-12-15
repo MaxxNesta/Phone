@@ -7,7 +7,7 @@
  * It also sends the sales the till kept offline (lib/till-store.ts) when the
  * browser says the line is back, even with the till closed (Background Sync:
  * Chrome and Edge). Same address, same rules as the till page's own sender
- * (components/till-net.tsx): a refusal is kept for a person, a sale waiting
+ * (components/till-net.tsx): a refusal the server kept for a manager is dropped, one it did not is marked, a sale waiting
  * for its own cashier stays waiting, no answer leaves it for the next round.
  */
 const WORKER = `
@@ -39,7 +39,7 @@ async function sendKept() {
       if (res.type === "opaqueredirect") return; // signed out: they wait for the next sign-in
       const r = await res.json().catch(() => null);
       if (!r) throw new Error("no answer");
-      if (r.ok) await step(d, "readwrite", (s) => s.delete(x.key));
+      if (r.ok || r.kept) await step(d, "readwrite", (s) => s.delete(x.key)); // kept: on the manager's list
       else if (!r.wait) await step(d, "readwrite", (s) => { const g = s.get(x.key); g.onsuccess = () => { if (g.result) s.put(Object.assign({}, g.result, { state: "failed", error: r.error || "" }), x.key); }; });
     }
   } finally {

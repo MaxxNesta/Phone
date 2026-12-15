@@ -49,11 +49,18 @@ export type Queued = {
 /** Fired when a sale is added to the queue, so the status can count it. */
 export const QUEUE_EVENT = "till-queue";
 
-const OUT = IDBKeyRange.bound("outbox:", "outbox:￿");
+// Made when used: this module is also loaded while pages render on the server, where IndexedDB does not exist.
+const OUT = () => IDBKeyRange.bound("outbox:", "outbox:￿");
 export async function tillQueue(): Promise<Queued[]> {
-  return ((await run<Queued[]>("readonly", (s) => s.getAll(OUT))) ?? []).sort((a, b) => a.at - b.at);
+  return ((await run<Queued[]>("readonly", (s) => s.getAll(OUT()))) ?? []).sort((a, b) => a.at - b.at);
 }
 export const tillDrop = (key: string) => run("readwrite", (s) => s.delete(key));
+
+/** How many sales on this computer are not on the server yet: one cashier's, or everyone's. */
+export async function tillUnsent(owner?: string): Promise<number> {
+  try { return (await tillQueue()).filter((x) => !owner || !x.owner || x.owner === owner).length; }
+  catch { return 0; }
+}
 
 /** Changes a kept sale only while it is still kept: the till page and the
  *  background sender may both be at it, and one may have sent it already. */

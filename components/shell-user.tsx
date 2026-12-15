@@ -5,6 +5,7 @@ import { previewRole } from "@/lib/preview-actions";
 import { signOut } from "@/lib/auth-actions";
 import { branchName } from "@/lib/hr-shell";
 import { LanguageSwitcher, LanguageSegments } from "@/components/language-switcher";
+import { SignOutButton } from "@/components/sign-out-button";
 
 /**
  * The right end of a top bar: the role preview (test sites), the language,
@@ -34,7 +35,7 @@ export async function ShellUser({ compact }: { compact?: boolean }) {
           {/* Shown only in the phone sheet; the top bar's picker covers desktop. */}
           <LanguageSegments />
           {authRequired()
-            ? <form action={signOut}><button className="linkish">{sh("signOut")}</button></form>
+            ? <form action={signOut}><SignOutButton userId={user.id} /></form>
             : <span>{sh("signInOff")}</span>}
         </div>
       </details>

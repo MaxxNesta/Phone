@@ -1,7 +1,8 @@
 // A till sale kept offline and sent later (postTillSale with offline): posted
 // on the day it was sold, a shortfall marked only when the books are short,
 // one sale for two sends, a phone sold twice refused, and the member's tier
-// left out when the till could not see it.
+// left out when the till could not see it; and the list of offline sales to
+// check (0279): refusals kept whole, flags kept, a clean post clears them.
 //
 //   ALLOW_DESTRUCTIVE_TESTS=1 npx tsx --env-file=.env.test scripts/test-till-offline.mjs
 //
@@ -16,7 +17,7 @@ const url = process.env.DATABASE_URL;
 const sql = postgres(url, { ssl: url.includes("localhost") ? false : "require", prepare: !url.includes("-pooler."), onnotice: () => {}, max: 1 });
 await takeTestLock(sql, "test-till-offline.mjs");
 const P = await import("../lib/posting.ts");
-const { postTillSale } = await import("../lib/pos-sale.ts");
+const { postTillSale, noteOfflineSale } = await import("../lib/pos-sale.ts");
 
 let bad = 0;
 const check = (label, ok, detail = "") => { if (!ok) bad++; console.log(`  ${ok ? "PASS" : "FAIL"}  ${label}${detail ? "  " + detail : ""}`); };
@@ -70,7 +71,7 @@ try {
   const a = await sale([{ itemId: CASE, unitPrice: 30_000 }], 30_000, off("TABCD-00001", yesterday));
   const da = await doc(a.id);
   check("posts on the day it was sold", da.day === yesterday, `${da.day}`);
-  check("  carries the till's receipt number", /Till receipt TABCD-00001, sold offline/.test(da.memo ?? ""), da.memo);
+  check("  carries the POS receipt number", /POS receipt TABCD-00001, sold offline/.test(da.memo ?? ""), da.memo);
   check("  in stock, so not marked short", da.short === false);
 
   console.log("\n  the books are short: it posts and says so\n");
@@ -93,6 +94,21 @@ try {
   console.log("\n  the same phone sold on two tills\n");
   const twice = await refused(() => sale([{ itemId: PHONE, unitPrice: 1_000_000, serials: [IMEI[0]] }], 1_000_000, off("TWXYZ-00001")));
   check("a phone already sold is refused, for a person to sort out", twice != null, twice ?? "posted");
+
+  console.log("\n  the list of offline sales to check (0279)\n");
+  const base = { no: "TWXYZ-00001", locationId: loc.id, cashierId: null, soldAt: new Date().toISOString(),
+                 sale: { payments: [{ amount: 600_000 }, { amount: 400_000 }], lines: [] } };
+  const row = async (k) => (await sql`select total::float as total, problem, document_id, flags from till_offline_sale
+                                       where company_id = ${co.id} and attempt = ${"POS:" + k}`)[0];
+  await noteOfflineSale(co.id, { ...base, attempt: "to-kept", problem: twice });
+  const kept = await row("to-kept");
+  check("a refused sale is kept whole, with why", kept?.problem === twice && kept.total === 1_000_000 && kept.document_id === null, JSON.stringify(kept));
+  await noteOfflineSale(co.id, { ...base, attempt: "to-kept", documentId: b.id, flags: ["short"] });
+  const later = await row("to-kept");
+  check("  posted later with a flag: the same row, now with the sale", later?.document_id === b.id && later.problem === null && later.flags.join() === "short");
+  await noteOfflineSale(co.id, { ...base, attempt: "to-clean", problem: "x" });
+  await noteOfflineSale(co.id, { ...base, attempt: "to-clean", documentId: a.id, flags: [] });
+  check("a clean post takes it off the list", !(await row("to-clean")));
 
   if (tier?.pct > 0) {
     console.log(`\n  a member whose tier the till could not see (${tier.pct}%)\n`);

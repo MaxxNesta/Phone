@@ -74,7 +74,9 @@ export function buildNav({ company, user, linked, t, en }: {
         group("receivables", [it("receivables", "/receivables", true), it("customerAdvances", "/receivables/advances")]),
         // Retail add-ons (0271): offers, members, gift cards, the till's shift close.
         group("retail", [it("promotions", "/sales/promotions"), it("members", "/sales/members"),
-          it("giftCards", "/sales/gift-cards"), when(may("pos.sell"), it("shiftClose", "/pos/shift"))]),
+          it("giftCards", "/sales/gift-cards"), when(may("pos.sell"), it("shiftClose", "/pos/shift")),
+          // Only while something waits for a manager; the page itself stays open by its address.
+          when(may("documents.void") && company?.offline_to_check, it("offlineSales", "/sales/offline-sales"))]),
       ],
     } : null,
 

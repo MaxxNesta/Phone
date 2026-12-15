@@ -33,7 +33,8 @@ export function TillNet({ userId }: { userId: string }) {
   const [up, setUp] = useState(true);
   const [q, setQ] = useState<Queued[]>([]);
   const [syncing, setSyncing] = useState(0);
-  const [done, setDone] = useState(false);
+  // After a round: how many of the sent sales went to the manager's list (null: nothing to say).
+  const [done, setDone] = useState<number | null>(null);
   const [signIn, setSignIn] = useState(false);
   const [open, setOpen] = useState(false);
   const busy = useRef(false);
@@ -47,7 +48,7 @@ export function TillNet({ userId }: { userId: string }) {
     if (!waiting.length) return;
     busy.current = true; setSyncing(waiting.length);
     const started = Date.now();
-    let sent = 0;
+    let sent = 0, kept = 0;
     for (const x of waiting) {
       let res: Response;
       try {
@@ -59,9 +60,10 @@ export function TillNet({ userId }: { userId: string }) {
       // Sent to the sign-in page: the session ended. The sales wait for the next one.
       if (res.type === "opaqueredirect") { setSignIn(true); break; }
       setSignIn(false);
-      const r = (await res.json().catch(() => null)) as { ok: boolean; error?: string; wait?: true } | null;
+      const r = (await res.json().catch(() => null)) as { ok: boolean; error?: string; wait?: true; kept?: true } | null;
       if (!r) break;
-      if (r.ok) { await tillDrop(x.key); sent++; }
+      // Kept: refused, but held on the server's list for a manager, so the till may forget it.
+      if (r.ok || r.kept) { await tillDrop(x.key); sent++; if (r.kept) kept++; }
       else if (!r.wait) await tillUpdate(x.key, { state: "failed", error: r.error ?? "" });
       await reload();
     }
@@ -69,7 +71,7 @@ export function TillNet({ userId }: { userId: string }) {
     await new Promise((res) => setTimeout(res, Math.max(0, 900 - (Date.now() - started))));
     busy.current = false; setSyncing(0);
     await reload();
-    if (sent) { setDone(true); setTimeout(() => setDone(false), 3500); }
+    if (sent) { setDone(kept); setTimeout(() => setDone(null), kept ? 10_000 : 3500); }
   }, [reload, userId]);
 
   useEffect(() => {
@@ -108,11 +110,11 @@ export function TillNet({ userId }: { userId: string }) {
 
   const waiting = q.filter((x) => x.state === "waiting").length;
   const failed = q.length - waiting;
-  const state = !up ? "off" : syncing ? "sync" : signIn && waiting ? "sign" : failed ? "fail" : waiting ? "wait" : done ? "done" : "on";
+  const state = !up ? "off" : syncing ? "sync" : signIn && waiting ? "sign" : failed ? "fail" : waiting ? "wait" : done !== null ? "done" : "on";
   const label = {
     off: waiting ? t("offlineWaiting", { n: waiting }) : t("offline"),
     sync: t("sending", { n: syncing }), sign: t("signIn", { n: waiting }), fail: t("notSent", { n: failed }),
-    wait: t("waiting", { n: waiting }), done: t("synced"), on: t("online"),
+    wait: t("waiting", { n: waiting }), done: done ? t("syncedReview", { n: done }) : t("synced"), on: t("online"),
   }[state];
   const Icon = { off: CloudOff, sync: Cloud, sign: CloudAlert, fail: CloudAlert, wait: Cloud, done: CloudCheck, on: CloudCheck }[state];
   const time = (at: number) => new Date(at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });

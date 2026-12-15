@@ -10,7 +10,9 @@ import type { InvoiceLine } from "./posting";
 import { posSearch, unitsOnShelf, unitsHere, stripCost } from "./phone";
 import { serverT } from "./i18n-server";
 import { priceProblem, withVoucher } from "./price-guard";
-import { postTillSale, tillAttemptKey } from "./pos-sale";
+import { postTillSale, tillAttemptKey, noteOfflineSale } from "./pos-sale";
+import { asActor } from "./actor";
+import { redirect } from "next/navigation";
 import { consignedAt, ownerRuleProblem, type ConsignedHere } from "./consignment-rule";
 import { sql } from "./db";
 import { tierOf } from "./offers";
@@ -107,14 +109,40 @@ export type PosSale = {
 };
 
 export type PosResult = { ok: true; id: string; docNo: string }
-  | { ok: false; error: string; newAttempt?: true; /** Not refused: it waits for the right person. */ wait?: true };
+  | { ok: false; error: string; newAttempt?: true; /** Not refused: it waits for the right person. */ wait?: true;
+      /** Refused, and kept on the list of offline sales to check (0279): the till may forget it. */ kept?: true };
+
+/** A manager posting a kept offline sale from the list, in the name of the cashier who rang it up. */
+type Review = { cashierId: string | null };
+type Posted = { ok: true; id: string; docNo: string; flags: string[]; priceNote: string | null };
+const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export async function posPostSale(sale: PosSale): Promise<PosResult> {
+  let user: Awaited<ReturnType<typeof requirePermission>>;
   try {
-    const user = await requirePermission("pos.sell");
-    const tr = await serverT("pos");
+    user = await requirePermission("pos.sell");
     // The till sells at the cashier's own branch, whatever the request names.
     await assertMyBranch(sale.locationId);
+  } catch (e) { return { ok: false, error: errText(e) }; }
+  const r = await postSale(user, await serverT("pos"), sale, null);
+  if (r.ok) return { ok: true, id: r.id, docNo: r.docNo };
+  // An offline sale the server will not post: the customer has paid and gone,
+  // so it is kept on the server for a manager rather than on one computer.
+  const off = sale.offline;
+  if (off && !r.wait && !r.newAttempt && sale.attempt && /^T[A-Z0-9]{4}-\d{5,7}$/.test(String(off.no))
+      && !Number.isNaN(new Date(String(off.soldAt)).getTime())) {
+    try {
+      await noteOfflineSale(user.companyId, { attempt: sale.attempt, no: off.no, locationId: sale.locationId, cashierId: user.id,
+        soldAt: new Date(String(off.soldAt)).toISOString(), sale, problem: r.error });
+      return { ...r, kept: true };
+    } catch { /* not kept: the till keeps it and shows it as not sent */ }
+  }
+  return r;
+}
+
+async function postSale(user: Awaited<ReturnType<typeof requirePermission>>, tr: Awaited<ReturnType<typeof serverT>>,
+                        sale: PosSale, review: Review | null): Promise<PosResult | Posted> {
+  try {
     const co = user.companyId;
     // A retry of a sale that already posted is answered with that sale before
     // anything is checked again: the first attempt moved the stock and costs
@@ -174,7 +202,10 @@ export async function posPostSale(sale: PosSale): Promise<PosResult> {
     // Discount, typed price, free goods and the voucher, checked together
     // against the price list on the server: what the customer finally pays.
     const problem = await priceProblem(user, co, withVoucher(lines, { pct: vPct, amount: vAmt }), sale.partnerId);
-    if (problem) return { ok: false, error: tr(problem.key, problem.values) };
+    // Sold offline, the customer paid the receipt price and left: it posts at
+    // that price and goes on the list for a manager (owner, 2026-12-15).
+    if (problem && !sale.offline) return { ok: false, error: tr(problem.key, problem.values) };
+    const priceNote = problem ? tr(problem.key, problem.values) : null;
 
     const points = Number(sale.points ?? 0);
     if (!Number.isFinite(points) || points < 0) return { ok: false, error: "The points paid are not valid." };
@@ -193,22 +224,29 @@ export async function posPostSale(sale: PosSale): Promise<PosResult> {
       const at = new Date(String(sale.offline.soldAt));
       const no = String(sale.offline.no ?? "");
       if (Number.isNaN(at.getTime()) || !/^T[A-Z0-9]{4}-\d{5,7}$/.test(no)) return { ok: false, error: "The offline sale is not valid." };
-      if (sale.offline.cashierId !== user.id) return { ok: false, error: tr("offline.otherCashier", { no }), wait: true };
+      if (!review && sale.offline.cashierId !== user.id) return { ok: false, error: tr("offline.otherCashier", { no }), wait: true };
       const iso = at.toISOString();
       const [d] = await sql`
-        select to_char(${iso}::timestamptz::date, 'YYYY-MM-DD') as day,
+        select to_char(${iso}::timestamptz::date, 'YYYY-MM-DD') as day, to_char(fn_shop_today(), 'YYYY-MM-DD') as today,
                ${iso}::timestamptz::date between fn_shop_today() - 7 and fn_shop_today() and ${iso}::timestamptz <= now() + interval '5 minutes' as recent,
                ${iso}::timestamptz > coalesce((select max(closed_at) from till_shift
                                                 where company_id = ${co} and fn_location_branch(location_id) = fn_location_branch(${sale.locationId}::uuid)),
-                                               '-infinity') as shift_open`;
-      if (!d.recent) return { ok: false, error: tr("offline.tooOld", { no }) };
-      if (!d.shift_open) return { ok: false, error: tr("offline.shiftClosed", { no }) };
+                                               '-infinity') as shift_open,
+               coalesce((select status = 'OPEN' from fiscal_period
+                          where company_id = ${co} and ${iso}::timestamptz::date between start_date and end_date), false) as period_open`;
+      if (!review) {
+        if (!d.recent) return { ok: false, error: tr("offline.tooOld", { no }) };
+        if (!d.shift_open) return { ok: false, error: tr("offline.shiftClosed", { no }) };
+        if (!d.period_open) return { ok: false, error: tr("offline.periodClosed", { no }) };
+      }
       if (points > 0 || cards.length > 0) return { ok: false, error: tr("offline.noPerks") };
-      offline = { soldOn: d.day as string, no, tierKnown: sale.offline.tierKnown === true };
+      // From the list: on the day it was sold, or today when that day can no longer take it.
+      const fits = d.recent && d.shift_open && d.period_open;
+      offline = { soldOn: (fits ? d.day : d.today) as string, no, tierKnown: sale.offline.tierKnown === true };
     }
 
     const result = await postTillSale({
-      companyId: co, userId: user.id, locationId: sale.locationId,
+      companyId: co, userId: review ? (review.cashierId ?? user.id) : user.id, locationId: sale.locationId,
       partnerId: sale.partnerId, salesmanId: sale.salesmanId,
       priceIncludesTax: sale.priceIncludesTax, memo: sale.memo,
       lines, payments: sale.payments, attempt: sale.attempt,
@@ -217,12 +255,66 @@ export async function posPostSale(sale: PosSale): Promise<PosResult> {
       offline,
     }, tr);
 
+    const flags = [result.short && "short", priceNote && "price"].filter(Boolean) as string[];
+    if (sale.offline && offline && !review) {
+      // Posted: on the list only when worth a look. The sale stands either way.
+      await noteOfflineSale(co, { attempt: sale.attempt, no: offline.no, locationId: sale.locationId, cashierId: user.id,
+        soldAt: new Date(String(sale.offline.soldAt)).toISOString(), sale, documentId: result.id, flags, priceNote }).catch(() => {});
+    }
     revalidatePath("/pos");
     revalidatePath("/");
-    return { ok: true, ...result };
+    return { ok: true, id: result.id, docNo: result.docNo, flags, priceNote };
   } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+    return { ok: false, error: errText(e) };
   }
+}
+
+// The list of offline sales to check (0279): managers and owners, the people
+// who may correct a posted sale. Each acts only on their own branches.
+function backToList(message: string): never {
+  redirect(`/sales/offline-sales?toast=${encodeURIComponent(message)}`);
+}
+
+async function openKept(fd: FormData) {
+  const user = await requirePermission("documents.void");
+  const id = String(fd.get("id") ?? "");
+  const [row] = isUuid(id) ? await sql`
+    select id, location_id, cashier_id, sale, document_id from till_offline_sale
+     where id = ${id} and company_id = ${user.companyId} and handled_at is null` : [];
+  if (!row) backToList("Already handled.");
+  await assertMyBranch(row.location_id as string);
+  return { user, row };
+}
+
+/** Posts a refused offline sale from the list, in the cashier's name. */
+export async function offlineSalePostAction(fd: FormData) {
+  const { user, row } = await openKept(fd);
+  if (row.document_id) backToList("Already posted.");
+  const tr = await serverT("pos");
+  const r = await asActor(user.id, () => postSale(user, tr, row.sale as PosSale, { cashierId: row.cashier_id as string | null }));
+  if (!r.ok) {
+    await sql`update till_offline_sale set problem = ${r.error} where id = ${row.id}`;
+    backToList(r.error);
+  }
+  const done = r as Posted;
+  await sql`
+    update till_offline_sale
+       set document_id = ${done.id}, problem = null, flags = ${done.flags}, price_note = ${done.priceNote},
+           handled_at = now(), handled_by_id = ${user.id}, handled_note = ${`Posted from the list as ${done.docNo}`}
+     where id = ${row.id}`;
+  revalidatePath("/sales/offline-sales");
+  backToList(`Posted as ${done.docNo}`);
+}
+
+/** Marks an offline sale as looked at, with what was done about it. */
+export async function offlineSaleDoneAction(fd: FormData) {
+  const { user, row } = await openKept(fd);
+  const note = cleanStr(String(fd.get("note") ?? ""), "note").slice(0, 300) || null;
+  // A refused sale is money taken and not in the books: say what became of it.
+  if (!row.document_id && !note) backToList("Say what was done with this sale.");
+  await sql`update till_offline_sale set handled_at = now(), handled_by_id = ${user.id}, handled_note = ${note} where id = ${row.id}`;
+  revalidatePath("/sales/offline-sales");
+  backToList("Marked as checked");
 }
 
 /** Consigned units on the till's shelf, per item, and whose go first (0262). */

@@ -1,10 +1,11 @@
 "use client";
 
-import { useActionState, useMemo, useState } from "react";
+import { useActionState, useEffect, useMemo, useState } from "react";
 import { Banknote, Scale } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { closeShiftAction } from "@/lib/retail-actions";
 import { useNotice } from "@/components/toast";
+import { tillUnsent, QUEUE_EVENT } from "@/lib/till-store";
 import { Ring, Arc, money, short } from "./space-bits";
 
 const NOTES = [10000, 5000, 1000, 500, 200, 100, 50];
@@ -27,6 +28,16 @@ export function ShiftCount({ locationId, expected, floatIn, cashIn, cashOut, acc
   const counted = useMemo(() => NOTES.reduce((s, n) => s + n * Math.max(0, Math.floor(Number(counts[n]) || 0)), 0), [counts]);
   const gap = counted - expected;
   const big = Math.abs(gap) > threshold && !isManager;
+  // Sales on this computer the server has not got are not in the expected
+  // cash yet: the shift closes once they are sent (offline till, 2026-12-15).
+  const [unsent, setUnsent] = useState(0);
+  useEffect(() => {
+    const look = () => void tillUnsent().then(setUnsent);
+    look();
+    const every = setInterval(look, 5000);
+    addEventListener(QUEUE_EVENT, look);
+    return () => { clearInterval(every); removeEventListener(QUEUE_EVENT, look); };
+  }, []);
 
   return (
     <form action={action} className="csg-pair">
@@ -75,7 +86,8 @@ export function ShiftCount({ locationId, expected, floatIn, cashIn, cashOut, acc
         </div>
         <p className="csg-fine rs-ink">{t("leftIn", { amount: money(Math.max(0, counted - (Number(out) || 0))) })}</p>
         {big && <p className="rs-warn" role="status">{t("needsManager", { amount: money(threshold) })}</p>}
-        <button type="submit" className="csg-pill wide" disabled={pending || big || counted === 0}>{pending ? t("closing") : t("close")}</button>
+        {unsent > 0 && <p className="rs-warn" role="status">{t("waitSales", { n: unsent })}</p>}
+        <button type="submit" className="csg-pill wide" disabled={pending || big || counted === 0 || unsent > 0}>{pending ? t("closing") : t("close")}</button>
       </section>
     </form>
   );

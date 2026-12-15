@@ -20,6 +20,8 @@ export type Company = { id: string; code: string; name: string; name_my: string 
   access_status: "active" | "grace" | "read_only" | "suspended";
   /** Active stock locations. One means nothing ever moves between them. */
   warehouses: number;
+  /** Offline till sales waiting for a manager (0279): the menu shows their list only then. */
+  offline_to_check: boolean;
   /** The modules bought (0194); lib/plans.ts hasModule reads it. */
   modules: string[];
   /** The company's own package; `plan` above is the reader's level (0198). */
@@ -36,7 +38,8 @@ export const getCompany = cache(async (): Promise<Company | null> => {
     select id, code, name, name_my, base_currency, default_lead_time_days, plan, retail_mode, modules, features, consignment_sell_first,
            to_char(access_until, 'YYYY-MM-DD') as access_until, access_status,
            (select count(*)::int from location l
-             where l.company_id = c.id and l.is_stock_location and l.is_active and not l.is_quarantine and not l.is_transit) as warehouses
+             where l.company_id = c.id and l.is_stock_location and l.is_active and not l.is_quarantine and not l.is_transit) as warehouses,
+           exists (select 1 from till_offline_sale o where o.company_id = c.id and o.handled_at is null) as offline_to_check
       from company c order by created_at limit 1`;
   const c = rows[0];
   if (!c) return null;

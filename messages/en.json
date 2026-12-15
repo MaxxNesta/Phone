@@ -179,7 +179,8 @@
     "promotions": "Promotions",
     "members": "Members",
     "giftCards": "Gift cards",
-    "shiftClose": "Shift close"
+    "shiftClose": "Shift close",
+    "offlineSales": "Offline sales to check"
   },
   "shell": {
     "jumpCancel": "Cancel",
@@ -201,7 +202,8 @@
     "dbUnavailableBody": "The app could not reach the database. Check that DATABASE_URL is set and reachable from this environment.",
     "emptyTitle": "Nothing set up yet",
     "emptyBody": "This database is empty. Creating a company builds the chart of accounts, the financial calendar and the posting rules — everything the ledger needs before anything can be recorded.",
-    "setUpCompany": "Set up your company"
+    "setUpCompany": "Set up your company",
+    "signOutWaiting": "{n, plural, one {# POS sale on this computer is} other {# POS sales on this computer are}} not sent yet. Sign out once they are sent: connect to the internet and open the POS."
   },
   "roles": {
     "ADMIN": "Admin",
@@ -1094,10 +1096,11 @@
     "offline": {
       "saved": "No connection: the sale is kept on this computer as {no} and sent by itself when the connection is back.",
       "notAllowed": "No connection: points, gift cards, credit and part payments need the internet. Take the full amount another way, or wait for the connection.",
-      "tooOld": "Receipt {no} was sold more than 7 days ago. Post it by hand as a sales invoice.",
+      "tooOld": "Sold more than 7 days before it reached the server (receipt {no}).",
       "noPerks": "A sale kept offline cannot be paid with points or gift cards.",
-      "otherCashier": "Receipt {no} was rung up by another cashier. It is sent when they sign in on this till.",
-      "shiftClosed": "Receipt {no} was sold before the last shift close, so the cash-up did not count it. A manager posts it by hand as a sales invoice."
+      "otherCashier": "Receipt {no} was rung up by another cashier. It is sent when they sign in on this POS.",
+      "shiftClosed": "Sold before the last shift close, which did not count it (receipt {no}).",
+      "periodClosed": "Sold in a closed period (receipt {no})."
     },
     "net": {
       "online": "Online",
@@ -1118,7 +1121,8 @@
       "sendNow": "Send now",
       "close": "Close",
       "keptShelf": "Offline: products, prices and IMEIs as saved on this computer at {time}.",
-      "noShelf": "Offline, and nothing is saved on this computer yet. Open the till once with internet so it can keep the products."
+      "noShelf": "Offline, and nothing is saved on this computer yet. Open the POS once with internet so it can keep the products.",
+      "syncedReview": "Synced · {n} for a manager to check"
     },
     "noConnection": "No answer from the server. The sale is still here: check the connection, then press Complete sale again. It will not be posted twice.",
     "saleVoided": "This sale was posted as {no} and has since been voided. Press Complete sale again to post it as a new sale.",
@@ -2437,7 +2441,7 @@
     "openOrders": "Open orders",
     "pendingDeliveries": "Pending deliveries",
     "units": "{n, plural, one {# unit} other {# units}}",
-    "salesExplain": "Total sales counts posted invoices, till sales included. An order counts once it is invoiced, so nothing is counted twice.",
+    "salesExplain": "Total sales counts posted invoices, POS sales included. An order counts once it is invoiced, so nothing is counted twice.",
     "noSales": "No sales yet.",
     "reference": "Reference",
     "source": "Source",
@@ -3664,7 +3668,7 @@
   },
   "sales": {
     "title": "Sales",
-    "newSaleTill": "New sale at the till",
+    "newSaleTill": "New sale at the POS",
     "openPos": "Open POS",
     "salesInvoice": "Sales invoice",
     "onAccountOrCash": "On account or cash",
@@ -3706,7 +3710,7 @@
     "discountsSub": "By invoice, customer, product",
     "salesReports": "Sales reports",
     "reportsSub": "By day, model, place",
-    "atTill": "At the till today",
+    "atTill": "At the POS today",
     "tillLine": "{sales} · {items} · taken in, by where it went",
     "nSales": "{n, plural, one {# sale} other {# sales}}",
     "nPhones": "{n, plural, one {# phone} other {# phones}}",
@@ -5852,7 +5856,7 @@
     "rulePct": "{v}% of selling price",
     "ruleFixed": "{v} a unit",
     "title": "Consignment",
-    "sub": "Goods suppliers leave with you. You pay only for what sells, and it sells at the till like anything else.",
+    "sub": "Goods suppliers leave with you. You pay only for what sells, and it sells at the POS like anything else.",
     "agreements": "Agreements",
     "receive": "Receive goods",
     "consignors": "Consignors",
@@ -6208,14 +6212,14 @@
     "uploadToGive": "Upload one to give {colour} its own, for every {colour} variant.",
     "ownPhoto": "{colour}'s own photo",
     "shownFor": "Shown for every {colour} variant instead of {model}'s photo.",
-    "plainHint": "Shown on the till and in search. PNG, JPEG or WebP.",
+    "plainHint": "Shown on the POS and in search. PNG, JPEG or WebP.",
     "uploadFor": "Upload photo for {colour}",
     "change": "Change photo",
     "upload": "Upload photo",
     "useModel": "Use {model}'s photo",
     "remove": "Remove",
     "close": "Close",
-    "modelShows": "{model} and its {n} variants show this photo: on the till, in search and on every list.",
+    "modelShows": "{model} and its {n} variants show this photo: on the POS, in search and on every list.",
     "alsoReplaceOne": "Also replace {list}'s own photo",
     "alsoReplaceMany": "Also replace {list}'s own photos",
     "everyColour": "Every {colour} variant{count} shows this photo instead of {model}'s. Other colours keep theirs.",
@@ -6420,7 +6424,7 @@
     "netOut": "Net inventory outflows",
     "netOutHelp": "Opening plus added, less closing: everything that left the shelf in the period, sold or not.",
     "cos": "Cost of sales and deliveries",
-    "cosHelp": "What left the shelf because it was sold: at the till, or delivered to customers.",
+    "cosHelp": "What left the shelf because it was sold: at the POS, or delivered to customers.",
     "salesBreakdown": "Sales and delivery breakdown",
     "carriageHead": "Carriage inward & landed costs",
     "allocLanded": "Allocated landed costs included in inventory cost",
@@ -6507,13 +6511,13 @@
   },
   "tillShift": {
     "title": "Shift close",
-    "crumb": "Till · {place}",
+    "crumb": "POS · {place}",
     "sub": "Count the drawer, see the gap, close the shift. The Z report prints from here.",
-    "till": "Till",
+    "till": "POS",
     "show": "Show",
     "past": "Past shifts",
     "printZ": "Print Z report",
-    "noTill": "You have no till to close.",
+    "noTill": "You have no POS to close.",
     "openSince": "Open since",
     "bills": "Bills",
     "returnsN": "{n} returned",
@@ -6562,7 +6566,8 @@
     "colNet": "Net sales",
     "colGap": "Gap",
     "from": "from {at}",
-    "backToTill": "Back to the till"
+    "backToTill": "Back to the POS",
+    "waitSales": "{n, plural, one {# sale on this computer is} other {# sales on this computer are}} not sent yet. Close the shift once they are sent, so the count includes them."
   },
   "giftCards": {
     "title": "Gift cards",
@@ -6607,7 +6612,7 @@
     "colStatus": "Status",
     "walkIn": "Walk-in",
     "ruleSell": "Selling a card takes the money in and adds it to Gift Cards Outstanding. It is not a sale yet.",
-    "ruleSpend": "Spending a card is a way to pay at the till, like KBZPay. The sale is booked then.",
+    "ruleSpend": "Spending a card is a way to pay at the POS, like KBZPay. The sale is booked then.",
     "ruleExpire": "A balance left when the card expires moves from Gift Cards Outstanding to Other Incomes.",
     "soldAt": "Sold at",
     "value": "Value",
@@ -6642,7 +6647,7 @@
     "rulePoints": "{n, plural, one {# point} other {# points}} per 1,000",
     "pointsMonth": "Points this month",
     "earnedWorth": "Earned, worth",
-    "spentAtTill": "Spent at the till",
+    "spentAtTill": "Spent at the POS",
     "lapsed": "Lapsed",
     "stillOwe": "Points we still owe",
     "owedInPoints": "owed in points",
@@ -6695,7 +6700,7 @@
   "promotions": {
     "title": "Promotions",
     "crumb": "Sales",
-    "sub": "Offers the till applies by itself. Nobody has to type the discount.",
+    "sub": "Offers the POS applies by itself. Nobody has to type the discount.",
     "howStack": "How offers stack",
     "new": "New offer",
     "liveOffers": "Live offers",
@@ -6732,8 +6737,8 @@
     "edit": "Change",
     "editOffer": "Change offer",
     "cancel": "Cancel",
-    "ruleOne": "One offer per item. Where two fit, the till takes the one better for the customer. Units that earned a free item take no other offer.",
-    "ruleMembers": "Members-only offers need the customer picked on the till first. A member's tier discount comes off after the offer.",
+    "ruleOne": "One offer per item. Where two fit, the POS takes the one better for the customer. Units that earned a free item take no other offer.",
+    "ruleMembers": "Members-only offers need the customer picked on the POS first. A member's tier discount comes off after the offer.",
     "ruleBooks": "Money off goes to Sales Discounts. A free item shares the sale's revenue and its cost goes to cost of sales.",
     "rulePct": "{pct}% off {on}",
     "ruleAmount": "{amount} off each {on}",
@@ -6758,7 +6763,7 @@
       "PCT_OFF": "% off"
     },
     "help": {
-      "BUY_GET": "Buying the item (or anything in the category) earns another item free. The till offers to add it.",
+      "BUY_GET": "Buying the item (or anything in the category) earns another item free. The POS offers to add it.",
       "BUNDLE": "All the listed items together sell for one price. The saving is spread over them by price.",
       "AMOUNT_OFF": "A fixed amount off each unit.",
       "PCT_OFF": "A percentage off."
@@ -6800,5 +6805,30 @@
     "create": "Create offer",
     "switchOff": "Switch off",
     "switchOn": "Switch on"
+  },
+  "offlineSales": {
+    "title": "Offline sales to check",
+    "sub": "Sales rung up without internet that need a look: posted with a flag, or refused by the server and kept here whole.",
+    "toCheck": "To check",
+    "checked": "Checked",
+    "empty": "Nothing to check.",
+    "refused": "Not posted",
+    "posted": "Posted",
+    "short": "Short stock",
+    "price": "Below price guard",
+    "colReceipt": "POS receipt",
+    "colSold": "Sold",
+    "colCashier": "Cashier",
+    "colBranch": "Branch",
+    "colAmount": "Amount",
+    "colWhat": "What happened",
+    "open": "Open {doc}",
+    "post": "Post",
+    "postHint": "Posts on the day it was sold, or today if that day is closed.",
+    "note": "What was done",
+    "noteHint": "e.g. refunded",
+    "done": "Mark checked",
+    "by": "{name} · {when}",
+    "items": "{n, plural, one {# item} other {# items}}"
   }
 }

@@ -49,7 +49,7 @@ export async function walkIn(companyId: string): Promise<string> {
 export const tillAttemptKey = (attempt: string | null | undefined) =>
   attempt ? `POS:${String(attempt).slice(0, 96)}` : null;
 
-export async function postTillSale(sale: TillSale, tr: Tr): Promise<{ id: string; docNo: string }> {
+export async function postTillSale(sale: TillSale, tr: Tr): Promise<{ id: string; docNo: string; short?: boolean }> {
   const co = sale.companyId;
   // Each tender's channel, resolved to the account it pays into at this
   // branch, with its reference checked. The ceiling (nothing tendered past
@@ -95,10 +95,10 @@ export async function postTillSale(sale: TillSale, tr: Tr): Promise<{ id: string
       // The offers in force and the member's tier discount, worked out by the engine (0271).
       retailPerks: true,
       memberTierUnknown: off ? !off.tierKnown : undefined,
-      ...(short ? { allowNegativeStock: true, negativeStockReason: `Sold offline at the till, receipt ${off!.no}` } : {}),
+      ...(short ? { allowNegativeStock: true, negativeStockReason: `Sold offline at the POS, receipt ${off!.no}` } : {}),
       salesmanId: sale.salesmanId || null,
       priceIncludesTax: sale.priceIncludesTax,
-      memo: off ? [sale.memo, `Till receipt ${off.no}, sold offline`].filter(Boolean).join(" · ") : sale.memo,
+      memo: off ? [sale.memo, `POS receipt ${off.no}, sold offline`].filter(Boolean).join(" · ") : sale.memo,
       reference: "POS:" + sale.attempt,
       lines: sale.lines,
       voucherDiscountPct: sale.voucherDiscountPct ?? null,
@@ -176,6 +176,33 @@ export async function postTillSale(sale: TillSale, tr: Tr): Promise<{ id: string
         locationId: sale.locationId, base: doc.total - pointsPaid,
       });
     }
-    return { id: posted.id as string, docNo: posted.docNo as string };
+    return { id: posted.id as string, docNo: posted.docNo as string, short };
   });
+}
+
+/**
+ * An offline sale for a manager to look at (0279): posted with a flag
+ * (short stock, a price under the guard) or refused and kept whole, so the
+ * till can forget it. A later clean post of the same attempt clears it.
+ */
+export async function noteOfflineSale(co: string, p: {
+  attempt: string; no: string; locationId: string; cashierId: string | null; soldAt: string;
+  sale: { payments?: { amount: number }[] }; documentId?: string | null; problem?: string | null;
+  flags?: string[]; priceNote?: string | null;
+}) {
+  const key = tillAttemptKey(p.attempt)!;
+  if (p.documentId && !p.flags?.length) {
+    await sql`delete from till_offline_sale where company_id = ${co} and attempt = ${key} and handled_at is null`;
+    return;
+  }
+  // Offline sales are paid in full, so what was paid is the sale's total.
+  const total = (p.sale.payments ?? []).reduce((s, x) => s + (Number(x.amount) || 0), 0);
+  await sql`
+    insert into till_offline_sale (company_id, attempt, till_no, location_id, cashier_id, sold_at, total, sale,
+                                   document_id, problem, flags, price_note)
+    values (${co}, ${key}, ${p.no}, ${p.locationId}, ${p.cashierId}, ${p.soldAt}, ${total}, ${sql.json(p.sale as never)},
+            ${p.documentId ?? null}, ${p.problem ?? null}, ${p.flags ?? []}, ${p.priceNote ?? null})
+    on conflict (company_id, attempt) do update
+       set document_id = excluded.document_id, problem = excluded.problem,
+           flags = excluded.flags, price_note = excluded.price_note`;
 }
