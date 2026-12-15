@@ -72,7 +72,7 @@ const till = readFileSync(join(root, "components/pos-till.tsx"), "utf8");
 const pay = till.slice(till.indexOf("const payments = ()"), till.indexOf("const customerName"));
 check("the till's payments() uses postedAmount(totals.total)", /postedAmount\(totals\.total\)/.test(pay));
 check("payments() never reads the cash received, the tender or the change", !/received|tend\b|tend\.|change/i.test(pay.replace(/\/\/.*$/gm, "")), pay.length + " chars");
-const sale = till.slice(till.indexOf("await posPostSale({"), till.indexOf("}).catch(() => null);", till.indexOf("await posPostSale({")));
+const sale = till.slice(till.indexOf("const sale: PosSale = {"), till.indexOf("payments: payments(),", till.indexOf("const sale: PosSale = {")));
 check("what is sent to the server carries no cash-received or change field", !/received|change|tender/i.test(sale));
 const actions = readFileSync(join(root, "lib/pos-actions.ts"), "utf8");
 const saleType = actions.slice(actions.indexOf("export type PosSale"), actions.indexOf("export type PosResult"));

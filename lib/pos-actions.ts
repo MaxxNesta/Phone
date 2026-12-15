@@ -80,6 +80,8 @@ export type PosSale = {
   payments: Array<{ channelId: string; amount: number; reference?: string | null; accountId?: string | null }>;
   /** A key the till generated for this attempt, so a double click posts once. */
   attempt: string;
+  /** Rung up without internet and kept on the till until now. */
+  offline?: { soldAt: string; no: string; tierKnown: boolean } | null;
 };
 
 export type PosResult = { ok: true; id: string; docNo: string } | { ok: false; error: string; newAttempt?: true };
@@ -160,6 +162,21 @@ export async function posPostSale(sale: PosSale): Promise<PosResult> {
       }
     }
 
+    // Sold offline: the day it was sold, at most a week back (an older one is
+    // posted by hand), and only what the till can take offline.
+    let offline: { soldOn: string; no: string; tierKnown: boolean } | null = null;
+    if (sale.offline) {
+      const at = new Date(String(sale.offline.soldAt));
+      const no = String(sale.offline.no ?? "");
+      if (Number.isNaN(at.getTime()) || !/^T[A-Z0-9]{4}-\d{5,7}$/.test(no)) return { ok: false, error: "The offline sale is not valid." };
+      const [d] = await sql`
+        select to_char(${at.toISOString()}::timestamptz::date, 'YYYY-MM-DD') as day,
+               ${at.toISOString()}::timestamptz::date between fn_shop_today() - 7 and fn_shop_today() as recent`;
+      if (!d.recent) return { ok: false, error: tr("offline.tooOld", { no }) };
+      if (points > 0 || cards.length > 0) return { ok: false, error: tr("offline.noPerks") };
+      offline = { soldOn: d.day as string, no, tierKnown: sale.offline.tierKnown === true };
+    }
+
     const result = await postTillSale({
       companyId: co, userId: user.id, locationId: sale.locationId,
       partnerId: sale.partnerId, salesmanId: sale.salesmanId,
@@ -167,6 +184,7 @@ export async function posPostSale(sale: PosSale): Promise<PosResult> {
       lines, payments: sale.payments, attempt: sale.attempt,
       points, giftCards: cards.map((g) => ({ code: g.code.trim(), amount: Number(g.amount) })),
       voucherDiscountAmount: vAmt > 0 ? vAmt : null, voucherDiscountPct: vAmt > 0 ? null : (vPct || null),
+      offline,
     }, tr);
 
     revalidatePath("/pos");

@@ -148,6 +148,9 @@ export type SalesInvoiceInput = InvoiceInput & {
    * is every import, amendment and older screen, nothing is repriced.
    */
   retailPerks?: boolean;
+  /** With retailPerks: priced as for a customer with no tier, because the till
+   *  sold offline and could not see one, and the receipt is what was paid. */
+  memberTierUnknown?: boolean;
   /** COD: credit in the books, collected at the door by the shop's driver (0230). */
   paymentType?: "CASH" | "CREDIT" | "COD";
   /** COD carried by a courier company rather than the shop's driver (0232). */
@@ -4306,7 +4309,7 @@ async function _postSalesInvoice(
   // (2026-12-13): no offer or member discount on top, whoever asks.
   const billsOrder = !!(input as { deliveryId?: string | null }).deliveryId || input.lines.some((l) => l.sourceLineId);
   if (input.retailPerks && !billsOrder) {
-    const tier = await tierOf(tx as never, companyId, partnerId);
+    const tier = input.memberTierUnknown ? null : await tierOf(tx as never, companyId, partnerId);
     memberPct = tier?.discountPct ?? 0;
     const run = applyOffers(input.lines.map((l) => {
       const f = packs.get(l)?.factor ?? 1;

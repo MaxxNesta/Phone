@@ -38,3 +38,43 @@ export async function tillForget() {
   await run("readwrite", (s) => s.delete(IDBKeyRange.bound("shelf:", "shelf:￿")));
   try { for (const k of await caches.keys()) if (k.startsWith("pos-")) await caches.delete(k); } catch { /* no cache storage */ }
 }
+
+/** A sale kept on this computer until the server has it. */
+export type Queued = {
+  key: string; no: string; at: number; total: number; customer: string;
+  sale: unknown; state: "waiting" | "failed"; error?: string;
+};
+/** Fired when a sale is added to the queue, so the status can count it. */
+export const QUEUE_EVENT = "till-queue";
+
+const OUT = IDBKeyRange.bound("outbox:", "outbox:￿");
+export async function tillQueue(): Promise<Queued[]> {
+  return ((await run<Queued[]>("readonly", (s) => s.getAll(OUT))) ?? []).sort((a, b) => a.at - b.at);
+}
+export const tillDrop = (key: string) => run("readwrite", (s) => s.delete(key));
+
+/**
+ * The next receipt number this computer gives a sale it keeps offline:
+ * T + four letters naming the computer + its own count, T7K2F-00012. Read
+ * and raised in one transaction, so two sales never share a number.
+ */
+export async function nextTillNo(): Promise<string | null> {
+  try {
+    const db = await open();
+    return await new Promise<string | null>((ok, no) => {
+      const t = db.transaction(STORE, "readwrite");
+      const s = t.objectStore(STORE);
+      let out: string | null = null;
+      const r = s.get("device");
+      r.onsuccess = () => {
+        const d = (r.result as { code: string; seq: number } | undefined)
+          ?? { code: Array.from(crypto.getRandomValues(new Uint8Array(4)), (b) => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[b % 32]).join(""), seq: 0 };
+        d.seq += 1;
+        s.put(d, "device");
+        out = `T${d.code}-${String(d.seq).padStart(5, "0")}`;
+      };
+      t.oncomplete = () => { db.close(); ok(out); };
+      t.onerror = t.onabort = () => { db.close(); no(t.error); };
+    });
+  } catch { return null; }
+}

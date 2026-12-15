@@ -8,7 +8,7 @@ import {
   ScanLine, X, Minus, Plus, Trash2, Gift, ChevronDown, ShoppingCart, SlidersHorizontal,
   Store, TriangleAlert, Smartphone, Tablet, Laptop, Watch, Headphones, Fan, CreditCard, Wrench, Package,
 } from "lucide-react";
-import { tillGet, tillSet } from "@/lib/till-store";
+import { tillGet, tillSet, nextTillNo, QUEUE_EVENT } from "@/lib/till-store";
 import { lookupKeys } from "@/lib/imei";
 import { posSearchAction, posUnitsAction, posUnitsHereAction, posPostSale, posReceiptAction, tillConsigned, posCustomerAction, posGiftCardAction, type PosSale } from "@/lib/pos-actions";
 import { applyOffers, type Offer } from "@/lib/offers";
@@ -524,9 +524,7 @@ export function PosTill(props: {
     start(async () => {
       try {
         setMessage(null);
-        // No answer is not a refusal: the sale may have posted. The cart and
-        // its attempt key stay, so pressing again is answered with that sale.
-        const r = await posPostSale({
+        const sale: PosSale = {
           locationId, partnerId: partnerId || null, salesmanId: salesmanId || null,
           priceIncludesTax: inclusive, memo: null,
           attempt,
@@ -540,8 +538,37 @@ export function PosTill(props: {
           giftCards: cards.map((c) => ({ code: c.code, amount: c.amount })),
           voucher: totals.voucher > 0 ? (voucher.kind === "pct" ? { pct: Number(voucher.value) } : { amount: Number(voucher.value) }) : null,
           payments: payments(),
-        }).catch(() => null);
-        if (!r) { dispatchEvent(new Event(TILL_NET_FAIL)); return flash("error", tr("noConnection")); }
+        };
+        const r = await posPostSale(sale).catch(() => null);
+        // No answer: kept on this computer under the same attempt key, and sent
+        // when the line is back. If it did reach the server, sending it again
+        // is answered with that sale, so it is never posted twice.
+        if (!r) {
+          dispatchEvent(new Event(TILL_NET_FAIL));
+          // Points, gift cards and credit need balances only the server holds.
+          const paid = sale.payments.reduce((a, p) => a + Math.round(p.amount * 100), 0);
+          if (mode === "CREDIT" || pointsPaid > 0 || cards.length > 0 || paid < Math.round(postedAmount(due) * 100)) return flash("error", tr("offline.notAllowed"));
+          const no = await nextTillNo();
+          const key = `outbox:${attempt}`;
+          const kept = no && await tillSet(key, {
+            key, no, at: Date.now(), total: postedAmount(due), customer: customerName, state: "waiting",
+            sale: { ...sale, offline: { soldAt: new Date().toISOString(), no, tierKnown: !!member } },
+          });
+          if (!kept) return flash("error", tr("noConnection"));
+          dispatchEvent(new Event(QUEUE_EVENT));
+          // What it sold leaves the shelf this till sells from offline, here and on the computer.
+          const soldImeis = new Set(lines.map((l) => l.serial).filter(Boolean));
+          const less = new Map<string, number>();
+          for (const l of lines) if (!l.consignorId) less.set(l.itemId, (less.get(l.itemId) ?? 0) + l.qty * fac(l));
+          const nextItems = items.map((i) => (less.has(i.id) ? { ...i, on_hand: i.on_hand - less.get(i.id)! } : i));
+          shelfUnits.current = shelfUnits.current.filter((u) => !soldImeis.has(u.imei));
+          setItems(nextItems);
+          const shelf = await tillGet<Record<string, unknown>>(`shelf:${locationId}`);
+          if (shelf) void tillSet(`shelf:${locationId}`, { ...shelf, items: nextItems, units: shelfUnits.current.map(({ unit_cost: _c, ...u }) => u) });
+          flash("ok", tr("offline.saved", { no }));
+          resetSale();
+          return;
+        }
         if (!r.ok) {
           if (r.newAttempt) setAttempt(newKey());
           return flash("error", r.error);
@@ -553,26 +580,31 @@ export function PosTill(props: {
         // its print link, is the confirmation then.
         if (receipt && receipt.view.config.general.showAfterSale) setDone(receipt);
         else flash("ok", tr("salePosted", { no: r.docNo }), r.id);
-        setLines([]);
-        setVoucher({ open: false, kind: "pct", value: "" });
-        setEditing(null);
-        setOpen(new Set());
-        setPartnerId("");
-        setCards([]);
-        setUsePoints(false);
-        setMode("PAY");
-        setChannelId("");
-        setReference("");
-        setReceived("");
-        setSplit([]);
-        setAttempt(newKey());
+        resetSale();
         await loadShelf().catch(() => {});
-        scan.current?.focus();
       } finally {
         posting.current = false;
         setSaving(false);
       }
     });
+  };
+
+  /** A clean till for the next customer. */
+  const resetSale = () => {
+    setLines([]);
+    setVoucher({ open: false, kind: "pct", value: "" });
+    setEditing(null);
+    setOpen(new Set());
+    setPartnerId("");
+    setCards([]);
+    setUsePoints(false);
+    setMode("PAY");
+    setChannelId("");
+    setReference("");
+    setReceived("");
+    setSplit([]);
+    setAttempt(newKey());
+    scan.current?.focus();
   };
 
   const closeDone = () => { setDone(null); scan.current?.focus(); };
@@ -772,7 +804,7 @@ export function PosTill(props: {
         <div className="page-head hero">
           <h1 className="pos-title"><PosNavToggle />{tr("title")}</h1>
         </div>
-        <TillNet labels={{ online: tr("net.online"), offline: tr("net.offline"), offlineHint: tr("net.offlineHint") }} />
+        <TillNet />
         {/* Where the sale is made: chosen when there are several, shown when
               a cashier has only their own branch, so the till always says where. */}
           <label className="pos3-branch">

@@ -28,6 +28,9 @@ export type TillSale = {
   /** Paid with gift cards, by card number (0271). */
   giftCards?: { code: string; amount: number }[];
   attempt: string;
+  /** Rung up without internet and sent later: posted on the day it was sold,
+   *  at the price on the receipt, numbered on the receipt by the till. */
+  offline?: { soldOn: string; no: string; tierKnown: boolean } | null;
 };
 
 /** The shop's walk-in customer, made the first time it is needed. */
@@ -57,7 +60,9 @@ export async function postTillSale(sale: TillSale, tr: Tr): Promise<{ id: string
 
   const walkInId = await walkIn(co);
   const partnerId = sale.partnerId || walkInId;
-  const today = (await sql`select to_char(fn_shop_today(), 'YYYY-MM-DD') as d`)[0].d as string;
+  // The day the sale was made: today, or the day an offline sale was rung up.
+  const today = sale.offline?.soldOn ?? (await sql`select to_char(fn_shop_today(), 'YYYY-MM-DD') as d`)[0].d as string;
+  const off = sale.offline ?? null;
 
   // The same attempt twice is the same sale. Looking for it first was not
   // enough: requests sent together all looked before any had posted, and
@@ -71,6 +76,16 @@ export async function postTillSale(sale: TillSale, tr: Tr): Promise<{ id: string
   // so the sale itself then takes no money and every tender follows it.
   const special = pointsPaid > 0 || cards.length > 0;
   return postOnce(co, attemptKey, async (tx) => {
+    // Sold offline, the goods are already gone: a line the books are short of
+    // posts anyway and says so on the sale, for a manager to look at. Only when
+    // one is short, so a sale that was in stock is not marked.
+    const short = off ? (await tx`
+      select 1 from jsonb_to_recordset(${tx.json(sale.lines.filter((l) => !l.consignorId).map((l) => ({ item_id: l.itemId, qty: l.qty, uom_id: l.uomId ?? null })) as never)})
+             as l(item_id uuid, qty numeric, uom_id uuid)
+        join item i on i.id = l.item_id and i.is_stocked
+        left join v_item_pack p on p.item_id = l.item_id and p.uom_id = l.uom_id
+       group by l.item_id
+      having sum(l.qty * coalesce(p.factor, 1)) > fn_qty_on_hand(${co}, l.item_id, ${sale.locationId})`).length > 0 : false;
     const first = special ? undefined : payments[0];
     const rest = special ? payments : payments.slice(1);
     const posted = await postRetailSale({
@@ -79,9 +94,12 @@ export async function postTillSale(sale: TillSale, tr: Tr): Promise<{ id: string
       paymentType: rest.length === 0 && first ? "CASH" : "CREDIT",
       // The offers in force and the member's tier discount, worked out by the engine (0271).
       retailPerks: true,
+      memberTierUnknown: off ? !off.tierKnown : undefined,
+      ...(short ? { allowNegativeStock: true, negativeStockReason: `Sold offline at the till, receipt ${off!.no}` } : {}),
       salesmanId: sale.salesmanId || null,
       priceIncludesTax: sale.priceIncludesTax,
-      memo: sale.memo, reference: "POS:" + sale.attempt,
+      memo: off ? [sale.memo, `Till receipt ${off.no}, sold offline`].filter(Boolean).join(" · ") : sale.memo,
+      reference: "POS:" + sale.attempt,
       lines: sale.lines,
       voucherDiscountPct: sale.voucherDiscountPct ?? null,
       voucherDiscountAmount: sale.voucherDiscountAmount ?? null,
