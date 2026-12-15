@@ -88,7 +88,7 @@ export async function landedCostStepAction(_prev: Result, fd: FormData): Promise
 
 /** Only a company that bought Landed cost can write anything off its clearing. */
 async function landedModule() {
-  if (!hasModule(await getCompany(), "landed_cost")) throw new Error("Landed cost is not in this company's package (add-on landed_cost).");
+  if (!hasModule(await getCompany(), "landed_cost")) throw new Error("Landed cost comes with the Standard and Advanced packages.");
 }
 
 /** Write off what is left of one bill line in a clearing account to Landed Cost Variance. */

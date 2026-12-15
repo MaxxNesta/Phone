@@ -98,15 +98,16 @@ export const capPlan = (seat: Plan | null | undefined, company: Plan): Plan =>
   seat && planRank(seat) < planRank(company) ? seat : company;
 
 /** Add-ons that need Standard or Advanced underneath (2026-11-14). */
-export const STANDARD_UP_ADDONS: Module[] = ["landed_cost", "management"];
+export const STANDARD_UP_ADDONS: Module[] = ["management"];
 
 /**
  * Part of Standard and Advanced, never bought on their own: Equity
  * (2026-11-22), Logistics (2026-11-24), Fixed Assets (owner, 2026-12-09 —
- * was an add-on). Essential does not have them. hasModule, the refusals and
+ * was an add-on), Landed cost (owner, 2026-12-15 — was an add-on). Essential
+ * does not have them. hasModule, the refusals and
  * the add-on picker all read this one list.
  */
-export const PACKAGE_MODULES: Module[] = ["equity", "logistics", "fixed_assets"];
+export const PACKAGE_MODULES: Module[] = ["equity", "logistics", "fixed_assets", "landed_cost"];
 export const isPackageModule = (m: Module) => PACKAGE_MODULES.includes(m);
 export const addonAllowed = (plan: Plan, m: Module) => !STANDARD_UP_ADDONS.includes(m) || plan !== "STARTER";
 
@@ -226,7 +227,7 @@ export function hasModule(company: { modules?: string[] | null; plan?: Plan; sea
     if (!SEAT_ADDONS[seat]?.includes(m)) return false;
   }
   if (isCore(m)) return true;
-  // Equity, Logistics and Fixed Assets come with Standard and Advanced (PACKAGE_MODULES), not as add-ons.
+  // Equity, Logistics, Fixed Assets and Landed cost come with Standard and Advanced (PACKAGE_MODULES), not as add-ons.
   if (isPackageModule(m)) return !company?.plan || company.plan !== "STARTER";
   if (company?.plan && !addonAllowed(company.plan, m)) return false;
   return !company?.modules || company.modules.includes(m);
@@ -241,6 +242,7 @@ export const PLAN_COMPARISON: { group: string; lines: { label: string; note?: st
   { group: "Everyday", lines: [
     { label: "Counter sale, invoices, returns", in: ["STARTER", "BUSINESS", "ENTERPRISE"] },
     { label: "Purchases, goods receipts, payables", in: ["STARTER", "BUSINESS", "ENTERPRISE"] },
+    { label: "Landed cost: freight, duty and carriage onto stock", in: ["BUSINESS", "ENTERPRISE"] },
     { label: "Stock, IMEI tracking, transfers, counts", in: ["STARTER", "BUSINESS", "ENTERPRISE"] },
     { label: "Low-stock alerts and reorder points", in: FEATURES.low_stock_alerts },
     { label: "Cash and bank vouchers, journals", in: ["STARTER", "BUSINESS", "ENTERPRISE"] },

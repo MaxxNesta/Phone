@@ -5305,7 +5305,7 @@ export async function setCompanyModules(_prev: unknown, fd: FormData): Promise<A
     if (isPackageModule(m as never)) return { error: "That comes with the Standard and Advanced packages, not as an add-on." };
     if (on) {
       const [c] = await sql`select plan from company where id = ${co}`;
-      if (!addonAllowed(c.plan, m as never)) return { error: "Landed cost and Management Reports start on the Standard package. Change the package first." };
+      if (!addonAllowed(c.plan, m as never)) return { error: "Management Reports start on the Standard package. Change the package first." };
     }
     await sql`update company set modules = case
                 when ${on} then (select array_agg(distinct x) from unnest(array_append(modules, ${m})) x)
