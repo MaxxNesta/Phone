@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { scopedBranch } from "@/lib/branch-scope";
 import {
   ArrowLeft, ArrowRight, BookOpen, CheckCircle2, FileText,
   Scale, TriangleAlert, X,
@@ -52,6 +53,8 @@ export default async function TrialBalance({
   const p = await searchParams;
   const company = await getCompany();
   if (!company) return <div className="empty">No company found.</div>;
+  // Someone who sees only their own branch gets it, whatever the link asks for (as the general ledger).
+  p.location = (await scopedBranch(p.location)) ?? undefined;
 
   const [all, health, finance, unassigned] = await Promise.all([
     getTrialBalanceAsOf(company.id, {
