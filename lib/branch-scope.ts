@@ -58,8 +58,12 @@ export async function scopedBranch(requested: string | null | undefined): Promis
   const user = await currentUser();
   if (!user) return requested || null;
   if (!(await visibleFor(user))) return requested || null;
-  return visibleBranchForUser(user);
+  // Limited to a branch but not given one yet: every caller reads null as
+  // "all branches", so they get an id no row has, and see nothing.
+  return (await visibleBranchForUser(user)) ?? NO_BRANCH;
 }
+/** Matches no location: what a branch-limited person with no branch set sees. */
+export const NO_BRANCH = "00000000-0000-0000-0000-000000000000";
 
 /** Branch options for a report's picker: only the person's own when limited to it. */
 export async function seenBranches<T extends { id: string }>(branches: T[]): Promise<T[]> {
