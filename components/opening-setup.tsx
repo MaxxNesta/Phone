@@ -302,7 +302,7 @@ const DRAFT = "opening-draft-v1";
  * tab halfway through a long stock list loses nothing.
  */
 export function OpeningSetup({
-  action, items, categories, locations, branches, customers, suppliers, accounts, today, consignmentHref, fa, early = [], restore = null, agents = [], variants,
+  action, items, categories, locations, branches, customers, suppliers, accounts, today, consignmentHref, fa, early = [], restore = null, agents = [], variants, fiscalYears, accountRoles,
 }: {
   action: (prev: unknown, fd: FormData) => Promise<ActionResult>;
   items: Item[];
@@ -328,6 +328,10 @@ export function OpeningSetup({
   agents?: Named[];
   /** The shop's variant options, so a pasted name finds its product by shape. */
   variants?: { attributes: SplitAttribute[]; options: SplitOption[] };
+  /** The fiscal years, so a start date whose day before has none is said at once, not at Post. */
+  fiscalYears?: { start: string; end: string }[];
+  /** The system account roles that are set (OPENING_BALANCE_EQUITY…), for the same reason. */
+  accountRoles?: string[];
 }) {
   const [state, formAction, pending] = useActionState<ActionResult | null, FormData>(action as never, null);
   useNotice(state);
@@ -470,15 +474,20 @@ export function OpeningSetup({
   const asAt = addDays(cutover, -1);
   const lateCut = addDays(cutover, -30);
   const late = live(receivables).filter((r) => !r.advance && r.dueDate && r.dueDate < lateCut).length;
-  const dupes = [receivables, payables].reduce((c, rs) => {
-    const seen = new Set<string>();
+  const dupesIn = (rs: PartnerRow[]) => {
+    let c = 0; const seen = new Set<string>();
     for (const r of live(rs)) {
       if (r.advance || !r.reference.trim()) continue;
       const k = `${r.partnerId}|${r.reference.trim().toLowerCase()}`;
       if (seen.has(k)) c += 1; else seen.add(k);
     }
     return c;
-  }, 0);
+  };
+  // The rest of what the posting refuses, said on the step it belongs to.
+  const lateInvoice = (rs: PartnerRow[]) => live(rs).filter((r) => !r.advance && r.invoiceDate && r.invoiceDate > asAt).length;
+  const nobody = (rs: PartnerRow[]) => rs.filter((r) => !r.partnerId && !r.choices?.length && n(r.amount)).length;
+  const hasRole = (r: string) => !accountRoles || accountRoles.includes(r);
+  const noYear = Boolean(fiscalYears) && /^\d{4}-\d{2}-\d{2}$/.test(asAt) && !fiscalYears!.some((y) => y.start <= asAt && asAt <= y.end);
   const fcMissing = otherRows.filter((r) => accountOf(r.accountId)?.currency && !(n(r.fc) > 0)).length;
   // The same rule the posting enforces: opening figures sit on the day before
   // the start, so a posted document dated earlier would be counted twice.
@@ -583,24 +592,48 @@ export function OpeningSetup({
     faIn.length > 0 && faProblems.length === 0, otherRows.length > 0 || profitNet !== 0, false];
 
   // Pasted by a shared name: nothing is guessed, a person picks (2026-12-13).
-  const unchosen = [...receivables, ...payables, ...stock, ...hundi].filter((r) => r.choices?.length).length;
 
-  type Check = { tone: "ok" | "warn" | "bad" | "todo"; text: React.ReactNode };
+  /** step: the step it belongs to, which shows it at the top and is marked in the list of steps. */
+  type Check = { tone: "ok" | "warn" | "bad" | "todo"; text: React.ReactNode; step?: number };
+  const S = (t: (typeof STEPS)[number]) => STEPS.indexOf(t);
+  const s_ = (k: number) => (k === 1 ? "" : "s");
+  const partnerChecks = (rs: PartnerRow[], who: "Customer" | "Supplier", role: string): (Check | null)[] => {
+    const step = S(who === "Customer" ? "Customers" : "Suppliers"), w = who.toLowerCase();
+    const un = rs.filter((r) => r.choices?.length).length, d = dupesIn(rs), li = lateInvoice(rs), nb = nobody(rs);
+    return [
+      un ? { tone: "bad", step, text: `${un} pasted row${un === 1 ? " needs" : "s need"} a choice: the name belongs to more than one ${w}` } : null,
+      d ? { tone: "bad", step, text: `${d} invoice${d === 1 ? " is" : "s are"} entered twice for the same ${w}` } : null,
+      li ? { tone: "bad", step, text: `${li} invoice date${li === 1 ? " is" : "s are"} after ${nice(asAt)}: an opening invoice is dated on or before it` } : null,
+      nb ? { tone: "warn", step, text: `${nb} row${nb === 1 ? " has" : "s have"} an amount but no ${w}, and will be left out` } : null,
+      live(rs).some((r) => r.advance) && !hasRole(role)
+        ? { tone: "bad", step, text: <>No {w} advances account is set, for the deposits. Set it under <Link href="/settings/accounts">Settings</Link>.</> } : null,
+    ];
+  };
+  const stockUnchosen = stock.filter((r) => r.choices?.length).length;
+  const hundiUnchosen = hundi.filter((r) => r.choices?.length).length;
   const checks: Check[] = [
-    beforeNote ? { tone: "bad", text: beforeNote } : null,
-    unchosen ? { tone: "bad", text: `${unchosen} pasted row${unchosen === 1 ? " needs" : "s need"} a choice: the name belongs to more than one customer, supplier, agent or item` } : null,
+    beforeNote ? { tone: "bad", step: 0, text: beforeNote } : null,
+    noYear ? { tone: "bad", step: 0, text: <>No fiscal year covers {nice(asAt)}, the day the opening figures sit on. Open one under <Link href="/finance/year-end">Year end</Link>, or choose another start date.</> } : null,
+    !hasRole("OPENING_BALANCE_EQUITY") ? { tone: "bad", step: 0, text: <>No Opening Balance Equity account is set. Set it under <Link href="/settings/accounts">Settings</Link>.</> } : null,
+    stockUnchosen ? { tone: "bad", step: S("Stock"), text: `${stockUnchosen} pasted row${stockUnchosen === 1 ? " needs" : "s need"} a choice: the name belongs to more than one item` } : null,
     phoneQty === 0 ? null
-      : phoneUnits === phoneQty ? { tone: "ok", text: `Every phone has an IMEI (${phoneUnits} of ${phoneQty})` }
-      : { tone: "bad", text: `${phoneQty - phoneUnits} phone${phoneQty - phoneUnits === 1 ? "" : "s"} still need an IMEI (${phoneUnits} of ${phoneQty})` },
-    noCost ? { tone: "warn", text: `${noCost} phone${noCost === 1 ? " has" : "s have"} no cost: give a unit cost or the phone's own` } : null,
-    imeiTwice ? { tone: "bad", text: `${imeiTwice} IMEI${imeiTwice === 1 ? " is" : "s are"} entered twice` } : null,
-    imeiTaken ? { tone: "bad", text: `${imeiTaken} IMEI${imeiTaken === 1 ? " is" : "s are"} already recorded in the system` } : null,
-    imeiBad ? { tone: "bad", text: `${imeiBad} IMEI${imeiBad === 1 ? " is" : "s are"} not 15 digits` } : null,
-    dupes ? { tone: "bad", text: `${dupes} invoice${dupes === 1 ? " is" : "s are"} entered twice for the same customer or supplier` } : null,
-    fcMissing ? { tone: "bad", text: `${fcMissing} foreign cash line${fcMissing === 1 ? " needs" : "s need"} the foreign amount` } : null,
-    faProblems.length ? { tone: "bad", text: `${faProblems.length} fixed asset${faProblems.length === 1 ? " has" : "s have"} depreciation past ${monthLabel(faThrough)}` } : null,
-    faDrafts.length ? { tone: "warn", text: `${faDrafts.length} draft asset${faDrafts.length === 1 ? " is" : "s are"} left out until activated` } : null,
-    late ? { tone: "warn", text: `${late} customer debt${late === 1 ? " is" : "s are"} over 30 days late on ${nice(asAt)}` } : null,
+      : phoneUnits === phoneQty ? { tone: "ok", step: S("Stock"), text: `Every phone has an IMEI (${phoneUnits} of ${phoneQty})` }
+      : { tone: "bad", step: S("Stock"), text: `${phoneQty - phoneUnits} phone${s_(phoneQty - phoneUnits)} still need an IMEI (${phoneUnits} of ${phoneQty})` },
+    noCost ? { tone: "warn", step: S("Stock"), text: `${noCost} phone${noCost === 1 ? " has" : "s have"} no cost: give a unit cost or the phone's own` } : null,
+    imeiTwice ? { tone: "bad", step: S("Stock"), text: `${imeiTwice} IMEI${imeiTwice === 1 ? " is" : "s are"} entered twice` } : null,
+    imeiTaken ? { tone: "bad", step: S("Stock"), text: `${imeiTaken} IMEI${imeiTaken === 1 ? " is" : "s are"} already recorded in the system` } : null,
+    imeiBad ? { tone: "bad", step: S("Stock"), text: `${imeiBad} IMEI${imeiBad === 1 ? " is" : "s are"} not 15 digits` } : null,
+    ...partnerChecks(receivables, "Customer", "CUSTOMER_ADVANCE"),
+    ...partnerChecks(payables, "Supplier", "SUPPLIER_ADVANCE"),
+    hundiUnchosen ? { tone: "bad", step: S("Hundi agents"), text: `${hundiUnchosen} pasted row${hundiUnchosen === 1 ? " needs" : "s need"} a choice: the name belongs to more than one agent` } : null,
+    hundiRows.length && !(hasRole("HUNDI_ADVANCE") && hasRole("HUNDI_PAYABLE"))
+      ? { tone: "bad", step: S("Hundi agents"), text: <>No Hundi Advance or Hundi Payable account is set. Set them under <Link href="/settings/accounts">Settings</Link>.</> } : null,
+    fcMissing ? { tone: "bad", step: S("Cash, bank & others"), text: `${fcMissing} foreign cash line${fcMissing === 1 ? " needs" : "s need"} the foreign amount` } : null,
+    profitNet && !hasRole("RETAINED_EARNINGS")
+      ? { tone: "bad", step: S("Cash, bank & others"), text: <>No retained earnings account is set, for this year&rsquo;s profit. Set it under <Link href="/settings/accounts">Settings</Link>.</> } : null,
+    faProblems.length ? { tone: "bad", step: S("Fixed assets"), text: `${faProblems.length} fixed asset${faProblems.length === 1 ? " has" : "s have"} depreciation past ${monthLabel(faThrough)}` } : null,
+    faDrafts.length ? { tone: "warn", step: S("Fixed assets"), text: `${faDrafts.length} draft asset${faDrafts.length === 1 ? " is" : "s are"} left out until activated` } : null,
+    late ? { tone: "warn", step: S("Customers"), text: `${late} customer debt${late === 1 ? " is" : "s are"} over 30 days late on ${nice(asAt)}` } : null,
     !live(payables).length ? { tone: "todo", text: "No supplier balances yet" } : null,
     !otherRows.length ? { tone: "todo", text: "No cash or bank balances yet" } : null,
     Math.abs(unexplained) >= 1 && (otherRows.length || profitNet)
@@ -611,6 +644,8 @@ export function OpeningSetup({
     consignmentHref ? { tone: "todo", text: <>Other people&rsquo;s goods are not your stock. Record them as a <Link href={consignmentHref}>consignment receipt</Link> dated {nice(cutover)}.</> } : null,
   ].filter(Boolean) as Check[];
   const blocking = checks.some((c) => c.tone === "bad");
+  const badAt = STEPS.map((_, i) => checks.filter((c) => c.step === i && c.tone === "bad").length);
+  const here = checks.filter((c) => c.step === step && (c.tone === "bad" || c.tone === "warn"));
 
   const detail = invoiceDetail || [...receivables, ...payables].some((r) => r.reference || r.invoiceDate || r.dueDate);
   const partnerStep = (who: "Customer" | "Supplier") => {
@@ -934,7 +969,6 @@ export function OpeningSetup({
               Enter sales and purchases from {nice(cutover)} as usual.
             </span>
           </div>
-          {beforeNote && <div className="alert" role="status" style={{ marginTop: "0.75rem" }}><TriangleAlert size={15} aria-hidden="true" /><div>{beforeNote}</div></div>}
           <ul className="ob-list">
             <li><strong>Stock:</strong> items on hand on {nice(asAt)} at cost, each phone with its IMEI.</li>
             <li><strong>Customers:</strong> what each owes you, or paid you in advance. Invoice by invoice if you want ageing.</li>
@@ -1261,10 +1295,11 @@ export function OpeningSetup({
 
       <nav className="ob-steps" aria-label="Opening steps">
         {STEPS.map((t, i) => (
-          <button key={t} type="button" className={`ob-step${i === step ? " on" : ""}${stepDone[i] && i !== step ? " done" : ""}`}
+          <button key={t} type="button" className={`ob-step${i === step ? " on" : ""}${badAt[i] && i !== step ? " bad" : stepDone[i] && i !== step ? " done" : ""}`}
                   aria-current={i === step ? "step" : undefined} onClick={() => go(i)}>
-            <span className="ob-n">{stepDone[i] && i !== step ? <Check size={13} aria-hidden="true" /> : i + 1}</span>
-            <span className="ob-st"><span className="ob-t">{t}</span><span className="ob-s">{stepNote[i]}</span></span>
+            <span className="ob-n">{badAt[i] && i !== step ? "!" : stepDone[i] && i !== step ? <Check size={13} aria-hidden="true" /> : i + 1}</span>
+            <span className="ob-st"><span className="ob-t">{t}</span>
+              <span className="ob-s">{badAt[i] ? `${badAt[i]} to fix · ` : ""}{stepNote[i]}</span></span>
           </button>
         ))}
       </nav>
@@ -1285,6 +1320,11 @@ export function OpeningSetup({
           )}
         </div>
         {state && "error" in state && <div className="alert ob-alert">{state.error}</div>}
+        {here.length > 0 && (
+          <ul className="ob-checks ob-here" aria-live="polite">
+            {here.map((c, i) => <li key={i} className={`ob-${c.tone}`}><span className="ob-dot" aria-hidden="true" /><span>{c.text}</span></li>)}
+          </ul>
+        )}
         <div className="ob-body">{body()}</div>
         <div className="ob-foot">
           {step > 0 && (

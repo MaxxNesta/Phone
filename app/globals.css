@@ -6145,6 +6145,8 @@ button.danger-solid:hover { opacity: 0.9; }
   border: 1.5px solid var(--line); background: var(--surface); }
 .ob-step.on .ob-n { background: var(--blue); border-color: var(--blue); color: #fff; }
 .ob-step.done .ob-n { background: var(--ok); border-color: var(--ok); color: #fff; }
+.ob-step.bad .ob-n { background: var(--bad); border-color: var(--bad); color: #fff; }
+.ob-step.bad .ob-s { color: var(--bad); }
 .ob-st { display: grid; gap: 1px; min-width: 0; }
 .ob-t { font-weight: 600; }
 .ob-s { font-size: 12px; color: color-mix(in srgb, var(--ink) 62%, transparent); font-variant-numeric: tabular-nums; }
@@ -6220,6 +6222,7 @@ button.danger-solid:hover { opacity: 0.9; }
 .ob-warn .ob-dot { background: var(--warn); }
 .ob-bad .ob-dot { background: var(--bad); }
 .ob-bad { color: var(--bad); }
+.ob-here { padding: 0 22px 14px; }
 .ob-draft { margin: 14px 0 0; padding-top: 12px; border-top: 1px solid var(--line-soft); }
 .ob-paste { display: grid; gap: 10px; padding: 4px 22px 20px; }
 .ob-cols { display: flex; flex-wrap: wrap; gap: 6px; }

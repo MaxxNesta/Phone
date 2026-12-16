@@ -164,7 +164,7 @@ export default async function OpeningSetupPage() {
   }
 
   const faOn = hasModule(company as never, "fixed_assets");
-  const [finance, form, held, fa, categories, early, undone, agents, attributes] = await Promise.all([getFinanceData(), getFormData(),
+  const [finance, form, held, fa, categories, early, undone, agents, attributes, years, roles] = await Promise.all([getFinanceData(), getFormData(),
     // Deposits go in per customer or supplier (steps 3 and 4), so the
     // advances accounts are not offered as a nameless line in step 5.
     sql`select account_id from system_account
@@ -183,7 +183,10 @@ export default async function OpeningSetupPage() {
          order by reversed_at desc nulls last limit 1`,
     sql`select id, code, name, phone from business_partner where company_id = ${company.id} and is_hundi and is_active order by name`,
     // Storage, Colour… so a pasted name finds its product by shape, spelling aside.
-    getVariantAttributes(company.id)]);
+    getVariantAttributes(company.id),
+    // What the posting needs set up, so each step can say so before Post.
+    sql`select to_char(start_date, 'YYYY-MM-DD') as start, to_char(end_date, 'YYYY-MM-DD') as "end" from fiscal_year where company_id = ${company.id}`,
+    sql`select role from system_account where company_id = ${company.id} and account_id is not null`]);
   const variants = {
     attributes: attributes.map((a: { id: string; identities: string[] | null }) => ({ id: a.id, identities: a.identities })),
     options: attributes.flatMap((a: { options: { id: string; attribute_id: string; name: string; physical_value: string | null }[] }) => a.options),
@@ -217,6 +220,8 @@ export default async function OpeningSetupPage() {
         restore={undone[0]?.draft ?? null}
         agents={agents as never}
         variants={variants}
+        fiscalYears={years as never}
+        accountRoles={roles.map((r) => r.role as string)}
       />
     </>
   );
