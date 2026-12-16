@@ -32,7 +32,7 @@ async function audit(tx: typeof sql, u: SessionUser, templateId: string, action:
 }
 
 const paperOf = (v: unknown): Paper => {
-  if (!PAPERS.includes(v as Paper)) throw new Error("Choose 58 mm, 80 mm or A4.");
+  if (!PAPERS.includes(v as Paper)) throw new Error("Choose 58 mm, 80 mm, A4 or A5.");
   return v as Paper;
 };
 

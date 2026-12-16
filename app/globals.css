@@ -6614,6 +6614,44 @@ button.danger-solid:hover { opacity: 0.9; }
 .rc-a4-end { display: flex; justify-content: flex-end; margin: 14px 0; break-inside: avoid; }
 .rc-a4-end .rc-totals { min-width: 75mm; }
 .rc-a4 .rc-foot { text-align: left; border-top: 1px solid #ccc; padding-top: 10px; break-inside: avoid; }
+.rc-sheet-A5 { width: 130mm; }
+.rc-sheet-A5.rc-fs-small { font-size: 10.5px; } .rc-sheet-A5.rc-fs-normal { font-size: 11.5px; } .rc-sheet-A5.rc-fs-large { font-size: 13px; }
+
+/* The voucher pad: a shop's own banner, its words, one colour, a ruled grid. */
+.rc-pad { --pad-accent: #1f4fa3; display: flex; flex-direction: column; gap: 8px; }
+.rc-pad-banner { display: block; width: 100%; height: auto; max-height: 70mm; object-fit: contain; }
+.rc-pad-head .rc-head { align-items: center; text-align: center; }
+.rc-pad-head .rc-name { color: var(--pad-accent); font-size: 1.7em; }
+.rc-pad-title { text-align: center; }
+.rc-pad-title span {
+  display: inline-block; background: var(--pad-accent); color: #fff; font-weight: 700;
+  padding: 2px 18px; border-radius: 999px; letter-spacing: 0.04em;
+}
+.rc-pad-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 18px; }
+.rc-pad-wide { grid-column: 1 / -1; }
+.rc-pad-field { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.rc-pad-label { font-weight: 600; color: var(--pad-accent); white-space: nowrap; }
+.rc-pad-value { flex: 1; min-width: 0; border-bottom: 1px dotted #555; min-height: 1.3em; padding: 0 2px; }
+.rc-pad-table { width: 100%; border-collapse: collapse; border: 1.5px solid var(--pad-accent); }
+.rc-pad-table th {
+  background: var(--pad-accent); color: #fff; font-weight: 600; padding: 5px 6px; text-align: left;
+  border-right: 1px solid rgba(255, 255, 255, 0.5);
+}
+.rc-pad-table th.rc-num { text-align: right; }
+.rc-pad-table tbody td, .rc-pad-table tfoot td { background: transparent !important; }
+.rc-pad-table td { vertical-align: top; padding: 4px 6px; border-right: 1px solid var(--pad-accent); border-bottom: 1px solid #bbb; }
+.rc-pad-table tr { break-inside: avoid; }
+.rc-pad-table thead { display: table-header-group; }
+.rc-pad-no { width: 2.4em; text-align: center !important; }
+/* Item text wraps on a sheet (tables print on one line elsewhere); numbers never do. */
+.rc-table td:not(.rc-num), .rc-pad-table td:not(.rc-num), .rc-pad-table th:not(.rc-num) { white-space: normal; }
+.rc-pad-blank td { height: 1.6em; }
+.rc-pad-table tfoot td { border-bottom: 1px solid var(--pad-accent); }
+.rc-pad-sumlabel { text-align: right; font-weight: 600; color: var(--pad-accent); }
+.rc-pad-grand td { font-weight: 700; font-size: 1.1em; }
+.rc-pad .rc-foot { text-align: left; border-top: 0; padding-top: 0; }
+.rc-pad-sign { display: flex; justify-content: flex-end; margin-top: 18px; break-inside: avoid; }
+.rc-pad-sign span { min-width: 45mm; text-align: center; border-top: 1px solid #555; padding-top: 3px; color: var(--pad-accent); }
 
 /* On screen, the slip sits on white paper. A4 is shrunk to fit the column. */
 .rc-preview {
@@ -6621,8 +6659,10 @@ button.danger-solid:hover { opacity: 0.9; }
   box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08); overflow-x: auto;
 }
 .rc-preview-A4 { zoom: 0.46; padding: 16px; }
+.rc-preview-A5 { zoom: 0.64; padding: 16px; }
 .rc-page-preview { max-width: 820px; margin: 16px auto; }
 .rc-page-preview.rc-preview-A4 { zoom: 0.85; }
+.rc-page-preview.rc-preview-A5 { zoom: 1; }
 .rc-page-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 
 /* The printed copy: hidden on screen; when printing, the only thing printed. */
@@ -16620,3 +16660,4 @@ button.till-net { cursor: pointer; min-height: 0; }
 :root[data-theme="dark"] .till-net-sheet .till-net-err { color: #F07B72; }
 .till-net-amt { font-variant-numeric: tabular-nums; font-weight: 600; }
 .till-net-empty { margin: 0; color: var(--muted, #6b6b70); }
+.rt-banner-img { display: block; max-width: 100%; max-height: 90px; object-fit: contain; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--line, #ddd); }

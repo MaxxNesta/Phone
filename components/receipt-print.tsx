@@ -23,7 +23,8 @@ export function ReceiptPrintHost({ paper, children }: { paper: Paper; children: 
     return () => document.documentElement.removeAttribute("data-receipt-print");
   }, []);
   if (!ready) return null;
-  const page = paper === "A4" ? "@page { size: A4; margin: 12mm 12mm 14mm; }" : "@page { margin: 0; }";
+  const page = paper === "A4" ? "@page { size: A4; margin: 12mm 12mm 14mm; }"
+    : paper === "A5" ? "@page { size: A5; margin: 8mm 9mm 10mm; }" : "@page { margin: 0; }";
   return createPortal(
     <div className="receipt-print-host" data-paper={paper}>
       <style>{`@media print { ${page} }`}</style>

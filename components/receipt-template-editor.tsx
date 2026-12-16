@@ -4,7 +4,8 @@ import { useActionState, useEffect, useMemo, useState, useTransition } from "rea
 import { useRouter } from "next/navigation";
 import { Printer, Plus } from "lucide-react";
 import {
-  PAPERS, PAPER_LABEL, WIDTH, SAMPLE_RECEIPT, SAMPLE_IDENTITY, TEXT_LIMITS, sanitizeConfig,
+  PAPERS, PAPER_LABEL, WIDTH, SAMPLE_RECEIPT, SAMPLE_IDENTITY, TEXT_LIMITS, sanitizeConfig, cleanBanner, isSheet,
+  PAD_LABELS, PAD_LABEL_PRESETS, BANNER_MAX_CHARS,
   type Paper, type ReceiptConfig, type ReceiptData, type ReceiptIdentity,
 } from "@/lib/receipt-config";
 import {
@@ -212,7 +213,7 @@ function TemplateEditor({ t, branches, company, sales }: {
   const changed = name !== t.name || paper !== t.paper || JSON.stringify(cfg) !== JSON.stringify(t.draft);
 
   // A change of paper keeps every choice but the width, which is the paper's.
-  const changePaper = (p: Paper) => { setPaper(p); setCfg((c) => sanitizeConfig({ ...c, general: { ...c.general, printableWidthMm: p === "A4" ? 0 : WIDTH[p].def } }, p)); };
+  const changePaper = (p: Paper) => { setPaper(p); setCfg((c) => sanitizeConfig({ ...c, general: { ...c.general, printableWidthMm: isSheet(p) ? 0 : WIDTH[p].def } }, p)); };
   const set = <K extends keyof ReceiptConfig>(k: K, patch: Partial<ReceiptConfig[K]>) =>
     setCfg((c) => ({ ...c, [k]: { ...c[k], ...patch } }));
 
@@ -289,7 +290,7 @@ function TemplateEditor({ t, branches, company, sales }: {
                   <span className="rt-label" id="rt-paper">{tx("paper")}</span>
                   <PaperPicker value={paper} onChange={changePaper} labelledBy="rt-paper" disabled={ro} />
                 </div>
-                {paper !== "A4" && (
+                {!isSheet(paper) && (
                   <div className="field">
                     <label htmlFor="rt-width">{tx("width")}</label>
                     <input id="rt-width" type="number" min={WIDTH[paper].min} max={WIDTH[paper].max} step={1}
@@ -382,6 +383,16 @@ function TemplateEditor({ t, branches, company, sales }: {
                 <Text k="return-and-exchange-policy" label={tx("returnPolicy")} v={cfg.custom.returnPolicy} max={TEXT_LIMITS.returnPolicy} area on={(v) => set("custom", { returnPolicy: v })} />
                 <Text k="footer" label={tx("footer")} v={cfg.custom.footerText} max={TEXT_LIMITS.footerText} area on={(v) => set("custom", { footerText: v })} />
               </Group>
+              {isSheet(paper) && (
+                <Group title={tx("grpPad")} note={tx("grpPadNote")}>
+                  <div className="field"><span className="rt-label" id="rt-layout">{tx("layout")}</span>
+                    <Seg labelledBy="rt-layout" value={cfg.style.layout} on={(v) => set("style", { layout: v })}
+                      options={[["standard", tx("layoutStandard")], ["pad", tx("layoutPad")]]} /></div>
+                  {cfg.style.layout === "pad" && (
+                    <PadSettings pad={cfg.pad} on={(patch) => set("pad", patch)} />
+                  )}
+                </Group>
+              )}
               <Group title={tx("grpStyle")}>
                 <div className="field"><span className="rt-label" id="rt-fs">{tx("textSize")}</span>
                   <Seg labelledBy="rt-fs" value={cfg.style.fontSize} on={(v) => set("style", { fontSize: v })}
@@ -470,6 +481,62 @@ function TemplateEditor({ t, branches, company, sales }: {
 
       <ReceiptPrintHost paper={paper}>{slip}</ReceiptPrintHost>
     </section>
+  );
+}
+
+/** The voucher pad's own look: banner, colour, the shop's words, blank rows. */
+function PadSettings({ pad, on }: { pad: ReceiptConfig["pad"]; on: (patch: Partial<ReceiptConfig["pad"]>) => void }) {
+  const tx = useTranslations("receiptTemplateEditor");
+  const [err, setErr] = useState("");
+  const pickBanner = (file: File | undefined) => {
+    setErr("");
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const url = String(reader.result ?? "");
+      if (url.length > BANNER_MAX_CHARS) { setErr(tx("bannerTooBig")); return; }
+      // The same check the server makes: PNG or JPEG by its bytes.
+      const ok = cleanBanner(url);
+      if (!ok) { setErr(tx("bannerType")); return; }
+      on({ banner: ok });
+    };
+    reader.readAsDataURL(file);
+  };
+  return (
+    <>
+      <div className="field">
+        <label htmlFor="rt-banner">{tx("banner")}</label>
+        {pad.banner && <img src={pad.banner} alt="" className="rt-banner-img" />}
+        <input id="rt-banner" type="file" accept="image/png,image/jpeg" onChange={(e) => pickBanner(e.target.files?.[0])} />
+        <span className="hint">{tx("bannerHint")}</span>
+        {err && <span className="alert" role="alert">{err}</span>}
+        {pad.banner && <button type="button" className="btn ghost" onClick={() => on({ banner: "" })}>{tx("removeBanner")}</button>}
+      </div>
+      <div className="field">
+        <label htmlFor="rt-accent">{tx("accent")}</label>
+        <input id="rt-accent" type="color" value={pad.accent} onChange={(e) => on({ accent: e.target.value })} />
+      </div>
+      <div className="field">
+        <span className="rt-label" id="rt-pad-words">{tx("padWords")}</span>
+        <div className="rt-inline" role="group" aria-labelledby="rt-pad-words">
+          <button type="button" className="btn ghost" onClick={() => on({ labels: { ...PAD_LABEL_PRESETS.my } })}>{tx("presetMy")}</button>
+          <button type="button" className="btn ghost" onClick={() => on({ labels: { ...PAD_LABEL_PRESETS.en } })}>{tx("presetEn")}</button>
+        </div>
+      </div>
+      {PAD_LABELS.map((k) => (
+        <Text key={k} k={`pad-${k}`} label={tx(`padL_${k}`)} v={pad.labels[k]} max={40}
+          on={(v) => on({ labels: { ...pad.labels, [k]: v } })} />
+      ))}
+      <div className="field">
+        <label htmlFor="rt-min-rows">{tx("minRows")}</label>
+        <input id="rt-min-rows" type="number" min={0} max={20} step={1} value={pad.minRows}
+          onChange={(e) => on({ minRows: Number(e.target.value) })} />
+        <span className="hint">{tx("minRowsHint")}</span>
+      </div>
+      <Switch label={tx("customerPhone")} v={pad.showCustomerPhone} on={(v) => on({ showCustomerPhone: v })} />
+      <Switch label={tx("customerAddress")} v={pad.showCustomerAddress} on={(v) => on({ showCustomerAddress: v })} />
+      <Switch label={tx("signatureLine")} v={pad.showSignature} on={(v) => on({ showSignature: v })} />
+    </>
   );
 }
 

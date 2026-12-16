@@ -1696,10 +1696,9 @@ export default async function DocumentPage({
       backLabel={backLabel}
       docId={doc.id}
       docNo={doc.doc_no ?? tx("draft")}
-      // A sale rung up at the till has a receipt to print again; its reference
-      // is how the till marks it (POS:<attempt>), as Sales History reads it.
-      receiptHref={doc.doc_type === "SALES_INVOICE" && doc.status === "POSTED"
-        && String(doc.reference ?? "").startsWith("POS:") ? `/pos/receipt/${doc.id}` : null}
+      // Every posted sale prints its receipt with the branch's template: a till
+      // slip, an A4 invoice or the shop's voucher pad.
+      receiptHref={doc.doc_type === "SALES_INVOICE" && doc.status === "POSTED" && !opening ? `/pos/receipt/${doc.id}` : null}
       typeLabel={opening ? (doc.doc_type === "SALES_INVOICE" ? tx("openingReceivable") : tx("openingPayable")) : typeName(doc.doc_type)}
       status={doc.status}
       listHref={listHrefFor(doc.doc_type)}

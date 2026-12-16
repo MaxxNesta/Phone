@@ -2,7 +2,7 @@ import { Fragment } from "react";
 import { useTranslations } from "next-intl";
 import { money, shortDate } from "@/lib/format";
 import {
-  maskImei, type Paper, type ReceiptConfig, type ReceiptData, type ReceiptIdentity,
+  isSheet, maskImei, type Paper, type ReceiptConfig, type ReceiptData, type ReceiptIdentity,
 } from "@/lib/receipt-config";
 
 /**
@@ -22,10 +22,10 @@ export function ReceiptSlip({ data: r, config: c, identity: id, paper, logoUrl, 
   const imei = (s: string) => (c.product.imeiMode === "masked" ? maskImei(s) : s);
   const name = c.identity.displayName || id.companyName;
   const cls = [
-    "rc", paper === "A4" ? "rc-a4" : `rc-thermal rc-${paper}`, `rc-fs-${c.style.fontSize}`,
+    "rc", isSheet(paper) ? `rc-a4 rc-sheet-${paper}` : `rc-thermal rc-${paper}`, `rc-fs-${c.style.fontSize}`,
     `rc-align-${c.style.headerAlign}`, `rc-line-${c.style.lineStyle}`, `rc-${c.style.density}`,
   ].join(" ");
-  const style = paper === "A4" ? undefined : ({ "--rc-width": `${c.general.printableWidthMm}mm` } as React.CSSProperties);
+  const style = isSheet(paper) ? undefined : ({ "--rc-width": `${c.general.printableWidthMm}mm` } as React.CSSProperties);
   const showTax = r.tax !== 0 || c.transaction.showTaxWhenZero;
   const when = `${shortDate(r.date)}${r.time ? ` ${r.time}` : ""}`;
   const t = c.transaction, p = c.product;
@@ -94,7 +94,72 @@ export function ReceiptSlip({ data: r, config: c, identity: id, paper, logoUrl, 
     </footer>
   );
 
-  if (paper === "A4") {
+  if (isSheet(paper) && c.style.layout === "pad") {
+    const L = c.pad.labels, pd = c.pad;
+    const paidSum = r.paid.reduce((s, x) => s + x.amount, 0);
+    const cols = 2 + (p.showQuantity ? 1 : 0) + (p.showUnitPrice ? 1 : 0) + (p.showLineTotal ? 1 : 0);
+    const fill = Math.max(0, pd.minRows - r.lines.length);
+    const sumRow = (label: string, value: string, grand?: boolean) => (
+      <tr className={grand ? "rc-pad-grand" : undefined}>
+        <td colSpan={cols - 1} className="rc-pad-sumlabel">{label}</td><td className="rc-num">{value}</td>
+      </tr>
+    );
+    const field = (label: string, value: string | null | undefined) => (
+      <div className="rc-pad-field"><span className="rc-pad-label">{label}</span><span className="rc-pad-value">{value ?? ""}</span></div>
+    );
+    return (
+      <div className={`${cls} rc-pad`} style={{ "--pad-accent": pd.accent } as React.CSSProperties}>
+        {sample && <div className="rc-sample">{tr("sample")}</div>}
+        {r.status === "REVERSED" && <div className="rc-void">{tr("voided")}</div>}
+        {pd.banner
+          ? <img className="rc-pad-banner" src={pd.banner} alt={name} />
+          : <div className="rc-pad-head">{header}</div>}
+        <div className="rc-pad-title"><span>{L.title}</span></div>
+        <div className="rc-pad-fields">
+          {field(L.no, `${r.docNo}${r.version > 1 ? ` v${r.version}` : ""}`)}
+          {field(L.date, when)}
+          {field(L.name, t.showCustomer ? r.customer : "")}
+          {pd.showCustomerPhone && field(L.phone, r.customerPhone)}
+          {pd.showCustomerAddress && <div className="rc-pad-wide">{field(L.address, r.customerAddress)}</div>}
+        </div>
+        <table className="rc-pad-table">
+          <thead>
+            <tr>
+              <th className="rc-pad-no">{L.colNo}</th><th>{L.colItem}</th>
+              {p.showQuantity && <th className="rc-num">{L.colQty}</th>}
+              {p.showUnitPrice && <th className="rc-num">{L.colPrice}</th>}
+              {p.showLineTotal && <th className="rc-num">{L.colAmount}</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {r.lines.map((l, i) => (
+              <tr key={l.lineNo}>
+                <td className="rc-pad-no">{i + 1}</td>
+                <td><div className="rc-item">{itemName(l)}</div>{lineDetails(l)}</td>
+                {p.showQuantity && <td className="rc-num">{l.qty}</td>}
+                {p.showUnitPrice && <td className="rc-num">{l.freeReason ? "—" : money(l.unitPrice)}</td>}
+                {p.showLineTotal && <td className="rc-num">{l.freeReason ? tr("free") : money(l.amount)}</td>}
+              </tr>
+            ))}
+            {Array.from({ length: fill }, (_, i) => (
+              <tr key={`f${i}`} className="rc-pad-blank"><td className="rc-pad-no">&nbsp;</td><td />{Array.from({ length: cols - 2 }, (_, j) => <td key={j} />)}</tr>
+            ))}
+          </tbody>
+          <tfoot>
+            {t.showDiscounts && (r.voucher ?? 0) > 0.005 && sumRow(tr("voucher"), `-${money(r.voucher ?? 0)}`)}
+            {r.tax !== 0 && sumRow(tr("tax"), money(r.tax))}
+            {sumRow(L.total, money(r.total), true)}
+            {sumRow(L.paid, money(paidSum))}
+            {sumRow(L.balance, money(r.onAccount))}
+          </tfoot>
+        </table>
+        {footer}
+        {pd.showSignature && <div className="rc-pad-sign"><span>{L.signature}</span></div>}
+      </div>
+    );
+  }
+
+  if (isSheet(paper)) {
     return (
       <div className={cls}>
         {sample && <div className="rc-sample">{tr("sample")}</div>}

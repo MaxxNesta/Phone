@@ -293,6 +293,8 @@ export const PATH_PERMISSIONS: Array<[string, Permission]> = [
   ["/sales/reports", "reports.view"],
   ["/sales", "sales.view"],
   ["/receivables", "sales.view"],
+  // Any posted sale's receipt or voucher prints from its invoice: the page itself checks sales.view.
+  ["/pos/receipt", "sales.view"],
   ["/pos", "pos.sell"],
   // A landed cost shows and changes what stock cost, so cost visibility,
   // not purchasing, is what opens it.

@@ -12,9 +12,31 @@ import { todayLocal } from "@/lib/format";
  * voided. They always print, so a receipt never disagrees with the books.
  */
 
-export type Paper = "58" | "80" | "A4";
-export const PAPERS: Paper[] = ["58", "80", "A4"];
-export const PAPER_LABEL: Record<Paper, string> = { "58": "58 mm", "80": "80 mm", A4: "A4" };
+export type Paper = "58" | "80" | "A4" | "A5";
+export const PAPERS: Paper[] = ["58", "80", "A4", "A5"];
+export const PAPER_LABEL: Record<Paper, string> = { "58": "58 mm", "80": "80 mm", A4: "A4", A5: "A5" };
+/** A sheet of paper, not a thermal roll: laid out as a page, no printable width. */
+export const isSheet = (p: Paper): p is "A4" | "A5" => p === "A4" || p === "A5";
+
+/** The words a voucher pad prints, the shop's own: Myanmar pads differ. */
+export const PAD_LABELS = ["title", "no", "name", "date", "phone", "address", "colNo", "colItem", "colQty",
+  "colPrice", "colAmount", "total", "paid", "balance", "signature"] as const;
+export type PadLabel = (typeof PAD_LABELS)[number];
+export const PAD_LABEL_PRESETS: Record<"en" | "my", Record<PadLabel, string>> = {
+  en: {
+    title: "Voucher", no: "No.", name: "Name", date: "Date", phone: "Phone", address: "Address",
+    colNo: "No.", colItem: "Item", colQty: "Qty", colPrice: "Price", colAmount: "Amount",
+    total: "Total", paid: "Paid", balance: "Balance", signature: "Signature",
+  },
+  my: {
+    title: "ဘောက်ချာ", no: "အမှတ်", name: "အမည်", date: "နေ့စွဲ", phone: "ဖုန်း", address: "နေရပ်",
+    colNo: "စဉ်", colItem: "အမျိုးအစား", colQty: "ဦးရေ", colPrice: "နှုန်း", colAmount: "သင့်ငွေ",
+    total: "စုစုပေါင်း", paid: "စရံငွေ", balance: "ကျန်ငွေ", signature: "လက်မှတ်",
+  },
+};
+/** A banner picture kept in the template itself, so a published version never changes. */
+export const BANNER_MAX_CHARS = 560_000; // about 400 KB of PNG or JPEG
+const BANNER_RE = /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/;
 
 export type ReceiptConfig = {
   general: {
@@ -77,6 +99,21 @@ export type ReceiptConfig = {
     headerAlign: "left" | "center";
     lineStyle: "dashed" | "solid";
     density: "compact" | "normal";
+    /** A4/A5 only: the usual invoice, or a shop's voucher pad. */
+    layout: "standard" | "pad";
+  };
+  /** The voucher pad layout's own look. */
+  pad: {
+    /** A PNG or JPEG as a data URL, printed across the top; "" for none. */
+    banner: string;
+    /** Table header and frame colour, #rrggbb. */
+    accent: string;
+    labels: Record<PadLabel, string>;
+    /** Empty rows drawn under the items, as a printed pad has. */
+    minRows: number;
+    showCustomerPhone: boolean;
+    showCustomerAddress: boolean;
+    showSignature: boolean;
   };
 };
 
@@ -91,7 +128,7 @@ export function defaultConfig(paper: Paper = "80"): ReceiptConfig {
   return {
     general: {
       showAfterSale: true, autoPrint: false, showPrintButton: true, allowReprint: true, allowPdf: true,
-      printableWidthMm: paper === "A4" ? 0 : WIDTH[paper].def, language: "en",
+      printableWidthMm: isSheet(paper) ? 0 : WIDTH[paper].def, language: "en",
     },
     identity: {
       showLogo: true, displayName: "", showBranchName: true, showAddress: true, showPhone: true, extraContact: "",
@@ -101,12 +138,16 @@ export function defaultConfig(paper: Paper = "80"): ReceiptConfig {
       showPaymentBreakdown: true, showSubtotal: true, showDiscounts: true, showTaxWhenZero: true,
     },
     product: {
-      showVariant: true, showQuantity: true, showUnitPrice: paper === "A4", showDiscount: true,
+      showVariant: true, showQuantity: true, showUnitPrice: isSheet(paper), showDiscount: true,
       showLineTotal: true, showImei: true, imeiMode: "full",
     },
     warranty: { show: true, showPeriod: true, showDates: false, policyText: "" },
     custom: { headerText: "", thankYou: "Thank you for your purchase.", returnPolicy: "", footerText: "" },
-    style: { fontSize: "normal", headerAlign: "center", lineStyle: "dashed", density: "normal" },
+    style: { fontSize: "normal", headerAlign: "center", lineStyle: "dashed", density: "normal", layout: "standard" },
+    pad: {
+      banner: "", accent: "#1f4fa3", labels: { ...PAD_LABEL_PRESETS.en }, minRows: 8,
+      showCustomerPhone: true, showCustomerAddress: true, showSignature: true,
+    },
   };
 }
 
@@ -135,9 +176,11 @@ export function sanitizeConfig(input: unknown, paper: Paper): ReceiptConfig {
   const d = defaultConfig(paper);
   const i = (input && typeof input === "object" ? input : {}) as Record<string, Record<string, unknown>>;
   const g = i.general ?? {}, id = i.identity ?? {}, t = i.transaction ?? {}, p = i.product ?? {};
-  const w = i.warranty ?? {}, c = i.custom ?? {}, s = i.style ?? {};
+  const w = i.warranty ?? {}, c = i.custom ?? {}, s = i.style ?? {}, pd = i.pad ?? {};
+  const lb = (pd.labels && typeof pd.labels === "object" ? pd.labels : {}) as Record<string, unknown>;
+  const rows = Number(pd.minRows);
   let width = Number(g.printableWidthMm);
-  if (paper === "A4") width = 0;
+  if (isSheet(paper)) width = 0;
   else if (!Number.isFinite(width)) width = WIDTH[paper].def;
   else width = Math.min(WIDTH[paper].max, Math.max(WIDTH[paper].min, Math.round(width)));
   return {
@@ -194,11 +237,32 @@ export function sanitizeConfig(input: unknown, paper: Paper): ReceiptConfig {
       headerAlign: pick(s.headerAlign, ["left", "center"] as const, d.style.headerAlign),
       lineStyle: pick(s.lineStyle, ["dashed", "solid"] as const, d.style.lineStyle),
       density: pick(s.density, ["compact", "normal"] as const, d.style.density),
+      // A pad is a sheet layout; a roll prints the usual slip.
+      layout: isSheet(paper) ? pick(s.layout, ["standard", "pad"] as const, d.style.layout) : "standard",
+    },
+    pad: {
+      banner: cleanBanner(pd.banner),
+      accent: typeof pd.accent === "string" && /^#[0-9a-fA-F]{6}$/.test(pd.accent) ? pd.accent.toLowerCase() : d.pad.accent,
+      labels: Object.fromEntries(PAD_LABELS.map((k) => [k, cleanText(lb[k], 40) || d.pad.labels[k]])) as Record<PadLabel, string>,
+      minRows: Number.isFinite(rows) ? Math.min(20, Math.max(0, Math.round(rows))) : d.pad.minRows,
+      showCustomerPhone: bool(pd.showCustomerPhone, d.pad.showCustomerPhone),
+      showCustomerAddress: bool(pd.showCustomerAddress, d.pad.showCustomerAddress),
+      showSignature: bool(pd.showSignature, d.pad.showSignature),
     },
   };
 }
 
 export const TEXT_LIMITS = LIMIT;
+
+/** Only a PNG or JPEG data URL whose bytes say so, and not too big; anything else is dropped. */
+export function cleanBanner(v: unknown): string {
+  if (typeof v !== "string" || v.length > BANNER_MAX_CHARS || !BANNER_RE.test(v)) return "";
+  const head = atob(v.slice(v.indexOf(",") + 1, v.indexOf(",") + 13));
+  const b = Array.from(head, (ch) => ch.charCodeAt(0));
+  const png = b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47;
+  const jpeg = b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff;
+  return (v.startsWith("data:image/png") ? png : jpeg) ? v : "";
+}
 
 /** An IMEI shown as 3534•••••018: enough to match the box, not to copy it. */
 export function maskImei(v: string): string {
@@ -214,6 +278,8 @@ export type ReceiptData = {
   docNo: string; version: number; status: string;
   date: string; time: string | null;
   customer: string | null; salesman: string | null; cashier: string | null;
+  /** The customer's own phone and address, for the voucher pad. */
+  customerPhone?: string | null; customerAddress?: string | null;
   /** Cash, QR, Card, Split payment, Credit — what the customer was told. */
   paymentMethod: string;
   net: number; tax: number; total: number;
@@ -242,7 +308,7 @@ export type ReceiptIdentity = {
 export const SAMPLE_RECEIPT: ReceiptData = {
   docNo: "SAMPLE-0001", version: 1, status: "POSTED",
   date: todayLocal(), time: "16:28",
-  customer: "Walk-in customer", salesman: "Ko Aung", cashier: "Ma Su", paymentMethod: "Split payment",
+  customer: "Walk-in customer", customerPhone: "09 123 456 789", customerAddress: "Mandalay", salesman: "Ko Aung", cashier: "Ma Su", paymentMethod: "Split payment",
   subtotal: 8_290_000, discount: 156_000, freeCount: 1, freeValue: 15_000,
   net: 8_134_000, tax: 0, total: 8_134_000,
   lines: [
