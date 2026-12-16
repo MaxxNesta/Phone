@@ -886,9 +886,9 @@ export function OpeningSetup({
             <Link href="/fixed-assets/register" className="fpx-go" aria-label="Open the asset register"><ArrowUpRight size={15} aria-hidden="true" /></Link>
           </div>
           <FaCard href="/fixed-assets/register" label="Open the asset register">
-            <span className="fpx-label">Assets coming in</span>
+            <span className="fpx-label">Bought before {nice(cutover)}</span>
             <span><b className="fpx-num">{faIn.length}</b>
-              <span className="fpx-sub">{groups.size} group{groups.size === 1 ? "" : "s"}{faLater ? ` · ${faLater} bought later, not included` : ""}</span></span>
+              <span className="fpx-sub">{groups.size} group{groups.size === 1 ? "" : "s"}{faLater ? ` · ${faLater} bought from ${nice(cutover)} on, posted as purchases` : ""}</span></span>
           </FaCard>
           <FaCard href="/fixed-assets/register" label="Open the asset register">
             <span className="fpx-label">Cost</span>
