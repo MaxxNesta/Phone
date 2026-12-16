@@ -895,8 +895,8 @@ export function OpeningSetup({
             <span><b className="fpx-num">{cost.v}</b><small>{cost.u}</small><span className="fpx-sub">MMK · {money(faCost)}</span></span>
           </FaCard>
           <FaCard href="/fixed-assets/reports" label="Open depreciation reports">
-            <span className="fpx-label">Depreciation to {through}</span>
-            <span><b className="fpx-num">{dep.v}</b><small>{dep.u}</small><span className="fpx-sub">MMK · {money(faAcc)}</span></span>
+            <span className="fpx-label">Accumulated depreciation</span>
+            <span><b className="fpx-num">{dep.v}</b><small>{dep.u}</small><span className="fpx-sub">MMK · {money(faAcc)} · to {through}</span></span>
           </FaCard>
           <FaCard href="/fixed-assets/register" label="Assets that need a look" tone={look ? "warn" : undefined}>
             <span className="fpx-label">Need a look</span>
@@ -912,7 +912,7 @@ export function OpeningSetup({
                       aria-expanded={faOpen === g.key} onClick={() => setFaOpen((o) => (o === g.key ? null : g.key))}>
                 <span className="ob-fa-cat">{g.category}{many ? ` · ${g.branch}` : ""}</span>
                 <strong>{money(g.cost - g.acc)}</strong>
-                <small>Cost {money(g.cost)} · depreciation {money(g.acc)}</small>
+                <small>Cost {money(g.cost)} · accumulated depreciation {money(g.acc)}</small>
                 <span className="fa-pill posted">{g.n} asset{g.n === 1 ? "" : "s"} · {faOpen === g.key ? "hide" : "show"}</span>
               </button>
             ))}
@@ -935,7 +935,7 @@ export function OpeningSetup({
             <table className="ob-table ob-fa-table">
               <thead>
                 <tr><th>{open.category}{many ? ` · ${open.branch}` : ""}</th><th>Worked out from</th>
-                  <th className="r">Cost</th><th className="r">Depreciation</th><th className="r">Book value</th></tr>
+                  <th className="r">Cost</th><th className="r">Accumulated depreciation</th><th className="r">Book value</th></tr>
               </thead>
               <tbody>
                 {faIn.filter(({ a }) => groupOf(a) === open.key).map(({ a, acc }) => {
