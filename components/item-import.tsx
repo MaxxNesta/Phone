@@ -45,6 +45,8 @@ export function ItemImport({ action }: {
   const [format, setFormat] = useState<"csv" | "xlsx">("csv");
   const [filename, setFilename] = useState("");
   const [plan, setPlan] = useState<Plan | null>(null);
+  /** The headings the preview read the sheet by, when the column matcher renamed any. */
+  const [headings, setHeadings] = useState<string[] | undefined>();
   const [readError, setReadError] = useState<string | null>(null);
   const [picked, setPicked] = useState(false);
   const [gettingTemplate, startTemplate] = useTransition();
@@ -91,6 +93,7 @@ export function ItemImport({ action }: {
 
   function onPick(u: Upload) {
     setPlan(null);
+    setHeadings(undefined);
     setReadError(null);
     setCsv(u.content);
     setFormat(u.format);
@@ -100,6 +103,7 @@ export function ItemImport({ action }: {
       try {
         const res = await previewItemImport(u.content, u.name, u.format);
         setPlan(res.plan as unknown as Plan);
+        setHeadings(res.headings);
       } catch (e) {
         setReadError(e instanceof Error ? e.message : String(e));
       }
@@ -109,7 +113,7 @@ export function ItemImport({ action }: {
   function recheck() {
     startChecking(async () => {
       try {
-        const res = await previewItemImport(csv, filename, format);
+        const res = await previewItemImport(csv, filename, format, headings);
         setPlan(res.plan as unknown as Plan);
       } catch (e) {
         setReadError(e instanceof Error ? e.message : String(e));
@@ -414,6 +418,7 @@ export function ItemImport({ action }: {
             <input type="hidden" name="csv" value={csv} />
             <input type="hidden" name="format" value={format} />
             <input type="hidden" name="filename" value={filename} />
+            {headings && <input type="hidden" name="headings" value={JSON.stringify(headings)} />}
             <div className="card-body">
               {state && "error" in state && <div className="alert">{state.error}</div>}
 

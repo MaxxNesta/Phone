@@ -88,6 +88,52 @@ const HEADER_ALIASES: Record<string, string[]> = {
                     "standard rate", "mrp", "retail price"],
 };
 
+/**
+ * Headings the fixed names above leave open (2026-12-16), for the column
+ * matcher (lib/ai-columns.ts) to fill: our columns the sheet does not have
+ * under our name or an alias, and the sheet's columns nobody claimed. A
+ * variant column (Storage, Color…) is claimed by its name and never offered.
+ * Null when nothing is open, so the template's own sheet costs no call.
+ */
+/** What each column means, for the column matcher: a cost column is not a selling price. */
+export const COLUMN_MEANING: Record<string, string> = {
+  "Barcode": "Barcode (EAN/UPC printed on the box)",
+  "Stock ID": "Stock ID (the shop's item code)",
+  "Stock Name": "Stock Name (item name or description)",
+  "Category": "Category (item group)",
+  "Sub Category": "Sub Category",
+  "Brand": "Brand",
+  "Unit": "Unit (PCS, box…)",
+  "Selling price": "Selling price (what a customer pays; never a cost or purchase price)",
+  "Model": "Model (the product a variant row belongs to, e.g. iPhone 17)",
+  "Model Code": "Model Code (code of that model)",
+};
+
+export function openHeadings(header: string[], attributes: { name: string; code: string }[] = []) {
+  const ours = new Set(IMPORT_COLUMNS.map(norm));
+  const alias = new Map(Object.entries(HEADER_ALIASES).flatMap(([t, l]) => l.map((a) => [norm(a), t] as const)));
+  const taken = new Set(attributes.flatMap((a) => [norm(a.name), norm(a.code)]));
+  const present = new Set<string>();
+  for (const h of header) { const n = norm(h); if (ours.has(n)) present.add(n); else if (alias.has(n)) present.add(norm(alias.get(n)!)); }
+  const wanted = IMPORT_COLUMNS.filter((c) => c !== "No" && !present.has(norm(c)));
+  const spare = header.map((h, i) => ({ h, i })).filter(({ h }) => h.trim() && !ours.has(norm(h)) && !alias.has(norm(h)) && !taken.has(norm(h))).map(({ i }) => i);
+  return wanted.length && spare.length ? { wanted, spare } : null;
+}
+
+/**
+ * Headings sent back from the preview, checked before they replace the
+ * sheet's own: one per column, each either the sheet's heading or one of
+ * ours, none of ours twice. What the person approved is what runs.
+ */
+export function withHeadings(rows: string[][], headings: unknown): string[][] {
+  const header = rows[0] ?? [];
+  const ok = Array.isArray(headings) && headings.length === header.length
+    && headings.every((h, i) => typeof h === "string" && (h === header[i] || (IMPORT_COLUMNS as readonly string[]).includes(h)))
+    && new Set(headings.filter((h, i) => h !== header[i])).size === headings.filter((h, i) => h !== header[i]).length;
+  if (!ok) throw new Error("The column choices from the preview do not fit this file. Upload it again.");
+  return [headings as string[], ...rows.slice(1)];
+}
+
 export type MasterData = {
   items: { id: string; code: string; serial: string; name: string; barcode: string | null;
            item_group_id: string; brand_id: string | null; base_uom_id: string;

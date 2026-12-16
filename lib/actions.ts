@@ -12,7 +12,8 @@ import { physicalKey, repeats } from "./variant-identity";
 import { redirect } from "next/navigation";
 import { money, sql } from "./db";
 import { setItemPhoneSettings } from "./phone-actions";
-import { parseCsv, planImport, type MasterData } from "./import-items";
+import { parseCsv, planImport, openHeadings, withHeadings, COLUMN_MEANING, type MasterData, type Issue } from "./import-items";
+import { matchColumns } from "./ai-columns";
 import { xlsxToRows, type UploadFormat } from "./read-spreadsheet";
 import { planVoucherImport, voucherColumns, type VoucherMasterData, type VoucherKind }
   from "./import-vouchers";
@@ -8543,14 +8544,38 @@ async function readUpload(content: string, format: UploadFormat): Promise<string
 }
 
 export async function previewItemImport(
-  content: string, filename: string, format: UploadFormat = "csv"
+  content: string, filename: string, format: UploadFormat = "csv", chosen?: string[]
 ) {
   const u = await requirePermission("items.manage");
   await beginHeavy("preview.items", { companyId: u.companyId, who: u.id });
   const co = await companyId();
   const master = (await getImportMasterData(co)) as unknown as MasterData;
-  const plan = planImport(await readUpload(content, format), master);
-  return { plan, filename };
+  let rows = await readUpload(content, format);
+  // Headings our names and aliases leave open go to the column matcher once,
+  // here; the import is handed the result, so it runs what was previewed.
+  const notes: Issue[] = [];
+  let headings: string[] | undefined = chosen;
+  if (chosen) rows = withHeadings(rows, chosen);
+  else {
+    const open = rows.length ? openHeadings(rows[0], master.attributes) : null;
+    if (open) {
+      try {
+        const m = await matchColumns(open.wanted.map((c) => COLUMN_MEANING[c] ?? c), rows);
+        const h = [...rows[0]];
+        m.pick.forEach((i, k) => {
+          if (i === null || !open.spare.includes(i)) return;
+          notes.push({ row: 1, column: rows[0][i], message: `"${rows[0][i]}" is being read as ${open.wanted[k]} (matched by its contents).` });
+          h[i] = open.wanted[k];
+        });
+        if (notes.length) { headings = h; rows = [h, ...rows.slice(1)]; }
+      } catch (e) {
+        notes.push({ row: 1, message: `The columns could not be matched automatically: ${e instanceof Error ? e.message : String(e)}` });
+      }
+    }
+  }
+  const plan = planImport(rows, master);
+  plan.warnings.unshift(...notes);
+  return { plan, filename, headings };
 }
 
 export async function runItemImport(
@@ -8572,7 +8597,9 @@ export async function runItemImport(
     // import run, between the two — and the check that matters most (stock
     // already present) is exactly the kind that changes underneath you.
     const master = (await getImportMasterData(co)) as unknown as MasterData;
-    const plan = planImport(await readUpload(content, format), master);
+    const chosen = str(fd, "headings");
+    const rows = await readUpload(content, format);
+    const plan = planImport(chosen ? withHeadings(rows, JSON.parse(chosen)) : rows, master);
 
     if (plan.errors.length > 0) {
       return {
