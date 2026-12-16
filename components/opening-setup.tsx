@@ -129,12 +129,14 @@ function PasteArea({ columns, onAdd, done }: {
   const [added, setAdded] = useState<number | null>(null);
   const [matching, setMatching] = useState(false);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  /** Where each column came from in the sheet, and the sheet's columns left out. */
+  const [found, setFound] = useState<{ sources: (string | null)[]; unused: string[] } | null>(null);
   const [preview, setPreview] = useState(false);
   const [copied, setCopied] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const grid = useMemo(() => text.split(/\r?\n/).filter((l) => l.trim()).map((l) => l.split("\t")), [text]);
   const write = (g: string[][]) => setText(g.map((r) => columns.map((_, j) => r[j] ?? "").join("\t")).join("\n"));
-  const close = () => { setText(""); setPreview(false); setNote(null); setErrors([]); setAdded(null); };
+  const close = () => { setText(""); setPreview(false); setNote(null); setFound(null); setErrors([]); setAdded(null); };
   const match = async (from: { file?: File; text?: string }) => {
     const fd = new FormData();
     fd.set("columns", JSON.stringify(columns));
@@ -143,7 +145,7 @@ function PasteArea({ columns, onAdd, done }: {
     try {
       const r = await matchPasteColumns(fd);
       if (r.error) setNote({ ok: false, text: r.error });
-      else { setText(r.text ?? ""); setNote({ ok: true, text: r.note ?? "" }); setPreview(true); }
+      else { setText(r.text ?? ""); setFound({ sources: r.sources ?? [], unused: r.unused ?? [] }); setNote(null); setPreview(true); }
     } catch {
       setNote({ ok: false, text: "The file could not be read. Try again, or paste the rows." });
     } finally { setMatching(false); }
@@ -155,26 +157,37 @@ function PasteArea({ columns, onAdd, done }: {
     setText(text.split(/\r?\n/).filter((_, i) => bad.has(i + 1)).join("\n"));
     setErrors(errs.map((x, i) => ({ line: i + 1, text: x.text })));
     setAdded(Math.max(0, before - errs.length));
-    if (!errs.length) { setPreview(false); setNote(null); done(); }
+    if (!errs.length) { setPreview(false); setNote(null); setFound(null); done(); }
   };
   const SHOWN = 300;
+  // Only the columns the sheet filled, or a person has typed into: the rest would be choices with nothing in them.
+  const shownCols = columns.map((c, i) => ({ c, i }))
+    .filter(({ i }) => !found || found.sources[i] || grid.some((r) => (r[i] ?? "").trim()));
   return (
     <div className="ob-paste">
-      <div className="ob-cols">
-        {columns.map((c, i) => <span key={c}><i>{String.fromCharCode(65 + i)}</i>{c}</span>)}
-      </div>
+      {!preview && (
+        <div className="ob-cols">
+          {columns.map((c, i) => <span key={c}><i>{String.fromCharCode(65 + i)}</i>{c}</span>)}
+        </div>
+      )}
       {preview ? (
         <div className="tablewrap ob-preview">
           <table className="ob-table">
             <thead>
-              <tr><th className="tight">#</th>{columns.map((c, i) => <th key={c}><i className="ob-letter">{String.fromCharCode(65 + i)}</i> {c}</th>)}<th /></tr>
+              <tr>
+                <th className="tight">#</th>
+                {shownCols.map(({ c, i }) => (
+                  <th key={c}>{c}{found?.sources[i] && <span className="ob-from">from {found.sources[i]}</span>}</th>
+                ))}
+                <th />
+              </tr>
             </thead>
             <tbody>
               {grid.slice(0, SHOWN).map((r, ri) => (
                 <Fragment key={ri}>
                   <tr>
                     <td className="tight page-sub">{ri + 1}</td>
-                    {columns.map((c, ci) => (
+                    {shownCols.map(({ c, i: ci }) => (
                       <td key={c}>
                         <input value={r[ci] ?? ""} aria-label={`Row ${ri + 1} ${c}`} aria-invalid={Boolean(errors[ri]) || undefined}
                                onChange={(e) => write(grid.map((x, i) => (i !== ri ? x : columns.map((_, j) => (j === ci ? e.target.value.replace(/[\t\r\n]/g, " ") : x[j] ?? "")))))} />
@@ -182,7 +195,7 @@ function PasteArea({ columns, onAdd, done }: {
                     ))}
                     <td><button type="button" className="ghost tiny" aria-label={`Remove row ${ri + 1}`} onClick={() => write(grid.filter((_, i) => i !== ri))}>×</button></td>
                   </tr>
-                  {errors[ri] && <tr className="ob-phone"><td /><td colSpan={columns.length + 1} className="ob-phone-dup">{errors[ri].text}</td></tr>}
+                  {errors[ri] && <tr className="ob-phone"><td /><td colSpan={shownCols.length + 1} className="ob-phone-dup">{errors[ri].text}</td></tr>}
                 </Fragment>
               ))}
             </tbody>
@@ -195,11 +208,13 @@ function PasteArea({ columns, onAdd, done }: {
                   placeholder="Copy the rows in Excel and paste them here, or upload the file. Any column order: Match columns puts them in the order above."
                   onChange={(e) => { setText(e.target.value); setNote(null); }} />
       )}
-      {note && (
-        <p className={note.ok ? "page-sub" : "alert"} role="status" style={{ margin: "0.5rem 0 0" }}>
-          {note.ok ? <><Sparkles size={13} aria-hidden="true" /> Columns matched: {note.text}. Check the rows, edit any cell, then add them.</> : note.text}
-        </p>
+      {preview && found && (
+        <div className="ob-found" role="status">
+          <span><Check size={14} aria-hidden="true" /> {grid.length} row{grid.length === 1 ? "" : "s"} read · check them, then add</span>
+          {found.unused.length > 0 && <span className="page-sub">Left out: {found.unused.join(", ")}</span>}
+        </div>
       )}
+      {note && <p className="alert" role="status" style={{ margin: "0.5rem 0 0" }}>{note.text}</p>}
       <div className="ob-paste-actions">
         <input ref={fileRef} type="file" accept=".xlsx,.csv" hidden aria-label="Excel or CSV file"
                onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) match({ file: f }); }} />

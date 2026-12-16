@@ -31,6 +31,7 @@ try {
   check("a column used twice is refused", /does not fit/.test((() => { try { A.readReply({ match: [1, 1] }, 2, 3); } catch (e) { return e.message; } })() ?? ""));
   check("a column outside the sheet is refused", /does not fit/.test((() => { try { A.readReply({ match: [5] }, 1, 3); } catch (e) { return e.message; } })() ?? ""));
   check("a short answer is refused", /does not fit/.test((() => { try { A.readReply({ match: [0] }, 2, 3); } catch (e) { return e.message; } })() ?? ""));
+  check("a sheet wider than the cap is refused before any call", /at most 40/.test(await A.matchColumns(["A"], [Array.from({ length: 41 }, () => "x")]).then(() => "", (e) => e.message)));
   const text = A.applyMatch([["Phone", "Balance", "Name"], ["0912345", "2,000,000", "Ko Aung"], ["", "", ""], ["x", "-50,000", "Ma Su\tWin"]],
     { headerRow: true, pick: [2, null, 1] });
   check("rows put in our order, headings and blank rows dropped, tabs in cells flattened",

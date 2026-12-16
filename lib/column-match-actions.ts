@@ -6,7 +6,8 @@ import { parseCsv } from "./import-items";
 import { checkRowCount } from "./upload-limits";
 import { applyMatch, matchColumns } from "./ai-columns";
 
-type Result = { text?: string; note?: string; error?: string };
+/** sources: for each of our columns, the sheet heading it came from (null when the sheet has none); unused: the sheet's other headings. */
+type Result = { text?: string; sources?: (string | null)[]; unused?: string[]; error?: string };
 
 /**
  * A sheet (an uploaded .xlsx/.csv, or rows pasted with their headings) turned
@@ -42,11 +43,8 @@ export async function matchPasteColumns(fd: FormData): Promise<Result> {
     const width = Math.max(...rows.slice(0, 6).map((r) => r.length));
     const ignored = Array.from({ length: width }, (_, i) => i).filter((i) => !used.has(i))
       .map((i) => head[i]?.trim() || `column ${letter(i)}`);
-    const note = [
-      ...targets.map((t, k) => (m.pick[k] === null ? `${t}: none` : `${t} ← ${head[m.pick[k]!]?.trim() || `column ${letter(m.pick[k]!)}`}`)),
-      ...(ignored.length ? [`Not used: ${ignored.join(", ")}`] : []),
-    ].join(" · ");
-    return { text: applyMatch(rows, m), note };
+    const sources = m.pick.map((i) => (i === null ? null : head[i]?.trim() || `column ${letter(i)}`));
+    return { text: applyMatch(rows, m), sources, unused: ignored };
   } catch (e) {
     return { error: e instanceof Error ? e.message : String(e) };
   }

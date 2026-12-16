@@ -22,6 +22,7 @@ export type ColumnMatch = {
 
 const BASE = process.env.DEEPSEEK_BASE_URL || "https://api.deepseek.com";
 const MODEL = process.env.DEEPSEEK_MODEL || "deepseek-flash";
+export const MAX_COLUMNS = 40;
 
 /** 09-123456789 → 09-000000000; amounts under five digits stay as they are. */
 export const mask = (v: string) => v.replace(/\d{5,}/g, (d) => "0".repeat(d.length)).slice(0, 40);
@@ -54,6 +55,8 @@ export function applyMatch(rows: string[][], m: ColumnMatch): string {
 export async function matchColumns(targets: string[], rows: string[][]): Promise<ColumnMatch> {
   const width = Math.max(0, ...rows.slice(0, 6).map((r) => r.length));
   if (!width) throw new Error("The sheet has no columns.");
+  // Bounds what one upload sends the model (and costs): an opening sheet has a handful of columns.
+  if (width > MAX_COLUMNS) throw new Error(`The sheet has ${width} columns; at most ${MAX_COLUMNS} can be read. Delete the columns you do not need and upload again.`);
   if (!process.env.DEEPSEEK_API_KEY) {
     // No key on this server: read the columns in the order they are, as a paste would.
     return { headerRow: false, pick: targets.map((_, i) => (i < width ? i : null)) };
