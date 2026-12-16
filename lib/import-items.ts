@@ -493,6 +493,63 @@ export function planImport(rowsIn: string[][], master: MasterData): ImportPlan {
     optionsOf.set(o.attribute_id, m);
   }
   const optionById = new Map((master.options ?? []).map((o) => [o.id, o]));
+
+  /**
+   * A name read as model + options (2026-12-16, owner: "iphone 17 promax blue
+   * 128 gb" should land in our columns so reports group by model, storage and
+   * colour). Only the company's own options are looked for, whole words only,
+   * the longest first, one per attribute, and a piece of the name is claimed
+   * once ("128 GB" is Storage before it is Memory). Null when nothing is found
+   * or nothing is left to be the model.
+   */
+  const SEP = "[\\s\\-_/+.,]";
+  const patternOf = (v: string) => {
+    const toks = v.match(/[a-z]+|[0-9]+/gi) ?? [];
+    if (!toks.length) return null;
+    // 128GB and 128 GB alike; Silver/White and LL/A keep a separator, so a stray "LLA" is no region.
+    const body = toks.reduce((p, t, i) => p + (/\d/.test(toks[i - 1]) !== /\d/.test(t) ? SEP + "*" : SEP + "+") + t);
+    return new RegExp(`(?<![a-z0-9])${body}(?![a-z0-9])`, "i");
+  };
+  const patterns = (master.options ?? []).flatMap((o) =>
+    [...new Set([o.name, o.physical_value].filter(Boolean) as string[])].map((v) => ({ o, re: patternOf(v) }))
+  ).filter((p): p is { o: NonNullable<MasterData["options"]>[number]; re: RegExp } => p.re !== null);
+  const splitName = (text: string, identity: string) => {
+    const allowed = new Set(attributes.filter((a) => !a.identities || a.identities.includes(identity)).map((a) => a.id));
+    const found = patterns.filter((p) => allowed.has(p.o.attribute_id))
+      .map((p) => ({ o: p.o, m: p.re.exec(text) }))
+      .filter((f): f is { o: (typeof patterns)[number]["o"]; m: RegExpExecArray } => f.m !== null)
+      .sort((x, y) => y.m[0].length - x.m[0].length || (attrRank.get(x.o.attribute_id) ?? 0) - (attrRank.get(y.o.attribute_id) ?? 0));
+    const taken: [number, number][] = []; const picked: (typeof found)[number]["o"][] = [];
+    for (const { o, m } of found) {
+      const [a, b] = [m.index, m.index + m[0].length];
+      if (picked.some((p) => p.attribute_id === o.attribute_id) || taken.some(([x, y]) => a < y && x < b)) continue;
+      taken.push([a, b]); picked.push(o);
+    }
+    if (!picked.length) return null;
+    let rest = text;
+    for (const [a, b] of [...taken].sort((x, y) => y[0] - x[0])) rest = rest.slice(0, a) + " " + rest.slice(b);
+    rest = rest.replace(/\(\s*\)|\[\s*\]/g, " ").replace(/\s[-–,/|]+(?=\s|$)/g, " ")
+      .replace(/^[\s\-–,/|]+|[\s\-–,/|]+$/g, "").replace(/\s+/g, " ");
+    return rest ? { model: rest, options: picked } : null;
+  };
+  /** One model whether written "Pro Max" or "promax". */
+  const squash = (t: string) => norm(t).replace(/[^a-z0-9]/g, "");
+  const modelSpelling = new Map<string, string>();
+  const parentIds = new Set(master.items.map((i) => i.parent_item_id).filter(Boolean));
+  /** Catalogue spellings, which a sheet never overrides. */
+  const fixedSpelling = new Set<string>();
+  // "iPhone 17 Pro Max" over "iphone 17 promax" or "IPHONE 17 PRO MAX": mixed case, then more words.
+  const neat = (t: string) => (/[a-z]/.test(t) && /[A-Z]/.test(t) ? 100 : 0) + t.split(" ").length;
+  const spell = (groupId: string, model: string) => {
+    const k = `${groupId}|${squash(model)}`;
+    if (!modelSpelling.has(k)) {
+      const known = master.items.find((i) => parentIds.has(i.id) && i.item_group_id === groupId && squash(i.name) === squash(model));
+      if (known) fixedSpelling.add(k);
+      modelSpelling.set(k, known?.name ?? model);
+    } else if (!fixedSpelling.has(k) && neat(model) > neat(modelSpelling.get(k)!)) modelSpelling.set(k, model);
+    return modelSpelling.get(k)!;
+  };
+  const derive = !has("Model") && optionCols.length === 0;
   const comboKey = (ids: string[]) => [...ids].sort().join("+");
   const optionsByItem = new Map<string, string[]>();
   for (const v of master.variantOptions ?? []) optionsByItem.set(v.item_id, [...(optionsByItem.get(v.item_id) ?? []), v.option_id]);
@@ -587,8 +644,13 @@ export function planImport(rowsIn: string[][], master: MasterData): ImportPlan {
     const brandText = has("Brand") ? cell(r, "Brand") : "";
     const unitText = cell(r, "Unit");
     const priceText = has("Selling price") ? cell(r, "Selling price") : "";
-    const modelText = has("Model") ? cell(r, "Model") : "";
     const modelCodeText = has("Model Code") ? cell(r, "Model Code").toUpperCase() : "";
+    // A row already here (by barcode or its exact code) stays as it is; only new names are read apart.
+    const rowGroup = (() => { const c = rootCategories.get(norm(categoryText)); return (subText && c ? childrenOf(c.id).get(norm(subText)) : undefined) ?? c; })();
+    const split = derive && name && rowGroup && !(barcode && itemByBarcode.has(barcode)) && !(stockId && itemByCode.has(norm(stockId)))
+      ? splitName(name, rowGroup.identity || "NONE") : null;
+    const modelText = has("Model") ? cell(r, "Model")
+      : split ? spell(rowGroup!.id, split.model) : "";
 
     // ---- the identifier ---------------------------------------------------
     // One of the two, not both. Which one is the company's business: a tin of
@@ -714,7 +776,7 @@ export function planImport(rowsIn: string[][], master: MasterData): ImportPlan {
         add(`Model Code "${modelCodeText}" may hold only letters, digits, dot, dash, underscore and slash.`, "Model Code");
       }
       // Its options, one per option column the row fills in.
-      const picked: NonNullable<MasterData["options"]>[number][] = [];
+      const picked: NonNullable<MasterData["options"]>[number][] = split ? [...split.options] : [];
       for (const { a, at } of optionCols) {
         const v = (r[at] ?? "").trim();
         if (!v) continue;
@@ -741,10 +803,10 @@ export function planImport(rowsIn: string[][], master: MasterData): ImportPlan {
       if (off) { add(`${off.name} is not offered for products tracked by ${identity}.`, off.name); continue; }
 
       // The model: from earlier in this file, from the catalogue, or new.
-      const key = `${group.id}|${norm(modelText)}`;
+      const key = `${group.id}|${squash(modelText)}`;
       let m = models.get(key);
       if (!m) {
-        const parent = master.items.find((i) => !i.parent_item_id && i.item_group_id === group.id && norm(i.name) === norm(modelText)
+        const parent = master.items.find((i) => !i.parent_item_id && i.item_group_id === group.id && squash(i.name) === squash(modelText)
           && master.items.some((c) => c.parent_item_id === i.id));
         if (parent) {
           m = { parentId: parent.id, parentSerial: parent.serial, parentManual: Boolean(parent.code_is_manual), parentCode: parent.code, next: 0, combos: new Map() };
@@ -793,14 +855,14 @@ export function planImport(rowsIn: string[][], master: MasterData): ImportPlan {
         seenBarcode.set(barcode, rowNo);
       }
       rows.push({
-        row: rowNo, barcode, name: existingV?.name ?? (name || `${modelText} ${label}`),
+        row: rowNo, barcode, name: existingV?.name ?? ((split ? "" : name) || `${modelText} ${label}`),
         itemId: existingV?.id ?? null, isNew: !existingV,
         categoryId: group.id, identity, brandId, uomId: uom.id,
         serial: vSerial, code: vCode, codeIsManual: vManual, serialAssigned: !stockId, salePrice,
         unitName: uom.name, categoryName: category ? category.name : group.name,
         subCategoryName: sub ? sub.name : null, brandName,
         model: { key, name: modelText, parentId: m.parentId, parentSerial: m.parentSerial, parentManual: m.parentManual,
-                 optionIds, attributeIds, nameIsCustom: Boolean(name) },
+                 optionIds, attributeIds, nameIsCustom: Boolean(name) && !split },
       });
       continue;
     }
@@ -813,6 +875,7 @@ export function planImport(rowsIn: string[][], master: MasterData): ImportPlan {
     // either is a sound key, and a row carrying only one still matches.
     const byCodeKey = !barcode && stockId && group ? norm(composeItemCode(group.code, stockId)) : null;
     const existing = (barcode ? itemByBarcode.get(barcode) : undefined)
+      ?? (!barcode && stockId ? itemByCode.get(norm(stockId)) : undefined)
       ?? (byCodeKey ? itemByCode.get(byCodeKey) : undefined);
 
     if (existing) {
@@ -870,7 +933,9 @@ export function planImport(rowsIn: string[][], master: MasterData): ImportPlan {
     const serial = existing
       ? (existing.serial ?? "")
       : (stockId || takeNextSerial(group!.id, group!.code));
-    const code = existing ? existing.code : composeItemCode(group!.code, serial);
+    // A Stock ID typed in the sheet is the code, kept as the shop knows it (2026-12-16,
+    // owner); a blank one is numbered under the category's code.
+    const code = existing ? existing.code : stockId ? stockId.toUpperCase() : composeItemCode(group!.code, serial);
 
     // Two rows landing on one code, or a code an item already has. Both are
     // refused rather than resolved: the unique constraint would abort the
@@ -906,6 +971,7 @@ export function planImport(rowsIn: string[][], master: MasterData): ImportPlan {
       uomId: uom!.id,
       serial,
       code,
+      codeIsManual: !existing && Boolean(stockId),
       serialAssigned: assigned,
       salePrice,
       unitName: uom!.name,
@@ -913,6 +979,16 @@ export function planImport(rowsIn: string[][], master: MasterData): ImportPlan {
       subCategoryName: sub ? sub.name : null,
       brandName,
     });
+  }
+
+  // A model read from names takes the neatest spelling seen in the whole file, earlier rows too.
+  for (const r of rows) {
+    if (!r.model || r.model.nameIsCustom) continue;
+    const best = modelSpelling.get(`${r.categoryId}|${squash(r.model.name)}`);
+    if (best && best !== r.model.name && r.name.startsWith(r.model.name)) {
+      r.name = best + r.name.slice(r.model.name.length);
+      r.model.name = best;
+    }
   }
 
   // Categories before the sub categories that hang off them, so registering

@@ -338,8 +338,10 @@ try {
   check("a typed Stock ID becomes the item's own piece of the code",
     ok.rows[0].serial === `Item${stamp}A` && ok.rows[0].serialAssigned === false,
     `${ok.rows[0].serial} assigned=${ok.rows[0].serialAssigned}`);
-  check("and the code is the category's code and a hyphen in front of it",
-    ok.rows[0].code === `${grp.code}-Item${stamp}A`, ok.rows[0].code);
+  // Since 2026-12-16 a typed Stock ID is the code as the shop knows it (old
+  // system codes carry over); only a blank one is numbered under the category.
+  check("and the code is the Stock ID as typed, not the category's code in front of it",
+    ok.rows[0].code === `ITEM${stamp}A` && ok.rows[0].codeIsManual === true, ok.rows[0].code);
   check("a blank Stock ID is given the next number in that category",
     ok.rows[2].serialAssigned === true && /^[0-9]{3}$/.test(ok.rows[2].serial),
     `${ok.rows[2].serial} assigned=${ok.rows[2].serialAssigned}`);
@@ -354,8 +356,7 @@ try {
       twice.errors.some((e) => /which row 2 already takes|already takes/.test(e.message)),
       twice.errors.map((e) => e.message).join(" | ").slice(0, 70));
 
-    // The same Stock ID under a different category is a different code, so it
-    // is perfectly legal — that is the whole point of composing them.
+    // The same Stock ID under a different category is now the same code: one item.
     const [grp2] = await sql`
       insert into item_group (company_id, segment, code, name)
       values (${co.id}, ${"IX" + stamp.slice(-2)}, 'x', ${"Import Test B " + stamp})
@@ -363,11 +364,28 @@ try {
     const across = await plan(
       `1,B${stamp}X1,Same${stamp},First,${grp.name},,,${uom.name}\n` +
       `2,B${stamp}X2,Same${stamp},Second,${grp2.name},,,${uom.name}`);
-    check("the same Stock ID under two categories is fine — the codes differ",
-      across.errors.length === 0 &&
-      across.rows[0].code === `${grp.code}-Same${stamp}` &&
-      across.rows[1].code === `${grp2.code}-Same${stamp}`,
-      across.rows.map((r) => r.code).join(" vs "));
+    check("the same Stock ID under two categories is refused — a code is one item",
+      across.errors.some((e) => /already takes/.test(e.message)),
+      across.errors.map((e) => e.message).join(" | ").slice(0, 70));
+
+    // A name read as model + options when the sheet has no Model or option columns.
+    // The screen loads the shop's variant options too (getImportMasterData); the plain master above does not.
+    const withOptions = { ...(await master()),
+      attributes: await sql`select id, code, name, sort_order, identities from variant_attribute where company_id = ${co.id} and is_active order by sort_order, name`,
+      options: await sql`select id, attribute_id, code, name, physical_value from variant_option where company_id = ${co.id} and is_active` };
+    const sp = planImport(parseCsv(`${HEADER}\n` +
+      `1,,SPL${stamp}A,iphone 17 promax blue 128 gb,${grp.name},,,${uom.name}\n` +
+      `2,,SPL${stamp}B,iPhone 17 Pro Max (256GB) - Black,${grp.name},,,${uom.name}\n` +
+      `3,,SPL${stamp}C,Bluetooth speaker,${grp.name},,,${uom.name}`), withOptions);
+    const [a, b, c] = sp.rows;
+    check("a name with storage and colour is read as a model and two options",
+      sp.errors.length === 0 && a?.model?.name === "iPhone 17 Pro Max" && a.model.optionIds.length === 2,
+      `${a?.model?.name} ${a?.model?.optionIds?.length} ${sp.errors.map((e) => e.message).join(" | ").slice(0, 60)}`);
+    check("  and promax and Pro Max are one model, spelled the neat way", b?.model?.name === "iPhone 17 Pro Max" && b.model.key === a.model.key, b?.model?.name);
+    check("  and the variant keeps the code the sheet gave it", a?.code === `SPL${stamp}A`, a?.code);
+    check("  and the variant is named from its model and options, not the raw text",
+      a?.name.startsWith("iPhone 17 Pro Max ") && !/blue 128 gb/i.test(a.name), a?.name);
+    check("a word only containing an option (Bluetooth) is not split", c && !c.model, c?.name);
 
     const bad = await plan(row(`B${stamp}BAD`, "Bad Id", null, null, null, "AB 01"));
     check("a Stock ID with a space in it is refused — a code has to stay typeable",
@@ -402,8 +420,8 @@ try {
   // one identifier and the catalogue gets another.
   check("the code the database composed is exactly the code the preview showed",
     Boolean(c1) && c1.code === ok.rows[0].code, `${c1?.code} vs ${ok.rows[0].code}`);
-  check("the item code is still composed from the category, not the barcode",
-    Boolean(c1) && c1.code.startsWith(grp.code), c1?.code);
+  check("the stored code is the Stock ID as typed",
+    Boolean(c1) && c1.code === `ITEM${stamp}A`, c1?.code);
 
   const [c3db] = await sql`select code, serial from item
                             where company_id=${co.id} and barcode=${`B${stamp}3`}`;
