@@ -16,6 +16,8 @@ export default async function ImportItems() {
     id: string; ref: string; filename: string; row_count: number;
     status: string; created_at: string; items_created: number; documents: number;
   }>;
+  // Item imports no longer make stock documents; the column stays only for old ones that did.
+  const docs = batches.some((b) => Number(b.documents) > 0);
 
   return (
     <>
@@ -29,48 +31,46 @@ export default async function ImportItems() {
 
       <ItemImport action={runItemImport} />
 
-      <section>
-        <div className="card">
-          <div className="card-head">
-            <h2>{t("pastImports")}</h2>
-            <span className="page-sub">{batches.length}</span>
-          </div>
-          {batches.length === 0 ? (
-            <div className="empty">{t("nothingYet")}</div>
-          ) : (
-            <div className="tablewrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>{t("reference")}</th><th>{t("file")}</th><th>{t("when")}</th>
-                    <th className="r">{t("rows")}</th><th className="r">{t("itemsCreated")}</th>
-                    <th className="r">{t("documents")}</th><th>{c("status")}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {batches.map((b) => (
-                    <tr key={b.id}>
-                      <td className="code">{b.ref}</td>
-                      <td className="wrap">{b.filename}</td>
-                      <td>{new Date(b.created_at).toLocaleString("en-GB", { timeZone: DISPLAY_TZ,
-                            day: "2-digit", month: "short", year: "numeric",
-                            hour: "2-digit", minute: "2-digit" })}</td>
-                      <td className="r">{b.row_count}</td>
-                      <td className="r">{b.items_created}</td>
-                      <td className="r">{b.documents}</td>
-                      <td>
-                        <span className={`pill ${b.status === "COMPLETED" ? "ok" : "overdue"}`}>
-                          {t.has(`status.${b.status}`) ? t(`status.${b.status}`) : b.status.toLowerCase()}
-                        </span>
-                      </td>
+      {batches.length > 0 && (
+        <section>
+          {/* Folded: looking back is the rare visit, choosing a file the usual one. */}
+          <details className="moredetails">
+            <summary>{t("showPast", { n: batches.length })}</summary>
+            <div className="card" style={{ marginTop: "0.5rem" }}>
+              <div className="tablewrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>{t("reference")}</th><th>{t("file")}</th><th>{t("when")}</th>
+                      <th className="r">{t("itemsCreated")}</th>
+                      {docs && <th className="r">{t("documents")}</th>}
+                      <th>{c("status")}</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {batches.slice(0, 10).map((b) => (
+                      <tr key={b.id}>
+                        <td className="code">{b.ref}</td>
+                        <td className="wrap">{b.filename}</td>
+                        <td>{new Date(b.created_at).toLocaleString("en-GB", { timeZone: DISPLAY_TZ,
+                              day: "2-digit", month: "short", year: "numeric",
+                              hour: "2-digit", minute: "2-digit" })}</td>
+                        <td className="r">{b.items_created}</td>
+                        {docs && <td className="r">{b.documents}</td>}
+                        <td>
+                          <span className={`pill ${b.status === "COMPLETED" ? "ok" : "overdue"}`}>
+                            {t.has(`status.${b.status}`) ? t(`status.${b.status}`) : b.status.toLowerCase()}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
-          )}
-        </div>
-      </section>
+          </details>
+        </section>
+      )}
     </>
   );
 }

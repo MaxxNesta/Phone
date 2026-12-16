@@ -8,7 +8,7 @@ import type { ActionResult } from "@/lib/actions";
 import { useTranslations } from "next-intl";
 import { useNotice } from "@/components/toast";
 
-type Issue = { row: number; column?: string; message: string };
+type Issue = { row: number; column?: string; message: string; readAs?: string; repeats?: boolean };
 type Registrable = {
   kind: "brand" | "category" | "subcategory";
   name: string;
@@ -135,6 +135,12 @@ export function ItemImport({ action }: {
   }
 
   const blocked = !plan || plan.errors.length > 0 || plan.rows.length === 0;
+  // Only what this sheet uses (2026-12-16, owner: less to read): empty columns
+  // stay out, headings read as ours are one line, and notes the row's own mark
+  // already says are not listed again.
+  const used = (f: (r: PlannedRow) => unknown) => plan?.rows.some(f) ?? false;
+  const readAs = plan?.warnings.filter((w) => w.readAs) ?? [];
+  const notes = plan?.warnings.filter((w) => !w.readAs && !w.repeats) ?? [];
 
   return (
     <>
@@ -147,36 +153,28 @@ export function ItemImport({ action }: {
           <div className="card-body">
             <FileDrop
               onPick={onPick}
-              onClear={() => { setPicked(false); setPlan(null); setCsv(""); setFilename(""); }}
+              onClear={() => { setPicked(false); setPlan(null); setCsv(""); setFilename(""); setHeadings(undefined); }}
               picked={picked ? filename : null}
               busy={checking}
             />
-
-            <div className="row" style={{ alignItems: "flex-end", marginTop: "0.75rem" }}>
-              <div className="field" style={{ maxWidth: 260 }}>
-                <label htmlFor="tpl-industry">{t("templateFor")}</label>
-                <select id="tpl-industry" value={industry} onChange={(e) => setIndustry(e.target.value)}>
-                  {INDUSTRIES.map((v) => <option key={v} value={v}>{t(v ? `industry_${v}` : "industryThisShop")}</option>)}
-                </select>
-              </div>
-              <div className="actions">
-                <button type="button" onClick={downloadTemplate} disabled={gettingTemplate}>
+            {!picked && (
+              <p className="page-sub" style={{ marginTop: "0.75rem" }}>
+                {t("templateLine")}{" "}
+                <button type="button" className="linkish" onClick={downloadTemplate} disabled={gettingTemplate}>
                   {gettingTemplate ? t("preparing") : t("downloadExcel")}
                 </button>
-                <button type="button" className="ghost" onClick={downloadCsvTemplate}>{t("csvInstead")}</button>
-              </div>
-            </div>
-
-            <div className="alert" style={{ marginTop: "0.75rem" }}>
-              <strong>{t("barcodeText")}</strong>{" "}
-              {t("barcodeWhy")}{" "}
-              {!picked
-                ? t("barcodeTemplate")
-                : format === "xlsx"
-                  ? t("barcodeXlsx")
-                  : t("barcodeCsv")}
-            </div>
-
+                {" · "}
+                <button type="button" className="linkish" onClick={downloadCsvTemplate}>{t("csvInstead")}</button>
+                {" · "}
+                <label htmlFor="tpl-industry">{t("templateFor")}</label>{" "}
+                <select id="tpl-industry" value={industry} onChange={(e) => setIndustry(e.target.value)} style={{ width: "auto", display: "inline-block" }}>
+                  {INDUSTRIES.map((v) => <option key={v} value={v}>{t(v ? `industry_${v}` : "industryThisShop")}</option>)}
+                </select>
+                <br />{t("barcodeShort")}
+              </p>
+            )}
+            {/* The one barcode risk left once a file is here: a CSV may already have lost digits. */}
+            {picked && format === "csv" && <div className="alert" style={{ marginTop: "0.75rem" }}>{t("barcodeCsv")}</div>}
             {checking && <p className="page-sub">{t("checking")}</p>}
             {readError && <div className="alert">{readError}</div>}
           </div>
@@ -188,38 +186,35 @@ export function ItemImport({ action }: {
           <div className="card">
             <div className="card-head">
               <h2>{t("step2")}</h2>
-              <span className="page-sub">{filename}</span>
+              <span className="page-sub">
+                {t("summary", { rows: plan.summary.rows, fresh: plan.summary.newItems, here: plan.summary.existingItems })}
+              </span>
             </div>
 
-            <div className="kpis" style={{ margin: "0.75rem" }}>
-              <div className="kpi">
-                <span className="kpi-label">{t("newItems")}</span>
-                <span className="kpi-value">{plan.summary.newItems}</span>
-                <span className="kpi-note">{t("newNote")}</span>
+            {plan.errors.length > 0 && (
+              <div className="card-body">
+                <div className="alert"><strong>{t("toFix", { n: plan.errors.length })}</strong></div>
+                <div className="tablewrap">
+                  <table>
+                    <thead>
+                      <tr><th>{t("colRow")}</th><th>{t("colColumn")}</th><th>{t("mustFix")}</th></tr>
+                    </thead>
+                    <tbody>
+                      {plan.errors.slice(0, 200).map((e, i) => (
+                        <tr key={i}>
+                          <td className="code">{e.row}</td>
+                          <td className="code" style={{ color: "var(--muted)" }}>{e.column ?? "—"}</td>
+                          <td className="wrap" style={{ color: "var(--bad)" }}>{e.message}</td>
+                        </tr>
+                      ))}
+                      {plan.errors.length > 200 && (
+                        <tr><td colSpan={3} className="empty">{t("andMoreFix", { n: plan.errors.length - 200 })}</td></tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
               </div>
-              <div className="kpi">
-                <span className="kpi-label">{t("alreadyHere")}</span>
-                <span className="kpi-value">{plan.summary.existingItems}</span>
-                <span className="kpi-note">{t("alreadyNote")}</span>
-              </div>
-              <div className="kpi">
-                <span className="kpi-label">{t("rowsRead")}</span>
-                <span className="kpi-value">{plan.summary.rows}</span>
-                <span className="kpi-note">{t("rowsNote")}</span>
-              </div>
-              <div className="kpi">
-                <span className="kpi-label">{t("errors")}</span>
-                <span className="kpi-value" style={{ color: plan.errors.length ? "var(--bad)" : undefined }}>
-                  {plan.errors.length}
-                </span>
-              </div>
-              <div className="kpi">
-                <span className="kpi-label">{t("warnings")}</span>
-                <span className="kpi-value" style={{ color: plan.warnings.length ? "var(--warn)" : undefined }}>
-                  {plan.warnings.length}
-                </span>
-              </div>
-            </div>
+            )}
 
             {plan.missing.length > 0 && (
               <div className="card-body">
@@ -306,140 +301,100 @@ export function ItemImport({ action }: {
               </div>
             )}
 
-            {plan.rows.length > 0 && (
-              <>
-                <div className="card-head" style={{ borderTop: "1px solid var(--line)" }}>
-                  <h2 style={{ fontSize: "var(--t-md)" }}>{t("itemMaster")}</h2>
-                  <span className="page-sub">
-                    {t("itemMasterNote")} {t("codeNote")}
+            {readAs.length > 0 && (
+              <div className="card-body" style={{ paddingBottom: 0 }}>
+                <span className="page-sub">{t("readAs")}:</span>{" "}
+                {readAs.map((w) => (
+                  <span key={w.column} className="chip" style={{ cursor: "default", marginRight: "0.35rem" }}>
+                    {w.column} → {w.readAs}
                   </span>
-                </div>
-                <div className="tablewrap">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>{t("colRow")}</th><th>{t("colBarcode")}</th><th>{t("colStockId")}</th><th>{t("colCode")}</th>
-                        <th>{t("colStockName")}</th><th>{t("colCategory")}</th><th>{t("colSub")}</th>
-                        <th>{t("colBrand")}</th><th>{t("colUnit")}</th>
-                        <th className="r">{t("colPrice")}</th><th />
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {plan.rows.map((r) => (
-                        <tr key={r.row}>
-                          <td className="code">{r.row}</td>
-                          <td className="code">{r.barcode || "—"}</td>
-                          <td className="code">
-                            {r.serial}
-                            {r.serialAssigned && (
-                              <div className="subline" style={{ color: "var(--muted)" }}>{t("assigned")}</div>
-                            )}
-                          </td>
-                          <td className="code"><strong>{r.code}</strong></td>
-                          <td className="wrap">{r.name}{r.model && <div className="subline">{t("variantOf", { model: r.model.name })}</div>}</td>
-                          <td style={{ color: "var(--muted)" }}>{r.categoryName}</td>
-                          <td style={{ color: "var(--muted)" }}>{r.subCategoryName ?? "—"}</td>
-                          <td style={{ color: "var(--muted)" }}>{r.brandName ?? "—"}</td>
-                          <td className="code">{r.unitName}</td>
-                          {/* Shown because it is the one column that becomes
-                              money later, and the preview is the last chance
-                              to notice a price that reads wrong. */}
+                ))}
+              </div>
+            )}
+
+            {plan.rows.length > 0 && (
+              <div className="tablewrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>{t("colRow")}</th>
+                      {used((r) => r.barcode) && <th>{t("colBarcode")}</th>}
+                      <th>{t("colCode")}</th>
+                      <th>{t("colStockName")}</th><th>{t("colCategory")}</th>
+                      {used((r) => r.brandName) && <th>{t("colBrand")}</th>}
+                      <th>{t("colUnit")}</th>
+                      {used((r) => r.salePrice !== null) && <th className="r">{t("colPrice")}</th>}
+                      <th />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {plan.rows.map((r) => (
+                      <tr key={r.row}>
+                        <td className="code">{r.row}</td>
+                        {used((x) => x.barcode) && <td className="code">{r.barcode || "—"}</td>}
+                        <td className="code">
+                          <strong>{r.code}</strong>
+                          {r.serialAssigned && <div className="subline" style={{ color: "var(--muted)" }}>{t("assigned")}</div>}
+                        </td>
+                        <td className="wrap">{r.name}{r.model && <div className="subline">{t("variantOf", { model: r.model.name })}</div>}</td>
+                        <td style={{ color: "var(--muted)" }}>{r.categoryName}{r.subCategoryName && ` › ${r.subCategoryName}`}</td>
+                        {used((x) => x.brandName) && <td style={{ color: "var(--muted)" }}>{r.brandName ?? "—"}</td>}
+                        <td className="code">{r.unitName}</td>
+                        {/* Shown because it is the one column that becomes
+                            money later, and the preview is the last chance
+                            to notice a price that reads wrong. */}
+                        {used((x) => x.salePrice !== null) && (
                           <td className="r">
                             {r.salePrice === null
                               ? <span style={{ color: "var(--muted)" }}>—</span>
                               : r.salePrice.toLocaleString("en-US")}
                           </td>
-                          <td>
-                            <span className={`pill ${r.isNew ? "" : "ok"}`}>
-                              {r.isNew ? t("pillNew") : t("pillExisting")}
-                            </span>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </>
-            )}
-
-            {plan.errors.length > 0 && (
-              <div className="tablewrap">
-                <table>
-                  <thead>
-                    <tr><th>{t("colRow")}</th><th>{t("colColumn")}</th><th>{t("mustFix")}</th></tr>
-                  </thead>
-                  <tbody>
-                    {plan.errors.slice(0, 200).map((e, i) => (
-                      <tr key={i}>
-                        <td className="code">{e.row}</td>
-                        <td className="code" style={{ color: "var(--muted)" }}>{e.column ?? "—"}</td>
-                        <td className="wrap" style={{ color: "var(--bad)" }}>{e.message}</td>
+                        )}
+                        <td>
+                          <span className={`pill ${r.isNew ? "" : "ok"}`}>
+                            {r.isNew ? t("pillNew") : t("pillExisting")}
+                          </span>
+                        </td>
                       </tr>
                     ))}
-                    {plan.errors.length > 200 && (
-                      <tr><td colSpan={3} className="empty">
-                        {t("andMoreFix", { n: plan.errors.length - 200 })}
-                      </td></tr>
-                    )}
                   </tbody>
                 </table>
               </div>
             )}
 
-            {plan.warnings.length > 0 && (
-              <div className="tablewrap">
-                <table>
-                  <thead>
-                    <tr><th>{t("colRow")}</th><th>{t("colColumn")}</th><th>{t("worthLook")}</th></tr>
-                  </thead>
-                  <tbody>
-                    {plan.warnings.slice(0, 50).map((w, i) => (
-                      <tr key={i}>
-                        <td className="code">{w.row}</td>
-                        <td className="code" style={{ color: "var(--muted)" }}>{w.column ?? "—"}</td>
-                        <td className="wrap" style={{ color: "var(--warn)" }}>{w.message}</td>
-                      </tr>
+            {notes.length > 0 && (
+              <div className="card-body" style={{ paddingTop: 0 }}>
+                {/* Open when short enough to read at a glance; folded when it would bury the table. */}
+                <details className="moredetails" open={notes.length <= 3}>
+                  <summary style={{ color: "var(--warn)" }}>{t("notes", { n: notes.length })}</summary>
+                  <ul className="page-sub" style={{ margin: "0.5rem 0 0", paddingLeft: "1.1rem" }}>
+                    {notes.slice(0, 50).map((w, i) => (
+                      <li key={i}>{w.row > 1 && <>{t("colRow")} {w.row}: </>}{w.message}</li>
                     ))}
-                    {plan.warnings.length > 50 && (
-                      <tr><td colSpan={3} className="empty">{t("andMore", { n: plan.warnings.length - 50 })}</td></tr>
-                    )}
-                  </tbody>
-                </table>
+                    {notes.length > 50 && <li>{t("andMore", { n: notes.length - 50 })}</li>}
+                  </ul>
+                </details>
               </div>
             )}
+
+            <form action={formAction} className="form">
+              <input type="hidden" name="csv" value={csv} />
+              <input type="hidden" name="format" value={format} />
+              <input type="hidden" name="filename" value={filename} />
+              {headings && <input type="hidden" name="headings" value={JSON.stringify(headings)} />}
+              <div className="card-body" style={{ borderTop: "1px solid var(--line)", display: "flex", gap: "1rem", alignItems: "center", flexWrap: "wrap" }}>
+                <button type="submit" disabled={blocked || posting || checking}>
+                  {posting ? t("importing") : t("confirmImport")}
+                </button>
+                <span className="page-sub">
+                  {blocked ? t("uploadFirst") : t("importNote")}
+                </span>
+                {state && "error" in state && <div className="alert" style={{ flexBasis: "100%" }}>{state.error}</div>}
+              </div>
+            </form>
           </div>
         </section>
       )}
-
-      <section>
-        <div className="card">
-          <div className="card-head"><h2>{t("step3")}</h2></div>
-          <form action={formAction} className="form">
-            <input type="hidden" name="csv" value={csv} />
-            <input type="hidden" name="format" value={format} />
-            <input type="hidden" name="filename" value={filename} />
-            {headings && <input type="hidden" name="headings" value={JSON.stringify(headings)} />}
-            <div className="card-body">
-              {state && "error" in state && <div className="alert">{state.error}</div>}
-
-              <p className="page-sub">
-                {blocked
-                  ? t("uploadFirst")
-                  : t("creates", { n: plan!.summary.newItems }) +
-                    (plan!.summary.existingItems > 0
-                      ? t("leaving", { n: plan!.summary.existingItems })
-                      : "") +
-                    t("nothingPosted")}
-              </p>
-            </div>
-            <div className="card-body" style={{ paddingTop: 0 }}>
-              <button type="submit" disabled={blocked || posting || checking}>
-                {posting ? t("importing") : t("confirmImport")}
-              </button>
-            </div>
-          </form>
-        </div>
-      </section>
     </>
   );
 }

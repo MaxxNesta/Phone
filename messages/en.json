@@ -2319,7 +2319,15 @@
     "leaving": ", leaving the {n} already here as they are",
     "nothingPosted": ". Nothing is posted and no stock moves — all of it lands or none of it does.",
     "importing": "Importing…",
-    "confirmImport": "Confirm import"
+    "confirmImport": "Confirm import",
+    "templateLine": "No sheet yet?",
+    "barcodeShort": "Barcodes: keep that column as Text in Excel. The template already does.",
+    "readAs": "Columns read as",
+    "summary": "{rows, plural, one {# row} other {# rows}}: {fresh} new, {here} already here",
+    "toFix": "{n, plural, one {# problem} other {# problems}} to fix first",
+    "notes": "{n, plural, one {# note} other {# notes}} worth a look",
+    "importNote": "Nothing is posted and no stock moves. All of it lands or none of it does.",
+    "showPast": "Past imports ({n})"
   },
   "supplierPanel": {
     "tab": {

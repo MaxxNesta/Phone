@@ -169,7 +169,13 @@ export type Registrable = {
   rows: number[];
 };
 
-export type Issue = { row: number; column?: string; message: string };
+export type Issue = {
+  row: number; column?: string; message: string;
+  /** A heading read as one of our columns: shown with the column, not as a warning. */
+  readAs?: string;
+  /** Said already by the row's own "existing" mark; the screen does not list it again. */
+  repeats?: boolean;
+};
 
 /**
  * One item the file describes. There is exactly one row per item now — with
@@ -399,6 +405,7 @@ export function planImport(rowsIn: string[][], master: MasterData): ImportPlan {
       row: 1,
       column: headings[0],
       message: `"${headings[0]}" is being read as ${target}.`,
+      readAs: target,
     });
   }
 
@@ -819,6 +826,7 @@ export function planImport(rowsIn: string[][], master: MasterData): ImportPlan {
         warnings.push({
           row: rowNo,
           message: `${named} already exists — "${existing.name}" is left as it is.`,
+          repeats: true,
         });
       }
     }

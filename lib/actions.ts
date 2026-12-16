@@ -8564,7 +8564,7 @@ export async function previewItemImport(
         const h = [...rows[0]];
         m.pick.forEach((i, k) => {
           if (i === null || !open.spare.includes(i)) return;
-          notes.push({ row: 1, column: rows[0][i], message: `"${rows[0][i]}" is being read as ${open.wanted[k]} (matched by its contents).` });
+          notes.push({ row: 1, column: rows[0][i], message: `"${rows[0][i]}" is being read as ${open.wanted[k]} (matched by its contents).`, readAs: open.wanted[k] });
           h[i] = open.wanted[k];
         });
         if (notes.length) { headings = h; rows = [h, ...rows.slice(1)]; }
