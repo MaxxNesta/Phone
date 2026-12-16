@@ -8558,7 +8558,8 @@ export async function previewItemImport(
   if (chosen) rows = withHeadings(rows, chosen);
   else {
     const open = rows.length ? openHeadings(rows[0], master.attributes) : null;
-    if (open) {
+    // No key: matchColumns would guess by position, which here would rename the wrong column.
+    if (open && process.env.DEEPSEEK_API_KEY) {
       try {
         const m = await matchColumns(open.wanted.map((c) => COLUMN_MEANING[c] ?? c), rows);
         const h = [...rows[0]];
