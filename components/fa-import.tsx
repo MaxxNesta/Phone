@@ -145,7 +145,7 @@ export function FaImport({ categories, branches, existing, convention, defaultBr
                   {MON.map((m, k) => <option key={m} value={k}>{m} {p.year}{p.inferred?.month === k ? ` · fits ${p.inferred.matches} rows` : ""}</option>)}
                 </select></label>
             )}
-            <div className="ie-field"><span>Purchase accounting</span><output className="ie-ro">Needs review <HelpHint label="Purchase accounting">Importing records the asset and its schedule only. Bought before the books' start date: Opening › Fixed assets brings in its cost and depreciation to date, nothing typed twice. Bought later: its purchase (cash, bank or payable) is linked or recorded in Journal Reconciliation; until then the asset is not reconciled to the ledger.</HelpHint></output></div>
+            <div className="ie-field"><span>Purchase accounting</span><output className="ie-ro">Needs review <HelpHint label="Purchase accounting">Importing records the asset and its schedule only. Bought before the start date of the books: Opening › Fixed assets brings in its cost and depreciation to date, nothing typed twice. Bought later: its purchase (cash, bank or payable) is linked or recorded in Journal Reconciliation; until then the asset is not reconciled to the ledger.</HelpHint></output></div>
           </div>
 
           {p.wrongHeaders.length > 0 && <div className="alert">The header row (line {p.headerLine}) has {p.wrongHeaders.join("; ")}.</div>}
