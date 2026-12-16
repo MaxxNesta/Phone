@@ -180,6 +180,8 @@ export type DraftRow = {
   /** Chosen by hand for this row; otherwise the paste's mapping of subText applies. */
   categoryId: string | null;
   branchId: string | null;
+  /** The sheet's Branch column, matched to a branch by name; blank takes the branch for every row. */
+  branchText?: string;
   acquired: string | null; acquiredText: string; acquiredUnsure: boolean; acquiredBuddhist: boolean;
   inService: string | null;
   start: Month | null; startText: string;
@@ -223,7 +225,7 @@ export function parseRegister(rows: string[][]) {
     return {
       line, no: at(r, "no"), include: true,
       name: at(r, "name") || suggestName(notes), notes: notes || at(r, "name"),
-      groupText: at(r, "types"), subText: at(r, "software"), categoryId: null, branchId: null,
+      groupText: at(r, "types"), subText: at(r, "software"), categoryId: null, branchId: null, branchText: at(r, "branch"),
       acquired: d.date, acquiredText: at(r, "date"), acquiredUnsure: d.unsure, acquiredBuddhist: d.buddhist,
       inService: svc.date, start, startText: at(r, "start"),
       qty: num(at(r, "qty")), price: num(at(r, "price")), cost: num(at(r, "cost")), residual: num(at(r, "residual")) ?? 0,
@@ -274,12 +276,15 @@ export function reviewRows(drafts: DraftRow[], ctx: ReviewContext): ReviewedRow[
     const attention = (text: string) => issues.push({ level: "attention", text });
     const review = (text: string) => issues.push({ level: "review", text });
     const category = (d.categoryId && byId.get(d.categoryId)) || byId.get(ctx.subMap[norm(d.subText)] ?? "") || byName.get(norm(d.subText)) || null;
-    const branchId = d.branchId ?? ctx.branchId;
+    const named = d.branchText?.trim() ? ctx.branches.find((b) => norm(b.name) === norm(d.branchText!)) ?? null : null;
+    const branchId = d.branchId ?? (d.branchText?.trim() ? named?.id ?? null : ctx.branchId);
 
     if (!d.name.trim()) attention("No asset name.");
     if (!category) attention(d.subText ? `Subcategory “${d.subText}” is not one MTK has: map it to one.` : "No subcategory.");
     else if (d.groupText && category.group && !sameHeading(d.groupText, category.group)) review(`Category says “${d.groupText}”; the chart files ${category.name} under ${category.group}.`);
-    if (!branchId || !ctx.branches.some((b) => b.id === branchId)) attention("Choose the branch it is used at.");
+    if (!branchId || !ctx.branches.some((b) => b.id === branchId)) {
+      attention(d.branchText?.trim() && !d.branchId ? `Branch “${d.branchText.trim()}” is not one of yours: choose the branch it is used at.` : "Choose the branch it is used at.");
+    }
     if (d.life === null) attention(!d.lifeText ? "No useful life." : `Useful life “${d.lifeText}” is not a whole number of months.`);
     if (d.cost === null || d.cost <= 0) attention("No total cost.");
     if (!d.acquired) attention(d.acquiredText ? `Asset date “${d.acquiredText}” is not a date.` : "No asset date.");
