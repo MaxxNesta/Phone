@@ -5224,7 +5224,20 @@
     "padL_total": "စုစုပေါင်း",
     "padL_paid": "ပေးငွေ",
     "padL_balance": "ကျန်ငွေ",
-    "padL_signature": "လက်မှတ်"
+    "padL_signature": "လက်မှတ်",
+    "labelColor": "စာတန်း အရောင်",
+    "grpWatermark": "Watermark",
+    "grpWatermarkNote": "A4 သို့မဟုတ် A5 အရောင်းတိုင်း၏ နောက်ခံတွင် ဖျော့ဖျော့ ထုတ်သည် — ဆိုင်အမည်၊ ORIGINAL ကဲ့သို့ စကားလုံး သို့မဟုတ် လိုဂိုကဲ့သို့ ပုံ။",
+    "watermark": "Watermark",
+    "wmNone": "မထည့်",
+    "wmText": "စကားလုံး",
+    "wmImage": "ပုံ",
+    "wmWords": "စကားလုံး",
+    "wmWordsPlaceholder": "ဥပမာ ORIGINAL",
+    "wmColor": "အရောင်",
+    "wmPicture": "ပုံ",
+    "wmPictureHint": "PNG သို့မဟုတ် JPEG၊ 400 KB ခန့်အောက်။ အဖြူ သို့မဟုတ် ကြည်နောက်ခံရှိ လိုဂို အကောင်းဆုံး။",
+    "wmStrength": "အရင့်အဖျော့: {pct}%"
   },
   "refundFields": {
     "payBackBy": "ပြန်ပေးမည့်နည်း",

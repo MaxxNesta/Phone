@@ -108,12 +108,24 @@ export type ReceiptConfig = {
     banner: string;
     /** Table header and frame colour, #rrggbb. */
     accent: string;
+    /** The words beside the blanks (Name, Date, Total…), #rrggbb. */
+    labelColor: string;
     labels: Record<PadLabel, string>;
     /** Empty rows drawn under the items, as a printed pad has. */
     minRows: number;
     showCustomerPhone: boolean;
     showCustomerAddress: boolean;
     showSignature: boolean;
+  };
+  /** Printed faintly behind an A4/A5 sale: a word, a picture, or nothing. */
+  watermark: {
+    kind: "none" | "text" | "image";
+    text: string;
+    /** PNG or JPEG data URL, checked like the banner. */
+    image: string;
+    /** Percent: 3 (barely there) to 30. */
+    opacity: number;
+    color: string;
   };
 };
 
@@ -145,9 +157,10 @@ export function defaultConfig(paper: Paper = "80"): ReceiptConfig {
     custom: { headerText: "", thankYou: "Thank you for your purchase.", returnPolicy: "", footerText: "" },
     style: { fontSize: "normal", headerAlign: "center", lineStyle: "dashed", density: "normal", layout: "standard" },
     pad: {
-      banner: "", accent: "#1f4fa3", labels: { ...PAD_LABEL_PRESETS.en }, minRows: 8,
+      banner: "", accent: "#1f4fa3", labelColor: "#1f4fa3", labels: { ...PAD_LABEL_PRESETS.en }, minRows: 8,
       showCustomerPhone: true, showCustomerAddress: true, showSignature: true,
     },
+    watermark: { kind: "none", text: "", image: "", opacity: 8, color: "#1f4fa3" },
   };
 }
 
@@ -179,6 +192,8 @@ export function sanitizeConfig(input: unknown, paper: Paper): ReceiptConfig {
   const w = i.warranty ?? {}, c = i.custom ?? {}, s = i.style ?? {}, pd = i.pad ?? {};
   const lb = (pd.labels && typeof pd.labels === "object" ? pd.labels : {}) as Record<string, unknown>;
   const rows = Number(pd.minRows);
+  const wm = i.watermark ?? {}, op = Number(wm.opacity);
+  const hex = (v: unknown, d: string) => (typeof v === "string" && /^#[0-9a-fA-F]{6}$/.test(v) ? v.toLowerCase() : d);
   let width = Number(g.printableWidthMm);
   if (isSheet(paper)) width = 0;
   else if (!Number.isFinite(width)) width = WIDTH[paper].def;
@@ -242,12 +257,22 @@ export function sanitizeConfig(input: unknown, paper: Paper): ReceiptConfig {
     },
     pad: {
       banner: cleanBanner(pd.banner),
-      accent: typeof pd.accent === "string" && /^#[0-9a-fA-F]{6}$/.test(pd.accent) ? pd.accent.toLowerCase() : d.pad.accent,
+      accent: hex(pd.accent, d.pad.accent),
+      // Templates saved before label colours had one: their labels kept the accent.
+      labelColor: hex(pd.labelColor, hex(pd.accent, d.pad.labelColor)),
       labels: Object.fromEntries(PAD_LABELS.map((k) => [k, cleanText(lb[k], 40) || d.pad.labels[k]])) as Record<PadLabel, string>,
       minRows: Number.isFinite(rows) ? Math.min(20, Math.max(0, Math.round(rows))) : d.pad.minRows,
       showCustomerPhone: bool(pd.showCustomerPhone, d.pad.showCustomerPhone),
       showCustomerAddress: bool(pd.showCustomerAddress, d.pad.showCustomerAddress),
       showSignature: bool(pd.showSignature, d.pad.showSignature),
+    },
+    watermark: {
+      // A roll prints none: there is no room behind a till slip.
+      kind: isSheet(paper) ? pick(wm.kind, ["none", "text", "image"] as const, d.watermark.kind) : "none",
+      text: cleanText(wm.text, 40).replace(/\n/g, " "),
+      image: cleanBanner(wm.image),
+      opacity: Number.isFinite(op) ? Math.min(30, Math.max(3, Math.round(op))) : d.watermark.opacity,
+      color: hex(wm.color, d.watermark.color),
     },
   };
 }

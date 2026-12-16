@@ -29,6 +29,13 @@ export function ReceiptSlip({ data: r, config: c, identity: id, paper, logoUrl, 
   const showTax = r.tax !== 0 || c.transaction.showTaxWhenZero;
   const when = `${shortDate(r.date)}${r.time ? ` ${r.time}` : ""}`;
   const t = c.transaction, p = c.product;
+  // Faint, behind everything, never in the way of the figures.
+  const w = c.watermark;
+  const watermark = w.kind === "text" && w.text ? (
+    <div className="rc-wm" aria-hidden="true"><span style={{ color: w.color, opacity: w.opacity / 100 }}>{w.text}</span></div>
+  ) : w.kind === "image" && w.image ? (
+    <div className="rc-wm" aria-hidden="true"><img src={w.image} alt="" style={{ opacity: w.opacity / 100 }} /></div>
+  ) : null;
 
   const header = (
     <header className="rc-head">
@@ -108,7 +115,8 @@ export function ReceiptSlip({ data: r, config: c, identity: id, paper, logoUrl, 
       <div className="rc-pad-field"><span className="rc-pad-label">{label}</span><span className="rc-pad-value">{value ?? ""}</span></div>
     );
     return (
-      <div className={`${cls} rc-pad`} style={{ "--pad-accent": pd.accent } as React.CSSProperties}>
+      <div className={`${cls} rc-pad`} style={{ "--pad-accent": pd.accent, "--pad-label": pd.labelColor } as React.CSSProperties}>
+        {watermark}
         {sample && <div className="rc-sample">{tr("sample")}</div>}
         {r.status === "REVERSED" && <div className="rc-void">{tr("voided")}</div>}
         {pd.banner
@@ -162,6 +170,7 @@ export function ReceiptSlip({ data: r, config: c, identity: id, paper, logoUrl, 
   if (isSheet(paper)) {
     return (
       <div className={cls}>
+        {watermark}
         {sample && <div className="rc-sample">{tr("sample")}</div>}
         {r.status === "REVERSED" && <div className="rc-void">{tr("voided")}</div>}
         <div className="rc-a4-top">

@@ -5224,7 +5224,20 @@
     "padL_total": "Total",
     "padL_paid": "Paid",
     "padL_balance": "Balance",
-    "padL_signature": "Signature"
+    "padL_signature": "Signature",
+    "labelColor": "Label colour",
+    "grpWatermark": "Watermark",
+    "grpWatermarkNote": "Printed faintly behind every A4 or A5 sale: a word such as your shop name or ORIGINAL, or a picture such as your logo.",
+    "watermark": "Watermark",
+    "wmNone": "None",
+    "wmText": "Words",
+    "wmImage": "Picture",
+    "wmWords": "Words",
+    "wmWordsPlaceholder": "e.g. ORIGINAL",
+    "wmColor": "Colour",
+    "wmPicture": "Picture",
+    "wmPictureHint": "PNG or JPEG, under about 400 KB. A logo on a white or clear background works best.",
+    "wmStrength": "Strength: {pct}%"
   },
   "refundFields": {
     "payBackBy": "Pay back by",

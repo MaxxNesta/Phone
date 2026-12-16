@@ -393,6 +393,11 @@ function TemplateEditor({ t, branches, company, sales }: {
                   )}
                 </Group>
               )}
+              {isSheet(paper) && (
+                <Group title={tx("grpWatermark")} note={tx("grpWatermarkNote")}>
+                  <WatermarkSettings wm={cfg.watermark} on={(patch) => set("watermark", patch)} />
+                </Group>
+              )}
               <Group title={tx("grpStyle")}>
                 <div className="field"><span className="rt-label" id="rt-fs">{tx("textSize")}</span>
                   <Seg labelledBy="rt-fs" value={cfg.style.fontSize} on={(v) => set("style", { fontSize: v })}
@@ -484,6 +489,57 @@ function TemplateEditor({ t, branches, company, sales }: {
   );
 }
 
+/** A word or a picture printed faintly behind an A4/A5 sale. */
+function WatermarkSettings({ wm, on }: { wm: ReceiptConfig["watermark"]; on: (patch: Partial<ReceiptConfig["watermark"]>) => void }) {
+  const tx = useTranslations("receiptTemplateEditor");
+  const [err, setErr] = useState("");
+  const pick = (file: File | undefined) => {
+    setErr("");
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const url = String(reader.result ?? "");
+      if (url.length > BANNER_MAX_CHARS) { setErr(tx("bannerTooBig")); return; }
+      const ok = cleanBanner(url);
+      if (!ok) { setErr(tx("bannerType")); return; }
+      on({ image: ok });
+    };
+    reader.readAsDataURL(file);
+  };
+  return (
+    <>
+      <div className="field"><span className="rt-label" id="rt-wm-kind">{tx("watermark")}</span>
+        <Seg labelledBy="rt-wm-kind" value={wm.kind} on={(v) => on({ kind: v })}
+          options={[["none", tx("wmNone")], ["text", tx("wmText")], ["image", tx("wmImage")]]} /></div>
+      {wm.kind === "text" && (
+        <>
+          <Text k="wm-text" label={tx("wmWords")} v={wm.text} max={40} placeholder={tx("wmWordsPlaceholder")} on={(v) => on({ text: v })} />
+          <div className="field">
+            <label htmlFor="rt-wm-color">{tx("wmColor")}</label>
+            <input id="rt-wm-color" type="color" value={wm.color} onChange={(e) => on({ color: e.target.value })} />
+          </div>
+        </>
+      )}
+      {wm.kind === "image" && (
+        <div className="field">
+          <label htmlFor="rt-wm-image">{tx("wmPicture")}</label>
+          {wm.image && <img src={wm.image} alt="" className="rt-banner-img" />}
+          <input id="rt-wm-image" type="file" accept="image/png,image/jpeg" onChange={(e) => pick(e.target.files?.[0])} />
+          <span className="hint">{tx("wmPictureHint")}</span>
+          {err && <span className="alert" role="alert">{err}</span>}
+        </div>
+      )}
+      {wm.kind !== "none" && (
+        <div className="field">
+          <label htmlFor="rt-wm-opacity">{tx("wmStrength", { pct: wm.opacity })}</label>
+          <input id="rt-wm-opacity" type="range" min={3} max={30} step={1} value={wm.opacity}
+            onChange={(e) => on({ opacity: Number(e.target.value) })} />
+        </div>
+      )}
+    </>
+  );
+}
+
 /** The voucher pad's own look: banner, colour, the shop's words, blank rows. */
 function PadSettings({ pad, on }: { pad: ReceiptConfig["pad"]; on: (patch: Partial<ReceiptConfig["pad"]>) => void }) {
   const tx = useTranslations("receiptTemplateEditor");
@@ -515,6 +571,10 @@ function PadSettings({ pad, on }: { pad: ReceiptConfig["pad"]; on: (patch: Parti
       <div className="field">
         <label htmlFor="rt-accent">{tx("accent")}</label>
         <input id="rt-accent" type="color" value={pad.accent} onChange={(e) => on({ accent: e.target.value })} />
+      </div>
+      <div className="field">
+        <label htmlFor="rt-label-color">{tx("labelColor")}</label>
+        <input id="rt-label-color" type="color" value={pad.labelColor} onChange={(e) => on({ labelColor: e.target.value })} />
       </div>
       <div className="field">
         <span className="rt-label" id="rt-pad-words">{tx("padWords")}</span>
