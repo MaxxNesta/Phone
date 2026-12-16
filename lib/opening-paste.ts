@@ -98,8 +98,13 @@ export type PastedStock = { itemId: string; locationId: string; qty: string; uni
 
 /** Every IMEI-looking number in a cell: one, or several the old system joined with commas. */
 const numbersIn = (s: string) => s.split(/[\s,;/]+/).filter(Boolean);
-/** A row holding only IMEIs: the phones of the item row above it. */
+/** A row holding only IMEIs or serial numbers: the units of the item row above it. */
 function imeiOnly(c: string[]): { serial: string; imei2: string }[] | null {
+  // Only the IMEI columns filled: serial numbers too (iPads, watches), which are not all digits.
+  if (!c[0] && !c[1] && !c[2] && c[3] && !c.slice(5).some(Boolean)) {
+    const list = numbersIn(c[3]);
+    return list.length === 1 && c[4] ? [{ serial: list[0], imei2: c[4] }] : list.map((serial) => ({ serial, imei2: "" }));
+  }
   const all = c.flatMap(numbersIn);
   if (!all.length || !all.every((x) => /^\d{14,17}$/.test(x))) return null;
   // One in the IMEI column and one in IMEI 2: the same phone's two numbers.
@@ -142,7 +147,7 @@ export function parseStockPaste(text: string, items: (Named & { tracks_serial?: 
     const [code = "", qty = "", cost = "", imei = "", imei2 = "", wh = ""] = c;
     const r = find(code); const it = r.hit;
     const unitCost = cost ? parseAmount(cost) : 0;
-    if (!it && !r.choices) { if (line === 1 && !under.length) continue; fail(`“${code}” is not in Products yet: add it there first, then paste again`); continue; }
+    if (!it && !r.choices) { if (line === 1 && !under.length) continue; fail(code ? `“${code}” is not in Products yet: add it there first, then paste again` : "no item code or name on this row"); continue; }
     if (unitCost == null) { fail(`cost “${cost}” is not a number`); continue; }
     const w = place(loc, wh, "warehouse");
     if (w.error) { fail(w.error); continue; }

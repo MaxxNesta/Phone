@@ -80,6 +80,12 @@ const ts = parseStockPaste("Case\t5\t100\niPhone\t\t9\t356789012345678\niPhone\t
 assert.deepEqual(ts.rows[0], { itemId: "", locationId: "b1", qty: "5", unitCost: "100", choices: ["i2", "i3"] });
 assert.equal(ts.rows[1].itemId, ""); assert.equal(ts.rows[1].qty, "2"); assert.deepEqual(ts.rows[1].choices, ["i1", "i4"]);
 
+// Serial numbers (an iPad, a watch) listed under their item row, one per row or several to a cell.
+const serialItems = [{ id: "s1", code: "IPAD1", name: "iPad", tracks_serial: true }];
+const sr = parseStockPaste("IPAD1\t3\t1,000\n\t\t\tH6WQ2LL0X1\n\t\t\tJ7KP3MM1Y2, K8LQ4NN2Z3", serialItems, br, "b1");
+assert.deepEqual(sr.errors, []);
+assert.deepEqual(sr.rows[0].phones!.map((p) => p.serial), ["H6WQ2LL0X1", "J7KP3MM1Y2", "K8LQ4NN2Z3"]);
+
 // A name finds its product by shape, spelling aside (2026-12-16): model + the shop's options.
 const vAttrs = [{ id: "sto", identities: null }, { id: "col", identities: null }, { id: "mem", identities: null }];
 const vOpts = [
