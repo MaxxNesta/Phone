@@ -1,4 +1,5 @@
 import { asciiDigits, parseAmount, parseDate } from "./crm-paste";
+import { shapeFinder, type SplitAttribute, type SplitOption } from "./variant-names";
 
 /**
  * Reading an Excel paste into the opening screen (2026-12-11). Pure, so it
@@ -114,8 +115,13 @@ function imeiOnly(c: string[]): { serial: string; imei2: string }[] | null {
  * quantity must match the IMEIs counted. Rows of the same phone and warehouse
  * become one line.
  */
-export function parseStockPaste(text: string, items: (Named & { tracks_serial?: boolean })[], locations: Named[], defaultLoc: string) {
-  const find = finder(items); const loc = finder(locations);
+export function parseStockPaste(text: string, items: (Named & { tracks_serial?: boolean })[], locations: Named[], defaultLoc: string,
+  variants?: { attributes: SplitAttribute[]; options: SplitOption[] }) {
+  // Code, then name; then the name's shape, so "iphone 17 promax blue 128 gb"
+  // finds "iPhone 17 Pro Max 128 GB / Blue" (2026-12-16, lib/variant-names.ts).
+  const exact = finder(items); const loc = finder(locations);
+  const shaped = variants ? shapeFinder(items, variants.attributes, variants.options) : null;
+  const find = (s: string) => { const r = exact(s); return r.hit || r.choices || !shaped ? r : shaped(s); };
   const out: PastedStock[] = []; const errors: PasteError[] = [];
   const phones = new Map<string, PastedStock>();
   // Each item row with the IMEI-only rows under it.

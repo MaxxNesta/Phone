@@ -2,7 +2,7 @@ import { shortDate, todayLocal } from "@/lib/format";
 import Link from "next/link";
 import { ArrowUpRight, Building2, CheckCircle2, FileText, FileX, Landmark, Package, Undo2 } from "lucide-react";
 import { getFinanceData, getFormData, createOpeningBatch, undoOpening } from "@/lib/actions";
-import { getCompany, getOpeningBatch } from "@/lib/queries";
+import { getCompany, getOpeningBatch, getVariantAttributes } from "@/lib/queries";
 import { money, sql } from "@/lib/db";
 import { OpeningSetup } from "@/components/opening-setup";
 import { HelpHint } from "@/components/help-hint";
@@ -164,7 +164,7 @@ export default async function OpeningSetupPage() {
   }
 
   const faOn = hasModule(company as never, "fixed_assets");
-  const [finance, form, held, fa, categories, early, undone, agents] = await Promise.all([getFinanceData(), getFormData(),
+  const [finance, form, held, fa, categories, early, undone, agents, attributes] = await Promise.all([getFinanceData(), getFormData(),
     // Deposits go in per customer or supplier (steps 3 and 4), so the
     // advances accounts are not offered as a nameless line in step 5.
     sql`select account_id from system_account
@@ -181,7 +181,13 @@ export default async function OpeningSetupPage() {
     // The entries of the last undone opening, for a browser that holds no draft.
     sql`select draft from opening_batch where company_id = ${company.id} and status = 'REVERSED' and draft is not null
          order by reversed_at desc nulls last limit 1`,
-    sql`select id, code, name, phone from business_partner where company_id = ${company.id} and is_hundi and is_active order by name`]);
+    sql`select id, code, name, phone from business_partner where company_id = ${company.id} and is_hundi and is_active order by name`,
+    // Storage, Colour… so a pasted name finds its product by shape, spelling aside.
+    getVariantAttributes(company.id)]);
+  const variants = {
+    attributes: attributes.map((a: { id: string; identities: string[] | null }) => ({ id: a.id, identities: a.identities })),
+    options: attributes.flatMap((a: { options: { id: string; attribute_id: string; name: string; physical_value: string | null }[] }) => a.options),
+  };
   const today = todayLocal();
 
   return (
@@ -210,6 +216,7 @@ export default async function OpeningSetupPage() {
         early={early as never}
         restore={undone[0]?.draft ?? null}
         agents={agents as never}
+        variants={variants}
       />
     </>
   );

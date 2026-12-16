@@ -13,6 +13,7 @@ import { PartnerPicker } from "@/components/partner-picker";
 import { AddItemsBar, type Pick } from "@/components/add-items-bar";
 import type { PickerItem } from "@/lib/actions";
 import { parseAccountPaste, parseHundiPaste, parsePartnerPaste, parseStockPaste, type PasteError } from "@/lib/opening-paste";
+import type { SplitAttribute, SplitOption } from "@/lib/variant-names";
 import { matchPasteColumns } from "@/lib/column-match-actions";
 import { assetAtCutover, monthLabel, openingThrough, type OpeningAsset } from "@/lib/opening-assets";
 
@@ -297,7 +298,7 @@ const DRAFT = "opening-draft-v1";
  * tab halfway through a long stock list loses nothing.
  */
 export function OpeningSetup({
-  action, items, categories, locations, branches, customers, suppliers, accounts, today, consignmentHref, fa, early = [], restore = null, agents = [],
+  action, items, categories, locations, branches, customers, suppliers, accounts, today, consignmentHref, fa, early = [], restore = null, agents = [], variants,
 }: {
   action: (prev: unknown, fd: FormData) => Promise<ActionResult>;
   items: Item[];
@@ -321,6 +322,8 @@ export function OpeningSetup({
   restore?: unknown;
   /** Hundi agents, for their opening balances. */
   agents?: Named[];
+  /** The shop's variant options, so a pasted name finds its product by shape. */
+  variants?: { attributes: SplitAttribute[]; options: SplitOption[] };
 }) {
   const [state, formAction, pending] = useActionState<ActionResult | null, FormData>(action as never, null);
   useNotice(state);
@@ -941,9 +944,9 @@ export function OpeningSetup({
         if (mode === "paste") {
           return (
             <PasteArea done={() => setMode("rows")}
-              columns={["Item code", "Quantity", "Unit cost", "IMEI", "IMEI 2", ...(locations.length > 1 ? ["Warehouse code"] : [])]}
+              columns={["Item code or name", "Quantity", "Unit cost", "IMEI", "IMEI 2", ...(locations.length > 1 ? ["Warehouse code"] : [])]}
               onAdd={(text) => {
-                const r = parseStockPaste(text, stocked, locations, firstLoc);
+                const r = parseStockPaste(text, stocked, locations, firstLoc, variants);
                 merge(setStock, (x) => !x.itemId && !x.choices, r.rows);
                 return r.errors;
               }} />

@@ -79,4 +79,30 @@ const twinItems = [...items, { id: "i3", code: "AP02", name: "Case" }, { id: "i4
 const ts = parseStockPaste("Case\t5\t100\niPhone\t\t9\t356789012345678\niPhone\t\t9\t356789012345686", twinItems, br, "b1");
 assert.deepEqual(ts.rows[0], { itemId: "", locationId: "b1", qty: "5", unitCost: "100", choices: ["i2", "i3"] });
 assert.equal(ts.rows[1].itemId, ""); assert.equal(ts.rows[1].qty, "2"); assert.deepEqual(ts.rows[1].choices, ["i1", "i4"]);
+
+// A name finds its product by shape, spelling aside (2026-12-16): model + the shop's options.
+const vAttrs = [{ id: "sto", identities: null }, { id: "col", identities: null }, { id: "mem", identities: null }];
+const vOpts = [
+  { id: "128", attribute_id: "sto", name: "128 GB" }, { id: "256", attribute_id: "sto", name: "256 GB" },
+  { id: "blu", attribute_id: "col", name: "Blue" }, { id: "dbl", attribute_id: "col", name: "Deep Blue" },
+  { id: "m128", attribute_id: "mem", name: "128 GB" },
+];
+const cat = [
+  { id: "v1", code: "IPC101", name: "iPhone 17 Pro Max 128 GB / Blue", tracks_serial: true },
+  { id: "v2", code: "IPC102", name: "iPhone 17 Pro Max 256 GB / Deep Blue", tracks_serial: true },
+  { id: "v3", code: "IPC103", name: "IPhone 17 Pro Max (256GB) CH/A - blue", tracks_serial: true },
+  { id: "a1", code: "ADP01", name: "Iphone 20W Adaptor" },
+];
+const sh = parseStockPaste([
+  "Item\tQty\tCost\tIMEI",
+  "iphone 17 promax blue 128 gb\t1\t5,200,000\t356789012345678",     // the variant, by shape
+  "IPHONE 17 PRO MAX DEEP BLUE 256GB\t1\t5,900,000\t356789012345686", // Deep Blue, not Blue
+  "iphone20w adaptor\t4\t30,000",                                      // a plain one, spacing aside
+  "iphone 17 promax 256gb blue\t1\t1\t356789012345694",                // the region is missing: not guessed
+  "iphone 17 pro max ch/a blue 256gb\t1\t1\t356789012345710",          // with it: found
+  "iphone 17 promax 512 gb blue\t1\t1\t356789012345702",               // no such product
+].join("\n"), cat, br, "b1", { attributes: vAttrs, options: vOpts });
+assert.deepEqual(sh.rows.map((r) => r.itemId), ["v1", "v2", "a1", "v3"]);
+assert.deepEqual(sh.errors.map((e) => e.line), [5, 7]);
+assert.match(sh.errors[0].text, /not in Products yet/);
 console.log("opening paste: ok");
