@@ -6230,6 +6230,8 @@ button.danger-solid:hover { opacity: 0.9; }
 .ob-paste-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .ob-preview { max-height: 420px; overflow: auto; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--line); }
 .ob-preview thead th { position: sticky; top: 0; background: var(--surface); z-index: 1; white-space: nowrap; }
+.ob-table th.ob-qty { width: 96px; }
+.ob-table th.ob-money { width: 150px; }
 .ob-from { display: block; font-weight: 400; font-size: 11.5px; color: color-mix(in srgb, var(--ink) 55%, transparent); margin-top: 2px; }
 .ob-found { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; font-size: 13px; }
 .ob-found > span:first-child { display: inline-flex; gap: 6px; align-items: center; font-weight: 500; }

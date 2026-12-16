@@ -187,7 +187,10 @@ function PasteArea({ columns, onAdd, done }: {
               <tr>
                 <th className="tight">#</th>
                 {shownCols.map(({ c, i }) => (
-                  <th key={c}>{c}{found?.sources[i] && <span className="ob-from">from {found.sources[i]}</span>}</th>
+                  // Quantity is a few digits and money a dozen: the room goes to names and IMEIs.
+                  <th key={c} className={/^Quantity/.test(c) ? "ob-qty" : /^(Amount|Debit|Credit|Unit cost)/.test(c) ? "ob-money" : undefined}>
+                    {c}{found?.sources[i] && <span className="ob-from">from {found.sources[i]}</span>}
+                  </th>
                 ))}
                 <th />
               </tr>
@@ -205,7 +208,8 @@ function PasteArea({ columns, onAdd, done }: {
                             onChange: (e: React.ChangeEvent<HTMLInputElement>) => write(grid.map((x, i) => (i !== ri ? x : columns.map((_, j) => (j === ci ? e.target.value.replace(/[\t\r\n]/g, " ") : x[j] ?? ""))))),
                           };
                           // Money columns with commas; codes, IMEIs and quantities as typed.
-                          return /^(Amount|Debit|Credit|Unit cost)/.test(c) ? <Money {...cell} className="r" /> : <input {...cell} />;
+                          return /^(Amount|Debit|Credit|Unit cost)/.test(c) ? <Money {...cell} className="r" />
+                            : <input {...cell} className={/^Quantity/.test(c) ? "r" : undefined} inputMode={/^Quantity/.test(c) ? "decimal" : undefined} />;
                         })()}
                       </td>
                     ))}
@@ -962,7 +966,7 @@ export function OpeningSetup({
               <thead>
                 <tr>
                   <th>Item</th>{locations.length > 1 && <th>Warehouse</th>}
-                  <th className="r">Quantity</th><th className="r">Unit cost</th><th className="r">Value</th><th />
+                  <th className="r ob-qty">Quantity</th><th className="r ob-money">Unit cost</th><th className="r ob-money">Value</th><th />
                 </tr>
               </thead>
               <tbody>
