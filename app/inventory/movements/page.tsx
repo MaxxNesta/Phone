@@ -137,10 +137,10 @@ export default async function StockMovements({ searchParams }: { searchParams: P
           <details className="mv-when">
             <summary><small>{tx("when")}</small>{periodLabel}</summary>
             <div className="mv-whenpop">
-              <Link href={href({ period: "all", from: null, to: null, day: null, page: null })} className={allTime && !sp.from ? "on" : undefined}>{tx("allTime")}</Link>
+              <Link href={href({ period: "all", from: null, to: null, day: null, page: null })} className={allTime && !sp.from ? "on" : ""}>{tx("allTime")}</Link>
               {months.slice(0, 12).map((m) => (
                 <Link key={m.m} href={href({ from: `${m.m}-01`, to: lastDay(m.m), period: null, day: null, page: null })}
-                  className={wholeMonth && from.startsWith(m.m) ? "on" : undefined}>{monthName(m.m)}</Link>
+                  className={wholeMonth && from.startsWith(m.m) ? "on" : ""}>{monthName(m.m)}</Link>
               ))}
               <form method="get" action="/inventory/movements" className="mv-range">
                 {selected && <input type="hidden" name="item" value={selected.id} />}
@@ -198,8 +198,8 @@ export default async function StockMovements({ searchParams }: { searchParams: P
       <section className="mv-list">
         <div className="mv-bar">
           <nav className="mv-chips" aria-label={tx("kindAria")}>
-            <Link href={href({ kind: null, page: null })} className={!kind ? "on" : undefined} scroll={false}>{tx("allUnits")}</Link>
-            {KINDS.map((k) => <Link key={k} href={href({ kind: k, page: null })} className={kind === k ? "on" : undefined} scroll={false}>{KIND_LABEL[k]}</Link>)}
+            <Link href={href({ kind: null, page: null })} className={!kind ? "on" : ""} scroll={false}>{tx("allUnits")}</Link>
+            {KINDS.map((k) => <Link key={k} href={href({ kind: k, page: null })} className={kind === k ? "on" : ""} scroll={false}>{KIND_LABEL[k]}</Link>)}
           </nav>
           <form method="get" action="/inventory/movements" className="mv-search">
             {Object.entries({ item: selected?.id, category: category?.id, from: sp.from, to: sp.to, period: sp.period, kind, day, cond })
@@ -208,8 +208,8 @@ export default async function StockMovements({ searchParams }: { searchParams: P
             <input name="q" type="search" defaultValue={q ?? ""} placeholder={tx("searchPh")} aria-label={tx("searchAria")} />
           </form>
           <nav className="mv-chips" aria-label={tx("condAria")}>
-            <Link href={href({ cond: null, page: null })} className={!cond ? "on" : undefined} scroll={false}>{tx("goodAndDefective")}</Link>
-            <Link href={href({ cond: "DEFECTIVE", page: null })} className={cond === "DEFECTIVE" ? "on" : undefined} scroll={false}>{tx("defectiveOnly")}</Link>
+            <Link href={href({ cond: null, page: null })} className={!cond ? "on" : ""} scroll={false}>{tx("goodAndDefective")}</Link>
+            <Link href={href({ cond: "DEFECTIVE", page: null })} className={cond === "DEFECTIVE" ? "on" : ""} scroll={false}>{tx("defectiveOnly")}</Link>
           </nav>
         </div>
         <div className="mv-bar">

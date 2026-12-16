@@ -201,7 +201,7 @@ export function ExecMarkets({ data, period }: { data: Markets; period: string })
             {phase === "towns" && file && (
               <svg ref={townSvg} className={`mk-svg mk-towns${z.panning ? " pan" : ""}`} viewBox={z.viewBox} role="img" aria-label={`${place} by township`} style={{ ...z.style, "--zk": zk } as React.CSSProperties} {...z.handlers}>
                 {file.townships.map((t) => (
-                  <path key={t.name} d={t.d} fill={shade(rm(t.name), townMax)} className={hover === t.name ? "on" : undefined} onMouseEnter={() => setHover(t.name)} />
+                  <path key={t.name} d={t.d} fill={shade(rm(t.name), townMax)} className={hover === t.name ? "on" : ""} onMouseEnter={() => setHover(t.name)} />
                 ))}
                 {file.dots.filter((d) => d !== cityDot).map((d) => {
                   const opens = opensCity(d);
@@ -236,7 +236,7 @@ export function ExecMarkets({ data, period }: { data: Markets; period: string })
           <ol className="mk-rank">
             {(zoom ? Object.keys(tv).map((n) => [n.replace(/^city:/, ""), tm(n), n.startsWith("city:")] as const).sort((a, b) => b[1] - a[1])
                    : ranked.map(([n, f]) => [n, f[measure], false] as const)).map(([n, v, city], i, all) => (
-              <li key={n} className={hover === n ? "on" : undefined} onMouseEnter={() => (zoom ? setHover(n) : peek(n))} onMouseLeave={() => setHover(null)} onClick={() => (!zoom ? open(n) : city && file?.dots.some((d) => d.name === n && opensCity(d)) ? goCity(n) : undefined)}>
+              <li key={n} className={hover === n ? "on" : ""} onMouseEnter={() => (zoom ? setHover(n) : peek(n))} onMouseLeave={() => setHover(null)} onClick={() => (!zoom ? open(n) : city && file?.dots.some((d) => d.name === n && opensCity(d)) ? goCity(n) : undefined)}>
                 <span className="mk-rank-n">{i + 1}</span>
                 <span className="mk-rank-name">{n}{city && <em> city</em>}</span>
                 <span className="mk-rank-v">{isMoney ? short(v) : kyat(v)}</span>

@@ -152,7 +152,7 @@ export function PartnerPicker({
                 key={p.id}
                 role="option"
                 aria-selected={i === active}
-                className={i === active ? "on" : undefined}
+                className={i === active ? "on" : ""}
                 onMouseEnter={() => setActive(i)}
                 onMouseDown={(e) => { e.preventDefault(); choose(p); }}
               >

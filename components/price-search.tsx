@@ -49,7 +49,7 @@ export function PriceSearch({ options, value, base, current }: {
       {open && hits.length > 0 && (
         <ul id="ph-sug" className="ph-sug" role="listbox">
           {hits.map((o, i) => (
-            <li key={o.key} role="option" aria-selected={i === at} className={i === at ? "on" : undefined}
+            <li key={o.key} role="option" aria-selected={i === at} className={i === at ? "on" : ""}
               onMouseDown={(e) => { e.preventDefault(); pick(o); }} onMouseEnter={() => setAt(i)}>
               <code>{o.code}</code><span>{o.item}</span><small>{o.lines} {o.lines === 1 ? "line" : "lines"}</small>
             </li>

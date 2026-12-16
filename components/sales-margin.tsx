@@ -92,10 +92,10 @@ export function SalesMarginView({ rows, by, label, seeCost, tabs, more, months, 
         <section className="smg-card smg-main">
           <div className="smg-tools">
             <nav className="smg-tabs" aria-label={tx("groupBy")}>
-              {tabs.map((t) => <Link key={t.key} href={t.href} scroll={false} className={by === t.key ? "on" : undefined}>{t.label}</Link>)}
+              {tabs.map((t) => <Link key={t.key} href={t.href} scroll={false} className={by === t.key ? "on" : ""}>{t.label}</Link>)}
               <details className="ph-pop">
-                <summary className={inMore ? "on" : undefined}>{inMore?.label ?? tx("more")}</summary>
-                <div className="ph-menu">{more.map((t) => <Link key={t.key} href={t.href} scroll={false} className={by === t.key ? "on" : undefined}>{t.label}</Link>)}</div>
+                <summary className={inMore ? "on" : ""}>{inMore?.label ?? tx("more")}</summary>
+                <div className="ph-menu">{more.map((t) => <Link key={t.key} href={t.href} scroll={false} className={by === t.key ? "on" : ""}>{t.label}</Link>)}</div>
               </details>
             </nav>
             <div className="smg-tools-r">
@@ -106,7 +106,7 @@ export function SalesMarginView({ rows, by, label, seeCost, tabs, more, months, 
                 {sug.listbox}
               </label>
               {seeCost && <span className="smg-sort" role="group" aria-label={tx("sort")}><small>{tx("sort")}</small>
-                {(["revenue", "profit", "margin"] as const).map((k) => <button key={k} type="button" className={sort === k ? "on" : undefined} onClick={() => setSort(k)}>{k === "revenue" ? tx("sortRevenue") : k === "profit" ? tx("sortProfit") : tx("sortMargin")}</button>)}</span>}
+                {(["revenue", "profit", "margin"] as const).map((k) => <button key={k} type="button" className={sort === k ? "on" : ""} onClick={() => setSort(k)}>{k === "revenue" ? tx("sortRevenue") : k === "profit" ? tx("sortProfit") : tx("sortMargin")}</button>)}</span>}
               <button type="button" className="smg-export" onClick={exportCsv} disabled={!rows.length}><Download size={15} aria-hidden="true" />{tx("export")}</button>
             </div>
           </div>

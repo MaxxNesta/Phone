@@ -97,9 +97,9 @@ export default async function BooksHealth({ searchParams }: { searchParams: Prom
           <p className="hb-sub">{t("sub", { n: h.checks.length, from: h.from, to: h.to })}</p>
         </div>
         <nav className="hb-tabs" aria-label={t("groups")}>
-          <Link href="/finance/health" className={!group ? "on" : undefined} aria-current={!group ? "page" : undefined}>{t("all")}</Link>
+          <Link href="/finance/health" className={!group ? "on" : ""} aria-current={!group ? "page" : undefined}>{t("all")}</Link>
           {groups.map((x) => (
-            <Link key={x} href={`/finance/health?g=${x}`} className={group === x ? "on" : undefined} aria-current={group === x ? "page" : undefined}>{t(`group.${x}`)}</Link>
+            <Link key={x} href={`/finance/health?g=${x}`} className={group === x ? "on" : ""} aria-current={group === x ? "page" : undefined}>{t(`group.${x}`)}</Link>
           ))}
         </nav>
       </div>

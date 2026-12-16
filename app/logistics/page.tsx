@@ -93,7 +93,7 @@ export default async function LogisticsHome({ searchParams }: { searchParams: Pr
             <Van trip={trip} />
             <div className="lgx-key"><span><i style={{ background: "var(--hx-lime)" }} />Done</span><span><i className="lgx-hatch" />To go</span><span><i style={{ background: "#F0C77E" }} />Not done</span></div>
             <nav className="lgx-trips" aria-label="Today's trips">
-              {trips.map((t) => <Link key={t.id} href={`/logistics?trip=${t.id}`} className={t.id === trip.id ? "on" : undefined} aria-current={t.id === trip.id ? "true" : undefined}>{t.no} · {t.stops.filter((s) => s.status !== "PENDING").length}/{t.stops.length}</Link>)}
+              {trips.map((t) => <Link key={t.id} href={`/logistics?trip=${t.id}`} className={t.id === trip.id ? "on" : ""} aria-current={t.id === trip.id ? "true" : undefined}>{t.no} · {t.stops.filter((s) => s.status !== "PENDING").length}/{t.stops.length}</Link>)}
             </nav>
           </> : <>
             <div className="hrx-cardhead"><span>No trip today</span></div>

@@ -228,7 +228,7 @@ export async function OrdersPage({ side, sp }: { side: "SALES" | "PURCHASE"; sp:
             </div>
             <nav className="bal2-chips iv-chips" aria-label={t("statusNav")}>
               {TABS.map(([v, l]) => (
-                <InvoiceListLink key={v} href={href({ status: v || null })} className={(status ?? "") === v ? "on" : undefined} active={(status ?? "") === v}>
+                <InvoiceListLink key={v} href={href({ status: v || null })} className={(status ?? "") === v ? "on" : ""} active={(status ?? "") === v}>
                   {l}<small>{count(v).toLocaleString("en-US")}</small>
                 </InvoiceListLink>
               ))}

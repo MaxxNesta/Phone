@@ -2064,9 +2064,9 @@ export function SalesVoucher({
               already owes, and what promotions are running. */}
           <div className="card-head vtabs-head">
             <div className="vtabs" role="tablist" aria-label="Voucher information">
-              <button type="button" role="tab" aria-selected={tab === "invoices"} className={tab === "invoices" ? "on" : undefined}
+              <button type="button" role="tab" aria-selected={tab === "invoices"} className={tab === "invoices" ? "on" : ""}
                 onClick={() => setTab("invoices")}>Invoices <span className="vtabs-n">{customerInvoices.length}</span></button>
-              <button type="button" role="tab" aria-selected={tab === "promotions"} className={tab === "promotions" ? "on" : undefined}
+              <button type="button" role="tab" aria-selected={tab === "promotions"} className={tab === "promotions" ? "on" : ""}
                 onClick={() => setTab("promotions")}>Promotions <span className="vtabs-n">{promotions.length}</span></button>
             </div>
             {tab === "invoices" && customerInvoices.length > 0 && (

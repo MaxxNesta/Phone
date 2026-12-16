@@ -123,23 +123,23 @@ export function ProductCatalogue({ models, levels, matched, page, pages, totals,
       <div className="pc-grid">
         <aside className="pc-rail" aria-label={t("categories")}>
           <span className="pc-rail-h">{t("categories")}</span>
-          <button type="button" className={!sp.category ? "on" : undefined} onClick={() => nav({ category: null })}>{t("allProducts")}<em>{totals.products}</em></button>
+          <button type="button" className={!sp.category ? "on" : ""} onClick={() => nav({ category: null })}>{t("allProducts")}<em>{totals.products}</em></button>
           {categories.map((c) => (
-            <button key={c.id} type="button" className={sp.category === c.id ? "on" : undefined} onClick={() => nav({ category: c.id })}>{c.name}<em>{c.n}</em></button>
+            <button key={c.id} type="button" className={sp.category === c.id ? "on" : ""} onClick={() => nav({ category: c.id })}>{c.name}<em>{c.n}</em></button>
           ))}
           {brands.length > 1 && <>
             <span className="pc-rail-h">{t("brands")}</span>
             {[...brands].sort((x, y) => y.n - x.n).slice(0, allBrands ? undefined : 8).map((b) => (
-              <button key={b.name} type="button" className={text === b.name ? "on" : undefined} onClick={() => setText(text === b.name ? "" : b.name)}>{b.name}<em>{b.n}</em></button>
+              <button key={b.name} type="button" className={text === b.name ? "on" : ""} onClick={() => setText(text === b.name ? "" : b.name)}>{b.name}<em>{b.n}</em></button>
             ))}
             {brands.length > 8 && <button type="button" className="pc-more" onClick={() => setAllBrands(!allBrands)}>{allBrands ? t("fewer") : t("more", { n: brands.length - 8 })}</button>}
           </>}
           {totals.hidden > 0 && <>
             <span className="pc-rail-h">{t("hidden")}</span>
-            <button type="button" className={sp.show === "hidden" ? "on" : undefined} onClick={() => nav({ show: sp.show === "hidden" ? null : "hidden" })}>{t("hiddenProducts")}<em>{totals.hidden}</em></button>
+            <button type="button" className={sp.show === "hidden" ? "on" : ""} onClick={() => nav({ show: sp.show === "hidden" ? null : "hidden" })}>{t("hiddenProducts")}<em>{totals.hidden}</em></button>
             {(totals.bought > 0 || sp.kind === "bought") && <>
               <span className="pc-rail-h">{t("notForSale")}</span>
-              <button type="button" className={sp.kind === "bought" ? "on" : undefined} onClick={() => nav({ kind: sp.kind === "bought" ? null : "bought", category: null })}>{t("boughtForBusiness")}<em>{totals.bought}</em></button>
+              <button type="button" className={sp.kind === "bought" ? "on" : ""} onClick={() => nav({ kind: sp.kind === "bought" ? null : "bought", category: null })}>{t("boughtForBusiness")}<em>{totals.bought}</em></button>
             </>}
           </>}
           <Link href="/items/categories" className="pc-rail-link">{t("railLink")}</Link>
@@ -174,12 +174,12 @@ export function ProductCatalogue({ models, levels, matched, page, pages, totals,
             </div>
             <span className="pc-chips" role="group" aria-label={t("trackingAria")}>
               {[["", t("anyTracking")], ["IMEI", "IMEI"], ["SERIAL", t("trackSerial")], ["OPTIONAL", t("trackOptional")], ["NONE", t("trackQty")]].map(([v, l]) => (
-                <button key={v} type="button" className={(sp.tracking ?? "") === v ? "on" : undefined} onClick={() => nav({ tracking: v || null })}>{l}</button>
+                <button key={v} type="button" className={(sp.tracking ?? "") === v ? "on" : ""} onClick={() => nav({ tracking: v || null })}>{l}</button>
               ))}
             </span>
             <span className="pc-chips" role="group" aria-label={t("viewAria")}>
-              <button type="button" className={view === "list" ? "on" : undefined} onClick={() => nav({ view: null })}>{t("viewList")}</button>
-              <button type="button" className={view === "cards" ? "on" : undefined} onClick={() => nav({ view: "cards" })}>{t("viewCards")}</button>
+              <button type="button" className={view === "list" ? "on" : ""} onClick={() => nav({ view: null })}>{t("viewList")}</button>
+              <button type="button" className={view === "cards" ? "on" : ""} onClick={() => nav({ view: "cards" })}>{t("viewCards")}</button>
             </span>
             <span className="pc-tools">{tools}</span>
           </div>

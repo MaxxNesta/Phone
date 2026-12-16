@@ -52,8 +52,8 @@ export function SalesProfitChart({ now, before, showProfit, reportHref }: {
     <article className="db-card">
       <div className="db-card-h"><span className="db-tag" aria-hidden="true">◎</span>Sales{showProfit ? " and gross profit" : ""}
         <span className="db-seg" role="group" aria-label="Days">
-          <button type="button" className={range === 30 ? "on" : undefined} aria-pressed={range === 30} onClick={() => setRange(30)}>30 days</button>
-          <button type="button" className={range === 60 ? "on" : undefined} aria-pressed={range === 60} onClick={() => setRange(60)}>60 days</button>
+          <button type="button" className={range === 30 ? "on" : ""} aria-pressed={range === 30} onClick={() => setRange(30)}>30 days</button>
+          <button type="button" className={range === 60 ? "on" : ""} aria-pressed={range === 60} onClick={() => setRange(60)}>60 days</button>
         </span>
       </div>
       <div className="db-chart-top">
@@ -112,7 +112,7 @@ export function PhonesWeeks({ weeks, label }: { weeks: { week: string; n: number
           <Link key={w.week} href={`/sales/invoices?dp=custom&dfrom=${w.week}&dto=${end(w.week)}`} className={`${i === last ? "now" : ""}${hover === i ? " hv" : ""}`}
             onPointerEnter={() => setHover(i)} onFocus={() => setHover(i)} onBlur={() => setHover(null)}
             aria-label={`Week of ${dl(w.week)}: ${w.n} ${label.toLowerCase()}`}>
-            {Array.from({ length: 10 }, (_, j) => <i key={j} className={j < Math.round((w.n / max) * 10) ? "on" : undefined} />)}
+            {Array.from({ length: 10 }, (_, j) => <i key={j} className={j < Math.round((w.n / max) * 10) ? "on" : ""} />)}
             <small>{dl(w.week)}</small>
           </Link>
         ))}

@@ -98,7 +98,7 @@ export function PlacePicker({ name = "place_code", value, label, required = fals
           <ul role="listbox" aria-label={label}>
             {!places && <li className="place-pick-none">Loading the township list…</li>}
             {places && options.map((p, i) => (
-              <li key={p?.c ?? NOT_SURE} role="option" aria-selected={i === at} className={i === at ? "on" : undefined}
+              <li key={p?.c ?? NOT_SURE} role="option" aria-selected={i === at} className={i === at ? "on" : ""}
                   onMouseEnter={() => setAt(i)} onMouseDown={(e) => { e.preventDefault(); choose(p); }}>
                 {p ? (<><strong>{p.n}</strong>{p.m && <span className="my">{p.m}</span>}<small>{describe(p)}</small></>)
                    : (<><strong>Not sure yet</strong><small>Save now, complete the township later</small></>)}

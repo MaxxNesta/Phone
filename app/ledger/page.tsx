@@ -144,7 +144,7 @@ export default async function TrialBalance({
         <div className="vtabs pay-tabs" role="tablist" aria-label="Trial balance version">
           {([["", "Adjusted"], ["unadjusted", "Unadjusted"], ["worksheet", "Worksheet"]] as const).map(([v, label]) => (
             <Link key={v} href={keep({ version: v || undefined, page: undefined })} role="tab" aria-selected={version === v}
-              className={version === v ? "on" : undefined}>{label}</Link>
+              className={version === v ? "on" : ""}>{label}</Link>
           ))}
         </div>
         <span className="hint">

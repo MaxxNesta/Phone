@@ -167,8 +167,8 @@ export function CashBook({ kind, accounts, selected, month, daily, lines, types 
           </HelpHint>
         </div>
         <nav className="vtabs pay-tabs" aria-label="Book">
-          <Link href="/finance/cash-detail" className={kind === "cash" ? "on" : undefined} aria-current={kind === "cash" ? "page" : undefined}>Cash book</Link>
-          <Link href="/finance/bank-detail" className={kind === "bank" ? "on" : undefined} aria-current={kind === "bank" ? "page" : undefined}>Bank book</Link>
+          <Link href="/finance/cash-detail" className={kind === "cash" ? "on" : ""} aria-current={kind === "cash" ? "page" : undefined}>Cash book</Link>
+          <Link href="/finance/bank-detail" className={kind === "bank" ? "on" : ""} aria-current={kind === "bank" ? "page" : undefined}>Bank book</Link>
         </nav>
       </div>
 

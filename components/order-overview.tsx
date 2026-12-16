@@ -116,14 +116,14 @@ export function OrderOverview({ sales, slots, unit, count, value, done, prevPct,
       <div className="od-tiles">
         <div className="od-tile"><small>{t("ordersTile")}</small><b>{count.toLocaleString("en-US")}</b>
           {prevPct !== null && <em className={prevPct >= 0 ? "up" : "dn"}>{prevPct >= 0 ? "↑" : "↓"} {t("onPrev", { pct: Math.abs(prevPct) })}</em>}
-          <span className="od-dots" aria-hidden="true">{mini.map((s, i) => <span key={i}>{Array.from({ length: 5 }, (_, j) => <i key={j} className={j < Math.round((s.n / nmax) * 5) ? "on" : undefined} />)}</span>)}</span></div>
+          <span className="od-dots" aria-hidden="true">{mini.map((s, i) => <span key={i}>{Array.from({ length: 5 }, (_, j) => <i key={j} className={j < Math.round((s.n / nmax) * 5) ? "on" : ""} />)}</span>)}</span></div>
         <div className="od-tile"><small>{t("orderValue")}</small><b>{short(value)}</b>
           <span className="od-bars" aria-hidden="true">{mini.map((s, i) => <i key={i} style={{ height: `${Math.max(6, (s.value / mvmax) * 100)}%` }} />)}</span></div>
         <ToList href={hrefs.waiting} className="od-tile od-tile-link"><small>{sales ? t("waitingDelivered") : t("waitingReceived")}</small><b>{short(waitValue)}</b><em className="mute">{t("orders", { n: waitPart + waitOpen })}</em>
           {waitPart + waitOpen > 0 && <span className="od-seg" aria-hidden="true"><i style={{ flexGrow: waitPart }} className="p" /><i style={{ flexGrow: waitOpen }} className="o" /></span>}
           <span className="od-seg-leg">{t("partNotStarted", { part: waitPart, open: waitOpen })}</span></ToList>
         <div className="od-tile"><small>{sales ? t("delivered") : t("received")}</small><b>{fill}<span className="od-of"> / 100</span></b><em className="mute">{t("ofUnitsOrdered")}</em>
-          <span className="od-meter" aria-hidden="true">{Array.from({ length: 20 }, (_, i) => <i key={i} className={i < Math.round(fill / 5) ? "on" : undefined} />)}</span></div>
+          <span className="od-meter" aria-hidden="true">{Array.from({ length: 20 }, (_, i) => <i key={i} className={i < Math.round(fill / 5) ? "on" : ""} />)}</span></div>
       </div>
 
       <section className="pl-main od-donut">

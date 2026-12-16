@@ -43,7 +43,7 @@ export function RoundBars({ v, hi }: { v: number[]; hi?: number }) {
 }
 export function SegBar({ value, of }: { value: number; of: number }) {
   const on = of > 0 ? Math.round((Math.min(value, of) / of) * 20) : 0;
-  return <span className="mc-seg" aria-hidden="true">{Array.from({ length: 20 }, (_, i) => <i key={i} className={i < on ? "on" : undefined} />)}</span>;
+  return <span className="mc-seg" aria-hidden="true">{Array.from({ length: 20 }, (_, i) => <i key={i} className={i < on ? "on" : ""} />)}</span>;
 }
 export function Spark({ v, w = 60, color = BLUE }: { v: number[]; w?: number; color?: string }) {
   if (v.length < 2) return <span className="mc-none">—</span>;

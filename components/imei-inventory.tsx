@@ -75,7 +75,7 @@ export function ImeiTable({ rows, showCost, showLocation, emptyLabel }: {
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.serial_id} className={open?.id === r.serial_id ? "on" : undefined}
+              <tr key={r.serial_id} className={open?.id === r.serial_id ? "on" : ""}
                 onClick={() => sync({ id: r.serial_id, tab: "overview" })}>
                 <td>
                   <span className="imei-prod">

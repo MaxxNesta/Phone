@@ -154,7 +154,7 @@ export function UnitToggle({
           <button
             key={o.uomId || "base"}
             type="button"
-            className={o.uomId === current ? "on" : undefined}
+            className={o.uomId === current ? "on" : ""}
             aria-pressed={o.uomId === current}
             title={o.factor > 1
               ? `1 ${o.code} = ${o.factor} ${base.code}`

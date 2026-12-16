@@ -106,7 +106,7 @@ function SupplierPanel({ partner, supplierCategories, updateAction, saveTermActi
           <nav className="cpanel-tabs" role="tablist">
             {TABS.map((k) => (
               <button key={k} type="button" role="tab" aria-selected={tab === k}
-                className={tab === k ? "on" : undefined} onClick={() => setTab(k)}>
+                className={tab === k ? "on" : ""} onClick={() => setTab(k)}>
                 {t(`tab.${k}`)}
               </button>
             ))}

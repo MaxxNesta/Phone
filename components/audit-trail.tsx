@@ -119,9 +119,9 @@ export function AuditTrailView({ period, cards, events, byKind, total, more, pag
         <section className="au-main">
           <div className="au-bar">
             <span className="au-chips" role="group" aria-label="Kind">
-              <button type="button" className={!kind ? "on" : undefined} onClick={() => nav({ kind: null })}>All<em>{total.toLocaleString("en-US")}</em></button>
+              <button type="button" className={!kind ? "on" : ""} onClick={() => nav({ kind: null })}>All<em>{total.toLocaleString("en-US")}</em></button>
               {ORDER.filter((k) => byKind[k] || kind === k).map((k) => (
-                <button key={k} type="button" className={kind === k ? "on" : undefined} onClick={() => nav({ kind: k })}>{KIND[k][0]}<em>{(byKind[k] ?? 0).toLocaleString("en-US")}</em></button>
+                <button key={k} type="button" className={kind === k ? "on" : ""} onClick={() => nav({ kind: k })}>{KIND[k][0]}<em>{(byKind[k] ?? 0).toLocaleString("en-US")}</em></button>
               ))}
             </span>
             <select className="au-sel" value={who} onChange={(e) => nav({ who: e.target.value || null })} aria-label="Person">

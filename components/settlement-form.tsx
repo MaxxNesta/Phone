@@ -280,7 +280,7 @@ export function SettlementForm({
         ["settle", isPay ? "Pay existing bills" : "Settle existing invoices"],
         ["advance", isPay ? "Advance to supplier" : "Customer advance"],
       ] as const).map(([value, label]) => (
-        <label key={value} className={purpose === value ? "on" : undefined}>
+        <label key={value} className={purpose === value ? "on" : ""}>
           <input type="radio" name="purpose_choice" value={value}
             checked={purpose === value} onChange={() => setPurpose(value)} />
           {label}

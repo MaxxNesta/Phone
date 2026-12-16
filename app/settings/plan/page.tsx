@@ -137,7 +137,7 @@ export default async function PackageAndSeats({ searchParams }: { searchParams: 
 
       <nav className="acct-tabs" aria-label="Package and seats">
         {tabs.map((t) => (
-          <Link key={t.key} href={tabHref(t.key)} className={tab === t.key ? "on" : undefined} aria-current={tab === t.key ? "page" : undefined}>
+          <Link key={t.key} href={tabHref(t.key)} className={tab === t.key ? "on" : ""} aria-current={tab === t.key ? "page" : undefined}>
             {t.label}
           </Link>
         ))}

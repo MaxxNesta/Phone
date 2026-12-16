@@ -93,7 +93,7 @@ export default async function FinancialRatiosPage({
           <details className="ph-pop">
             <summary className="ph-when"><small>When</small>{preset?.[0] ?? rangeLabel}</summary>
             <div className="ph-menu right">
-              {presets.map(([l, f, t]) => <Link key={l} scroll={false} href={link({ from: f, to: t })} className={preset?.[0] === l ? "on" : undefined}>{l}</Link>)}
+              {presets.map(([l, f, t]) => <Link key={l} scroll={false} href={link({ from: f, to: t })} className={preset?.[0] === l ? "on" : ""}>{l}</Link>)}
               <form method="get" className="ph-range">
                 {hidden}
                 <label><span>From</span><input type="date" name="from" defaultValue={from} /></label>
@@ -108,7 +108,7 @@ export default async function FinancialRatiosPage({
       <section className="ph-tools">
         <div className="ph-bar">
           <nav className="ph-tabs" aria-label="Ratios">
-            {TABS.map(([k, t]) => <Link key={k} scroll={false} href={link({ tab: k })} className={tab === k ? "on" : undefined}>{t}</Link>)}
+            {TABS.map(([k, t]) => <Link key={k} scroll={false} href={link({ tab: k })} className={tab === k ? "on" : ""}>{t}</Link>)}
           </nav>
         </div>
         <div className="ph-filters">
@@ -118,8 +118,8 @@ export default async function FinancialRatiosPage({
             <details className="ph-pop">
               <summary className="ph-pill on"><small>Compare</small>{compare === "year" ? "same period last year" : "the period before"}{prev ? <span className="fq-cmpd"> · {shortDate(prev.from)} – {shortDate(addDays(prev.to, -1))}</span> : null}</summary>
               <div className="ph-menu">
-                <Link scroll={false} href={link({ compare: "previous" })} className={compare === "previous" ? "on" : undefined}>The period before</Link>
-                <Link scroll={false} href={link({ compare: "year" })} className={compare === "year" ? "on" : undefined}>Same period last year</Link>
+                <Link scroll={false} href={link({ compare: "previous" })} className={compare === "previous" ? "on" : ""}>The period before</Link>
+                <Link scroll={false} href={link({ compare: "year" })} className={compare === "year" ? "on" : ""}>Same period last year</Link>
               </div>
             </details>
           )}
@@ -127,8 +127,8 @@ export default async function FinancialRatiosPage({
             <details className="ph-pop">
               <summary className={`ph-pill${branchId ? " on" : ""}`}>{branch ? <><small>Branch</small>{branch.name}</> : "Branch"}</summary>
               <div className="ph-menu">
-                <Link scroll={false} href={link({ branch: undefined })} className={!branchId ? "on" : undefined}>Every branch</Link>
-                {branches.map((b) => <Link key={b.id} scroll={false} href={link({ branch: b.id })} className={branchId === b.id ? "on" : undefined}>{b.code} · {b.name}</Link>)}
+                <Link scroll={false} href={link({ branch: undefined })} className={!branchId ? "on" : ""}>Every branch</Link>
+                {branches.map((b) => <Link key={b.id} scroll={false} href={link({ branch: b.id })} className={branchId === b.id ? "on" : ""}>{b.code} · {b.name}</Link>)}
               </div>
             </details>
           )}

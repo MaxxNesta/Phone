@@ -197,7 +197,7 @@ export default async function SalesReports({ searchParams }: {
           <details className="ph-pop">
             <summary className="ph-when"><small>{tr("when")}</small>{whenLabel}</summary>
             <div className="ph-menu right">
-              {presets.map(([l, f, t]) => <Link key={l} scroll={false} href={link({ from: f, to: t })} className={preset?.[0] === l ? "on" : undefined}>{l}</Link>)}
+              {presets.map(([l, f, t]) => <Link key={l} scroll={false} href={link({ from: f, to: t })} className={preset?.[0] === l ? "on" : ""}>{l}</Link>)}
               <form method="get" className="ph-range">
                 {hidden([])}
                 <label><span>{tr("from")}</span><input type="date" name="from" defaultValue={range.from} /></label>
@@ -212,7 +212,7 @@ export default async function SalesReports({ searchParams }: {
       <section className="ph-tools">
         <div className="ph-bar">
           <nav className="ph-tabs" aria-label={tr("reportNav")}>
-            {tabs.map(([k, t, hint]) => <Link key={k} scroll={false} href={link({ by: k })} title={hint} className={tab === k ? "on" : undefined}>{t}</Link>)}
+            {tabs.map(([k, t, hint]) => <Link key={k} scroll={false} href={link({ by: k })} title={hint} className={tab === k ? "on" : ""}>{t}</Link>)}
           </nav>
         </div>
         {(branches.length > 1 || tab === "overview") && (
@@ -221,8 +221,8 @@ export default async function SalesReports({ searchParams }: {
               <details className="ph-pop">
                 <summary className={`ph-pill${branchId ? " on" : ""}`}>{branchId ? <><small>{tr("branch")}</small>{branches.find((b) => b.id === branchId)?.name ?? tr("noBranch")}</> : tr("branch")}</summary>
                 <div className="ph-menu">
-                  <Link scroll={false} href={link({ branch: undefined })} className={!branchId ? "on" : undefined}>{tr("everyBranch")}</Link>
-                  {branches.map((b) => <Link key={b.id} scroll={false} href={link({ branch: b.id })} className={branchId === b.id ? "on" : undefined}>{b.code} · {b.name}</Link>)}
+                  <Link scroll={false} href={link({ branch: undefined })} className={!branchId ? "on" : ""}>{tr("everyBranch")}</Link>
+                  {branches.map((b) => <Link key={b.id} scroll={false} href={link({ branch: b.id })} className={branchId === b.id ? "on" : ""}>{b.code} · {b.name}</Link>)}
                 </div>
               </details>
             )}

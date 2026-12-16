@@ -13,7 +13,7 @@ export function TickRing({ value, max, ticks = 60, children, small }: {
   const lines = Array.from({ length: ticks }, (_, i) => {
     const a = (i / ticks) * Math.PI * 2 - Math.PI / 2, r1 = small ? 64 : 66, r2 = 80;
     return <line key={i} x1={85 + Math.cos(a) * r1} y1={85 + Math.sin(a) * r1} x2={85 + Math.cos(a) * r2} y2={85 + Math.sin(a) * r2}
-      className={i < on ? "on" : undefined} />;
+      className={i < on ? "on" : ""} />;
   });
   return (
     <div className={`ex-ring${small ? " sm" : ""}`}>

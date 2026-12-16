@@ -262,7 +262,7 @@ export function CarriageView({ bills, many, named, today }: {
           </div>
           <nav className="bal2-chips" aria-label="Show">
             {([["", "All"], ["open", "Open"], ["paid", "Paid"]] as const).map(([v, l]) => (
-              <button key={v} type="button" className={tab === v ? "on" : undefined} aria-pressed={tab === v} onClick={() => setTab(v)}>
+              <button key={v} type="button" className={tab === v ? "on" : ""} aria-pressed={tab === v} onClick={() => setTab(v)}>
                 {l}<small>{count(v)}</small>
               </button>
             ))}

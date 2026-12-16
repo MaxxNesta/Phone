@@ -163,8 +163,8 @@ export function AdvancesView({ side, advances, owed }: {
         <div className="pl-head">
           <div>
             <nav className="bal2-chips av-view" aria-label="View">
-              <button type="button" className={view === "by" ? "on" : undefined} aria-pressed={view === "by"} onClick={() => { setView("by"); setOpen(null); }}>By {who.toLowerCase()}<small>{byRows.length}</small></button>
-              <button type="button" className={view === "all" ? "on" : undefined} aria-pressed={view === "all"} onClick={() => { setView("all"); setOpen(null); }}>Every advance<small>{scoped.length}</small></button>
+              <button type="button" className={view === "by" ? "on" : ""} aria-pressed={view === "by"} onClick={() => { setView("by"); setOpen(null); }}>By {who.toLowerCase()}<small>{byRows.length}</small></button>
+              <button type="button" className={view === "all" ? "on" : ""} aria-pressed={view === "all"} onClick={() => { setView("all"); setOpen(null); }}>Every advance<small>{scoped.length}</small></button>
             </nav>
             <p>{view === "by" ? "Most left on account first · open one to see its advances" : "Newest first · open one to see where it went"}</p>
           </div>
@@ -172,7 +172,7 @@ export function AdvancesView({ side, advances, owed }: {
             {view === "all" && (
               <nav className="bal2-chips" aria-label="Show">
                 {([["", "All"], ["open", "Unapplied"], ["spent", "Fully applied"]] as const).map(([v, l]) => (
-                  <button key={v} type="button" className={tab === v ? "on" : undefined} aria-pressed={tab === v} onClick={() => setTab(v)}>{l}<small>{count(v)}</small></button>
+                  <button key={v} type="button" className={tab === v ? "on" : ""} aria-pressed={tab === v} onClick={() => setTab(v)}>{l}<small>{count(v)}</small></button>
                 ))}
               </nav>
             )}

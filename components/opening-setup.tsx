@@ -667,7 +667,7 @@ export function OpeningSetup({
       <div className="ob-pad" style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap", paddingBottom: 0 }}>
         <div className="ob-seg" role="radiogroup" aria-label="How balances are entered">
           {([[false, `Lump sum per ${who.toLowerCase()}`], [true, "Each invoice"]] as const).map(([v, label]) => (
-            <button key={label} type="button" role="radio" aria-checked={detail === v} className={detail === v ? "on" : undefined}
+            <button key={label} type="button" role="radio" aria-checked={detail === v} className={detail === v ? "on" : ""}
                     disabled={!v && detail && !invoiceDetail} title={!v && detail && !invoiceDetail ? "Some rows have invoice details" : undefined}
                     onClick={() => setInvoiceDetail(v)}>{label}</button>
           ))}
@@ -1237,7 +1237,7 @@ export function OpeningSetup({
                 <div className="ob-seg" role="radiogroup" aria-label="Profit or loss">
                   {(["profit", "loss"] as const).map((k) => (
                     <button key={k} type="button" role="radio" aria-checked={profit.kind === k}
-                            className={profit.kind === k ? "on" : undefined}
+                            className={profit.kind === k ? "on" : ""}
                             onClick={() => setProfit((p) => ({ ...p, kind: k }))}>{k === "profit" ? "Profit" : "Loss"}</button>
                   ))}
                 </div>
@@ -1323,9 +1323,9 @@ export function OpeningSetup({
           </div>
           {canPaste && (
             <div className="ob-seg" role="tablist" aria-label="How to enter">
-              <button type="button" role="tab" aria-selected={mode === "rows"} className={mode === "rows" ? "on" : undefined}
+              <button type="button" role="tab" aria-selected={mode === "rows"} className={mode === "rows" ? "on" : ""}
                       onClick={() => setMode("rows")}>Rows</button>
-              <button type="button" role="tab" aria-selected={mode === "paste"} className={mode === "paste" ? "on" : undefined}
+              <button type="button" role="tab" aria-selected={mode === "paste"} className={mode === "paste" ? "on" : ""}
                       onClick={() => setMode("paste")}>Paste from Excel</button>
             </div>
           )}

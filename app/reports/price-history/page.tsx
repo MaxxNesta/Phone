@@ -202,7 +202,7 @@ export default async function PriceHistory({ searchParams }: { searchParams: Pro
           <details className="ph-pop">
             <summary className="ph-when"><small>When</small>{whenLabel}</summary>
             <div className="ph-menu right">
-              {presets.map(([l, f, t]) => <Link key={l} scroll={false} href={keep({ from: f, to: t })} className={preset?.[0] === l ? "on" : undefined}>{l}</Link>)}
+              {presets.map(([l, f, t]) => <Link key={l} scroll={false} href={keep({ from: f, to: t })} className={preset?.[0] === l ? "on" : ""}>{l}</Link>)}
               <form method="get" className="ph-range">
                 {hidden(["from", "to"])}
                 <label><span>From</span><input type="date" name="from" defaultValue={range.from} /></label>
@@ -218,11 +218,11 @@ export default async function PriceHistory({ searchParams }: { searchParams: Pro
       <section className="ph-tools">
         <div className="ph-bar">
           <nav className="ph-tabs" aria-label="What to look at">
-            {seeCost && <Link scroll={false} className={!variance && !listTab && side === "purchase" ? "on" : undefined} href={keep({ side: "purchase", partner: undefined })}>Purchases</Link>}
-            {seeCost && <Link scroll={false} className={!variance && !listTab && side === "receipt" ? "on" : undefined} href={keep({ side: "receipt", partner: undefined })}>Goods receipts</Link>}
-            <Link scroll={false} className={!variance && !listTab && side === "sale" ? "on" : undefined} href={keep({ side: "sale", partner: undefined })}>Sales</Link>
-            <Link scroll={false} className={listTab ? "on" : undefined} href={keep({ side: "list", partner: undefined, item: undefined })}>Price list</Link>
-            {seeCost && <Link scroll={false} className={variance ? "on" : undefined} href={keep({ side: "variance", partner: undefined, item: undefined })}>Order vs invoice</Link>}
+            {seeCost && <Link scroll={false} className={!variance && !listTab && side === "purchase" ? "on" : ""} href={keep({ side: "purchase", partner: undefined })}>Purchases</Link>}
+            {seeCost && <Link scroll={false} className={!variance && !listTab && side === "receipt" ? "on" : ""} href={keep({ side: "receipt", partner: undefined })}>Goods receipts</Link>}
+            <Link scroll={false} className={!variance && !listTab && side === "sale" ? "on" : ""} href={keep({ side: "sale", partner: undefined })}>Sales</Link>
+            <Link scroll={false} className={listTab ? "on" : ""} href={keep({ side: "list", partner: undefined, item: undefined })}>Price list</Link>
+            {seeCost && <Link scroll={false} className={variance ? "on" : ""} href={keep({ side: "variance", partner: undefined, item: undefined })}>Order vs invoice</Link>}
           </nav>
           <PriceSearch key={`${sp.q ?? ""}|${focus?.key ?? ""}`} options={pickerOptions} value={sp.q ?? ""}
             base={keep({ q: undefined, item: undefined })} current={focus ? { code: focus.code, item: focus.item } : null} />
@@ -233,8 +233,8 @@ export default async function PriceHistory({ searchParams }: { searchParams: Pro
               <details key={k} className="ph-pop">
                 <summary className={`ph-pill${sp[k] ? " on" : ""}`}>{sp[k] ? <><small>{label}</small>{named(opts, sp[k]) ?? "—"}</> : label}</summary>
                 <div className="ph-menu">
-                  <Link scroll={false} href={keep({ [k]: undefined })} className={!sp[k] ? "on" : undefined}>Any {label.toLowerCase()}</Link>
-                  {opts.map((o) => <Link key={o.id} scroll={false} href={keep({ [k]: o.id })} className={sp[k] === o.id ? "on" : undefined}>{o.name}</Link>)}
+                  <Link scroll={false} href={keep({ [k]: undefined })} className={!sp[k] ? "on" : ""}>Any {label.toLowerCase()}</Link>
+                  {opts.map((o) => <Link key={o.id} scroll={false} href={keep({ [k]: o.id })} className={sp[k] === o.id ? "on" : ""}>{o.name}</Link>)}
                 </div>
               </details>
             ))}

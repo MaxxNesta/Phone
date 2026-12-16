@@ -79,7 +79,7 @@ export default async function PhoneSalesReport({ searchParams }: { searchParams:
           <details className="ph-pop">
             <summary className="ph-when"><small>When</small>{preset?.[0] ?? `${shortDate(from)} – ${shortDate(to)}`}</summary>
             <div className="ph-menu right">
-              {presets.map(([l, f, t]) => <Link key={l} scroll={false} href={link({ from: f, to: t })} className={preset?.[0] === l ? "on" : undefined}>{l}</Link>)}
+              {presets.map(([l, f, t]) => <Link key={l} scroll={false} href={link({ from: f, to: t })} className={preset?.[0] === l ? "on" : ""}>{l}</Link>)}
               <form method="get" className="ph-range">
                 <input type="hidden" name="by" value={by} />
                 {sp.scope && <input type="hidden" name="scope" value={sp.scope} />}

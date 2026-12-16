@@ -131,7 +131,7 @@ export function StockTrend({ months: allMonths, categories, flow: allFlow }: Sto
 
       <div className="st-legend">
         {lines.map((l) => (
-          <button key={l.name} type="button" className={l === sel ? "on" : undefined} onClick={() => setPick(l.name)}>
+          <button key={l.name} type="button" className={l === sel ? "on" : ""} onClick={() => setPick(l.name)}>
             <i style={{ background: l.c }} aria-hidden="true" /><span>{l.name}</span><b>{short(l.v[hi])}</b>
           </button>
         ))}

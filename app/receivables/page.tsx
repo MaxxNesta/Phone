@@ -143,7 +143,7 @@ export default async function Receivables({
           <div><h2>Customers</h2><p>{customers.length} with a balance · open a row for its invoices</p></div>
           <nav className="bal2-chips" aria-label="Show">
             {TABS.map(([value, label]) => (
-              <Link key={value} href={tabHref(value)} className={(status ?? "") === value ? "on" : undefined}
+              <Link key={value} href={tabHref(value)} className={(status ?? "") === value ? "on" : ""}
                     aria-current={(status ?? "") === value ? "page" : undefined}>
                 {label}<small>{value ? all.filter((r) => rowState(r) === value).length : all.length}</small>
               </Link>

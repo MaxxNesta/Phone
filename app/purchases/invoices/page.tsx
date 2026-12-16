@@ -290,7 +290,7 @@ export default async function PurchaseInvoices({
           </div>
           <nav className="bal2-chips iv-chips" aria-label="Status">
             {TABS.map(([value, label]) => (
-              <InvoiceListLink key={value} href={href({ status: value || null })} className={(status ?? "") === value ? "on" : undefined}
+              <InvoiceListLink key={value} href={href({ status: value || null })} className={(status ?? "") === value ? "on" : ""}
                     active={(status ?? "") === value}>
                 {label}<small>{count(value).toLocaleString("en-US")}</small>
               </InvoiceListLink>

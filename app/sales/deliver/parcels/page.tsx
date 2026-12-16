@@ -101,7 +101,7 @@ export default async function ParcelsOut({ searchParams }: { searchParams: Promi
       <nav className="vtabs pay-tabs" aria-label={t("parcels")}>
         {TABS.map(([k]) => (
           <Link key={k} href={k === "out" ? "/sales/deliver/parcels" : `/sales/deliver/parcels?tab=${k}`}
-            aria-current={k === tab ? "page" : undefined} className={k === tab ? "on" : undefined}>
+            aria-current={k === tab ? "page" : undefined} className={k === tab ? "on" : ""}>
             {t(`tab.${k}`)}{count[k] > 0 ? ` · ${count[k]}` : ""}
           </Link>
         ))}

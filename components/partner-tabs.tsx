@@ -31,7 +31,7 @@ export async function PartnerTabs({ side, active, section }: {
   return (
     <nav className="vtabs pay-tabs" aria-label={pay ? "Payables" : "Receivables"}>
       {tabs.map(([key, href, label]) => (
-        <Link key={key} href={href} aria-current={key === active ? "page" : undefined} className={key === active ? "on" : undefined}>{label}</Link>
+        <Link key={key} href={href} aria-current={key === active ? "page" : undefined} className={key === active ? "on" : ""}>{label}</Link>
       ))}
     </nav>
   );

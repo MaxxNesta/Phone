@@ -170,7 +170,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
           <div className="db-matrix" role="img" aria-label={tx("salesLast30")}>
             {rows.map((s, i) => (
               <span key={s.day} className={i === rows.length - 1 ? "today" : undefined} title={`${s.day}: ${money(s.revenue)}`}>
-                {Array.from({ length: 8 }, (_, j) => <i key={j} className={j < Math.round((Number(s.revenue) / dmax) * 8) ? "on" : undefined} />)}
+                {Array.from({ length: 8 }, (_, j) => <i key={j} className={j < Math.round((Number(s.revenue) / dmax) * 8) ? "on" : ""} />)}
               </span>
             ))}
           </div>
@@ -183,7 +183,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
             <div className="db-bignum">{money(gp)}<small>MMK</small></div>
             <div className="db-meter-row"><span className="db-up">{tx("margin", { pct: margin.toFixed(1) })}</span>{monthMargin !== null && <span>{tx.rich("thisMonthMargin", { pct: monthMargin.toFixed(1), b: (ch) => <b>{ch}</b> })}</span>}</div>
             <div className="db-meter" role="img" aria-label={tx("marginAria", { pct: margin.toFixed(1), scale })}>
-              {Array.from({ length: 40 }, (_, i) => <i key={i} className={i < Math.round((Math.max(0, margin) / scale) * 40) ? "on" : undefined} />)}
+              {Array.from({ length: 40 }, (_, i) => <i key={i} className={i < Math.round((Math.max(0, margin) / scale) * 40) ? "on" : ""} />)}
             </div>
             <div className="db-axis-d light"><span>0%</span><span>{tx("marginOutOf", { scale })}</span><span>{scale}%</span></div>
           </article>

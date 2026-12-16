@@ -49,7 +49,7 @@ export function ExecTabs({ brand, right, tabs, spans, period, initial }: {
   const periods = (cls: string) => (
     <nav className={cls} aria-label="Period">
       {spans.map((s) => (
-        <Link key={s.key} href={href(tab, s.key)} className={s.key === (loading ?? period) ? "on" : undefined}
+        <Link key={s.key} href={href(tab, s.key)} className={s.key === (loading ?? period) ? "on" : ""}
           aria-current={s.key === period ? "true" : undefined}
           onClick={(e) => {
             // A new period is new data: the skeleton shows while the server answers.
@@ -75,7 +75,7 @@ export function ExecTabs({ brand, right, tabs, spans, period, initial }: {
         {brand}
         <nav className="hrx-nav" aria-label="Executive">
           {tabs.map((t) => (
-            <a key={t.id} href={href(t.id, period)} className={t.id === tab ? "on" : undefined} aria-current={t.id === tab ? "page" : undefined}
+            <a key={t.id} href={href(t.id, period)} className={t.id === tab ? "on" : ""} aria-current={t.id === tab ? "page" : undefined}
               onClick={(e) => pick(e, t.id, false)}>{t.label}</a>
           ))}
         </nav>
@@ -99,7 +99,7 @@ export function ExecTabs({ brand, right, tabs, spans, period, initial }: {
         {tabs.map((t) => {
           const Icon = ICON[t.id] ?? LayoutGrid;
           return (
-            <a key={t.id} href={href(t.id, period)} className={t.id === tab ? "on" : undefined} aria-current={t.id === tab ? "page" : undefined}
+            <a key={t.id} href={href(t.id, period)} className={t.id === tab ? "on" : ""} aria-current={t.id === tab ? "page" : undefined}
               onClick={(e) => pick(e, t.id, true)}>
               <Icon size={20} strokeWidth={t.id === tab ? 2.2 : 1.7} aria-hidden="true" /><span>{SHORT[t.id] ?? t.label}</span>
             </a>

@@ -175,7 +175,7 @@ export default async function Payables({
           <div><h2>Suppliers</h2><p>{suppliers.length} with a balance · open a row for its bills</p></div>
           <nav className="bal2-chips" aria-label="Show">
             {TABS.map(([value, label]) => (
-              <Link key={value} href={tabHref(value)} className={(status ?? "") === value ? "on" : undefined}
+              <Link key={value} href={tabHref(value)} className={(status ?? "") === value ? "on" : ""}
                     aria-current={(status ?? "") === value ? "page" : undefined}>
                 {label}<small>{value ? all.filter((r) => rowState(r) === value).length : all.length}</small>
               </Link>

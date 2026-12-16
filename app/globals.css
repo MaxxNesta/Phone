@@ -983,8 +983,9 @@ button {
    a class — .ghost, .warn, .danger, and the sidebar's own .navhead and
    .navsubhead, which are buttons too. Excluding by naming the variants
    missed the nav and put a green fill behind the section headings.
-   .tiny is a size, not a restyle, so a bare .tiny keeps the hover. */
-button:hover:not(:disabled):not([class]),
+   .tiny is a size, not a restyle, so a bare .tiny keeps the hover.
+   A switch (a tab, a radio, a toggle) is never the filled button, class or not. */
+button:hover:not(:disabled):not([class]):not([role]):not([aria-pressed]),
 button.tiny:hover:not(:disabled):not(.ghost):not(.warn):not(.danger) {
   background: color-mix(in srgb, var(--brand) 88%, var(--ink));
   border-color: color-mix(in srgb, var(--brand) 88%, var(--ink));
