@@ -3665,8 +3665,11 @@ export async function getSettlementData(kind: "pay" | "receive") {
                 coalesce(o.exchange_rate, 1)::float as exchange_rate,
                 coalesce(o.fc_outstanding, s.outstanding)::float as fc_outstanding,
                 -- Of what is paid, how much came from an advance applied to it.
-                coalesce(adv.adv, 0)::float as adv_applied
+                coalesce(adv.adv, 0)::float as adv_applied,
+                -- A balance brought in at the opening, with the number from the old books.
+                d.opening_batch_id is not null as opening, d.reference
            from v_invoice_status s
+           join document d on d.id = s.document_id
            left join v_open_item o on o.document_id = s.document_id
            left join ${advAppliedByInvoice(co)} adv on adv.invoice_id = s.document_id
           where s.company_id = ${co} and s.doc_type = ${docType} and s.outstanding <> 0

@@ -21,6 +21,8 @@ type Invoice = {
   posting_date: string; due_date: string | null;
   gross_total: string; paid: string; outstanding: string;
   payment_status: string; days_overdue: number | null;
+  /** Brought in at the opening (lump sum, or an old invoice with its own number in reference). */
+  opening?: boolean; reference?: string | null;
   /** The bill's own currency, its carrying rate, and what is left in it. */
   currency?: string; exchange_rate?: number; fc_outstanding?: number;
   /** Of what is paid, the part an advance applied (kyat). */
@@ -504,6 +506,7 @@ export function SettlementForm({
                       </td>
                       <td>
                         <span className="code">{i.doc_no}</span>
+                        {i.opening && <span className="pill" style={{ marginLeft: 6 }}>Opening balance{i.reference ? ` · ${i.reference}` : ""}</span>}
                         <div className="subline">{day(i.posting_date)} · total {fmt(Number(i.gross_total) / rate)}
                           {paidBefore - advBefore > 0.005 && <> · paid {fmt(paidBefore - advBefore)}</>}
                           {advBefore > 0.005 && <> · advance {fmt(advBefore)}</>}
