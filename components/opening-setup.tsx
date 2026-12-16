@@ -403,6 +403,11 @@ export function OpeningSetup({
   // Only what a subledger does not own: stock, customers and suppliers have their own steps.
   // Fixed asset accounts too, when the register brings them in.
   const openable = accounts.filter((a) => !a.is_control && !a.subledger && !fa?.accounts.includes(a.id));
+  // The accounts other steps own, each with where its balance goes instead.
+  const elsewhere = new Map<string, string>(accounts.flatMap((a): [string, string][] => (
+    fa?.accounts.includes(a.id) ? [[a.code.trim().toLowerCase(), "a fixed asset account. Its balance comes from the asset register, in the Fixed assets step"]]
+    : a.is_control || a.subledger ? [[a.code.trim().toLowerCase(), "opened in its own step (stock, customers or suppliers), not here"]]
+    : [])));
   const stocked = items.filter((i) => i.is_stocked !== false);
   const itemOf = (id: string) => items.find((i) => i.id === id);
   const accountOf = (id: string) => accounts.find((a) => a.id === id);
@@ -488,6 +493,8 @@ export function OpeningSetup({
   const nobody = (rs: PartnerRow[]) => rs.filter((r) => !r.partnerId && !r.choices?.length && n(r.amount)).length;
   const hasRole = (r: string) => !accountRoles || accountRoles.includes(r);
   const noYear = Boolean(fiscalYears) && /^\d{4}-\d{2}-\d{2}$/.test(asAt) && !fiscalYears!.some((y) => y.start <= asAt && asAt <= y.end);
+  // A draft kept from before the register was used can still hold one.
+  const faTyped = otherRows.filter((r) => fa?.accounts.includes(r.accountId)).length;
   const fcMissing = otherRows.filter((r) => accountOf(r.accountId)?.currency && !(n(r.fc) > 0)).length;
   // The same rule the posting enforces: opening figures sit on the day before
   // the start, so a posted document dated earlier would be counted twice.
@@ -628,6 +635,7 @@ export function OpeningSetup({
     hundiUnchosen ? { tone: "bad", step: S("Hundi agents"), text: `${hundiUnchosen} pasted row${hundiUnchosen === 1 ? " needs" : "s need"} a choice: the name belongs to more than one agent` } : null,
     hundiRows.length && !(hasRole("HUNDI_ADVANCE") && hasRole("HUNDI_PAYABLE"))
       ? { tone: "bad", step: S("Hundi agents"), text: <>No Hundi Advance or Hundi Payable account is set. Set them under <Link href="/settings/accounts">Settings</Link>.</> } : null,
+    faTyped ? { tone: "bad", step: S("Cash, bank & others"), text: `${faTyped} line${faTyped === 1 ? " is a" : "s are"} fixed asset account${faTyped === 1 ? "" : "s"}: the asset register brings those in (Fixed assets step). Take ${faTyped === 1 ? "it" : "them"} out here` } : null,
     fcMissing ? { tone: "bad", step: S("Cash, bank & others"), text: `${fcMissing} foreign cash line${fcMissing === 1 ? " needs" : "s need"} the foreign amount` } : null,
     profitNet && !hasRole("RETAINED_EARNINGS")
       ? { tone: "bad", step: S("Cash, bank & others"), text: <>No retained earnings account is set, for this year&rsquo;s profit. Set it under <Link href="/settings/accounts">Settings</Link>.</> } : null,
@@ -1156,7 +1164,7 @@ export function OpeningSetup({
             <PasteArea done={() => setMode("rows")}
               columns={["Account code", "Debit", "Credit", ...(many ? ["Branch code"] : [])]}
               onAdd={(text) => {
-                const r = parseAccountPaste(text, openable, branches, firstBranch);
+                const r = parseAccountPaste(text, openable, branches, firstBranch, elsewhere);
                 merge(setOthers, (x) => !x.accountId, r.rows);
                 return r.errors;
               }} />
@@ -1278,7 +1286,7 @@ export function OpeningSetup({
     ["Suppliers", `What you owe each supplier, or paid in advance, as at ${nice(asAt)}.`],
     ["Hundi agents", `Kyat each agent held for you, or you owed it, as at ${nice(asAt)}. One row per agent.`],
     ["Fixed assets", `From the asset register: cost and depreciation to the end of ${monthLabel(faThrough)}.`],
-    ["Cash, bank & others", `Cash, bank, wallets, loans and capital${fa ? "" : ", and fixed assets"}, as at ${nice(asAt)}.`],
+    ["Cash, bank & others", `Cash, bank, wallets, loans and capital${fa ? ". Fixed assets come from the asset register, in their own step" : ", and fixed assets"}, as at ${nice(asAt)}.`],
     ["Review & post", "Check these totals against your old books, then post."],
   ];
   const canPaste = (["Stock", "Customers", "Suppliers", "Cash, bank & others"] as string[]).includes(STEPS[step])

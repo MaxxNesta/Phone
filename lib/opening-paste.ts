@@ -177,15 +177,19 @@ export function parseStockPaste(text: string, items: (Named & { tracks_serial?: 
 
 export type PastedAccount = { accountId: string; debit: string; credit: string; locationId: string };
 
-/** Other balances: account code | debit | credit | branch code (optional). */
-export function parseAccountPaste(text: string, accounts: Named[], branches: Named[], defaultBranch: string) {
+/** Other balances: account code | debit | credit | branch code (optional). elsewhere: code → why it opens in another step. */
+export function parseAccountPaste(text: string, accounts: Named[], branches: Named[], defaultBranch: string, elsewhere?: Map<string, string>) {
   const byCode = new Map(accounts.map((a) => [key(a.code), a]));
   const branch = finder(branches);
   const out: PastedAccount[] = []; const errors: PasteError[] = [];
   for (const { line, c } of rows(text)) {
     const [code = "", dr = "", cr = "", br = ""] = c;
     const a = byCode.get(key(code));
-    if (!a) { if (line === 1) continue; errors.push({ line, text: `no account “${code}” you can open here` }); continue; }
+    if (!a) {
+      if (line === 1) continue;
+      const why = elsewhere?.get(key(code));
+      errors.push({ line, text: why ? `${code}: ${why}` : `no account “${code}” you can open here` }); continue;
+    }
     const d = dr ? parseAmount(dr) : 0; const k = cr ? parseAmount(cr) : 0;
     if (d == null || k == null || (!d && !k) || (d && k)) { errors.push({ line, text: "give a debit or a credit, not both" }); continue; }
     const b = place(branch, br, "branch");

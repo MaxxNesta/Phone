@@ -67,6 +67,10 @@ const a = parseAccountPaste("Account\tDr\tCr\n1110\t2,000,000\t\n3110\t\t5,000\n
   [{ id: "a1", code: "1110", name: "Cash" }, { id: "a2", code: "3110", name: "Capital" }], br, "b1");
 assert.equal(a.rows.length, 2); assert.equal(a.rows[1].credit, "5000");
 assert.deepEqual(a.errors.map((e) => e.line), [4]);
+// An account another step owns says which step, not just "no account".
+const fa = parseAccountPaste("Account\tDr\tCr\n1510\t600,000\t\n9999\t1\t", [{ id: "a1", code: "1110", name: "Cash" }], br, "b1",
+  new Map([["1510", "a fixed asset account. Its balance comes from the asset register, in the Fixed assets step"]]));
+assert.match(fa.errors[0].text, /^1510: a fixed asset account/); assert.match(fa.errors[1].text, /no account “9999”/);
 // A name two records share is never guessed: the row comes back with choices.
 const twins = [...custs, { id: "c3", code: "C0003", name: "Ko Ko" }];
 const t = parsePartnerPaste("ko ko\tINV-9\t\t\t5,000\nC0003\tINV-10\t\t\t1", twins, br, "b1");
