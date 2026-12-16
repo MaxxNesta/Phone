@@ -12484,6 +12484,11 @@ export type OpeningBatchInput = {
    */
   accounts?: { accountId: string; amount: number; fcAmount?: number | null; locationId?: string | null }[];
   /**
+   * Hundi agents (0282): what each held for the shop (positive, Hundi
+   * Advance) or was owed (negative, Hundi Payable), under the agent's name.
+   */
+  hundi?: { agentId: string; amount: number; locationId: string }[];
+  /**
    * This year's profit before the cutover, as one figure (owner, 2026-12-11):
    * a cutover mid-year brings the year's result in retained earnings rather
    * than account by account. Positive is a profit (credit), negative a loss.
@@ -12528,10 +12533,14 @@ export async function postOpeningBatch(input: OpeningBatchInput, outer?: Transac
   const stock = (input.stock ?? []).filter((l) => l.itemId && l.qty > 0);
   const receivables = (input.receivables ?? []).filter((l) => l.partnerId && l.amount !== 0);
   const payables = (input.payables ?? []).filter((l) => l.partnerId && l.amount !== 0);
-  const accounts = (input.accounts ?? []).filter((l) => l.accountId && l.amount !== 0);
+  // Only hundi lines name a partner here, and they are added below from input.hundi.
+  const accounts: { accountId: string; amount: number; fcAmount?: number | null; locationId?: string | null; partnerId?: string }[] =
+    (input.accounts ?? []).filter((l) => l.accountId && l.amount !== 0)
+      .map((l) => ({ accountId: l.accountId, amount: l.amount, fcAmount: l.fcAmount, locationId: l.locationId }));
+  const hundi = (input.hundi ?? []).filter((l) => l.agentId && l.amount !== 0);
   const profit = input.profitToDate && Number(input.profitToDate.amount) !== 0 ? input.profitToDate : null;
 
-  if (stock.length + receivables.length + payables.length + accounts.length + (profit ? 1 : 0) + (input.fixedAssets ? 1 : 0) === 0) {
+  if (stock.length + receivables.length + payables.length + accounts.length + hundi.length + (profit ? 1 : 0) + (input.fixedAssets ? 1 : 0) === 0) {
     throw new Error("An opening batch needs at least one balance");
   }
   // Quantity and cost together, through the same check every stock document
@@ -12540,6 +12549,7 @@ export async function postOpeningBatch(input: OpeningBatchInput, outer?: Transac
   receivables.forEach((l, i) => assertAmount(l.amount, `Customer line ${i + 1}: amount`));
   payables.forEach((l, i) => assertAmount(l.amount, `Supplier line ${i + 1}: amount`));
   accounts.forEach((l, i) => assertAmount(l.amount, `Account line ${i + 1}: amount`, { signed: true }));
+  hundi.forEach((l, i) => assertAmount(l.amount, `Hundi line ${i + 1}: amount`, { signed: true }));
 
   // The day before trading starts in this system.
   const asAt = new Date(input.cutoverDate);
@@ -12890,6 +12900,23 @@ export async function postOpeningBatch(input: OpeningBatchInput, outer?: Transac
       for (const s of sums.values()) if (s.amount !== 0) accounts.push(s);
     }
 
+    // Hundi agents: held is Hundi Advance, owed Hundi Payable, each under the
+    // agent, so the Hundi agents page and the supplier payment read it as theirs.
+    const hAcc = await hundiAccounts(tx, companyId);
+    if (accounts.some((l) => l.accountId === hAcc.advance || l.accountId === hAcc.payable)) {
+      throw new Error("Hundi Advance and Hundi Payable open per agent, in the Hundi agents step. Take them out of Cash, bank & others.");
+    }
+    if (hundi.length) {
+      if (!hAcc.advance || !hAcc.payable) throw new Error("No Hundi Advance or Hundi Payable account is set.");
+      const ids = [...new Set(hundi.map((l) => l.agentId))];
+      const ok = await tx`select id from business_partner where company_id = ${companyId} and is_hundi and id = any(${ids}::uuid[])`;
+      if (ok.length !== ids.length) throw new Error("A hundi line names someone who is not a hundi agent.");
+      for (const l of hundi) {
+        if (!l.locationId) throw new Error("A hundi balance must say which branch it belongs to");
+        accounts.push({ accountId: l.amount > 0 ? hAcc.advance : hAcc.payable, amount: round4(l.amount), locationId: l.locationId, partnerId: l.agentId });
+      }
+    }
+
     const entryByBranch = new Map<string, string>();
     if (accounts.length > 0) {
       const byBranch = new Map<string, typeof accounts>();
@@ -12921,7 +12948,7 @@ export async function postOpeningBatch(input: OpeningBatchInput, outer?: Transac
               currency: a.currency as string, fcAmount: round4(fc) });
           } else {
             if (fc) throw new Error(`${a.code} is a kyat account; it takes no foreign amount.`);
-            journal.push({ accountId: l.accountId, amount: l.amount, locationId });
+            journal.push({ accountId: l.accountId, amount: l.amount, locationId, partnerId: l.partnerId ?? null });
           }
         }
         // Whatever the listed balances do not account for is the remainder, and

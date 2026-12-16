@@ -1,0 +1,87 @@
+/**
+ * Which column of someone's sheet is which of ours (2026-12-16, owner: "file
+ * uploads reasonably correct, not user-adjusted columns").
+ *
+ * The model sees only the heading row and five sample rows, with every run of
+ * five or more digits turned to zeros (phones, NRC and IMEI numbers keep their
+ * shape, not their value). It answers with column numbers; it never reads or
+ * writes the figures. Our own code moves the cells into our order, and the
+ * screen's usual paste checks then read every row, so a wrong guess shows as
+ * rows that do not add, never as a wrong posting.
+ *
+ * DeepSeek for now, through the same endpoint as the assistant (lib/assistant.ts).
+ * shortcut: no usage log or cap; one small call per upload. Add them if this spreads past the opening screen.
+ */
+
+export type ColumnMatch = {
+  /** The first row is headings, not data. */
+  headerRow: boolean;
+  /** For each of our columns, the sheet's column index, or null when it has none. */
+  pick: (number | null)[];
+};
+
+const BASE = process.env.DEEPSEEK_BASE_URL || "https://api.deepseek.com";
+const MODEL = process.env.DEEPSEEK_MODEL || "deepseek-flash";
+
+/** 09-123456789 → 09-000000000; amounts under five digits stay as they are. */
+export const mask = (v: string) => v.replace(/\d{5,}/g, (d) => "0".repeat(d.length)).slice(0, 40);
+
+/** The model's answer, checked: whole numbers inside the sheet, none used twice. Anything else is refused. */
+export function readReply(raw: unknown, targets: number, width: number): ColumnMatch {
+  const r = raw as { header_row?: unknown; match?: unknown };
+  if (!r || !Array.isArray(r.match) || r.match.length !== targets) throw new Error("The column matcher gave an answer that does not fit. Try again.");
+  const seen = new Set<number>();
+  const pick = r.match.map((v) => {
+    if (v === null || v === undefined || v === -1) return null;
+    const i = Number(v);
+    if (!Number.isInteger(i) || i < 0 || i >= width || seen.has(i)) throw new Error("The column matcher gave an answer that does not fit. Try again.");
+    seen.add(i);
+    return i;
+  });
+  return { headerRow: r.header_row === true, pick };
+}
+
+/** The sheet's rows in our column order, as the tab-separated text the paste box reads. */
+export function applyMatch(rows: string[][], m: ColumnMatch): string {
+  const clean = (v = "") => v.replace(/[\t\r\n]+/g, " ").trim();
+  return (m.headerRow ? rows.slice(1) : rows)
+    .filter((r) => r.some((c) => c.trim()))
+    .map((r) => m.pick.map((i) => (i === null ? "" : clean(r[i]))).join("\t"))
+    .join("\n");
+}
+
+/** Ask the model which sheet column is each of `targets` (our column names, in our order). */
+export async function matchColumns(targets: string[], rows: string[][]): Promise<ColumnMatch> {
+  const width = Math.max(0, ...rows.slice(0, 6).map((r) => r.length));
+  if (!width) throw new Error("The sheet has no columns.");
+  if (!process.env.DEEPSEEK_API_KEY) {
+    // No key on this server: read the columns in the order they are, as a paste would.
+    return { headerRow: false, pick: targets.map((_, i) => (i < width ? i : null)) };
+  }
+  const columns = Array.from({ length: width }, (_, i) => ({
+    column: i, first_row: mask(rows[0]?.[i] ?? ""), next_rows: rows.slice(1, 6).map((r) => mask(r[i] ?? "")),
+  }));
+  const res = await fetch(`${BASE}/chat/completions`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${process.env.DEEPSEEK_API_KEY}` },
+    signal: AbortSignal.timeout(30_000),
+    body: JSON.stringify({
+      // The model reasons before it answers, and the reasoning counts here: 300 cut it off now and then.
+      model: MODEL, temperature: 0, max_tokens: 2000, response_format: { type: "json_object" },
+      messages: [
+        { role: "system", content:
+          "You match spreadsheet columns to the fields a shop's accounting system expects. Headings may be in English, " +
+          "Myanmar or abbreviations, or missing. Digits in samples are masked to 0. Reply with JSON only: " +
+          '{"header_row": true|false, "match": [one entry per field, in order: the column number, or null if no column fits]}. ' +
+          "header_row is true when the first row holds headings rather than data. Never use one column for two fields. " +
+          "A field that says negative for something means one signed amount column; do not pick a separate debit or credit column for it unless that is the only amount." },
+        { role: "user", content: JSON.stringify({ fields: targets, columns }) },
+      ],
+    }),
+  });
+  if (!res.ok) throw new Error(`The column matcher is not answering (${res.status}). Put the columns in the order shown and paste instead.`);
+  const body = await res.json();
+  let parsed: unknown;
+  try { parsed = JSON.parse(body?.choices?.[0]?.message?.content ?? ""); } catch { parsed = null; }
+  return readReply(parsed, targets.length, width);
+}

@@ -20,12 +20,14 @@ export const HOWTO: GuideSection[] = [
     "6. Roles, smallest that fits: Cashier sells at the till; Salesperson sells and takes payments; Inventory clerk and Purchaser handle stock and buying; Accountant posts money and the books; Manager runs the shop; Admin also manages users and settings.",
     "7. Then products (manual chapter 1), customers and suppliers (Partners > Customers / Suppliers, each with a code), then Opening balances.",
   ]),
-  sec("h2", "Opening balances", "Opening balances at the start date: stock, customers, suppliers, fixed assets, cash and bank; paste from Excel; names shared by two records; document dated before the start date; fixed assets order; correct or undo a posted opening", [
-    "Accounting > Opening Balances. Work down the steps on the left; each can be typed row by row or pasted from Excel.",
+  sec("h2", "Opening balances", "Opening balances at the start date: stock, customers, suppliers, hundi agents, fixed assets, cash and bank; paste or upload from Excel, any column order; names shared by two records; document dated before the start date; fixed assets order; correct or undo a posted opening", [
+    "Accounting > Opening Balances. Work down the steps on the left; each can be typed row by row, pasted from Excel, or uploaded (Paste from Excel > Upload Excel or CSV).",
+    "An uploaded sheet may have its own headings and column order, in English or Myanmar: the app works out which column is which, shows the rows in a preview (any cell can be edited, a row removed with ×, Copy takes them back to Excel, Close starts again), and nothing is added until Add rows. Pasted rows in another order: Match columns does the same.",
     "1. Start date: the first day the app runs, usually the 1st of a month. Figures are as at the day before.",
     "2. Stock: everything on the shelf with quantity and unit cost; every phone with its IMEI.",
-    "3. Customers: each unpaid invoice (Invoice no. = the number in your old books, date, amount). A deposit a customer paid goes in as Paid you in advance.",
-    "4. Suppliers: each unpaid bill, and any advance the shop paid them.",
+    "3. Customers: Lump sum per customer (one balance each) or Each invoice (invoice no. from your old books, invoice date, due date, so ageing starts right). A deposit a customer paid goes in as Paid you in advance, or as a negative amount when pasted.",
+    "4. Suppliers: the same, lump sum or each bill, and any advance the shop paid them.",
+    "Hundi agents: what each agent holds for the shop (Holds for you), or what the shop owes an agent who paid a supplier first (You owe the agent; negative when pasted). Add the agents first (Partners, Hundi agent ticked). Hundi Advance and Hundi Payable are never typed under Cash, bank & others: that is refused.",
     "5. Fixed assets: taken from Fixed Assets > Asset Register, nothing typed twice. Order: register the assets owned before the start date first (Add asset or Import, with cost, month in use, life and depreciation already taken), then post them here. Never type fixed asset accounts under Cash, bank & others: that is refused. Do not post depreciation for those assets in Fixed Assets before the opening is posted: the app refuses it, because their cost is not on the books yet.",
     "6. Cash, bank & others: cash in each till, each bank balance, capital, loans, this year's profit so far.",
     "7. Review & post: fix every red line under Before you post, then post. This is done once.",

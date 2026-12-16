@@ -3,7 +3,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useActionState } from "react";
 import Link from "next/link";
-import { ArrowUpRight, Check, ChevronLeft, ChevronRight, Landmark, TriangleAlert } from "lucide-react";
+import { ArrowUpRight, Check, ChevronLeft, ChevronRight, Landmark, Sparkles, TriangleAlert, Upload } from "lucide-react";
 import { money } from "@/lib/format";
 import type { ActionResult } from "@/lib/actions";
 import { openingImeisTaken } from "@/lib/actions";
@@ -12,7 +12,8 @@ import { useNotice } from "@/components/toast";
 import { PartnerPicker } from "@/components/partner-picker";
 import { AddItemsBar, type Pick } from "@/components/add-items-bar";
 import type { PickerItem } from "@/lib/actions";
-import { parseAccountPaste, parsePartnerPaste, parseStockPaste, type PasteError } from "@/lib/opening-paste";
+import { parseAccountPaste, parseHundiPaste, parsePartnerPaste, parseStockPaste, type PasteError } from "@/lib/opening-paste";
+import { matchPasteColumns } from "@/lib/column-match-actions";
 import { assetAtCutover, monthLabel, openingThrough, type OpeningAsset } from "@/lib/opening-assets";
 
 type Item = { id: string; code: string; name: string; is_stocked?: boolean; tracks_serial?: boolean; identity?: string };
@@ -45,6 +46,8 @@ type AccountRow = {
   /** For a foreign cash account (0249): the yuan or dollars themselves. */
   fc?: string;
 };
+/** Hundi agents (0282): what one held for the shop, or was owed. */
+type HundiRow = { key: number; partnerId: string; amount: string; owe: boolean; locationId: string; choices?: string[] };
 /** This year's result before the start date, one figure into retained earnings (owner, 2026-12-11). */
 type Profit = { kind: "profit" | "loss"; amount: string; locationId: string };
 
@@ -112,9 +115,11 @@ const nice = (d: string) => {
 };
 
 /**
- * Paste rows from Excel. Good rows join the table; the lines that could not be
- * read stay in the box with the reason, so fixing them and pressing again adds
- * only those.
+ * Paste rows from Excel, or upload the sheet. A sheet in its own column order
+ * is put into ours first (lib/ai-columns.ts) and shown as a preview whose cells
+ * can be edited, copied out to fix in Excel, or closed to upload again. Good
+ * rows join the table; the ones that could not be read stay with the reason,
+ * so fixing them and pressing again adds only those.
  */
 function PasteArea({ columns, onAdd, done }: {
   columns: string[]; onAdd: (text: string) => PasteError[]; done: () => void;
@@ -122,31 +127,108 @@ function PasteArea({ columns, onAdd, done }: {
   const [text, setText] = useState("");
   const [errors, setErrors] = useState<PasteError[]>([]);
   const [added, setAdded] = useState<number | null>(null);
+  const [matching, setMatching] = useState(false);
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [preview, setPreview] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const grid = useMemo(() => text.split(/\r?\n/).filter((l) => l.trim()).map((l) => l.split("\t")), [text]);
+  const write = (g: string[][]) => setText(g.map((r) => columns.map((_, j) => r[j] ?? "").join("\t")).join("\n"));
+  const close = () => { setText(""); setPreview(false); setNote(null); setErrors([]); setAdded(null); };
+  const match = async (from: { file?: File; text?: string }) => {
+    const fd = new FormData();
+    fd.set("columns", JSON.stringify(columns));
+    if (from.file) fd.set("file", from.file); else fd.set("text", from.text ?? "");
+    setMatching(true); setNote(null); setErrors([]); setAdded(null);
+    try {
+      const r = await matchPasteColumns(fd);
+      if (r.error) setNote({ ok: false, text: r.error });
+      else { setText(r.text ?? ""); setNote({ ok: true, text: r.note ?? "" }); setPreview(true); }
+    } catch {
+      setNote({ ok: false, text: "The file could not be read. Try again, or paste the rows." });
+    } finally { setMatching(false); }
+  };
+  const addRows = () => {
+    const before = grid.length;
+    const errs = onAdd(text);
+    const bad = new Set(errs.map((x) => x.line));
+    setText(text.split(/\r?\n/).filter((_, i) => bad.has(i + 1)).join("\n"));
+    setErrors(errs.map((x, i) => ({ line: i + 1, text: x.text })));
+    setAdded(Math.max(0, before - errs.length));
+    if (!errs.length) { setPreview(false); setNote(null); done(); }
+  };
+  const SHOWN = 300;
   return (
     <div className="ob-paste">
       <div className="ob-cols">
         {columns.map((c, i) => <span key={c}><i>{String.fromCharCode(65 + i)}</i>{c}</span>)}
       </div>
-      <textarea rows={8} value={text} aria-label="Rows pasted from Excel"
-                placeholder="Copy the rows in Excel and paste them here. A header row is fine."
-                onChange={(e) => setText(e.target.value)} />
+      {preview ? (
+        <div className="tablewrap ob-preview">
+          <table className="ob-table">
+            <thead>
+              <tr><th className="tight">#</th>{columns.map((c, i) => <th key={c}><i className="ob-letter">{String.fromCharCode(65 + i)}</i> {c}</th>)}<th /></tr>
+            </thead>
+            <tbody>
+              {grid.slice(0, SHOWN).map((r, ri) => (
+                <Fragment key={ri}>
+                  <tr>
+                    <td className="tight page-sub">{ri + 1}</td>
+                    {columns.map((c, ci) => (
+                      <td key={c}>
+                        <input value={r[ci] ?? ""} aria-label={`Row ${ri + 1} ${c}`} aria-invalid={Boolean(errors[ri]) || undefined}
+                               onChange={(e) => write(grid.map((x, i) => (i !== ri ? x : columns.map((_, j) => (j === ci ? e.target.value.replace(/[\t\r\n]/g, " ") : x[j] ?? "")))))} />
+                      </td>
+                    ))}
+                    <td><button type="button" className="ghost tiny" aria-label={`Remove row ${ri + 1}`} onClick={() => write(grid.filter((_, i) => i !== ri))}>×</button></td>
+                  </tr>
+                  {errors[ri] && <tr className="ob-phone"><td /><td colSpan={columns.length + 1} className="ob-phone-dup">{errors[ri].text}</td></tr>}
+                </Fragment>
+              ))}
+            </tbody>
+          </table>
+          {grid.length > SHOWN && <p className="page-sub">The first {SHOWN} of {grid.length} rows are shown; all {grid.length} are added.</p>}
+          {grid.length === 0 && <p className="page-sub">No rows left.</p>}
+        </div>
+      ) : (
+        <textarea rows={8} value={text} aria-label="Rows pasted from Excel"
+                  placeholder="Copy the rows in Excel and paste them here, or upload the file. Any column order: Match columns puts them in the order above."
+                  onChange={(e) => { setText(e.target.value); setNote(null); }} />
+      )}
+      {note && (
+        <p className={note.ok ? "page-sub" : "alert"} role="status" style={{ margin: "0.5rem 0 0" }}>
+          {note.ok ? <><Sparkles size={13} aria-hidden="true" /> Columns matched: {note.text}. Check the rows, edit any cell, then add them.</> : note.text}
+        </p>
+      )}
       <div className="ob-paste-actions">
-        <button type="button" disabled={!text.trim()} onClick={() => {
-          const before = text.split(/\r?\n/).filter((l) => l.trim()).length;
-          const errs = onAdd(text);
-          const bad = new Set(errs.map((x) => x.line));
-          setText(text.split(/\r?\n/).filter((_, i) => bad.has(i + 1)).join("\n"));
-          setErrors(errs.map((x, i) => ({ line: i + 1, text: x.text })));
-          setAdded(Math.max(0, before - errs.length));
-          if (!errs.length) done();
-        }}>Add these rows</button>
+        <input ref={fileRef} type="file" accept=".xlsx,.csv" hidden aria-label="Excel or CSV file"
+               onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) match({ file: f }); }} />
+        <button type="button" className="ghost" disabled={matching} onClick={() => fileRef.current?.click()}>
+          <Upload size={14} aria-hidden="true" /> {matching ? "Reading…" : preview ? "Upload again" : "Upload Excel or CSV"}
+        </button>
+        {!preview && (
+          <button type="button" className="ghost" disabled={matching || !text.trim()} onClick={() => match({ text })}
+                  title="Pasted with headings in another order? This puts the columns in the order above.">
+            <Sparkles size={14} aria-hidden="true" /> Match columns
+          </button>
+        )}
+        {preview && (
+          <>
+            <button type="button" className="ghost" disabled={!grid.length} title="Copy these rows with their headings, to fix in Excel and paste back"
+                    onClick={() => navigator.clipboard?.writeText([columns.join("\t"), text].join("\n")).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); })}>
+              {copied ? "Copied" : "Copy"}
+            </button>
+            <button type="button" className="ghost" onClick={close}>Close</button>
+          </>
+        )}
+        <button type="button" disabled={!text.trim()} onClick={addRows}>Add {preview && grid.length ? `${grid.length} ` : "these "}row{grid.length === 1 ? "" : "s"}</button>
         <span className="page-sub">Dates day/month/year. Nothing is posted until the last step.</span>
       </div>
       {errors.length > 0 && (
         <div className="alert" role="status">
           <div>
             <strong>{errors.length} row{errors.length === 1 ? "" : "s"} not added</strong>
-            {added ? `, ${added} added` : ""}. Fix the rows left in the box and add them again.
+            {added ? `, ${added} added` : ""}. Fix the rows {preview ? "above" : "left in the box"} and add them again.
             <ul className="ob-errs">
               {errors.slice(0, 12).map((x) => <li key={x.line}>Row {x.line}: {x.text}</li>)}
             </ul>
@@ -157,7 +239,7 @@ function PasteArea({ columns, onAdd, done }: {
   );
 }
 
-const STEPS = ["Start date", "Stock", "Customers", "Suppliers", "Fixed assets", "Cash, bank & others", "Review & post"] as const;
+const STEPS = ["Start date", "Stock", "Customers", "Suppliers", "Hundi agents", "Fixed assets", "Cash, bank & others", "Review & post"] as const;
 const REVIEW = STEPS.length - 1;
 
 /** 75,972,075 → 75.97M; 480,000 → 480K (as on the Fixed Assets overview). */
@@ -175,7 +257,7 @@ function FaCard({ href, label, tone, children }: { href: string; label: string; 
 const DRAFT = "opening-draft-v1";
 
 /**
- * The cutover, as six guided steps (2026-12-11, owner chose proposal A).
+ * The cutover, as guided steps (2026-12-11, owner chose proposal A).
  *
  * One step on screen at a time, with the opening position beside it the whole
  * way: the remainder that lands in Opening Balance Equity has to move as rows
@@ -185,7 +267,7 @@ const DRAFT = "opening-draft-v1";
  * tab halfway through a long stock list loses nothing.
  */
 export function OpeningSetup({
-  action, items, categories, locations, branches, customers, suppliers, accounts, today, consignmentHref, fa, early = [], restore = null,
+  action, items, categories, locations, branches, customers, suppliers, accounts, today, consignmentHref, fa, early = [], restore = null, agents = [],
 }: {
   action: (prev: unknown, fd: FormData) => Promise<ActionResult>;
   items: Item[];
@@ -207,6 +289,8 @@ export function OpeningSetup({
   early?: { id: string; doc_no: string; date: string; memo: string }[];
   /** The entries of an undone opening, used when this browser holds no draft. */
   restore?: unknown;
+  /** Hundi agents, for their opening balances. */
+  agents?: Named[];
 }) {
   const [state, formAction, pending] = useActionState<ActionResult | null, FormData>(action as never, null);
   useNotice(state);
@@ -217,16 +301,20 @@ export function OpeningSetup({
   const blankPartner = (key: number): PartnerRow => ({ key, partnerId: "", reference: "", amount: "", dueDate: "",
     invoiceDate: "", advance: false, locationId: firstBranch });
   const blankAccount = (key: number): AccountRow => ({ key, accountId: "", debit: "", credit: "", locationId: firstBranch });
+  const blankHundi = (key: number): HundiRow => ({ key, partnerId: "", amount: "", owe: false, locationId: firstBranch });
 
   const [step, setStep] = useState(0);
   const [mode, setMode] = useState<"rows" | "paste">("rows");
   const [confirming, setConfirming] = useState(false);
+  /** Invoice no. and dates per row (for ageing): off by default, a balance per customer is the usual opening (owner, 2026-12-16). */
+  const [invoiceDetail, setInvoiceDetail] = useState(false);
   // The usual cutover is the first of a month: its own trading then follows in full.
   const [cutover, setCutover] = useState(today.slice(0, 8) + "01");
   const [stock, setStock] = useState<StockRow[]>([blankStock(1)]);
   const [receivables, setReceivables] = useState<PartnerRow[]>([blankPartner(1)]);
   const [payables, setPayables] = useState<PartnerRow[]>([blankPartner(1)]);
   const [others, setOthers] = useState<AccountRow[]>([blankAccount(1)]);
+  const [hundi, setHundi] = useState<HundiRow[]>([blankHundi(1)]);
   const [profit, setProfit] = useState<Profit>({ kind: "profit", amount: "", locationId: firstBranch });
   const [restored, setRestored] = useState(false);
   /** The category whose assets are listed on the fixed assets step: one at a time, none to start. */
@@ -246,6 +334,7 @@ export function OpeningSetup({
         if (d.receivables?.length) setReceivables(d.receivables);
         if (d.payables?.length) setPayables(d.payables);
         if (d.others?.length) setOthers(d.others);
+        if (d.hundi?.length) setHundi(d.hundi);
         if (d.profit) setProfit(d.profit);
         setRestored(true);
       }
@@ -256,15 +345,15 @@ export function OpeningSetup({
   useEffect(() => {
     if (!loaded.current) return;
     try {
-      localStorage.setItem(DRAFT, JSON.stringify({ cutover, stock, receivables, payables, others, profit }));
+      localStorage.setItem(DRAFT, JSON.stringify({ cutover, stock, receivables, payables, others, hundi, profit }));
       setRestored(true);
     } catch { /* storage full or off: the screen still works */ }
-  }, [cutover, stock, receivables, payables, others, profit]);
+  }, [cutover, stock, receivables, payables, others, hundi, profit]);
   const startOver = () => {
     localStorage.removeItem(DRAFT);
     loaded.current = false;
     setStock([blankStock(1)]); setReceivables([blankPartner(1)]); setPayables([blankPartner(1)]);
-    setOthers([blankAccount(1)]); setProfit({ kind: "profit", amount: "", locationId: firstBranch });
+    setOthers([blankAccount(1)]); setHundi([blankHundi(1)]); setProfit({ kind: "profit", amount: "", locationId: firstBranch });
     setCutover(today.slice(0, 8) + "01");
     setRestored(false); setStep(0);
     setTimeout(() => { loaded.current = true; }, 0);
@@ -321,6 +410,9 @@ export function OpeningSetup({
   const otherRows = others.filter((r) => r.accountId && (n(r.debit) || n(r.credit)));
   const othersNet = otherRows.reduce((s, r) => s + n(r.debit) - n(r.credit), 0);
   const profitNet = n(profit.amount) ? (profit.kind === "profit" ? 1 : -1) * n(profit.amount) : 0;
+  // Held by an agent is the shop's money (an asset); owed to one, a debt.
+  const hundiRows = hundi.filter((r) => r.partnerId && n(r.amount));
+  const hundiNet = hundiRows.reduce((s, r) => s + (r.owe ? -1 : 1) * n(r.amount), 0);
 
   // Assets less debts less what is already explained (capital, loans, this
   // year's profit). What is left goes to Opening Balance Equity — stated, not
@@ -336,7 +428,7 @@ export function OpeningSetup({
   const faNbv = faCost - faAcc;
   const faDrafts = fa?.drafts ?? [];
 
-  const unexplained = stockValue + arTotal - apTotal + faNbv + othersNet - profitNet;
+  const unexplained = stockValue + arTotal - apTotal + faNbv + othersNet + hundiNet - profitNet;
 
   const asAt = addDays(cutover, -1);
   const lateCut = addDays(cutover, -30);
@@ -367,7 +459,7 @@ export function OpeningSetup({
   );
 
   const lineCount = stockRows.length + live(receivables).length + live(payables).length
-    + faIn.length + otherRows.length + (profitNet ? 1 : 0);
+    + faIn.length + otherRows.length + hundiRows.length + (profitNet ? 1 : 0);
 
   const payload = {
     cutoverDate: cutover,
@@ -392,10 +484,11 @@ export function OpeningSetup({
       fcAmount: accountOf(r.accountId)?.currency ? n(r.fc) : null,
       locationId: r.locationId || null,
     })),
+    hundi: hundiRows.map((r) => ({ agentId: r.partnerId, amount: (r.owe ? -1 : 1) * n(r.amount), locationId: r.locationId || firstBranch })),
     profitToDate: profitNet ? { amount: profitNet, locationId: profit.locationId || firstBranch } : null,
     fixedAssets: faIn.length > 0,
     // Kept on the batch, so an undone opening comes back as it was typed.
-    draft: { cutover, stock, receivables, payables, others, profit },
+    draft: { cutover, stock, receivables, payables, others, hundi, profit },
   };
 
   const add = <T,>(set: React.Dispatch<React.SetStateAction<T[]>>, blank: (k: number) => T) =>
@@ -444,20 +537,21 @@ export function OpeningSetup({
       : "Not started",
     rowsNote(live(receivables).length, arTotal),
     rowsNote(live(payables).length, apTotal),
+    agents.length ? rowsNote(hundiRows.length, hundiNet) : "No agents",
     !fa ? "Module off" : faIn.length ? `${faIn.length} asset${faIn.length === 1 ? "" : "s"} · ${money(faNbv)}` : "None registered",
     rowsNote(otherRows.length + (profitNet ? 1 : 0), othersNet - profitNet, "line"),
     "Posted once",
   ];
-  const stepDone = [true, stockRows.length > 0, live(receivables).length > 0, live(payables).length > 0,
+  const stepDone = [true, stockRows.length > 0, live(receivables).length > 0, live(payables).length > 0, hundiRows.length > 0,
     faIn.length > 0 && faProblems.length === 0, otherRows.length > 0 || profitNet !== 0, false];
 
   // Pasted by a shared name: nothing is guessed, a person picks (2026-12-13).
-  const unchosen = [...receivables, ...payables, ...stock].filter((r) => r.choices?.length).length;
+  const unchosen = [...receivables, ...payables, ...stock, ...hundi].filter((r) => r.choices?.length).length;
 
   type Check = { tone: "ok" | "warn" | "bad" | "todo"; text: React.ReactNode };
   const checks: Check[] = [
     beforeNote ? { tone: "bad", text: beforeNote } : null,
-    unchosen ? { tone: "bad", text: `${unchosen} pasted row${unchosen === 1 ? " needs" : "s need"} a choice: the name belongs to more than one customer, supplier or item` } : null,
+    unchosen ? { tone: "bad", text: `${unchosen} pasted row${unchosen === 1 ? " needs" : "s need"} a choice: the name belongs to more than one customer, supplier, agent or item` } : null,
     phoneQty === 0 ? null
       : phoneUnits === phoneQty ? { tone: "ok", text: `Every phone has an IMEI (${phoneUnits} of ${phoneQty})` }
       : { tone: "bad", text: `${phoneQty - phoneUnits} phone${phoneQty - phoneUnits === 1 ? "" : "s"} still need an IMEI (${phoneUnits} of ${phoneQty})` },
@@ -481,8 +575,25 @@ export function OpeningSetup({
   ].filter(Boolean) as Check[];
   const blocking = checks.some((c) => c.tone === "bad");
 
+  const detail = invoiceDetail || [...receivables, ...payables].some((r) => r.reference || r.invoiceDate || r.dueDate);
   const partnerStep = (who: "Customer" | "Supplier") => {
     const isC = who === "Customer";
+    // Lump sum or invoice by invoice (owner, 2026-12-16: handle both). Invoices
+    // already typed keep "Each invoice" on: hiding them would hide figures.
+    const detailSwitch = (
+      <div className="ob-pad" style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap", paddingBottom: 0 }}>
+        <div className="ob-seg" role="radiogroup" aria-label="How balances are entered">
+          {([[false, `Lump sum per ${who.toLowerCase()}`], [true, "Each invoice"]] as const).map(([v, label]) => (
+            <button key={label} type="button" role="radio" aria-checked={detail === v} className={detail === v ? "on" : undefined}
+                    disabled={!v && detail && !invoiceDetail} title={!v && detail && !invoiceDetail ? "Some rows have invoice details" : undefined}
+                    onClick={() => setInvoiceDetail(v)}>{label}</button>
+          ))}
+        </div>
+        <span className="page-sub">{detail
+          ? "Invoice no., invoice date and due date per row, so ageing starts right."
+          : `One balance per ${who.toLowerCase()}. Choose Each invoice to age them by invoice dates.`}</span>
+      </div>
+    );
     const rows = isC ? receivables : payables;
     const set = isC ? setReceivables : setPayables;
     const list = isC ? customers : suppliers;
@@ -490,21 +601,33 @@ export function OpeningSetup({
     const ahead = isC ? "Paid you in advance" : "You paid in advance";
     if (mode === "paste") {
       return (
-        <PasteArea done={() => setMode("rows")}
-          columns={[`${who} code or name`, "Invoice no.", "Invoice date", "Due date", "Amount (negative for advance)", ...(many ? ["Branch code"] : [])]}
+        <>
+        {detailSwitch}
+        <PasteArea done={() => setMode("rows")} key={detail ? "detail" : "plain"}
+          columns={detail
+            ? [`${who} code or name`, "Invoice no.", "Invoice date", "Due date", "Amount (negative for advance)", ...(many ? ["Branch code"] : [])]
+            : [`${who} code or name`, "Amount (negative for advance)", ...(many ? ["Branch code"] : [])]}
           onAdd={(text) => {
-            const r = parsePartnerPaste(text, list, branches, firstBranch);
+            // Balance only: the same reader, with the invoice columns left blank.
+            const full = detail ? text : text.split(/\r?\n/).map((l) => {
+              const c = l.includes("\t") ? l.split("\t") : l.split(",");
+              return l.trim() ? [c[0] ?? "", "", "", "", c[1] ?? "", c[2] ?? ""].join("\t") : l;
+            }).join("\n");
+            const r = parsePartnerPaste(full, list, branches, firstBranch);
             merge(set, (x) => !x.partnerId && !x.choices, r.rows);
             return r.errors;
           }} />
+        </>
       );
     }
     return (
+      <>
+      {detailSwitch}
       <div className="tablewrap">
         <table className="ob-table">
           <thead>
             <tr>
-              <th>{who}</th><th>Kind</th><th title="The number in your old books">Invoice no.</th><th>Invoice date</th><th>Due date</th>
+              <th>{who}</th><th>Kind</th>{detail && <><th title="The number in your old books">Invoice no.</th><th>Invoice date</th><th>Due date</th></>}
               {many && <th>Branch</th>}
               <th className="r">Amount</th><th />
             </tr>
@@ -531,7 +654,7 @@ export function OpeningSetup({
                       <option value="1">{ahead}</option>
                     </select>
                   </td>
-                  <td>
+                  {detail && <><td>
                     <input type="text" value={r.reference} aria-label="Invoice no." title="The number in your old books"
                            placeholder={r.advance ? "optional" : "e.g. INV-8842"}
                            onChange={(e) => update(set, r.key, { reference: e.target.value })} />
@@ -545,7 +668,7 @@ export function OpeningSetup({
                            title="No due date: invoice date plus their credit days"
                            onChange={(e) => update(set, r.key, { dueDate: e.target.value })} />
                     {lateRow && <span className="ob-late">late on {nice(asAt)}</span>}
-                  </td>
+                  </td></>}
                   {many && <td>{branchSelect(r.locationId, (v) => update(set, r.key, { locationId: v }))}</td>}
                   <td className="r ob-num">
                     <input type="number" step="any" min="0" value={r.amount} aria-label="Amount" className="r"
@@ -558,10 +681,77 @@ export function OpeningSetup({
           </tbody>
           <tfoot>
             <tr>
-              <td colSpan={many ? 6 : 5}>
+              <td colSpan={(many ? 3 : 2) + (detail ? 3 : 0)}>
                 <button type="button" className="ghost tiny" onClick={() => add(set, blankPartner)}>+ Add {who.toLowerCase()}</button>
               </td>
               <td className="r m">{money(isC ? arTotal : apTotal)}</td><td />
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+      </>
+    );
+  };
+
+  const hundiStep = () => {
+    if (!agents.length) {
+      return (
+        <div className="ob-pad">
+          <p className="hint">No hundi agent yet. Add each agent who holds money for you, or whom you owe, then come back. None? Skip this step.</p>
+          <div className="ob-fa-acts"><Link className="btn ghost" href="/partners/new?role=hundi">Add agent</Link></div>
+        </div>
+      );
+    }
+    if (mode === "paste") {
+      return (
+        <PasteArea done={() => setMode("rows")}
+          columns={["Agent code or name", "Amount (negative if you owe the agent)", ...(many ? ["Branch code"] : [])]}
+          onAdd={(text) => {
+            const r = parseHundiPaste(text, agents, branches, firstBranch);
+            merge(setHundi, (x) => !x.partnerId && !x.choices, r.rows);
+            return r.errors;
+          }} />
+      );
+    }
+    return (
+      <div className="tablewrap">
+        <table className="ob-table">
+          <thead>
+            <tr><th>Agent</th><th>Kind</th>{many && <th>Branch</th>}<th className="r">Amount</th><th /></tr>
+          </thead>
+          <tbody>
+            {hundi.map((r) => (
+              <tr key={r.key}>
+                <td className="ob-wide">
+                  {r.choices ? choose(r.choices, agents, "agent", (id) => update(setHundi, r.key, { partnerId: id, choices: undefined })) : (
+                    <select value={r.partnerId} aria-label="Agent" onChange={(e) => update(setHundi, r.key, { partnerId: e.target.value })}>
+                      <option value="">Choose an agent…</option>
+                      {agents.map((a) => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}
+                    </select>
+                  )}
+                </td>
+                <td className="ob-kind">
+                  <select value={r.owe ? "1" : ""} aria-label="Kind" className={r.owe ? "ob-adv" : undefined}
+                          onChange={(e) => update(setHundi, r.key, { owe: e.target.value === "1" })}>
+                    <option value="">Holds for you</option>
+                    <option value="1">You owe the agent</option>
+                  </select>
+                </td>
+                {many && <td>{branchSelect(r.locationId, (v) => update(setHundi, r.key, { locationId: v }))}</td>}
+                <td className="r ob-num">
+                  <input type="number" step="any" min="0" value={r.amount} aria-label="Amount" className="r"
+                         onChange={(e) => update(setHundi, r.key, { amount: e.target.value })} />
+                </td>
+                <td><button type="button" className="ghost tiny" aria-label="Remove row" onClick={() => drop(setHundi, r.key)}>×</button></td>
+              </tr>
+            ))}
+          </tbody>
+          <tfoot>
+            <tr>
+              <td colSpan={many ? 3 : 2}>
+                <button type="button" className="ghost tiny" onClick={() => add(setHundi, blankHundi)}>+ Add agent</button>
+              </td>
+              <td className="r m">{money(hundiNet)}</td><td />
             </tr>
           </tfoot>
         </table>
@@ -696,8 +886,8 @@ export function OpeningSetup({
   };
 
   const body = () => {
-    switch (step) {
-      case 0: return (
+    switch (STEPS[step]) {
+      case "Start date": return (
         <div className="ob-pad">
           <div className="field" style={{ maxWidth: 320 }}>
             <label htmlFor="cutover">Start trading in this system on</label>
@@ -710,13 +900,14 @@ export function OpeningSetup({
           {beforeNote && <div className="alert" role="status" style={{ marginTop: "0.75rem" }}><TriangleAlert size={15} aria-hidden="true" /><div>{beforeNote}</div></div>}
           <ul className="ob-list">
             <li><strong>Stock:</strong> items on hand on {nice(asAt)} at cost, each phone with its IMEI.</li>
-            <li><strong>Customers:</strong> unpaid invoices, one row each, and deposits received.</li>
-            <li><strong>Suppliers:</strong> unpaid bills, one row each, and prepayments made.</li>
+            <li><strong>Customers:</strong> what each owes you, or paid you in advance. Invoice by invoice if you want ageing.</li>
+            <li><strong>Suppliers:</strong> what you owe each, or paid in advance. Bill by bill if you want ageing.</li>
+            <li><strong>Hundi agents:</strong> money an agent holds for you, or what you owe one.</li>
             <li><strong>Cash, bank & others:</strong> cash, bank and wallet balances, loans, capital, fixed assets and this year&rsquo;s profit so far.</li>
           </ul>
         </div>
       );
-      case 1:
+      case "Stock":
         if (mode === "paste") {
           return (
             <PasteArea done={() => setMode("rows")}
@@ -884,10 +1075,11 @@ export function OpeningSetup({
           </div>
           </>
         );
-      case 2: return partnerStep("Customer");
-      case 3: return partnerStep("Supplier");
-      case 4: return faStep();
-      case 5:
+      case "Customers": return partnerStep("Customer");
+      case "Suppliers": return partnerStep("Supplier");
+      case "Hundi agents": return hundiStep();
+      case "Fixed assets": return faStep();
+      case "Cash, bank & others":
         if (mode === "paste") {
           return (
             <PasteArea done={() => setMode("rows")}
@@ -982,6 +1174,7 @@ export function OpeningSetup({
             <dt>Customers owe you, less deposits</dt><dd>{live(receivables).length} rows</dd><dd className="m">{money(arTotal)}</dd>
             <dt>You owe suppliers, less prepayments</dt><dd>{live(payables).length} rows</dd><dd className="m">{apTotal ? `(${money(apTotal)})` : money(0)}</dd>
             {faIn.length > 0 && <><dt>Fixed assets, cost less depreciation</dt><dd>{faIn.length} asset{faIn.length === 1 ? "" : "s"}, linked</dd><dd className="m">{money(faNbv)}</dd></>}
+            {hundiRows.length > 0 && <><dt>Hundi agents, held less owed</dt><dd>{hundiRows.length} agent{hundiRows.length === 1 ? "" : "s"}</dd><dd className="m">{money(hundiNet)}</dd></>}
             <dt>Cash, bank & others, net</dt><dd>{otherRows.length} lines</dd><dd className="m">{money(othersNet)}</dd>
             {profitNet !== 0 && <><dt>This year&rsquo;s {profitNet > 0 ? "profit" : "loss"} so far</dt><dd>retained earnings</dd><dd className="m">({money(profitNet)})</dd></>}
             <dt className="ob-total">Unexplained net worth (Opening Balance Equity)</dt><dd className="ob-total" /><dd className="m ob-total">{money(unexplained)}</dd>
@@ -1010,13 +1203,15 @@ export function OpeningSetup({
   const heads: [string, string][] = [
     ["Start date", "The first day you use this system."],
     ["Stock", `Items on hand on ${nice(asAt)}, at cost.`],
-    ["Customers", `Unpaid customer invoices and deposits received, as at ${nice(asAt)}.`],
-    ["Suppliers", `Unpaid supplier bills and prepayments made, as at ${nice(asAt)}.`],
+    ["Customers", `What each customer owes you, or paid in advance, as at ${nice(asAt)}.`],
+    ["Suppliers", `What you owe each supplier, or paid in advance, as at ${nice(asAt)}.`],
+    ["Hundi agents", `Kyat each agent held for you, or you owed it, as at ${nice(asAt)}. One row per agent.`],
     ["Fixed assets", `From the asset register: cost and depreciation to the end of ${monthLabel(faThrough)}.`],
     ["Cash, bank & others", `Cash, bank, wallets, loans and capital${fa ? "" : ", and fixed assets"}, as at ${nice(asAt)}.`],
     ["Review & post", "Check these totals against your old books, then post."],
   ];
-  const canPaste = step >= 1 && step <= 5 && step !== 4;
+  const canPaste = (["Stock", "Customers", "Suppliers", "Cash, bank & others"] as string[]).includes(STEPS[step])
+    || (STEPS[step] === "Hundi agents" && agents.length > 0);
 
   return (
     <form
@@ -1060,7 +1255,7 @@ export function OpeningSetup({
               <ChevronLeft size={15} aria-hidden="true" /> {STEPS[step - 1]}
             </button>
           )}
-          {(step === 2 || step === 3) && <span className="page-sub">No due date: invoice date plus their credit days.</span>}
+          {(STEPS[step] === "Customers" || STEPS[step] === "Suppliers") && detail && <span className="page-sub">No due date: invoice date plus their credit days.</span>}
           <span style={{ flex: 1 }} />
           {step < REVIEW ? (
             <button type="button" onClick={() => go(step + 1)}>
@@ -1089,6 +1284,7 @@ export function OpeningSetup({
           <div className="ob-line"><span>Customers owe</span><span>{money(arTotal)}</span></div>
           <div className="ob-line"><span>You owe suppliers</span><span>{apTotal ? `(${money(apTotal)})` : money(0)}</span></div>
           {fa && <div className="ob-line"><span>Fixed assets</span><span>{money(faNbv)}</span></div>}
+          {(agents.length > 0 || hundiRows.length > 0) && <div className="ob-line"><span>Hundi agents</span><span>{hundiNet < 0 ? `(${money(-hundiNet)})` : money(hundiNet)}</span></div>}
           <div className="ob-line"><span>Cash, bank & others</span><span>{money(othersNet)}</span></div>
           {profitNet !== 0 && <div className="ob-line"><span>Profit so far</span><span>({money(profitNet)})</span></div>}
           <div className="ob-eq">

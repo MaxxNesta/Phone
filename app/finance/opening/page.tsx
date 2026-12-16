@@ -164,11 +164,11 @@ export default async function OpeningSetupPage() {
   }
 
   const faOn = hasModule(company as never, "fixed_assets");
-  const [finance, form, held, fa, categories, early, undone] = await Promise.all([getFinanceData(), getFormData(),
+  const [finance, form, held, fa, categories, early, undone, agents] = await Promise.all([getFinanceData(), getFormData(),
     // Deposits go in per customer or supplier (steps 3 and 4), so the
     // advances accounts are not offered as a nameless line in step 5.
     sql`select account_id from system_account
-         where company_id = ${company.id} and role in ('CUSTOMER_ADVANCE', 'SUPPLIER_ADVANCE')`,
+         where company_id = ${company.id} and role in ('CUSTOMER_ADVANCE', 'SUPPLIER_ADVANCE', 'HUNDI_ADVANCE', 'HUNDI_PAYABLE')`,
     // The asset register fills the fixed assets step; its accounts are then not typed.
     faOn ? openingAssets(company.id) : null, allCategories(company.id),
     // The posting refuses a start date after any posted document (they would
@@ -180,7 +180,8 @@ export default async function OpeningSetupPage() {
          order by doc_date, doc_no limit 50`,
     // The entries of the last undone opening, for a browser that holds no draft.
     sql`select draft from opening_batch where company_id = ${company.id} and status = 'REVERSED' and draft is not null
-         order by reversed_at desc nulls last limit 1`]);
+         order by reversed_at desc nulls last limit 1`,
+    sql`select id, code, name, phone from business_partner where company_id = ${company.id} and is_hundi and is_active order by name`]);
   const today = todayLocal();
 
   return (
@@ -208,6 +209,7 @@ export default async function OpeningSetupPage() {
         fa={fa}
         early={early as never}
         restore={undone[0]?.draft ?? null}
+        agents={agents as never}
       />
     </>
   );

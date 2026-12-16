@@ -8935,6 +8935,7 @@ export async function createOpeningBatch(_prev: unknown, fd: FormData): Promise<
       receivables?: { partnerId: string; reference: string; amount: number; dueDate: string | null; invoiceDate?: string | null; advance?: boolean; locationId?: string | null }[];
       payables?: { partnerId: string; reference: string; amount: number; dueDate: string | null; invoiceDate?: string | null; advance?: boolean; locationId?: string | null }[];
       accounts?: { accountId: string; amount: number; fcAmount?: number | null; locationId?: string | null }[];
+      hundi?: { agentId: string; amount: number; locationId: string }[];
       profitToDate?: { amount: number; locationId: string } | null;
       fixedAssets?: boolean;
       draft?: unknown;
@@ -8978,6 +8979,7 @@ export async function createOpeningBatch(_prev: unknown, fd: FormData): Promise<
       receivables: (parsed.receivables ?? []) as never,
       payables: (parsed.payables ?? []) as never,
       accounts: parsed.accounts ?? [],
+      hundi: parsed.hundi ?? [],
       profitToDate: parsed.profitToDate ?? null,
       fixedAssets: parsed.fixedAssets === true,
       draft: parsed.draft ?? null,

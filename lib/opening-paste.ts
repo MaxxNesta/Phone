@@ -151,3 +151,27 @@ export function parseAccountPaste(text: string, accounts: Named[], branches: Nam
   }
   return { rows: out, errors };
 }
+
+export type PastedHundi = { partnerId: string; amount: string; owe: boolean; locationId: string; choices?: string[] };
+
+/**
+ * Hundi agents (0282): agent code or name | amount | branch code (optional).
+ * A positive amount the agent holds for the shop; negative, or in brackets,
+ * the shop owes the agent.
+ */
+export function parseHundiPaste(text: string, agents: Named[], branches: Named[], defaultBranch: string) {
+  const find = finder(agents); const branch = finder(branches);
+  const out: PastedHundi[] = []; const errors: PasteError[] = [];
+  for (const { line, c } of rows(text)) {
+    const [who = "", amt = "", br = ""] = c;
+    const a = signedAmount(amt);
+    if (!a) { if (line === 1) continue; errors.push({ line, text: `amount “${amt}” is not a number` }); continue; }
+    const p = find(who);
+    if (!p.hit && !p.choices) { errors.push({ line, text: `no hundi agent “${who}”` }); continue; }
+    const b = place(branch, br, "branch");
+    if (b.error) { errors.push({ line, text: b.error }); continue; }
+    out.push({ partnerId: p.hit?.id ?? "", amount: String(a.amount), owe: a.negative, locationId: b.id ?? defaultBranch,
+      ...(p.choices ? { choices: p.choices.map((x) => x.id) } : {}) });
+  }
+  return { rows: out, errors };
+}

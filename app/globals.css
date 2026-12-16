@@ -6228,6 +6228,9 @@ button.danger-solid:hover { opacity: 0.9; }
 .ob-paste textarea { width: 100%; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12.5px; border-radius: 12px;
   background: color-mix(in srgb, var(--blue) 5%, var(--surface)); }
 .ob-paste-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.ob-preview { max-height: 420px; overflow: auto; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--line); }
+.ob-preview thead th { position: sticky; top: 0; background: var(--surface); z-index: 1; white-space: nowrap; }
+.ob-letter { font-style: normal; font-weight: 600; color: var(--blue-ink); }
 .ob-errs { margin: 0.3rem 0 0 1rem; padding: 0; }
 @media (max-width: 640px) {
   .ob-steps .ob-step { min-width: 0; grid-template-columns: 26px; }
