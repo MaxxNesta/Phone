@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Fragment, useMemo, useRef, useState, useTransition } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { AlertCircle, Check, ChevronDown, ChevronRight, CircleCheck, ClipboardPaste, Info, Pencil, Upload } from "lucide-react";
 import { matchRegisterColumns } from "@/lib/column-match-actions";
 import { parseTsv } from "@/lib/import-purchase-invoices";
@@ -25,9 +25,27 @@ const STATUS = { ready: "Ready", review: "Needs review", attention: "Needs atten
  * row against the chart and MTK's own schedule, import the ones that are
  * right. The server reviews again before it saves. Nothing is posted.
  */
-export function FaImport({ categories, branches, existing, convention, defaultBranchId }: {
+export function FaImport({ categories, branches, existing, convention, defaultBranchId, openedOn }: {
   categories: Category[]; branches: Branch[]; existing: ExistingAsset[]; convention: Convention; defaultBranchId: string | null;
+  /** The posted opening's start date, when the books are already opened. */
+  openedOn: string | null;
 }) {
+  // Not opened yet: the start date being set up in Opening (kept in this browser), else the opening's own default.
+  const [draftStart, setDraftStart] = useState<string | null>(null);
+  useEffect(() => {
+    try { setDraftStart(JSON.parse(localStorage.getItem("opening-draft-v1") ?? "null")?.cutover ?? null); } catch { /* no draft */ }
+  }, []);
+  const start = openedOn ?? draftStart ?? new Date().toISOString().slice(0, 8) + "01";
+  /** How the asset's purchase reaches the ledger: with the opening, or as a purchase linked afterwards. */
+  const purchase = (r: ReviewedRow): { tone: "ready" | "review"; text: string; why: string } | null => {
+    if (!r.acquired) return null;
+    if (r.acquired >= start) return { tone: "review", text: "Link the purchase",
+      why: `Bought on or after the start date (${day(start)}): record or link its purchase (cash, bank or payable) in Journal Reconciliation.` };
+    if (openedOn) return { tone: "review", text: "Not in the opening",
+      why: `The opening on ${day(openedOn)} is already posted without it: post a journal voucher for its cost and depreciation to date, then link it in Journal Reconciliation.` };
+    return { tone: "ready", text: "In the opening",
+      why: `Bought before the start date (${day(start)}): Opening › Fixed assets brings in its cost and depreciation to date. Nothing to link.` };
+  };
   const [parsed, setParsed] = useState<ReturnType<typeof parseRegister> | "none" | null>(null);
   const [drafts, setDrafts] = useState<DraftRow[]>([]);
   const [subMap, setSubMap] = useState<Record<string, string>>({});
@@ -145,7 +163,11 @@ export function FaImport({ categories, branches, existing, convention, defaultBr
                   {MON.map((m, k) => <option key={m} value={k}>{m} {p.year}{p.inferred?.month === k ? ` · fits ${p.inferred.matches} rows` : ""}</option>)}
                 </select></label>
             )}
-            <div className="ie-field"><span>Purchase accounting</span><output className="ie-ro">Needs review <HelpHint label="Purchase accounting">Importing records the asset and its schedule only. Bought before the start date of the books: Opening › Fixed assets brings in its cost and depreciation to date, nothing typed twice. Bought later: its purchase (cash, bank or payable) is linked or recorded in Journal Reconciliation; until then the asset is not reconciled to the ledger.</HelpHint></output></div>
+            <div className="ie-field"><span>Purchase accounting</span><output className="ie-ro">{(() => {
+              const tally = rows.map(purchase);
+              const inOpening = tally.filter((t) => t?.text === "In the opening").length, rest = tally.filter((t) => t && t.text !== "In the opening").length;
+              return [inOpening && `${inOpening} in the opening`, rest && `${rest} to link`].filter(Boolean).join(" · ") || "—";
+            })()} <HelpHint label="Purchase accounting">Importing records the asset and its schedule; nothing is posted. Bought before the start date ({day(start)}{openedOn ? ", opening posted" : ", from the opening being set up"}): {openedOn ? "the opening is already posted, so post a journal voucher for it and link it in Journal Reconciliation." : "Opening › Fixed assets brings in its cost and depreciation to date."} Bought on or after it: its purchase (cash, bank or payable) is linked or recorded in Journal Reconciliation.</HelpHint></output></div>
           </div>
 
           {p.wrongHeaders.length > 0 && <div className="alert">The header row (line {p.headerLine}) has {p.wrongHeaders.join("; ")}.</div>}
@@ -222,7 +244,7 @@ export function FaImport({ categories, branches, existing, convention, defaultBr
                             <div><dt>Monthly depreciation</dt><dd><strong>{money(r.monthly)} MMK</strong></dd></div>
                             <div><dt>Unit price</dt><dd>{money(r.price ?? (r.cost !== null ? r.cost / (r.qty || 1) : null))}</dd></div>
                             <div><dt>Accounts</dt><dd className="mono">{r.category ? categories.find((c) => c.id === r.category!.id)?.accounts ?? "—" : "—"}</dd></div>
-                            <div><dt>Purchase accounting</dt><dd><span className="fai-pill review">Needs review</span></dd></div>
+                            <div><dt>Purchase accounting</dt><dd>{(() => { const pa = purchase(r); return pa ? <><span className={`fai-pill ${pa.tone}`}>{pa.text}</span> <HelpHint label="Purchase accounting">{pa.why}</HelpHint></> : "—"; })()}</dd></div>
                             <div><dt>Opening accumulated</dt><dd>{r.opening ? `${money(r.opening)} through ${r.openingThrough ? showMonth(r.openingThrough) : "?"}` : r.openingBlank ? "Blank" : "0"}</dd></div>
                             <div className="fai-fullnotes"><dt>Notes (original description)</dt><dd>{r.notes || "—"}</dd></div>
                           </dl>
