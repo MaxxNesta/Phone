@@ -573,6 +573,9 @@ export function OpeningSetup({
     );
   };
 
+  // Hundi agents only where the shop has some (owner, 2026-12-16): a shop without them never sees the step.
+  const shown = STEPS.map((_, i) => i).filter((i) => STEPS[i] !== "Hundi agents" || agents.length > 0 || hundiRows.length > 0);
+  const prev = shown[shown.indexOf(step) - 1], next = shown[shown.indexOf(step) + 1];
   const go = (i: number) => { setStep(i); setMode("rows"); setConfirming(false); };
   const many = branches.length > 1;
   const branchSelect = (value: string, onChange: (v: string) => void) => (
@@ -981,7 +984,7 @@ export function OpeningSetup({
             <li><strong>Stock:</strong> items on hand on {nice(asAt)} at cost, each phone with its IMEI.</li>
             <li><strong>Customers:</strong> what each owes you, or paid you in advance. Invoice by invoice if you want ageing.</li>
             <li><strong>Suppliers:</strong> what you owe each, or paid in advance. Bill by bill if you want ageing.</li>
-            <li><strong>Hundi agents:</strong> money an agent holds for you, or what you owe one.</li>
+            {shown.includes(STEPS.indexOf("Hundi agents")) && <li><strong>Hundi agents:</strong> money an agent holds for you, or what you owe one.</li>}
             <li><strong>Cash, bank & others:</strong> cash, bank and wallet balances, loans, capital, fixed assets and this year&rsquo;s profit so far.</li>
           </ul>
         </div>
@@ -1302,14 +1305,14 @@ export function OpeningSetup({
       <input type="hidden" name="payload" value={JSON.stringify(payload)} />
 
       <nav className="ob-steps" aria-label="Opening steps">
-        {STEPS.map((t, i) => (
+        {shown.map((i, n) => { const t = STEPS[i]; return (
           <button key={t} type="button" className={`ob-step${i === step ? " on" : ""}${badAt[i] && i !== step ? " bad" : stepDone[i] && i !== step ? " done" : ""}`}
                   aria-current={i === step ? "step" : undefined} onClick={() => go(i)}>
-            <span className="ob-n">{badAt[i] && i !== step ? "!" : stepDone[i] && i !== step ? <Check size={13} aria-hidden="true" /> : i + 1}</span>
+            <span className="ob-n">{badAt[i] && i !== step ? "!" : stepDone[i] && i !== step ? <Check size={13} aria-hidden="true" /> : n + 1}</span>
             <span className="ob-st"><span className="ob-t">{t}</span>
               <span className="ob-s">{badAt[i] ? `${badAt[i]} to fix · ` : ""}{stepNote[i]}</span></span>
           </button>
-        ))}
+        ); })}
       </nav>
 
       <section className="ob-main">
@@ -1335,16 +1338,16 @@ export function OpeningSetup({
         )}
         <div className="ob-body">{body()}</div>
         <div className="ob-foot">
-          {step > 0 && (
-            <button type="button" className="ghost" onClick={() => go(step - 1)}>
-              <ChevronLeft size={15} aria-hidden="true" /> {STEPS[step - 1]}
+          {prev != null && (
+            <button type="button" className="ghost" onClick={() => go(prev)}>
+              <ChevronLeft size={15} aria-hidden="true" /> {STEPS[prev]}
             </button>
           )}
           {(STEPS[step] === "Customers" || STEPS[step] === "Suppliers") && detail && <span className="page-sub">No due date: invoice date plus their credit days.</span>}
           <span style={{ flex: 1 }} />
           {step < REVIEW ? (
-            <button type="button" onClick={() => go(step + 1)}>
-              Next: {STEPS[step + 1]} <ChevronRight size={15} aria-hidden="true" />
+            <button type="button" onClick={() => go(next ?? REVIEW)}>
+              Next: {STEPS[next ?? REVIEW]} <ChevronRight size={15} aria-hidden="true" />
             </button>
           ) : confirming ? (
             <>
