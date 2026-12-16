@@ -14,6 +14,9 @@ import {
  * number, date, the items, the grand total, any tax charged and VOIDED always
  * print, whatever the template says.
  */
+/** As large as fits corner to corner: shorter words print bigger, long names never clip. */
+const wmSize = (s: string) => `min(16cqw, ${(125 / Math.max(1, s.length)).toFixed(2)}cqw)`;
+
 export function ReceiptSlip({ data: r, config: c, identity: id, paper, logoUrl, sample }: {
   data: ReceiptData; config: ReceiptConfig; identity: ReceiptIdentity; paper: Paper;
   logoUrl?: string | null; sample?: boolean;
@@ -31,8 +34,9 @@ export function ReceiptSlip({ data: r, config: c, identity: id, paper, logoUrl, 
   const t = c.transaction, p = c.product;
   // Faint, behind everything, never in the way of the figures.
   const w = c.watermark;
-  const watermark = w.kind === "text" && w.text ? (
-    <div className="rc-wm" aria-hidden="true"><span style={{ color: w.color, opacity: w.opacity / 100 }}>{w.text}</span></div>
+  // Words left blank print the shop's own name.
+  const watermark = w.kind === "text" ? (
+    <div className="rc-wm" aria-hidden="true"><span style={{ color: w.color, opacity: w.opacity / 100, fontSize: wmSize(w.text || name) }}>{w.text || name}</span></div>
   ) : w.kind === "image" && w.image ? (
     <div className="rc-wm" aria-hidden="true"><img src={w.image} alt="" style={{ opacity: w.opacity / 100 }} /></div>
   ) : null;

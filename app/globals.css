@@ -6617,9 +6617,8 @@ button.danger-solid:hover { opacity: 0.9; }
 .rc-sheet-A5 { width: 130mm; }
 /* The watermark: centred behind an A4/A5 sale, under the text, never clickable. */
 .rc-a4 { position: relative; isolation: isolate; }
-.rc-wm { position: absolute; inset: 0; z-index: -1; display: flex; align-items: center; justify-content: center; overflow: hidden; pointer-events: none; }
-.rc-wm span { font-size: 5.2em; font-weight: 800; letter-spacing: 0.06em; transform: rotate(-30deg); white-space: nowrap; text-transform: uppercase; }
-.rc-sheet-A5 .rc-wm span { font-size: 4em; }
+.rc-wm { position: absolute; inset: 0; z-index: -1; container-type: size; display: flex; align-items: center; justify-content: center; overflow: hidden; pointer-events: none; }
+.rc-wm span { font-weight: 800; letter-spacing: 0.06em; transform: rotate(-30deg); white-space: nowrap; text-transform: uppercase; }
 .rc-wm img { width: 62%; max-height: 70%; object-fit: contain; }
 .rc-sheet-A5.rc-fs-small { font-size: 10.5px; } .rc-sheet-A5.rc-fs-normal { font-size: 11.5px; } .rc-sheet-A5.rc-fs-large { font-size: 13px; }
 
