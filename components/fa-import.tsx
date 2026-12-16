@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { Fragment, useMemo, useState, useTransition } from "react";
-import { AlertCircle, Check, ChevronDown, ChevronRight, CircleCheck, ClipboardPaste, Info, Pencil } from "lucide-react";
+import { Fragment, useMemo, useRef, useState, useTransition } from "react";
+import { AlertCircle, Check, ChevronDown, ChevronRight, CircleCheck, ClipboardPaste, Info, Pencil, Upload } from "lucide-react";
+import { matchRegisterColumns } from "@/lib/column-match-actions";
 import { parseTsv } from "@/lib/import-purchase-invoices";
 import { HelpHint } from "@/components/help-hint";
 import { importAssets, type FaImportResult } from "@/lib/fa-actions";
@@ -36,6 +37,11 @@ export function FaImport({ categories, branches, existing, convention, defaultBr
   const [editing, setEditing] = useState<number | null>(null);
   const [result, setResult] = useState<FaImportResult | null>(null);
   const [busy, startImport] = useTransition();
+  const [matching, setMatching] = useState(false);
+  const [readError, setReadError] = useState<string | null>(null);
+  /** Where each register column came from, when the model matched them. */
+  const [found, setFound] = useState<{ sources: (string | null)[]; unused: string[] } | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
   const p = parsed && parsed !== "none" ? parsed : null;
   const ctx = { categories, branches, existing, subMap, branchId, convention, year: p?.year ?? new Date().getFullYear(), nbvMonth: nbvMonth ?? p?.inferred?.month ?? null };
   const rows = useMemo(() => reviewRows(drafts, ctx), [drafts, subMap, branchId, nbvMonth, p]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -45,8 +51,25 @@ export function FaImport({ categories, branches, existing, convention, defaultBr
   const toImport = rows.filter((r) => r.include && r.status !== "attention");
   const headings = [...new Set(categories.map((c) => c.group ?? "Other"))];
 
-  function paste(text: string) {
+  /** An uploaded sheet, or a paste whose headings the import does not know: the server reads it, matching columns when it must. */
+  async function readSheet(from: { file?: File; text?: string }) {
+    const fd = new FormData();
+    if (from.file) fd.set("file", from.file); else fd.set("text", from.text ?? "");
+    setMatching(true); setReadError(null); setFound(null);
+    try {
+      const r = await matchRegisterColumns(fd);
+      if (r.error || r.text === undefined) { setReadError(r.error ?? "The sheet could not be read."); return; }
+      if (r.sources) setFound({ sources: r.sources, unused: r.unused ?? [] });
+      paste(r.text, true);
+    } catch {
+      setReadError("The file could not be read. Try again, or paste the rows.");
+    } finally { setMatching(false); if (fileRef.current) fileRef.current.value = ""; }
+  }
+  function paste(text: string, matched = false) {
     const got = parseRegister(parseTsv(text));
+    // Headings it does not know: once to the server, which matches the columns.
+    if (!matched && (!got || got.wrongHeaders.length)) { void readSheet({ text }); return; }
+    if (!matched) setFound(null);
     if (!got) { setParsed("none"); return; }
     // A possible duplicate starts left out; ticking it back in is a choice.
     const first = reviewRows(got.drafts, { ...ctx, year: got.year, nbvMonth: got.inferred?.month ?? null });
@@ -54,7 +77,7 @@ export function FaImport({ categories, branches, existing, convention, defaultBr
     setParsed(got); setOpen(null); setEditing(null); setResult(null); setNbvMonth(null);
   }
   const edit = (line: number, patch: Partial<DraftRow>) => setDrafts((ds) => ds.map((d) => (d.line === line ? { ...d, ...patch } : d)));
-  function restart() { setParsed(null); setDrafts([]); setSubMap({}); setResult(null); }
+  function restart() { setParsed(null); setDrafts([]); setSubMap({}); setResult(null); setFound(null); setReadError(null); }
   function doImport() {
     startImport(async () => {
       setResult(await importAssets({ drafts, subMap, branchId, year: ctx.year }));
@@ -74,7 +97,7 @@ export function FaImport({ categories, branches, existing, convention, defaultBr
       {step === 1 && (
         <>
           <section className="ie-card fai-guide">
-            <h3>Columns to match <HelpHint label="About the columns">Copy from the header row down. Columns are found by their header, in any order; extra columns (months, NBV) are ignored or used only for comparison. Also read when present: {FA_OPTIONAL.join(", ")}. The bottom row is the MTK field each column fills.</HelpHint></h3>
+            <h3>Columns to match <HelpHint label="About the columns">Copy from the header row down, or upload the file. Columns are found by their header, in any order; a sheet with other headings has its columns matched for you. Extra columns (months, NBV) are ignored or used only for comparison. Also read when present: {FA_OPTIONAL.join(", ")}. The bottom row is the MTK field each column fills.</HelpHint></h3>
             <div className="fai-xl-wrap">
               <table className="fai-xl">
                 <thead><tr><th />{FA_COLUMNS.map((c, i) => <th key={i}>{colName(i)}</th>)}</tr></thead>
@@ -90,9 +113,17 @@ export function FaImport({ categories, branches, existing, convention, defaultBr
             <ClipboardPaste size={30} aria-hidden="true" />
             <span className="pimp-paste-t">Copy the asset register in Excel, then paste it here</span>
             <span className="hint">Select from the header row down · Ctrl+C · click here · Ctrl+V</span>
-            <textarea aria-label="Paste the asset register from Excel" value="" onChange={(e) => paste(e.target.value)}
+            <textarea aria-label="Paste the asset register from Excel" value="" disabled={matching} onChange={(e) => paste(e.target.value)}
               onPaste={(e) => { e.preventDefault(); paste(e.clipboardData.getData("text/plain")); }} />
           </label>
+          <div className="fai-upload">
+            <input ref={fileRef} type="file" accept=".xlsx,.csv" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void readSheet({ file: f }); }} />
+            <button type="button" className="ghost" disabled={matching} onClick={() => fileRef.current?.click()}>
+              <Upload size={15} aria-hidden="true" /> {matching ? "Reading the sheet…" : "Upload the register (.xlsx or .csv)"}
+            </button>
+            <span className="hint">Any column order and headings: they are matched to the columns above.</span>
+          </div>
+          {readError && <div className="alert">{readError}</div>}
           {parsed === "none" && (
             <div className="alert">No header row was found. It needs a <strong>Total cost</strong> column and an <strong>Asset name</strong> or
               <strong> Notes / original description</strong> column, with the other headers as in the guide.</div>
@@ -114,10 +145,17 @@ export function FaImport({ categories, branches, existing, convention, defaultBr
                   {MON.map((m, k) => <option key={m} value={k}>{m} {p.year}{p.inferred?.month === k ? ` · fits ${p.inferred.matches} rows` : ""}</option>)}
                 </select></label>
             )}
-            <div className="ie-field"><span>Purchase accounting</span><output className="ie-ro">Needs review <HelpHint label="Purchase accounting">Importing records the asset and its schedule only. Its purchase (cash, bank, payable or an opening balance) is linked or recorded afterwards in Journal Reconciliation; until then the asset is not reconciled to the ledger.</HelpHint></output></div>
+            <div className="ie-field"><span>Purchase accounting</span><output className="ie-ro">Needs review <HelpHint label="Purchase accounting">Importing records the asset and its schedule only. Bought before the books' start date: Opening › Fixed assets brings in its cost and depreciation to date, nothing typed twice. Bought later: its purchase (cash, bank or payable) is linked or recorded in Journal Reconciliation; until then the asset is not reconciled to the ledger.</HelpHint></output></div>
           </div>
 
           {p.wrongHeaders.length > 0 && <div className="alert">The header row (line {p.headerLine}) has {p.wrongHeaders.join("; ")}.</div>}
+          {found && (
+            <div className="ie-note fai-found">
+              Columns matched from the sheet: {[...FA_COLUMNS.map((c) => c.header), ...FA_OPTIONAL]
+                .map((h, i) => (found.sources[i] ? `${h} ← ${found.sources[i]}` : null)).filter(Boolean).join(" · ")}
+              {found.unused.length > 0 && <> · Not used: {found.unused.join(", ")}</>}. Check the rows below; if a column went to the wrong place, fix the headings in Excel and upload again.
+            </div>
+          )}
 
           {unknown.length > 0 && (
             <div className="fai-mapping">

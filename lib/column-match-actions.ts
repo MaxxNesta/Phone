@@ -5,6 +5,8 @@ import { xlsxToRows } from "./read-spreadsheet";
 import { parseCsv } from "./import-items";
 import { checkRowCount } from "./upload-limits";
 import { applyMatch, matchColumns } from "./ai-columns";
+import { requireFaPoster } from "./fa-access";
+import { FA_COLUMNS, FA_OPTIONAL, findHeader } from "./fa-import";
 
 /** sources: for each of our columns, the sheet heading it came from (null when the sheet has none); unused: the sheet's other headings. */
 type Result = { text?: string; sources?: (string | null)[]; unused?: string[]; error?: string };
@@ -21,30 +23,69 @@ export async function matchPasteColumns(fd: FormData): Promise<Result> {
     if (!Array.isArray(targets) || !targets.length || targets.length > 12 || !targets.every((t) => typeof t === "string" && t.length < 80)) {
       return { error: "The screen sent no column list." };
     }
-    const file = fd.get("file");
-    let rows: string[][];
-    if (file instanceof File && file.size > 0) {
-      const buf = Buffer.from(await file.arrayBuffer());
-      rows = /\.xlsx$/i.test(file.name) ? await xlsxToRows(buf.toString("base64"))
-        : /\.csv$/i.test(file.name) ? parseCsv(buf.toString("utf8").replace(/^﻿/, ""))
-        : (() => { throw new Error("Upload a .xlsx or .csv file."); })();
-    } else {
-      rows = str(fd, "text").split(/\r?\n/).filter((l) => l.trim())
-        .map((l) => (l.includes("\t") ? l.split("\t") : l.split(",")).map((c) => c.trim()));
-    }
-    rows = rows.filter((r) => r.some((c) => String(c ?? "").trim()));
+    const rows = await sheetRows(fd);
     if (!rows.length) return { error: "The sheet is empty." };
-    checkRowCount(rows);
+    return await matched(targets, rows);
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : String(e) };
+  }
+}
 
-    const m = await matchColumns(targets, rows);
-    const head = m.headerRow ? rows[0] : [];
-    const letter = (i: number) => String.fromCharCode(65 + (i % 26));
-    const used = new Set(m.pick.filter((i): i is number => i !== null));
-    const width = Math.max(...rows.slice(0, 6).map((r) => r.length));
-    const ignored = Array.from({ length: width }, (_, i) => i).filter((i) => !used.has(i))
-      .map((i) => head[i]?.trim() || `column ${letter(i)}`);
-    const sources = m.pick.map((i) => (i === null ? null : head[i]?.trim() || `column ${letter(i)}`));
-    return { text: applyMatch(rows, m), sources, unused: ignored };
+/** The uploaded .xlsx/.csv, or the pasted text (tabs or commas), as rows with something in them. */
+async function sheetRows(fd: FormData): Promise<string[][]> {
+  const file = fd.get("file");
+  let rows: string[][];
+  if (file instanceof File && file.size > 0) {
+    const buf = Buffer.from(await file.arrayBuffer());
+    rows = /\.xlsx$/i.test(file.name) ? await xlsxToRows(buf.toString("base64"))
+      : /\.csv$/i.test(file.name) ? parseCsv(buf.toString("utf8").replace(/^\uFEFF/, ""))
+      : (() => { throw new Error("Upload a .xlsx or .csv file."); })();
+  } else {
+    rows = str(fd, "text").split(/\r?\n/).filter((l) => l.trim())
+      .map((l) => (l.includes("\t") ? l.split("\t") : l.split(",")).map((c) => c.trim()));
+  }
+  rows = rows.filter((r) => r.some((c) => String(c ?? "").trim()));
+  checkRowCount(rows);
+  return rows;
+}
+
+/** The model's match applied: the rows in our order, and where each of our columns came from. */
+async function matched(targets: string[], rows: string[][]): Promise<Result> {
+  const m = await matchColumns(targets, rows);
+  const head = m.headerRow ? rows[0] : [];
+  const letter = (i: number) => String.fromCharCode(65 + (i % 26));
+  const used = new Set(m.pick.filter((i): i is number => i !== null));
+  const width = Math.max(...rows.slice(0, 6).map((r) => r.length));
+  const ignored = Array.from({ length: width }, (_, i) => i).filter((i) => !used.has(i))
+    .map((i) => head[i]?.trim() || `column ${letter(i)}`);
+  const sources = m.pick.map((i) => (i === null ? null : head[i]?.trim() || `column ${letter(i)}`));
+  return { text: applyMatch(rows, m), sources, unused: ignored };
+}
+
+const tsv = (rows: string[][]) => rows.map((r) => r.map((c) => String(c ?? "").replace(/[\t\r\n]+/g, " ")).join("\t")).join("\n");
+
+/**
+ * The asset register (Fixed Assets › Import), uploaded or pasted. A sheet
+ * whose headings the import already knows comes back as it is, no model
+ * asked. Otherwise the model matches its columns to the register's, and the
+ * rows come back under the register's own headings, so the import reads them
+ * the usual way. Without a key, the sheet comes back as it is and the screen
+ * says which headings it is missing.
+ */
+export async function matchRegisterColumns(fd: FormData): Promise<Result> {
+  await requireFaPoster();
+  try {
+    let rows = await sheetRows(fd);
+    if (!rows.length) return { error: "The sheet is empty." };
+    const h = findHeader(rows);
+    if ((h && !h.wrong.length) || !process.env.DEEPSEEK_API_KEY) return { text: tsv(rows) };
+    // Title lines above the headings ("Asset Register 2026"): start where the widest rows begin.
+    const filled = (r: string[]) => r.filter((c) => String(c ?? "").trim()).length;
+    const widest = Math.max(...rows.slice(0, 15).map(filled));
+    rows = rows.slice(Math.max(0, rows.findIndex((r) => filled(r) >= widest * 0.6)));
+    const heads = [...FA_COLUMNS.map((c) => c.header), ...FA_OPTIONAL];
+    const r = await matched(heads, rows);
+    return r.text === undefined ? r : { ...r, text: `${heads.join("\t")}\n${r.text}` };
   } catch (e) {
     return { error: e instanceof Error ? e.message : String(e) };
   }

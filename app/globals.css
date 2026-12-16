@@ -9437,6 +9437,10 @@ td.disccell { width: 9.5rem; }
 .pimp-mode { margin: 0 0 14px; }
 .pimp-mode .seg { display: inline-flex; align-items: center; gap: 6px; }
 .pimp-paste { position: relative; display: flex; flex-direction: column; align-items: center; gap: 0.5rem; padding: 1.6rem 1rem; border: 1.5px dashed var(--line); border-radius: var(--radius, 8px); text-align: center; cursor: text; color: var(--ink); }
+/* Fixed asset import: the upload beside the paste box, and where the matched columns came from. */
+.fai-upload { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; margin-top: 0.75rem; }
+.fai-upload button { display: inline-flex; align-items: center; gap: 0.4rem; }
+.fai-found { margin: 0.5rem 0; }
 .pimp-paste:focus-within { border-color: var(--ink); background: var(--line-soft); }
 .pimp-paste > svg { color: var(--muted); }
 .pimp-paste-t { font-weight: 600; }
