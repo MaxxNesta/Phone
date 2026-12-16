@@ -40,6 +40,29 @@ assert.deepEqual(s.rows[0].phones, [
 assert.deepEqual(s.rows[1], { itemId: "i2", locationId: "b1", qty: "20", unitCost: "3000" });
 assert.deepEqual(s.errors.map((e) => e.line), [5]);
 
+
+// The old system's layout: an item row with its quantity, its IMEIs on the rows under it (2026-12-16).
+const h = parseStockPaste([
+  "Code\tQty\tCost\tIMEI",
+  "IPC150\t3\t3,428,815",
+  "\t\t\t356789012345678, 356789012345686",       // two to a cell, as the old report prints them
+  "\t\t\t356789012345694",
+  "AP01\t20\t3,000",                                // an accessory between phones
+  "IPC150\t2\t1,000",
+  "356789012345702",                                  // IMEIs in the first column
+  "AP01\t5\t3,000",
+  "\t\t\t356789012345710",                         // under an accessory: refused
+  "IPC150\t3\t1,000",
+  "\t\t\t356789012345728\t356789012345736",       // IMEI and IMEI 2 of one phone: 1, not 2
+].join("\n"), items, br, "b1");
+assert.equal(h.rows.length, 2);
+assert.equal(h.rows[0].qty, "3"); assert.equal(h.rows[0].unitCost, "3428815");
+assert.deepEqual(h.rows[0].phones!.map((x) => x.serial), ["356789012345678", "356789012345686", "356789012345694"]);
+assert.deepEqual(h.rows[1], { itemId: "i2", locationId: "b1", qty: "20", unitCost: "3000" });
+assert.deepEqual(h.errors.map((e) => e.line), [6, 7, 8, 9, 10, 11]);   // 2 said, 1 found; IMEIs under a case; 3 said, 1 phone
+assert.match(h.errors[0].text, /quantity 2 but 1 IMEI$/);
+assert.match(h.errors[2].text, /not tracked by IMEI/);
+
 const a = parseAccountPaste("Account\tDr\tCr\n1110\t2,000,000\t\n3110\t\t5,000\n1110\t1\t1",
   [{ id: "a1", code: "1110", name: "Cash" }, { id: "a2", code: "3110", name: "Capital" }], br, "b1");
 assert.equal(a.rows.length, 2); assert.equal(a.rows[1].credit, "5000");

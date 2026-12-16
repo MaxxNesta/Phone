@@ -95,41 +95,73 @@ export type PastedStock = { itemId: string; locationId: string; qty: string; uni
   /** The name matched more than one item: itemId stays blank until one is chosen. */
   choices?: string[] };
 
+/** Every IMEI-looking number in a cell: one, or several the old system joined with commas. */
+const numbersIn = (s: string) => s.split(/[\s,;/]+/).filter(Boolean);
+/** A row holding only IMEIs: the phones of the item row above it. */
+function imeiOnly(c: string[]): { serial: string; imei2: string }[] | null {
+  const all = c.flatMap(numbersIn);
+  if (!all.length || !all.every((x) => /^\d{14,17}$/.test(x))) return null;
+  // One in the IMEI column and one in IMEI 2: the same phone's two numbers.
+  if (all.length === 2 && /^\d+$/.test(c[3] ?? "") && /^\d+$/.test(c[4] ?? "")) return [{ serial: c[3], imei2: c[4] }];
+  return all.map((serial) => ({ serial, imei2: "" }));
+}
+
 /**
  * Stock: item code | quantity | unit cost | IMEI | IMEI 2 | warehouse code
  * (optional). A phone is one row per handset with its IMEI (quantity 1 or
- * blank); rows of the same phone and warehouse become one line.
+ * blank), or one item row with its quantity and the IMEIs on the rows under
+ * it (2026-12-16, the old system's layout; several to a cell is fine). The
+ * quantity must match the IMEIs counted. Rows of the same phone and warehouse
+ * become one line.
  */
 export function parseStockPaste(text: string, items: (Named & { tracks_serial?: boolean })[], locations: Named[], defaultLoc: string) {
   const find = finder(items); const loc = finder(locations);
   const out: PastedStock[] = []; const errors: PasteError[] = [];
   const phones = new Map<string, PastedStock>();
+  // Each item row with the IMEI-only rows under it.
+  const groups: { line: number; c: string[]; under: { line: number; list: { serial: string; imei2: string }[] }[] }[] = [];
   for (const { line, c } of rows(text)) {
+    const f0 = find(c[0] ?? "");
+    const listed = !f0.hit && !f0.choices ? imeiOnly(c) : null;
+    if (listed) {
+      const g = groups[groups.length - 1];
+      if (g) g.under.push({ line, list: listed });
+      else errors.push({ line, text: "IMEIs with no item row above them" });
+      continue;
+    }
+    groups.push({ line, c, under: [] });
+  }
+  for (const { line, c, under } of groups) {
+    const fail = (text: string) => { errors.push({ line, text }); for (const u of under) errors.push({ line: u.line, text: "an IMEI of the item row above" }); };
     const [code = "", qty = "", cost = "", imei = "", imei2 = "", wh = ""] = c;
     const r = find(code); const it = r.hit;
     const unitCost = cost ? parseAmount(cost) : 0;
-    if (!it && !r.choices) { if (line === 1) continue; errors.push({ line, text: `no item “${code}”` }); continue; }
-    if (unitCost == null) { errors.push({ line, text: `cost “${cost}” is not a number` }); continue; }
+    if (!it && !r.choices) { if (line === 1 && !under.length) continue; fail(`no item “${code}”`); continue; }
+    if (unitCost == null) { fail(`cost “${cost}” is not a number`); continue; }
     const w = place(loc, wh, "warehouse");
-    if (w.error) { errors.push({ line, text: w.error }); continue; }
+    if (w.error) { fail(w.error); continue; }
     const locationId = w.id ?? defaultLoc;
     const choice = r.choices ? { choices: r.choices.map((x) => x.id) } : {};
-    // Not yet chosen: an IMEI on the row says it is a phone.
-    if (it ? it.tracks_serial : imei) {
-      if (!imei) { errors.push({ line, text: `${it!.code} is tracked by IMEI: give one row per phone with its IMEI` }); continue; }
+    const list = [...(imei ? [{ serial: imei, imei2 }] : []), ...under.flatMap((u) => u.list)];
+    // Not yet chosen: IMEIs on or under the row say it is a phone.
+    if (it ? it.tracks_serial : list.length) {
+      if (!list.length) { fail(`${it!.code} is tracked by IMEI: list its IMEIs under it, or give one row per phone`); continue; }
+      const said = qty ? parseAmount(qty) : null;
+      if (said != null && said !== list.length) { fail(`${code}: quantity ${said} but ${list.length} IMEI${list.length === 1 ? "" : "s"}`); continue; }
       const k = `${it?.id ?? `?${key(code)}`}|${locationId}`;
       const row = phones.get(k) ?? { itemId: it?.id ?? "", locationId, qty: "0", unitCost: String(unitCost), phones: [], ...choice };
       if (!phones.has(k)) { phones.set(k, row); out.push(row); }
       // The row's cost is the first phone's; a phone that differs keeps its own.
-      row.phones!.push({ serial: imei, imei2, cost: String(unitCost) === row.unitCost ? "" : String(unitCost) });
-      row.qty = String(Number(row.qty) + 1);
+      for (const p of list) row.phones!.push({ ...p, cost: String(unitCost) === row.unitCost ? "" : String(unitCost) });
+      row.qty = String(Number(row.qty) + list.length);
       continue;
     }
+    if (under.length) { fail(`${it!.code} is not tracked by IMEI, but IMEIs are listed under it`); continue; }
     const q = parseAmount(qty);
-    if (!q) { errors.push({ line, text: `quantity “${qty}” is not a number` }); continue; }
+    if (!q) { fail(`quantity “${qty}” is not a number`); continue; }
     out.push({ itemId: it?.id ?? "", locationId, qty: String(q), unitCost: String(unitCost), ...choice });
   }
-  return { rows: out, errors };
+  return { rows: out, errors: errors.sort((x, y) => x.line - y.line) };
 }
 
 export type PastedAccount = { accountId: string; debit: string; credit: string; locationId: string };
