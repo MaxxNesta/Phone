@@ -136,7 +136,7 @@ export function parseStockPaste(text: string, items: (Named & { tracks_serial?: 
     const [code = "", qty = "", cost = "", imei = "", imei2 = "", wh = ""] = c;
     const r = find(code); const it = r.hit;
     const unitCost = cost ? parseAmount(cost) : 0;
-    if (!it && !r.choices) { if (line === 1 && !under.length) continue; fail(`no item “${code}”`); continue; }
+    if (!it && !r.choices) { if (line === 1 && !under.length) continue; fail(`“${code}” is not in Products yet: add it there first, then paste again`); continue; }
     if (unitCost == null) { fail(`cost “${cost}” is not a number`); continue; }
     const w = place(loc, wh, "warehouse");
     if (w.error) { fail(w.error); continue; }
