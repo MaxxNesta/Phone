@@ -289,6 +289,7 @@ function TemplateEditor({ t, branches, company, sales }: {
                 <div className="field">
                   <span className="rt-label" id="rt-paper">{tx("paper")}</span>
                   <PaperPicker value={paper} onChange={changePaper} labelledBy="rt-paper" disabled={ro} />
+                  {!isSheet(paper) && <span className="hint">{tx("sheetOnlyHint")}</span>}
                 </div>
                 {!isSheet(paper) && (
                   <div className="field">
@@ -326,6 +327,23 @@ function TemplateEditor({ t, branches, company, sales }: {
 
           {tab === "design" && (
             <>
+              {/* The look a shop is most likely here for, first; on thermal paper, where it is not offered, say how to get it. */}
+              {!isSheet(paper) && <p className="hint rt-sheet-hint">{tx("sheetOnlyHint")}</p>}
+              {isSheet(paper) && (
+                <Group title={tx("grpPad")} note={tx("grpPadNote")}>
+                  <div className="field"><span className="rt-label" id="rt-layout">{tx("layout")}</span>
+                    <Seg labelledBy="rt-layout" value={cfg.style.layout} on={(v) => set("style", { layout: v })}
+                      options={[["standard", tx("layoutStandard")], ["pad", tx("layoutPad")]]} /></div>
+                  {cfg.style.layout === "pad" && (
+                    <PadSettings pad={cfg.pad} on={(patch) => set("pad", patch)} />
+                  )}
+                </Group>
+              )}
+              {isSheet(paper) && (
+                <Group title={tx("grpWatermark")} note={tx("grpWatermarkNote")}>
+                  <WatermarkSettings wm={cfg.watermark} on={(patch) => set("watermark", patch)} />
+                </Group>
+              )}
               <Group title={tx("grpIdentity")}>
                 <p className="hint">
                   {t.branchId ? tx("identityHintBranch") : tx("identityHintCompany")}
@@ -383,21 +401,6 @@ function TemplateEditor({ t, branches, company, sales }: {
                 <Text k="return-and-exchange-policy" label={tx("returnPolicy")} v={cfg.custom.returnPolicy} max={TEXT_LIMITS.returnPolicy} area on={(v) => set("custom", { returnPolicy: v })} />
                 <Text k="footer" label={tx("footer")} v={cfg.custom.footerText} max={TEXT_LIMITS.footerText} area on={(v) => set("custom", { footerText: v })} />
               </Group>
-              {isSheet(paper) && (
-                <Group title={tx("grpPad")} note={tx("grpPadNote")}>
-                  <div className="field"><span className="rt-label" id="rt-layout">{tx("layout")}</span>
-                    <Seg labelledBy="rt-layout" value={cfg.style.layout} on={(v) => set("style", { layout: v })}
-                      options={[["standard", tx("layoutStandard")], ["pad", tx("layoutPad")]]} /></div>
-                  {cfg.style.layout === "pad" && (
-                    <PadSettings pad={cfg.pad} on={(patch) => set("pad", patch)} />
-                  )}
-                </Group>
-              )}
-              {isSheet(paper) && (
-                <Group title={tx("grpWatermark")} note={tx("grpWatermarkNote")}>
-                  <WatermarkSettings wm={cfg.watermark} on={(patch) => set("watermark", patch)} />
-                </Group>
-              )}
               <Group title={tx("grpStyle")}>
                 <div className="field"><span className="rt-label" id="rt-fs">{tx("textSize")}</span>
                   <Seg labelledBy="rt-fs" value={cfg.style.fontSize} on={(v) => set("style", { fontSize: v })}

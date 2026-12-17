@@ -5255,7 +5255,8 @@
     "wmColor": "အရောင်",
     "wmPicture": "ပုံ",
     "wmPictureHint": "PNG သို့မဟုတ် JPEG၊ 400 KB ခန့်အောက်။ အဖြူ သို့မဟုတ် ကြည်နောက်ခံရှိ လိုဂို အကောင်းဆုံး။",
-    "wmStrength": "အရင့်အဖျော့: {pct}%"
+    "wmStrength": "အရင့်အဖျော့: {pct}%",
+    "sheetOnlyHint": "အရောင်၊ banner ပုံ၊ ဘောက်ချာစာအုပ် ပုံစံနှင့် watermark တို့သည် A4 သို့မဟုတ် A5 စက္ကူတွင်သာ ရသည် — General › Paper တွင် ရွေးပါ။"
   },
   "refundFields": {
     "payBackBy": "ပြန်ပေးမည့်နည်း",

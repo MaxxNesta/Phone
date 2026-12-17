@@ -5255,7 +5255,8 @@
     "wmColor": "Colour",
     "wmPicture": "Picture",
     "wmPictureHint": "PNG or JPEG, under about 400 KB. A logo on a white or clear background works best.",
-    "wmStrength": "Strength: {pct}%"
+    "wmStrength": "Strength: {pct}%",
+    "sheetOnlyHint": "Colours, a banner picture, the voucher pad layout and a watermark come with A4 or A5 paper: choose one under General › Paper."
   },
   "refundFields": {
     "payBackBy": "Pay back by",
