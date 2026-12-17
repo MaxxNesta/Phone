@@ -2324,6 +2324,8 @@
     "barcodeShort": "Barcodes: keep that column as Text in Excel. The template already does.",
     "readAs": "Columns read as",
     "summary": "{rows, plural, one {# row} other {# rows}}: {fresh} new, {here} already here",
+    "leaveOut": "Leave out {n, plural, one {this row} other {these # rows}}",
+    "leaveOutHint": "They are not imported now. Add them later by hand, or fix them in the sheet and import again.",
     "toFix": "{n, plural, one {# problem} other {# problems}} to fix first",
     "notes": "{n, plural, one {# note} other {# notes}} worth a look",
     "importNote": "Nothing is posted and no stock moves. All of it lands or none of it does.",

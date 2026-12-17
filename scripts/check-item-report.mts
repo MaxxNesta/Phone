@@ -97,4 +97,16 @@ assert.ok(!openHeadings(["Stock Name", "Whatever"])?.wanted.includes("Model"));
   ], m);
   assert.deepEqual(p.errors, []);
 }
+// "Looks like …" only for a real misspelling: short brand names are not each other.
+{
+  const m: MasterData = { items: [], uoms: [{ id: "u", code: "PCS", name: "Piece" }],
+    categories: [{ id: "c", code: "ACC", name: "Accessories", parent_id: null }],
+    brands: ["DJI", "Apple", "MOMAX", "Mytel", "Samsung", "Coca-Cola"].map((n, i) => ({ id: "b" + i, code: "B" + i, name: n })) };
+  const names = ["HP", "OPPO", "REMAX", "itel", "Samsng", "Coca Cola"];
+  const p = planImport([["Stock ID", "Stock Name", "Category", "Brand", "Unit"],
+    ...names.map((b, i) => ["X" + i, "n" + i, "Accessories", b, "Piece"]), ["X9", "n9", "Acessories", "", "Piece"]], m);
+  const like = Object.fromEntries(p.missing.map((x) => [x.name, x.similarTo ?? ""]));
+  assert.deepEqual(like, { Acessories: "Accessories", HP: "", OPPO: "", REMAX: "", itel: "", Samsng: "Samsung", "Coca Cola": "Coca-Cola" });
+  assert.ok(p.errors.every((e) => e.register), "a name to register is marked as such");
+}
 console.log("item report: ok");

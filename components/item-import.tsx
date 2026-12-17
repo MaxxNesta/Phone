@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useActionState, useMemo, useRef, useState, useTransition } from "react";
 import { ClipboardPaste, Sparkles } from "lucide-react";
-import { previewItemImport, itemImportTemplate, createMissingMasterData, guessItemFieldsForImport } from "@/lib/actions";
+import { previewItemImport, itemImportTemplate, createMissingMasterData } from "@/lib/actions";
 import { splitTsv } from "@/lib/import-purchase-invoices";
 import { AI_FIELDS } from "@/lib/import-items";
 import { FileDrop } from "./file-drop";
@@ -11,7 +11,7 @@ import type { ActionResult } from "@/lib/actions";
 import { useTranslations } from "next-intl";
 import { useNotice } from "@/components/toast";
 
-type Issue = { row: number; column?: string; message: string; readAs?: string; repeats?: boolean };
+type Issue = { row: number; column?: string; message: string; readAs?: string; repeats?: boolean; register?: boolean };
 type Registrable = {
   kind: "brand" | "category" | "subcategory";
   name: string;
@@ -46,7 +46,7 @@ const toTsv = (rows: string[][]) => rows.map((r) => r.map((c) => {
 
 /** Names per AI request, and requests at once: a 4,000-row list moves in small steps with a bar, never one long wait. */
 const AI_BATCH = 40;
-const AI_LANES = 4;
+const AI_LANES = 6;
 
 /** Kinds of shop the template's example rows can be drawn for; "" lets this shop's own switches decide. */
 const INDUSTRIES = ["", "phone", "apparel", "optical", "parts", "general"] as const;
@@ -79,9 +79,15 @@ export function ItemImport({ action }: {
   const [picked, setPicked] = useState(false);
   const [gettingTemplate, startTemplate] = useTransition();
   const [industry, setIndustry] = useState("");
-  const [addingBrands, startBrands] = useTransition();
+  // Counters, not transitions: React keeps every async transition pending while
+  // any is, so the AI's calls would hold "Checking…" and these buttons until it ends.
+  const [adding, setAdding] = useState(0);
+  const [checks, setChecks] = useState(0);
+  const addingBrands = adding > 0, checking = checks > 0;
+  const showError = (e: unknown) => setReadError(e instanceof Error ? e.message : String(e));
+  const startBrands = (fn: () => Promise<void>) => { setAdding((n) => n + 1); void fn().catch(showError).finally(() => setAdding((n) => n - 1)); };
+  const startChecking = (fn: () => Promise<void>) => { setChecks((n) => n + 1); void fn().catch(showError).finally(() => setChecks((n) => n - 1)); };
   const [pendingName, setPendingName] = useState<string | null>(null);
-  const [checking, startChecking] = useTransition();
 
   function save(blob: Blob, name: string) {
     const a = document.createElement("a");
@@ -175,9 +181,18 @@ export function ItemImport({ action }: {
     let done = 0, failed = 0, lastError = "";
     setAiProgress({ done, total: targets.length });
     await Promise.all(Array.from({ length: AI_LANES }, async () => {
-      for (let batch = queue.shift(); batch; batch = queue.shift()) {
+      for (let batch = queue.shift(); batch && run === runRef.current; batch = queue.shift()) {
         try {
-          const g = await guessItemFieldsForImport(batch);
+          const ask = async () => {
+            const res = await fetch("/api/items/ai-guess", {
+              method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items: batch }),
+            });
+            const body = await res.json().catch(() => ({ error: `The AI is not answering (${res.status}).` }));
+            if (!res.ok) throw new Error(body.error);
+            return body.rows as string[][];
+          };
+          // Once more on a failed answer: the model now and then returns broken JSON for a batch.
+          const g = await ask().catch(ask);
           batch.forEach((it, k) => guesses.set(it.name, g[k]));
         } catch (e) {
           failed += batch.length;
@@ -242,6 +257,21 @@ export function ItemImport({ action }: {
       if (!res.ok) { setReadError(res.error); return; }
       recheck();
     });
+  }
+
+  /** Problems in the rows themselves; a name still to register is listed further down instead. */
+  const fixErrors = useMemo(() => plan?.errors.filter((e) => !e.register) ?? [], [plan]);
+  const fixRows = useMemo(() => new Set(fixErrors.map((e) => e.row).filter((r) => r > 1)), [fixErrors]);
+  /** An old list's broken rows (no name, a code with a stray dot) left out, so the rest can go in now. */
+  function leaveOut() {
+    if (!sheet || !fixRows.size) return;
+    const keep = sheet.map((_, i) => i).filter((i) => i === 0 || !fixRows.has(i + 1));
+    const rowNo = new Map(keep.map((i, k) => [i + 1, k + 1]));
+    setAiCells((prev) => new Set([...prev].flatMap((key) => {
+      const [r, f] = key.split("|"); const n = rowNo.get(Number(r));
+      return n ? [`${n}|${f}`] : [];
+    })));
+    recheck(keep.map((i) => sheet[i]));
   }
 
   const blocked = !plan || plan.errors.length > 0 || plan.rows.length === 0 || aiProgress !== null;
@@ -320,24 +350,31 @@ export function ItemImport({ action }: {
               </div>
             )}
 
-            {plan.errors.length > 0 && (
+            {fixErrors.length > 0 && (
               <div className="card-body">
-                <div className="alert"><strong>{t("toFix", { n: plan.errors.length })}</strong></div>
+                <div className="alert"><strong>{t("toFix", { n: fixErrors.length })}</strong></div>
+                {fixRows.size > 0 && (
+                  <p className="hint">
+                    <button type="button" className="btn ghost" onClick={leaveOut} disabled={checking}>
+                      {t("leaveOut", { n: fixRows.size })}
+                    </button>{" "}{t("leaveOutHint")}
+                  </p>
+                )}
                 <div className="tablewrap">
                   <table>
                     <thead>
                       <tr><th>{t("colRow")}</th><th>{t("colColumn")}</th><th>{t("mustFix")}</th></tr>
                     </thead>
                     <tbody>
-                      {plan.errors.slice(0, 200).map((e, i) => (
+                      {fixErrors.slice(0, 200).map((e, i) => (
                         <tr key={i}>
                           <td className="code">{e.row}</td>
                           <td className="code" style={{ color: "var(--muted)" }}>{e.column ?? "—"}</td>
                           <td className="wrap" style={{ color: "var(--bad)" }}>{e.message}</td>
                         </tr>
                       ))}
-                      {plan.errors.length > 200 && (
-                        <tr><td colSpan={3} className="empty">{t("andMoreFix", { n: plan.errors.length - 200 })}</td></tr>
+                      {fixErrors.length > 200 && (
+                        <tr><td colSpan={3} className="empty">{t("andMoreFix", { n: fixErrors.length - 200 })}</td></tr>
                       )}
                     </tbody>
                   </table>

@@ -8550,7 +8550,7 @@ async function readUpload(content: string, format: ItemSheetFormat, master: Mast
     checkSpreadsheet(content, "csv");   // the size check; pasted text is plain text like a CSV
     rows = splitTsv(content).filter((r) => r.some((c) => c.trim()));
     checkRowCount(rows);
-  } else rows = format === "xlsx" ? await xlsxToRows(content) : parseCsv(content);
+  } else rows = format === "xlsx" ? await xlsxToRows(content, false, true) : parseCsv(content);
   return readItemReport(rows, master);
 }
 

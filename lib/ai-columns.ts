@@ -117,8 +117,8 @@ export async function guessItemFields(
           "(Anker, Samsung, Apple for an iPhone…): the shop's spelling if listed, else as the maker writes it. Leave brand empty " +
           "only when no maker can be told from the name. " +
           "Where `known` gives a value, keep it exactly and fit the others to it. " +
-          'Reply with JSON only: {"rows": [[category, sub category, brand], ...]}, one entry per product, in the order given.' },
-        { role: "user", content: JSON.stringify({ ...lists, products: items }) },
+          'Reply with JSON only: {"rows": [[i, category, sub category, brand], ...]}, one entry per product, i being the product\'s own i.' },
+        { role: "user", content: JSON.stringify({ ...lists, products: items.map((it, i) => ({ i, ...it })) }) },
       ],
     }),
   });
@@ -127,6 +127,12 @@ export async function guessItemFields(
   let parsed: { rows?: unknown } | null;
   try { parsed = JSON.parse(body?.choices?.[0]?.message?.content ?? ""); } catch { parsed = null; }
   const rows = parsed?.rows;
-  if (!Array.isArray(rows) || rows.length !== items.length) throw new Error("The AI gave an answer that does not fit. Try again.");
-  return rows.map((r) => [0, 1, 2].map((k) => (Array.isArray(r) && typeof r[k] === "string" ? r[k].trim().slice(0, 80) : "")));
+  if (!Array.isArray(rows) || !rows.length) throw new Error("The AI gave an answer that does not fit. Try again.");
+  // Matched by the number each product was sent with: a row the model drops or adds costs that one guess, not the batch.
+  const out = items.map(() => ["", "", ""]);
+  for (const r of rows) {
+    if (!Array.isArray(r) || !Number.isInteger(r[0]) || !out[r[0]]) continue;
+    out[r[0]] = [1, 2, 3].map((k) => (typeof r[k] === "string" ? r[k].trim().slice(0, 80) : ""));
+  }
+  return out;
 }

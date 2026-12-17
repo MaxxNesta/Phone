@@ -45,8 +45,12 @@ function cellText(value: unknown): string {
   return String(value).trim();
 }
 
-/** allSheets: every sheet's rows one after another — a report may run over several. */
-export async function xlsxToRows(base64: string, allSheets = false): Promise<string[][]> {
+/**
+ * allSheets: every sheet's rows one after another — a report may run over several.
+ * mergedOnce: a cell merged across columns gives its value once, as copying it in Excel does
+ * (an old report's category heading spans the row; "Sale Price" spans the price and its "K").
+ */
+export async function xlsxToRows(base64: string, allSheets = false, mergedOnce = false): Promise<string[][]> {
   checkSpreadsheet(base64, "xlsx");
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(Buffer.from(base64, "base64") as unknown as ArrayBuffer);
@@ -62,7 +66,8 @@ export async function xlsxToRows(base64: string, allSheets = false): Promise<str
     // includeEmpty keeps blank cells in place; without it a row with a gap
     // would shift every later value one column to the left, silently into
     // the wrong field.
-    row.eachCell({ includeEmpty: true }, (cell) => cells.push(cellText(cell.value)));
+    row.eachCell({ includeEmpty: true }, (cell) => cells.push(
+      mergedOnce && cell.isMerged && cell.master.address !== cell.address && cell.master.row === cell.row ? "" : cellText(cell.value)));
     width = Math.max(width, cells.length);
     rows.push(cells);
   });

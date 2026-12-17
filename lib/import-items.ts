@@ -179,6 +179,8 @@ export type Issue = {
   readAs?: string;
   /** Said already by the row's own "existing" mark; the screen does not list it again. */
   repeats?: boolean;
+  /** Cleared by registering a name from the list of missing ones, not by changing the row. */
+  register?: boolean;
 };
 
 /**
@@ -301,6 +303,8 @@ export function readItemReport(rowsIn: string[][], master: Pick<MasterData, "cat
 
   const roots = new Set(master.categories.filter((c) => !c.parent_id).flatMap((c) => [norm(c.name), norm(c.code)]));
   const rows: string[][] = [[...header, "Category", "Sub Category"]];
+  /** Names already known as sub categories: of this shop, or read so far in this report. */
+  const subNames = new Set(master.categories.filter((c) => c.parent_id).map((c) => norm(c.name)));
   let category = "", sub = "", run: string[] = [];
   const cats = new Set<string>(), subs = new Set<string>();
   for (const r of body) {
@@ -310,13 +314,15 @@ export function readItemReport(rowsIn: string[][], master: Pick<MasterData, "cat
       // Two headings together are a category and its sub category. One alone
       // is a category this shop already has (or the first), else the next sub
       // category of the one above.
-      if (run.length > 1) { category = run[0]; sub = run[run.length - 1]; }
+      // A sub category with no rows of its own ("Cover38000" just above "Glass10000") is not a new category.
+      if (run.length > 1 && !(category && subNames.has(norm(run[0])) && !roots.has(norm(run[0])))) { category = run[0]; sub = run[run.length - 1]; }
+      else if (run.length > 1) sub = run[run.length - 1];
       else if (!category || roots.has(norm(run[0]))) { category = run[0]; sub = ""; }
       else sub = run[0];
       // A sub category named like its category ("Acessories" over "Acessories") adds nothing: the rows sit in the category.
       if (norm(sub) === norm(category)) sub = "";
       run = [];
-      cats.add(category); if (sub) subs.add(`${category}|${sub}`);
+      cats.add(category); if (sub) { subs.add(`${category}|${sub}`); subNames.add(norm(sub)); }
     }
     rows.push([...header.map((_, i) => r[i] ?? ""), category, sub]);
   }
@@ -427,9 +433,12 @@ function suggest(typed: string, candidates: { name: string }[]): string | null {
   const t = norm(typed);
   if (!t) return null;
   let best: { name: string; d: number } | null = null;
+  // Edits allowed grow with length: three letters apart is a typo in "Accessories" but
+  // another brand altogether between "OPPO" and "Apple", or "HP" and "DJI".
+  const allowed = (n: number) => (n >= 12 ? 3 : n >= 8 ? 2 : n >= 5 ? 1 : 0);
   for (const c of candidates) {
-    const d = distance(t, norm(c.name));
-    if (d <= 3 && (!best || d < best.d)) best = { name: c.name, d };
+    const n = norm(c.name), d = distance(t, n);
+    if (d <= allowed(Math.min(t.length, n.length)) && (!best || d < best.d)) best = { name: c.name, d };
   }
   if (best) return best.name;
 
@@ -445,7 +454,7 @@ function suggest(typed: string, candidates: { name: string }[]): string | null {
     if (sameStart) return sameStart.name;
   }
 
-  const partial = candidates.find((c) => norm(c.name).includes(t) || t.includes(norm(c.name)));
+  const partial = candidates.find((c) => { const n = norm(c.name); return Math.min(n.length, t.length) >= 4 && (n.includes(t) || t.includes(n)); });
   return partial ? partial.name : null;
 }
 
@@ -702,7 +711,7 @@ export function planImport(rowsIn: string[][], master: MasterData): ImportPlan {
     // with a systematic mistake — one wrong column name, say — is precisely
     // the case where every row fails and the scan is longest.
     const errorsBefore = errors.length;
-    const add = (message: string, column?: string) => errors.push({ row: rowNo, column, message });
+    const add = (message: string, column?: string, register?: boolean) => errors.push({ row: rowNo, column, message, ...(register ? { register } : {}) });
 
     const barcode = cell(r, "Barcode");
     const stockId = has("Stock ID") ? cell(r, "Stock ID") : "";
@@ -767,7 +776,7 @@ export function planImport(rowsIn: string[][], master: MasterData): ImportPlan {
     } else if (!category) {
       noteMissing("category", categoryText, rowNo, roots);
       add(`Category "${categoryText}" is not registered yet.` + didYouMean(categoryText, roots) +
-          ` Register it below, or correct the sheet.`, "Category");
+          ` Register it below, or correct the sheet.`, "Category", true);
     }
 
     let sub: MasterData["categories"][number] | undefined;
@@ -779,7 +788,7 @@ export function planImport(rowsIn: string[][], master: MasterData): ImportPlan {
           noteMissing("subcategory", subText, rowNo, siblings, category.name);
           add(`Sub category "${subText}" is not registered under "${category.name}".` +
               didYouMean(subText, siblings) + ` Register it below, or correct the sheet.`,
-              "Sub Category");
+              "Sub Category", true);
         }
       } else if (categoryText) {
         // The parent is missing too. Record the sub against the category the
@@ -801,7 +810,7 @@ export function planImport(rowsIn: string[][], master: MasterData): ImportPlan {
       if (!brand) {
         noteMissing("brand", brandText, rowNo, master.brands);
         add(`Brand "${brandText}" is not registered yet.` + didYouMean(brandText, master.brands) +
-            ` Register it below, or leave the cell blank if this product has no brand.`, "Brand");
+            ` Register it below, or leave the cell blank if this product has no brand.`, "Brand", true);
       }
       else { brandId = brand.id; brandName = brand.name; }
     } else {
@@ -950,7 +959,7 @@ export function planImport(rowsIn: string[][], master: MasterData): ImportPlan {
       ?? (byCodeKey ? itemByCode.get(byCodeKey) : undefined);
 
     if (existing) {
-      const named = barcode ? `Barcode ${barcode}` : `Stock ID ${stockId} in ${group!.name}`;
+      const named = barcode ? `Barcode ${barcode}` : `Stock ID ${stockId}${group ? ` in ${group.name}` : ""}`;
       if (norm(existing.name) !== norm(name) && name) {
         add(
           `${named} already belongs to "${existing.name}". ` +
