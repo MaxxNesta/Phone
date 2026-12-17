@@ -95,7 +95,7 @@ export async function matchColumns(targets: string[], rows: string[][]): Promise
  * shop's own lists where one fits; a new name it offers lands in the
  * preview's "not registered yet" list like any other, and every guess shows
  * marked for a person to change before anything is imported.
- * shortcut: no usage log or cap, like matchColumns; add them if imports become frequent.
+ * Capped by its caller (guessItemFieldsForImport: 60 a minute per person, 600 a day per company).
  */
 export async function guessItemFields(
   items: { name: string; known: Record<string, string> }[],
