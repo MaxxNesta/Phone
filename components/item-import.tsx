@@ -5,8 +5,7 @@ import { useActionState, useMemo, useRef, useState, useTransition } from "react"
 import { ClipboardPaste, Sparkles } from "lucide-react";
 import { previewItemImport, itemImportTemplate, createMissingMasterData } from "@/lib/actions";
 import { splitTsv } from "@/lib/import-purchase-invoices";
-import { AI_FIELDS } from "@/lib/import-items";
-import { FileDrop } from "./file-drop";
+import { AI_FIELDS, PASTE_MAX } from "@/lib/import-items";
 import type { ActionResult } from "@/lib/actions";
 import { useTranslations } from "next-intl";
 import { useNotice } from "@/components/toast";
@@ -60,6 +59,12 @@ const toTsv = (rows: string[][]) => rows.map((r) => r.map((c) => {
   const v = String(c ?? "").replace(/[\t\r\n]+/g, " ");
   return v.includes('"') ? `"${v.replace(/"/g, '""')}"` : v;
 }).join("\t")).join("\n");
+
+/** The heading row of the last paste, kept in this browser (owner 2026-12-17: paste one category at a time). */
+const LAST_HEADER = "item-import.last-header";
+const lastHeader = (): string[] | undefined => {
+  try { const v = JSON.parse(localStorage.getItem(LAST_HEADER) ?? "null"); return Array.isArray(v) ? v : undefined; } catch { return undefined; }
+};
 
 /** Names per AI request, and requests at once: a 4,000-row list moves in small steps with a bar, never one long wait. */
 const AI_BATCH = 40;
@@ -153,7 +158,9 @@ export function ItemImport({ action }: {
     setReadError(null);
     startChecking(async () => {
       try {
-        const res = await previewItemImport(u.content, u.name, u.format, undefined, u.looks);
+        const res = await previewItemImport(u.content, u.name, u.format, undefined, u.looks, lastHeader());
+        // Remembered on this computer: the next category, copied without its heading row, reads the same way.
+        if (res.pastedHeader) try { localStorage.setItem(LAST_HEADER, JSON.stringify(res.pastedHeader)); } catch { /* private mode */ }
         setPlan(res.plan as unknown as Plan);
         setSheet(res.sheet);
         setChoices(res.choices);
@@ -313,12 +320,16 @@ export function ItemImport({ action }: {
             <span className="page-sub">{t("step1Sub")}</span>
           </div>
           <div className="card-body">
-            <FileDrop
-              onPick={onPick}
-              onClear={() => { runRef.current++; setAiProgress(null); setPicked(false); setPlan(null); setSource(null); setSheet(null); setAiCells(new Set()); setAiError(null); }}
-              picked={picked ? filename : null}
-              busy={checking}
-            />
+            {picked && (
+              <div className="pimp-pasted-bar">
+                <ClipboardPaste size={16} aria-hidden="true" />
+                <strong>{filename}</strong>
+                <button type="button" className="ghost tiny" disabled={checking}
+                  onClick={() => { runRef.current++; setAiProgress(null); setPicked(false); setPlan(null); setSource(null); setSheet(null); setAiCells(new Set()); setAiError(null); setReadError(null); }}>
+                  {t("pasteAgain")}
+                </button>
+              </div>
+            )}
             {!picked && <PasteBox busy={checking} onRead={(text, looks) => onPick({ content: text, format: "tsv", name: t("pastedName"), looks })} />}
             {!picked && (
               <p className="page-sub" style={{ marginTop: "0.75rem" }}>
@@ -647,6 +658,9 @@ function PasteBox({ busy, onRead }: { busy: boolean; onRead: (text: string, look
   const [text, setText] = useState("");
   const [looks, setLooks] = useState<[string, string][]>([]);
   const rows = useMemo(() => splitTsv(text).filter((r) => r.some((c) => c.trim())), [text]);
+  // Rows with more than one cell filled, less a heading row: about the products the paste carries.
+  const products = useMemo(() => Math.max(0, rows.filter((r) => r.filter((c) => c.trim()).length > 1).length - 1), [rows]);
+  const tooMany = products > PASTE_MAX;
   const width = Math.min(COLS.length, Math.max(0, ...rows.slice(0, SHOW).map((r) => {
     let w = r.length; while (w > 0 && !r[w - 1].trim()) w--; return w;
   })));
@@ -690,7 +704,8 @@ function PasteBox({ busy, onRead }: { busy: boolean; onRead: (text: string, look
         </table>
       </div>
       <div className="pimp-pasted-foot">
-        <button type="button" onClick={() => onRead(text, looks)} disabled={busy || rows.length < 2}>
+        {tooMany && <p className="alert">{t("tooMany", { n: products.toLocaleString("en-US"), max: PASTE_MAX.toLocaleString("en-US") })}</p>}
+        <button type="button" onClick={() => onRead(text, looks)} disabled={busy || rows.length < 2 || tooMany}>
           {busy ? t("reading") : t("readRows", { n: Math.max(0, rows.length - 1).toLocaleString("en-US") })}
         </button>
       </div>

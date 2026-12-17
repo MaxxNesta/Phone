@@ -139,5 +139,14 @@ assert.ok(!openHeadings(["Stock Name", "Whatever"])?.wanted.includes("Model"));
   const without = readItemReport(rows, { categories: [] }).rows.map((r) => r.slice(-2).join(" › "));
   assert.deepEqual(without.slice(1), ["Mobile Phone › TECNO", "Mobile Phone › Smart Watch"]);
 }
+// One category copied from the middle of a report has no heading row: read with the last paste's.
+{
+  const last = ["Code", "AlCode", "Short", "Description", "Unit"];
+  const r = readItemReport([["Smart Watch"], ["SW1", "", "Watch", "Watch 5", "Piece"]], { categories: [] }, undefined, last);
+  assert.deepEqual(r.rows[0].slice(0, 4), ["Stock ID", "Barcode", "Short Name", "Stock Name"]);
+  assert.deepEqual(r.rows[1].slice(-2), ["Smart Watch", ""]);
+  assert.equal(r.pastedHeader, undefined, "nothing new to remember");
+  assert.deepEqual(readItemReport([last, ["SW1", "", "W", "Watch", "Piece"]], { categories: [] }).pastedHeader, last);
+}
 assert.deepEqual(["Phone", "Mobile Phone", "COVER (I Phone)", "Smart Watch", "Glass"].map(guessTracking), ["IMEI", "IMEI", "NONE", "SERIAL", "NONE"]);
 console.log("item report: ok");

@@ -12,7 +12,7 @@ import { physicalKey, repeats } from "./variant-identity";
 import { redirect } from "next/navigation";
 import { money, sql } from "./db";
 import { setItemPhoneSettings } from "./phone-actions";
-import { parseCsv, planImport, openHeadings, withHeadings, readItemReport, aiFillTargets, AI_FIELDS, COLUMN_MEANING, type MasterData, type Issue } from "./import-items";
+import { parseCsv, planImport, openHeadings, withHeadings, readItemReport, aiFillTargets, AI_FIELDS, PASTE_MAX, COLUMN_MEANING, type MasterData, type Issue } from "./import-items";
 import { matchColumns, guessItemFields } from "./ai-columns";
 import { splitTsv } from "./import-purchase-invoices";
 import { xlsxToRows, type UploadFormat } from "./read-spreadsheet";
@@ -8544,7 +8544,7 @@ async function voidDocumentActionInner(_prev: unknown, fd: FormData): Promise<Ac
 type ItemSheetFormat = UploadFormat | "tsv";
 
 /** Rows from whichever kind of file was uploaded, or cells pasted from Excel (tsv), read as an old report if it is one. */
-async function readUpload(content: string, format: ItemSheetFormat, master: MasterData, pastedLooks?: unknown) {
+async function readUpload(content: string, format: ItemSheetFormat, master: MasterData, pastedLooks?: unknown, lastHeader?: unknown) {
   let rows: string[][];
   // A paste brings its headings' looks from the browser; a workbook's are read here.
   let looks: [string, string][] = Array.isArray(pastedLooks)
@@ -8559,17 +8559,25 @@ async function readUpload(content: string, format: ItemSheetFormat, master: Mast
     looks = [];
     rows = await xlsxToRows(content, false, true, looks);
   } else rows = parseCsv(content);
-  return readItemReport(rows, master, looks);
+  const header = Array.isArray(lastHeader) && lastHeader.length <= 200 && lastHeader.every((h) => typeof h === "string")
+    ? (lastHeader as string[]).map((h) => h.slice(0, 100)) : undefined;
+  const read = readItemReport(rows, master, looks, header);
+  const products = read.rows.length - 1;
+  if (products > PASTE_MAX) {
+    throw new Error(`This paste has ${products.toLocaleString("en-US")} products. Paste up to ${PASTE_MAX.toLocaleString("en-US")} at a time: one category, or a few small ones together.`);
+  }
+  return read;
 }
 
 export async function previewItemImport(
-  content: string, filename: string, format: ItemSheetFormat = "csv", chosen?: string[], headingLooks?: [string, string][]
+  content: string, filename: string, format: ItemSheetFormat = "csv", chosen?: string[], headingLooks?: [string, string][],
+  lastHeader?: string[]
 ) {
   const u = await requirePermission("items.manage");
   await beginHeavy("preview.items", { companyId: u.companyId, who: u.id });
   const co = await companyId();
   const master = (await getImportMasterData(co)) as unknown as MasterData;
-  const read = await readUpload(content, format, master, headingLooks);
+  const read = await readUpload(content, format, master, headingLooks, lastHeader);
   let rows = read.rows;
   // Headings our names and aliases leave open go to the column matcher once,
   // here; the import is handed the result, so it runs what was previewed.
@@ -8601,7 +8609,7 @@ export async function previewItemImport(
   // and for the import itself.
   const roots = master.categories.filter((c) => !c.parent_id);
   return {
-    plan, filename, headings, sheet: rows,
+    plan, filename, headings, sheet: rows, pastedHeader: read.pastedHeader,
     ai: process.env.DEEPSEEK_API_KEY ? aiFillTargets(rows) : [],
     choices: {
       "Category": roots.map((c) => c.name).sort(),

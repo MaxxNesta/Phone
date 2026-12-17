@@ -273,10 +273,18 @@ const aliasTarget = (h: string) =>
  */
 export function readItemReport(rowsIn: string[][], master: Pick<MasterData, "categories">,
   /** One-cell rows' text and look (font, or Excel's style class on a paste), in order, when the source has them. */
-  headingLooks?: [string, string][]): { rows: string[][]; notes: Issue[] } {
+  headingLooks?: [string, string][],
+  /** The heading row of the last paste: one category copied from the middle of a report has none of its own. */
+  lastHeader?: string[]): { rows: string[][]; notes: Issue[]; pastedHeader?: string[] } {
   const notes: Issue[] = [];
   const known = (r: string[]) => r.filter((c) => c.trim() && (ourName(c) || aliasTarget(c))).length;
-  const start = Math.max(0, rowsIn.slice(0, 20).findIndex((r) => known(r) >= 2));
+  const found = rowsIn.slice(0, 20).findIndex((r) => known(r) >= 2);
+  let pastedHeader: string[] | undefined;
+  if (found === -1 && lastHeader && known(lastHeader) >= 2) {
+    rowsIn = [lastHeader, ...rowsIn];
+    notes.push({ row: 1, message: `No heading row in this paste: read with the columns of the last paste (${lastHeader.filter((h) => h.trim()).slice(0, 6).join(", ")}…).` });
+  } else if (found >= 0) pastedHeader = rowsIn[found];
+  const start = Math.max(0, found);
   if (start > 0) notes.push({ row: 1, message: `The first ${start} row${start === 1 ? " is" : "s are"} above the headings and not read.` });
 
   // An alias becomes our name only where exactly one heading claims a column
@@ -302,7 +310,7 @@ export function readItemReport(rowsIn: string[][], master: Pick<MasterData, "cat
     return filled.length === 1 && filled[0] !== nameAt ? r[filled[0]].trim() : null;
   };
   if (header.includes("Category") || header.includes("Sub Category") || !body.some((r) => heading(r) !== null)) {
-    return { rows: [header, ...body], notes };
+    return { rows: [header, ...body], notes, pastedHeader };
   }
 
   const roots = new Set(master.categories.filter((c) => !c.parent_id).flatMap((c) => [norm(c.name), norm(c.code)]));
@@ -349,10 +357,17 @@ export function readItemReport(rowsIn: string[][], master: Pick<MasterData, "cat
     rows.push([...header.map((_, i) => r[i] ?? ""), category, sub]);
   }
   notes.push({ row: 1, message: `Category and Sub Category are read from the report's heading rows: ${cats.size} categor${cats.size === 1 ? "y" : "ies"}, ${subs.size} sub categor${subs.size === 1 ? "y" : "ies"}.` + (categoryLook ? " Category and sub category told apart by the report's own formatting." : "") });
-  return { rows, notes };
+  return { rows, notes, pastedHeader };
 }
 
 /** What the AI may fill from a product's name, and only where the sheet left it blank. */
+/**
+ * Products one paste may carry (owner 2026-12-17): one category at a time, or a few small ones
+ * together, keeps each check short and each mistake easy to find. The biggest category in the
+ * owner's old list has about 1,200 rows.
+ */
+export const PASTE_MAX = 1500;
+
 export const AI_FIELDS = ["Category", "Sub Category", "Brand"] as const;
 
 /**
