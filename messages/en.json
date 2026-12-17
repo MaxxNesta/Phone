@@ -2278,7 +2278,7 @@
     "trackQty": "Quantity only",
     "newOnImport": "{n, plural, one {# new name} other {# new names}}, added when you import",
     "existingCat": "already here",
-    "subsLine": "{n, plural, one {# sub category} other {# sub categories}}: {list}",
+    "subsCount": "{n, plural, one {# sub category} other {# sub categories}}",
     "pasteAgain": "Paste again",
     "tooMany": "{n} products. Paste {max} or fewer.",
     "kindBrand": "Brands",

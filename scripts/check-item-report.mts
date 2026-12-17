@@ -139,6 +139,14 @@ assert.ok(!openHeadings(["Stock Name", "Whatever"])?.wanted.includes("Model"));
   const without = readItemReport(rows, { categories: [] }).rows.map((r) => r.slice(-2).join(" › "));
   assert.deepEqual(without.slice(1), ["Mobile Phone › TECNO", "Mobile Phone › Smart Watch"]);
 }
+// A product the old list names by its code alone goes in under the code, with a note.
+{
+  const master = { categories: [{ id: "a", code: "ACC", name: "Accessories", parent_id: null, identity: "NONE" }], brands: [], uoms: [{ id: "u", code: "PCS", name: "Piece" }], items: [] };
+  const plan = planImport([["Stock ID", "Stock Name", "Category", "Unit"], ["G0045", "", "Accessories", "Piece"]], master as never);
+  assert.equal(plan.errors.length, 0, JSON.stringify(plan.errors));
+  assert.equal(plan.rows[0]?.name, "G0045");
+  assert.ok(plan.warnings.some((w) => /named G0045, its code/.test(w.message)));
+}
 // One category copied from the middle of a report has no heading row: read with the last paste's.
 {
   const last = ["Code", "AlCode", "Short", "Description", "Unit"];

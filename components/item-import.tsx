@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useMemo, useRef, useState, useTransition } from "react";
-import { ClipboardPaste, Sparkles } from "lucide-react";
+import { ChevronRight, ClipboardPaste, Sparkles } from "lucide-react";
 import { previewItemImport, itemImportTemplate, createMissingMasterData } from "@/lib/actions";
 import { splitTsv } from "@/lib/import-purchase-invoices";
 import { AI_FIELDS, PASTE_MAX } from "@/lib/import-items";
@@ -390,18 +390,19 @@ export function ItemImport({ action }: {
             {(fixErrors.length > 0 || plan.missing.length > 0 || newGroups.length > 0) && (
               <div className="card-body">
                 {fixErrors.length > 0 && (
-                  <section className="pimp-panel" data-tone="bad">
-                    <header className="pimp-panel-head">
+                  <details className="pimp-panel" data-tone="bad" open={fixErrors.length <= FOLD_AT}>
+                    <summary className="pimp-panel-head">
+                      <ChevronRight size={16} className="pimp-fold" aria-hidden="true" />
                       <span className="pimp-panel-dot" aria-hidden="true" />
                       <strong>{t("toFix", { n: fixErrors.length })}</strong>
                       {fixRows.size > 0 && (
                         <span className="pimp-panel-act">
-                          <button type="button" className="ghost tiny" onClick={leaveOut} disabled={checking}>
+                          <button type="button" className="ghost tiny" onClick={(e) => { e.preventDefault(); leaveOut(); }} disabled={checking}>
                             {t("leaveOut", { n: fixRows.size })}
                           </button>
                         </span>
                       )}
-                    </header>
+                    </summary>
                     <ul className="pimp-panel-list">
                       {fixErrors.slice(0, 200).map((e, i) => (
                         <li key={i} className="pimp-panel-row">
@@ -415,23 +416,24 @@ export function ItemImport({ action }: {
                         <li className="pimp-panel-row pimp-panel-meta">{t("andMoreFix", { n: fixErrors.length - 200 })}</li>
                       )}
                     </ul>
-                  </section>
+                  </details>
                 )}
 
                 {plan.missing.length > 0 && (
-                  <section className="pimp-panel" data-tone="warn">
-                    <header className="pimp-panel-head">
+                  <details className="pimp-panel" data-tone="warn" open={plan.missing.length <= FOLD_AT}>
+                    <summary className="pimp-panel-head">
+                      <ChevronRight size={16} className="pimp-fold" aria-hidden="true" />
                       <span className="pimp-panel-dot" aria-hidden="true" />
                       <strong>{t("missingTitle", { n: plan.missing.length })}</strong>
                       {/* One name: its own Add is the only button. */}
                       {plan.missing.length > 1 && (
                         <span className="pimp-panel-act">
-                          <button type="button" className="tiny" onClick={() => register(plan.missing)} disabled={addingBrands || checking}>
+                          <button type="button" className="tiny" onClick={(e) => { e.preventDefault(); register(plan.missing); }} disabled={addingBrands || checking}>
                             {addingBrands && pendingName === "*all*" ? t("adding") : t("addAll", { n: plan.missing.length })}
                           </button>
                         </span>
                       )}
-                    </header>
+                    </summary>
                     <ul className="pimp-panel-list">
                       {(["category", "subcategory", "brand", "option"] as const).flatMap((kind) => {
                         const group = plan.missing.filter((m) => m.kind === kind);
@@ -479,25 +481,32 @@ export function ItemImport({ action }: {
                         ];
                       })}
                     </ul>
-                  </section>
+                  </details>
                 )}
 
                 {newGroups.length > 0 && (
-                  <section className="pimp-panel" data-tone="ok">
-                    <header className="pimp-panel-head">
+                  <details className="pimp-panel" data-tone="ok" open={newByParent.length + newOptions.length <= FOLD_AT}>
+                    <summary className="pimp-panel-head">
+                      <ChevronRight size={16} className="pimp-fold" aria-hidden="true" />
                       <span className="pimp-panel-dot" aria-hidden="true" />
                       <strong>{t("newOnImport", { n: newGroups.length })}</strong>
-                    </header>
+                    </summary>
                     <ul className="pimp-panel-list">
                       {newByParent.map(([name, e]) => (
                         <li key={name} className="pimp-panel-row">
                           <div className="pimp-panel-main">
-                            <span className="pimp-panel-name">{name}</span>
-                            {!e.group && <span className="pimp-panel-muted"> · {t("existingCat")}</span>}
-                            {e.subs.length > 0 && (
-                              <span className="pimp-panel-meta">
-                                {t("subsLine", { n: e.subs.length, list: `${e.subs.slice(0, 6).join(", ")}${e.subs.length > 6 ? "…" : ""}` })}
-                              </span>
+                            {e.subs.length > 0 ? (
+                              <details className="pimp-sub">
+                                <summary>
+                                  <ChevronRight size={14} className="pimp-fold" aria-hidden="true" />
+                                  <span className="pimp-panel-name">{name}</span>
+                                  {!e.group && <span className="pimp-panel-muted"> · {t("existingCat")}</span>}
+                                  <span className="pimp-panel-muted"> · {t("subsCount", { n: e.subs.length })}</span>
+                                </summary>
+                                <div className="pimp-chips">{e.subs.map((x) => <span key={x} className="pimp-chip">{x}</span>)}</div>
+                              </details>
+                            ) : (
+                              <span className="pimp-panel-name">{name}</span>
                             )}
                           </div>
                           {e.group && (
@@ -524,7 +533,7 @@ export function ItemImport({ action }: {
                         </li>
                       ))}
                     </ul>
-                  </section>
+                  </details>
                 )}
               </div>
             )}
@@ -648,6 +657,8 @@ export function ItemImport({ action }: {
 }
 
 const COLS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+/** A panel with more rows than this starts folded. */
+const FOLD_AT = 5;
 const SHOW = 200;
 
 /**

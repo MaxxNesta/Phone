@@ -9408,6 +9408,14 @@ td.disccell { width: 9.5rem; }
 .pimp-panel-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px 16px; border-bottom: 1px solid var(--line-soft); }
 .pimp-panel-head strong { font-size: 0.9375rem; font-weight: 600; }
 .pimp-panel-act { margin-left: auto; display: flex; gap: 8px; }
+.pimp-panel > summary { list-style: none; cursor: pointer; }
+.pimp-panel > summary::-webkit-details-marker, .pimp-sub > summary::-webkit-details-marker { display: none; }
+.pimp-panel:not([open]) > .pimp-panel-head { border-bottom: 0; }
+.pimp-fold { flex: none; color: color-mix(in srgb, var(--ink) 65%, transparent); transition: transform 0.15s ease; }
+.pimp-panel[open] > summary > .pimp-fold, .pimp-sub[open] > summary > .pimp-fold { transform: rotate(90deg); }
+.pimp-sub > summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.pimp-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 2px 20px; }
+.pimp-chip { font-size: 0.8125rem; padding: 2px 10px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 6%, transparent); }
 .pimp-panel-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--blue); }
 .pimp-panel[data-tone="bad"] .pimp-panel-dot { background: var(--bad); }
 .pimp-panel[data-tone="warn"] .pimp-panel-dot { background: var(--warn); }

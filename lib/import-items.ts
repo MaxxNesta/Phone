@@ -786,7 +786,7 @@ export function planImport(rowsIn: string[][], master: MasterData): ImportPlan {
 
     const barcode = cell(r, "Barcode");
     const stockId = has("Stock ID") ? cell(r, "Stock ID") : "";
-    const name = cell(r, "Stock Name");
+    let name = cell(r, "Stock Name");
     const shortName = (has("Short Name") ? cell(r, "Short Name") : "") || null;
     const categoryText = cell(r, "Category");
     const subText = has("Sub Category") ? cell(r, "Sub Category") : "";
@@ -824,7 +824,11 @@ export function planImport(rowsIn: string[][], master: MasterData): ImportPlan {
       add(`Barcode "${barcode}" contains characters that are not allowed.`, "Barcode");
     }
 
-    if (!name && !modelText) add("Stock Name is empty.", "Stock Name");
+    // The old system names some products by their code alone: they go in under it (owner 2026-12-17).
+    if (!name && !modelText && stockId) {
+      name = stockId;
+      warnings.push({ row: rowNo, column: "Stock Name", message: `No name: named ${stockId}, its code. Rename it later.` });
+    } else if (!name && !modelText) add("Stock Name is empty.", "Stock Name");
 
     // ---- stock id ---------------------------------------------------------
     // Kept narrow deliberately. This becomes part of the item's code, which is
