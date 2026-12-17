@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useActionState, useMemo, useRef, useState, useTransition } from "react";
 import { ClipboardPaste, Sparkles } from "lucide-react";
 import { previewItemImport, itemImportTemplate, createMissingMasterData } from "@/lib/actions";
@@ -70,9 +69,6 @@ const lastHeader = (): string[] | undefined => {
 const AI_BATCH = 40;
 const AI_LANES = 6;
 
-/** Kinds of shop the template's example rows can be drawn for; "" lets this shop's own switches decide. */
-const INDUSTRIES = ["", "phone", "apparel", "optical", "parts", "general"] as const;
-
 export function ItemImport({ action }: {
   action: (prev: unknown, fd: FormData) => Promise<ActionResult>;
 }) {
@@ -100,7 +96,6 @@ export function ItemImport({ action }: {
   const [readError, setReadError] = useState<string | null>(null);
   const [picked, setPicked] = useState(false);
   const [gettingTemplate, startTemplate] = useTransition();
-  const [industry, setIndustry] = useState("");
   // Counters, not transitions: React keeps every async transition pending while
   // any is, so the AI's calls would hold "Checking…" and these buttons until it ends.
   const [adding, setAdding] = useState(0);
@@ -126,7 +121,7 @@ export function ItemImport({ action }: {
     startTemplate(async () => {
       setReadError(null);
       try {
-        const { base64 } = await itemImportTemplate(industry || undefined, "xlsx");
+        const { base64 } = await itemImportTemplate(undefined, "xlsx");
         const bytes = Uint8Array.from(atob(base64 ?? ""), (c) => c.charCodeAt(0));
         save(
           new Blob([bytes], {
@@ -137,13 +132,6 @@ export function ItemImport({ action }: {
       } catch (e) {
         setReadError(e instanceof Error ? e.message : String(e));
       }
-    });
-  }
-
-  function downloadCsvTemplate() {
-    startTemplate(async () => {
-      const { csv: text } = await itemImportTemplate(industry || undefined, "csv");
-      save(new Blob([text ?? ""], { type: "text/csv;charset=utf-8" }), "item-import-template.csv");
     });
   }
 
@@ -337,18 +325,8 @@ export function ItemImport({ action }: {
                 <button type="button" className="linkish" onClick={downloadTemplate} disabled={gettingTemplate}>
                   {gettingTemplate ? t("preparing") : t("downloadExcel")}
                 </button>
-                {" · "}
-                <button type="button" className="linkish" onClick={downloadCsvTemplate}>{t("csvInstead")}</button>
-                {" · "}
-                <label htmlFor="tpl-industry">{t("templateFor")}</label>{" "}
-                <select id="tpl-industry" value={industry} onChange={(e) => setIndustry(e.target.value)} style={{ width: "auto", display: "inline-block" }}>
-                  {INDUSTRIES.map((v) => <option key={v} value={v}>{t(v ? `industry_${v}` : "industryThisShop")}</option>)}
-                </select>
-                <br />{t("barcodeShort")}
               </p>
             )}
-            {/* The one barcode risk left once a file is here: a CSV may already have lost digits. */}
-            {picked && source?.format === "csv" && <div className="alert" style={{ marginTop: "0.75rem" }}>{t("barcodeCsv")}</div>}
             {checking && <p className="page-sub">{t("checking")}</p>}
             {readError && <div className="alert">{readError}</div>}
           </div>
@@ -390,24 +368,23 @@ export function ItemImport({ action }: {
                   <p className="hint">
                     <button type="button" className="btn ghost" onClick={leaveOut} disabled={checking}>
                       {t("leaveOut", { n: fixRows.size })}
-                    </button>{" "}{t("leaveOutHint")}
+                    </button>
                   </p>
                 )}
                 <div className="tablewrap">
                   <table>
                     <thead>
-                      <tr><th>{t("colRow")}</th><th>{t("colColumn")}</th><th>{t("mustFix")}</th></tr>
+                      <tr><th>{t("colRow")}</th><th>{t("mustFix")}</th></tr>
                     </thead>
                     <tbody>
                       {fixErrors.slice(0, 200).map((e, i) => (
                         <tr key={i}>
                           <td className="code">{e.row}</td>
-                          <td className="code" style={{ color: "var(--muted)" }}>{e.column ?? "—"}</td>
                           <td className="wrap" style={{ color: "var(--bad)" }}>{e.message}</td>
                         </tr>
                       ))}
                       {fixErrors.length > 200 && (
-                        <tr><td colSpan={3} className="empty">{t("andMoreFix", { n: fixErrors.length - 200 })}</td></tr>
+                        <tr><td colSpan={2} className="empty">{t("andMoreFix", { n: fixErrors.length - 200 })}</td></tr>
                       )}
                     </tbody>
                   </table>
@@ -420,8 +397,7 @@ export function ItemImport({ action }: {
                 <div className="alert">
                   <strong>
                     {t("missingTitle", { n: plan.missing.length })}
-                  </strong>{" "}
-                  {t("missingBody")}
+                  </strong>
 
                   <div style={{ margin: "0.75rem 0 0.5rem" }}>
                     {(["category", "subcategory", "brand", "option"] as const).map((kind) => {
@@ -436,7 +412,6 @@ export function ItemImport({ action }: {
                         <div key={kind} style={{ marginBottom: "0.6rem" }}>
                           <div className="page-sub" style={{ marginBottom: "0.25rem" }}>
                             {label} ({group.length})
-                            {kind === "subcategory" && t("createdUnder")}
                           </div>
                           <div className="tablewrap">
                             <table>
@@ -502,30 +477,16 @@ export function ItemImport({ action }: {
                     })}
                   </div>
 
-                  <button type="button" onClick={() => register(plan.missing)}
-                          disabled={addingBrands || checking}>
-                    {addingBrands && pendingName === "*all*"
-                      ? t("adding")
-                      : t("addAll", { n: plan.missing.length })}
-                  </button>
-                  <Link href="/items/categories" className="btn ghost" style={{ marginLeft: "0.4rem" }}>
-                    {t("manageCategories")}
-                  </Link>
-                  <Link href="/items/brands" className="btn ghost" style={{ marginLeft: "0.4rem" }}>
-                    {t("manageBrands")}
-                  </Link>
+                  {/* One name: its own Add is the only button. */}
+                  {plan.missing.length > 1 && (
+                    <button type="button" onClick={() => register(plan.missing)}
+                            disabled={addingBrands || checking}>
+                      {addingBrands && pendingName === "*all*"
+                        ? t("adding")
+                        : t("addAll", { n: plan.missing.length })}
+                    </button>
+                  )}
                 </div>
-              </div>
-            )}
-
-            {readAs.length > 0 && (
-              <div className="card-body" style={{ paddingBottom: 0 }}>
-                <span className="page-sub">{t("readAs")}:</span>{" "}
-                {readAs.map((w) => (
-                  <span key={w.column} className="chip" style={{ cursor: "default", marginRight: "0.35rem" }}>
-                    {w.column} → {w.readAs}
-                  </span>
-                ))}
               </div>
             )}
 
@@ -608,12 +569,13 @@ export function ItemImport({ action }: {
               </div>
             )}
 
-            {notes.length > 0 && (
+            {(notes.length > 0 || readAs.length > 0) && (
               <div className="card-body" style={{ paddingTop: 0 }}>
-                {/* Open when short enough to read at a glance; folded when it would bury the table. */}
-                <details className="moredetails" open={notes.length <= 3}>
-                  <summary style={{ color: "var(--warn)" }}>{t("notes", { n: notes.length })}</summary>
+                {/* Folded: nothing here stops the import (2026-12-17, owner: less to read). */}
+                <details className="moredetails">
+                  <summary>{t("notes", { n: notes.length + (readAs.length ? 1 : 0) })}</summary>
                   <ul className="page-sub" style={{ margin: "0.5rem 0 0", paddingLeft: "1.1rem" }}>
+                    {readAs.length > 0 && <li>{t("readAs")}: {readAs.map((w) => `${w.column} → ${w.readAs}`).join(", ")}</li>}
                     {notes.slice(0, 50).map((w, i) => (
                       <li key={i}>{w.row > 1 && <>{t("colRow")} {w.row}: </>}{w.message}</li>
                     ))}

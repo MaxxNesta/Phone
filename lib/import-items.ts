@@ -811,9 +811,7 @@ export function planImport(rowsIn: string[][], master: MasterData): ImportPlan {
     // sack of rice packed here has a code and no barcode at all.
     // A Model row is told apart by its model and options instead.
     if (!barcode && !stockId && !modelText) {
-      add("This row has neither a Barcode nor a Stock ID. One of them is needed — it is "
-        + "what tells this item apart from every other, and what matches a row against an "
-        + "item already here.", "Stock ID");
+      add("This row has neither a Barcode nor a Stock ID.", "Stock ID");
     }
 
     // ---- barcode ----------------------------------------------------------
@@ -833,9 +831,7 @@ export function planImport(rowsIn: string[][], master: MasterData): ImportPlan {
     // printed on documents, typed into search boxes and sorted on — a space or
     // a comma in it turns into a code nobody can type back.
     if (stockId && !/^[0-9A-Za-z._\/-]+$/.test(stockId)) {
-      add(`Stock ID "${stockId}" contains characters that are not allowed. ` +
-          `Letters, digits, dot, dash, underscore and slash only — it becomes part ` +
-          `of the item's code, which has to stay typeable.`, "Stock ID");
+      add(`Stock ID "${stockId}" has characters that are not allowed. Use letters, digits and . - _ /`, "Stock ID");
     }
 
     // ---- category and sub category ----------------------------------------
@@ -849,8 +845,7 @@ export function planImport(rowsIn: string[][], master: MasterData): ImportPlan {
       add("Category is empty. Every item belongs to one.", "Category");
     } else if (!category) {
       noteMissing("category", categoryText, rowNo, roots);
-      add(`Category "${categoryText}" is not registered yet.` + didYouMean(categoryText, roots) +
-          ` Register it below, or correct the sheet.`, "Category", true);
+      add(`Category "${categoryText}" is not registered yet.` + didYouMean(categoryText, roots), "Category", true);
     }
 
     let sub: MasterData["categories"][number] | undefined;
@@ -861,7 +856,7 @@ export function planImport(rowsIn: string[][], master: MasterData): ImportPlan {
         if (!sub) {
           noteMissing("subcategory", subText, rowNo, siblings, category.name);
           add(`Sub category "${subText}" is not registered under "${category.name}".` +
-              didYouMean(subText, siblings) + ` Register it below, or correct the sheet.`,
+              didYouMean(subText, siblings),
               "Sub Category", true);
         }
       } else if (categoryText) {
@@ -883,8 +878,7 @@ export function planImport(rowsIn: string[][], master: MasterData): ImportPlan {
       const brand = brands.get(norm(brandText));
       if (!brand) {
         noteMissing("brand", brandText, rowNo, master.brands);
-        add(`Brand "${brandText}" is not registered yet.` + didYouMean(brandText, master.brands) +
-            ` Register it below, or leave the cell blank if this product has no brand.`, "Brand", true);
+        add(`Brand "${brandText}" is not registered yet.` + didYouMean(brandText, master.brands), "Brand", true);
       }
       else { brandId = brand.id; brandName = brand.name; }
     } else {
@@ -898,13 +892,11 @@ export function planImport(rowsIn: string[][], master: MasterData): ImportPlan {
       warnings.push({ row: rowNo, column: "Unit", message: "Unit is blank: counted in PCS." });
     }
     else if (!unitText) {
-      add("Unit is empty. It is the unit every quantity of this item will be counted in, "
-        + "so it has to be settled before the item exists.", "Unit");
+      add("Unit is empty.", "Unit");
     }
     else if (!uom) {
       add(`Unit "${unitText}" is not a unit of measure here.` + didYouMean(unitText, master.uoms) +
-          ` Abbreviations are not guessed — "Btl" is not read as "Bottle", because guessing a unit ` +
-          `changes what every quantity of this item means. Add it under Units first.`, "Unit");
+          ` Add it under Units first.`, "Unit");
     }
 
     // ---- selling price ----------------------------------------------------
@@ -938,7 +930,7 @@ export function planImport(rowsIn: string[][], master: MasterData): ImportPlan {
         if (!o) {
           const known = [...new Set(optionsOf.get(a.id)?.values() ?? [])];
           add(`${a.name} "${v}" is not one of the ${a.name} options.` + didYouMean(v, known) +
-              ` Add it under Settings → Variants first, or correct the sheet.`, a.name);
+              ` Add it under Settings → Variants first.`, a.name);
         } else picked.push(o);
       }
       if (picked.length === 0 && errors.length === errorsBefore) {
@@ -979,7 +971,7 @@ export function planImport(rowsIn: string[][], master: MasterData): ImportPlan {
       const ck = comboKey(optionIds);
       const label = ordered.map((o) => optionLabel(attrOf(o.attribute_id).name, o.name)).join(" / ");
       if (m.combos.has(ck)) {
-        add(`${modelText} ${label} is already on row ${m.combos.get(ck)}. A variant belongs on one row.`, "Model"); continue;
+        add(`${modelText} ${label} is already on row ${m.combos.get(ck)}.`, "Model"); continue;
       }
       m.combos.set(ck, rowNo);
       const existingV = (barcode ? itemByBarcode.get(barcode) : undefined)
@@ -1055,8 +1047,7 @@ export function planImport(rowsIn: string[][], master: MasterData): ImportPlan {
     if (barcode) {
       const seen = seenBarcode.get(barcode);
       if (seen) {
-        add(`Barcode ${barcode} is already on row ${seen}. An item belongs on one row — ` +
-            `delete the duplicate.`, "Barcode");
+        add(`Barcode ${barcode} is already on row ${seen}.`, "Barcode");
       } else {
         seenBarcode.set(barcode, rowNo);
       }
@@ -1104,8 +1095,7 @@ export function planImport(rowsIn: string[][], master: MasterData): ImportPlan {
             `which row ${clash} already takes.`, "Stock ID");
       } else if (taken) {
         add(`Stock ID ${serial} in ${group!.name} makes the code ${code}, ` +
-            `which already belongs to "${taken.name}". Give this item a different ` +
-            `Stock ID, or match the existing item by its barcode.`, "Stock ID");
+            `which already belongs to "${taken.name}".`, "Stock ID");
       } else {
         seenCode.set(key, rowNo);
       }

@@ -399,8 +399,8 @@ try {
     nearMiss.errors.some((e) => /Did you mean/.test(e.message)),
     errorsOf(nearMiss).slice(0, 80));
 
-  check("an unknown unit explains why abbreviations are not guessed",
-    /changes what every quantity of this item means/.test(errorsOf(badUnit)));
+  check("an unknown unit says where to add it",
+    /Add it under Units first/.test(errorsOf(badUnit)));
 
   // ---- the import itself --------------------------------------------------
   const done = await importItems({
