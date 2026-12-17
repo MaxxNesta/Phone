@@ -14,7 +14,7 @@ import { sql } from "./db";
  * migration 0177).
  */
 
-type Family = "import" | "preview" | "bulk" | "export" | "report" | "post";
+type Family = "import" | "preview" | "bulk" | "export" | "report" | "post" | "ai";
 
 export const LIMITS: Record<Family, { perMinute: number; oneAtATime?: boolean; timeoutSec?: number }> = {
   import: { perMinute: 6, oneAtATime: true, timeoutSec: 900 },
@@ -25,11 +25,13 @@ export const LIMITS: Record<Family, { perMinute: number; oneAtATime?: boolean; t
   // One invoice of an invoice import. The screen posts them one request each,
   // so counting each as a whole import refused the seventh invoice in a minute.
   post: { perMinute: 120, oneAtATime: true, timeoutSec: 300 },
+  // One batch of names sent to the AI by the product import (4 at once, ~40 names each): paid per call.
+  ai: { perMinute: 60 },
 };
 
 const WORDS: Record<Family, string> = {
   import: "imports", bulk: "bulk changes", preview: "previews", export: "exports", report: "loads of this report",
-  post: "invoice postings",
+  post: "invoice postings", ai: "AI requests",
 };
 
 export class TooBusy extends Error {}

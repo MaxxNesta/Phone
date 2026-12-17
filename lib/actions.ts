@@ -8608,8 +8608,14 @@ export async function previewItemImport(
  * screen, marked, and are checked like anything typed.
  */
 export async function guessItemFieldsForImport(items: { name: string; known: Record<string, string> }[]) {
-  await requirePermission("items.manage");
+  const u = await requirePermission("items.manage");
   if (!Array.isArray(items) || items.length === 0 || items.length > 40) throw new Error("Send between 1 and 40 names at a time.");
+  // Each call is paid for: at most 60 a minute per person, and 600 a day per company
+  // (24,000 names, more than the largest sheet the import takes).
+  const [{ n }] = await sql`select count(*)::int as n from heavy_run
+    where kind = 'ai.guess-items' and company_id = ${u.companyId} and started_at > now() - interval '1 day'`;
+  if (n >= 600) throw new Error("The AI has filled as many product names as it may today. Fill the rest in the sheet, or try again tomorrow.");
+  await beginHeavy("ai.guess-items", { companyId: u.companyId, who: u.id });
   const clean = items.map((it) => ({
     name: String(it?.name ?? "").slice(0, 200),
     // Only what the sheet says: a blank sent as "" reads to the model as a value to keep.
