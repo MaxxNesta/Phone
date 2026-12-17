@@ -688,6 +688,11 @@ export function planImport(rowsIn: string[][], master: MasterData): ImportPlan {
 
   const seenBarcode = new Map<string, number>();
   const seenCode = new Map<string, number>();
+  // The same name twice in one category is two products an old system kept apart
+  // (own codes, own prices), not one variant twice: those rows stay plain items.
+  const nameKey = (r: string[]) => `${norm(cell(r, "Category"))}|${norm(has("Sub Category") ? cell(r, "Sub Category") : "")}|${squash(cell(r, "Stock Name"))}`;
+  const nameCount = new Map<string, number>();
+  if (derive) for (let i = 1; i < rowsIn.length; i++) { const k = nameKey(rowsIn[i]); nameCount.set(k, (nameCount.get(k) ?? 0) + 1); }
 
   for (let i = 1; i < rowsIn.length; i++) {
     const r = rowsIn[i];
@@ -711,7 +716,8 @@ export function planImport(rowsIn: string[][], master: MasterData): ImportPlan {
     const modelCodeText = has("Model Code") ? cell(r, "Model Code").toUpperCase() : "";
     // A row already here (by barcode or its exact code) stays as it is; only new names are read apart.
     const rowGroup = (() => { const c = rootCategories.get(norm(categoryText)); return (subText && c ? childrenOf(c.id).get(norm(subText)) : undefined) ?? c; })();
-    const split = derive && name && rowGroup && !(barcode && itemByBarcode.has(barcode)) && !(stockId && itemByCode.has(norm(stockId)))
+    const repeated = derive && (nameCount.get(nameKey(r)) ?? 0) > 1;
+    const split = derive && !repeated && name && rowGroup && !(barcode && itemByBarcode.has(barcode)) && !(stockId && itemByCode.has(norm(stockId)))
       ? splitName(name, rowGroup.identity || "NONE") : null;
     const modelText = has("Model") ? cell(r, "Model")
       : split ? spell(rowGroup!.id, split.model) : "";

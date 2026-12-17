@@ -79,4 +79,22 @@ assert.deepEqual(cp.rows.map((r) => [r.code, r.name, r.shortName, r.subCategoryN
 
 // Model is never handed to the column matcher to guess.
 assert.ok(!openHeadings(["Stock Name", "Whatever"])?.wanted.includes("Model"));
+// The same name on two rows of one category (own codes) is two plain items, not one variant twice;
+// a name that appears once is still read as model + option.
+{
+  const m: MasterData = {
+    items: [], brands: [], uoms: [{ id: "u", code: "PCS", name: "Piece" }],
+    categories: [{ id: "c", code: "G", name: "Accessories", parent_id: null, identity: null }],
+    attributes: [{ id: "a", code: "STO", name: "Storage", sort_order: 1, identities: null }],
+    options: [{ id: "o16", attribute_id: "a", code: "16", name: "16 GB", physical_value: "16GB" },
+              { id: "o8", attribute_id: "a", code: "8", name: "8 GB", physical_value: "8GB" }],
+  };
+  const p = planImport([
+    ["Stock ID", "Stock Name", "Category", "Unit"],
+    ["G0076", "(SS OTG)Acessories 16 GB", "Accessories", "Piece"],
+    ["G0096", "(SS OTG)Acessories 16 GB", "Accessories", "Piece"],
+    ["G0069", "(SS OTG)Acessories 8 GB", "Accessories", "Piece"],
+  ], m);
+  assert.deepEqual(p.errors, []);
+}
 console.log("item report: ok");
