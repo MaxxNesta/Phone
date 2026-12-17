@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useMemo, useState, useTransition } from "react";
+import { useActionState, useMemo, useRef, useState, useTransition } from "react";
 import { ClipboardPaste, Sparkles } from "lucide-react";
 import { previewItemImport, itemImportTemplate, createMissingMasterData, guessItemFieldsForImport } from "@/lib/actions";
 import { splitTsv } from "@/lib/import-purchase-invoices";
@@ -62,7 +62,12 @@ export function ItemImport({ action }: {
   const [source, setSource] = useState<Source | null>(null);
   const filename = source?.name ?? "";
   /** The sheet as the server read it, with any AI guesses and changes since: what is checked and imported. */
-  const [sheet, setSheet] = useState<string[][] | null>(null);
+  const [sheet, setSheetState] = useState<string[][] | null>(null);
+  /** The same sheet, for the AI, which finishes later and must write onto the sheet as it is by then (a "Use …" clicked meanwhile included). */
+  const sheetRef = useRef<string[][] | null>(null);
+  const setSheet = (next: string[][] | null) => { sheetRef.current = next; setSheetState(next); };
+  /** Which read the AI's answers belong to: a new file or Undo makes older answers stale. */
+  const runRef = useRef(0);
   const [plan, setPlan] = useState<Plan | null>(null);
   const [choices, setChoices] = useState<Record<AiField, string[]> | null>(null);
   /** Cells the AI filled, as "row|field" (row counted as the preview counts it). */
@@ -116,6 +121,8 @@ export function ItemImport({ action }: {
 
   /** Read and checked by the server; `ask` lets the AI fill what the sheet left blank, once per upload. */
   function read(u: Source, ask: boolean) {
+    const run = ++runRef.current;
+    setAiProgress(null);
     setPlan(null);
     setSheet(null);
     setAiCells(new Set());
@@ -127,7 +134,8 @@ export function ItemImport({ action }: {
         setPlan(res.plan as unknown as Plan);
         setSheet(res.sheet);
         setChoices(res.choices);
-        if (ask && res.ai.length) await fillWithAi(res.sheet, res.ai);
+        // Not awaited: the AI works with its own bar while the buttons stay usable.
+        if (ask && res.ai.length) void fillWithAi(res.ai, run);
       } catch (e) {
         setReadError(e instanceof Error ? e.message : String(e));
       }
@@ -160,7 +168,7 @@ export function ItemImport({ action }: {
    * them blank on, in batches, then written into blank cells only, each
    * marked so a person sees which values are guesses.
    */
-  async function fillWithAi(base: string[][], targets: Target[]) {
+  async function fillWithAi(targets: Target[], run: number) {
     const queue: Target[][] = [];
     for (let i = 0; i < targets.length; i += AI_BATCH) queue.push(targets.slice(i, i + AI_BATCH));
     const guesses = new Map<string, string[]>();
@@ -179,8 +187,11 @@ export function ItemImport({ action }: {
         setAiProgress({ done, total: targets.length });
       }
     }));
+    if (run !== runRef.current) return;
     setAiProgress(null);
     if (failed) setAiError(t("aiFailed", { n: failed, error: lastError }));
+    const base = sheetRef.current;
+    if (!base) return;
 
     const head = [...base[0]];
     for (const f of AI_FIELDS) if (!head.includes(f)) head.push(f);
@@ -197,11 +208,7 @@ export function ItemImport({ action }: {
     })];
     setAiCells(marks);
     if (!marks.size && !failed) setAiError(t("aiNothing"));
-    if (marks.size) {
-      const res = await previewItemImport(toTsv(next), filename, "tsv", next[0]);
-      setPlan(res.plan as unknown as Plan);
-      setSheet(res.sheet);
-    }
+    if (marks.size) recheck(next);
   }
 
   /** One cell changed by hand: no longer a guess. */
@@ -256,7 +263,7 @@ export function ItemImport({ action }: {
           <div className="card-body">
             <FileDrop
               onPick={onPick}
-              onClear={() => { setPicked(false); setPlan(null); setSource(null); setSheet(null); setAiCells(new Set()); setAiError(null); }}
+              onClear={() => { runRef.current++; setAiProgress(null); setPicked(false); setPlan(null); setSource(null); setSheet(null); setAiCells(new Set()); setAiError(null); }}
               picked={picked ? filename : null}
               busy={checking}
             />
