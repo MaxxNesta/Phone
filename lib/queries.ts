@@ -2348,7 +2348,7 @@ export async function getPartners(companyId: string, id?: string) {
 
 export async function getItems(companyId: string) {
   return sql`
-    select i.id, i.code, i.name, i.name_my, i.item_group_id, i.brand_id,
+    select i.id, i.code, i.name, i.name_my, i.short_name, i.item_group_id, i.brand_id,
            i.base_uom_id, i.is_stocked, i.is_active,
            i.tracks_batch, i.tracks_expiry, i.tracks_serial, i.identity,
            i.parent_item_id,

@@ -27,7 +27,7 @@ export async function productCatalogue(co: string, sp: Record<string, string | u
   const show = sp.show === "hidden" ? "hidden" : sp.show === "all" ? "all" : "active";
   const [rows, levels, prices, cats, brands] = await Promise.all([
     sql`
-      select i.id, i.code, i.name, i.parent_item_id, coalesce(p.id, i.id) as model_id, coalesce(p.code, i.code) as model_code,
+      select i.id, i.code, i.name, i.short_name, i.parent_item_id, coalesce(p.id, i.id) as model_id, coalesce(p.code, i.code) as model_code,
              coalesce(p.name, i.name) as model_name, coalesce(gp.id, g.id) as cat_id, coalesce(gp.name, g.name) as category,
              b.name as brand, coalesce(i.identity, case when i.tracks_serial then 'IMEI' else 'NONE' end) as identity,
              i.is_active, nullif(trim(coalesce(i.barcode, '')), '') is not null as has_barcode,
@@ -72,7 +72,7 @@ export async function productCatalogue(co: string, sp: Record<string, string | u
     }
     m.variants.push({ id: r.id, code: r.code, name: r.name, options: r.options ?? [], barcode: r.has_barcode, active: r.is_active,
       photo: r.photo ?? r.model_photo ?? null, prices: levels.map((l) => priceAt.get(`${r.id}|${l.id}`) ?? null) });
-    m.hay += ` ${r.code} ${r.name} ${(r.options ?? []).join(" ")}`;
+    m.hay += ` ${r.code} ${r.name} ${r.short_name ?? ""} ${(r.options ?? []).join(" ")}`;
   }
   const models = [...byModel.values()].map((m) => {
     const live = m.variants.filter((v) => v.active);

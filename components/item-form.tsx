@@ -271,7 +271,7 @@ export function ItemForm({
     let packsNow: { uomId: string; factor: number }[] = [];
     try { packsNow = (JSON.parse(text("packs") || "[]") as { uomId: string; factor: number }[]).map((p) => ({ uomId: p.uomId, factor: p.factor })); } catch {}
     const payload: ItemDraftPayload = {
-      v: 1, chain, itemName, nameMy: text("name_my"), brandId, baseUomId, salePrice: text("sale_price"), packs: packsNow,
+      v: 1, chain, itemName, nameMy: text("name_my"), shortName: text("short_name"), brandId, baseUomId, salePrice: text("sale_price"), packs: packsNow,
       stocked: retail ? stocked : fd.has("is_stocked"), hasVariants, showWarranty, trackOverride,
       codeMode, modelCode, manualCode,
       warrantyMonths: text("warranty_months"), supplierWarrantyMonths: text("supplier_warranty_months"), weightKg: text("weight_kg"),
@@ -449,6 +449,11 @@ export function ItemForm({
                 <div className="field">
                   <label htmlFor="name_my">{tx("nameMy")}</label>
                   <input id="name_my" name="name_my" type="text" placeholder={itemName || tx("optional")} defaultValue={d?.nameMy ?? ""} />
+                </div>
+
+                <div className="field">
+                  <label htmlFor="short_name">{tx("shortName")}</label>
+                  <input id="short_name" name="short_name" type="text" placeholder={tx("optional")} defaultValue={d?.shortName ?? ""} />
                 </div>
 
                 <div className="field">

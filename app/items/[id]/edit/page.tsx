@@ -31,7 +31,7 @@ export default async function EditItem({ params, searchParams }: {
   if (!company) return null;
 
   const [item] = (await sql`
-    select i.id, i.code, i.name, i.name_my, i.name_is_custom, i.barcode, i.purchase_uom_id, i.is_active, i.is_stocked, i.identity, i.tracks_serial,
+    select i.id, i.code, i.name, i.name_my, i.short_name, i.name_is_custom, i.barcode, i.purchase_uom_id, i.is_active, i.is_stocked, i.identity, i.tracks_serial,
            i.brand_id, i.base_uom_id, i.warranty_months, i.supplier_warranty_months, i.weight_kg::float as weight_kg,
            exists (select 1 from stock_movement m where m.item_id = i.id) as has_moved,
            coalesce((select json_agg(json_build_object('barcode', xb.barcode, 'note', coalesce(xb.note, '')) order by xb.created_at)
@@ -125,7 +125,7 @@ export default async function EditItem({ params, searchParams }: {
     isActive: item.is_active, isStocked: item.is_stocked, identity: item.identity,
     uom: item.uom_code, brand: item.brand,
     category: item.top_category ? `${item.top_category} / ${item.category}` : item.category,
-    isModel, nameMy: item.name_my ?? "", brandId: item.brand_id ?? "", uomId: item.base_uom_id,
+    isModel, nameMy: item.name_my ?? "", shortName: item.short_name ?? "", brandId: item.brand_id ?? "", uomId: item.base_uom_id,
     ownPhoto: modelPhoto,
     photoInfo: { modelName: item.name, scope: null, inherits: false, colours: colourNames, modelPhoto },
     packs: packs.map((p) => ({ uomId: p.uom_id, factor: Number(p.factor), price: p.price, barcode: p.barcode })), brands, uoms,

@@ -2344,7 +2344,8 @@
     "aiMark": "AI guess — click to change",
     "aiChange": "Change {field}",
     "useExisting": "Use “{name}”",
-    "aiNothing": "AI looked at every name with a blank category, sub category or brand and found nothing it could tell."
+    "aiNothing": "AI looked at every name with a blank category, sub category or brand and found nothing it could tell.",
+    "colShort": "Short name"
   },
   "supplierPanel": {
     "tab": {
@@ -6184,7 +6185,8 @@
     "setUp": "Set up",
     "stockOfModel": "Stock and purchases of this model",
     "stockOfProduct": "Stock and purchases of this product",
-    "stockCrumb": "Inventory › Stock"
+    "stockCrumb": "Inventory › Stock",
+    "shortName": "Short name"
   },
   "itemFormUi": {
     "productCode": "Product code",
@@ -6268,7 +6270,8 @@
     "weightPh": "e.g. 0.2",
     "aboutVariants": "About variants",
     "aboutVariantsText": "Pick the values this product comes in. Every combination becomes its own stocked item with its own code, price and barcode; drop any combination you do not sell in the preview.",
-    "notForSaleNote": "Not-for-sale category: this product is bought for the business only. No stock, price or sale; a purchase invoice posts it to the category's account."
+    "notForSaleNote": "Not-for-sale category: this product is bought for the business only. No stock, price or sale; a purchase invoice posts it to the category's account.",
+    "shortName": "Short name"
   },
   "itemPhotoRow": {
     "notPhoto": "That file is not a photo.",

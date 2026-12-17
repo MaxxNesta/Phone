@@ -26,7 +26,7 @@ const paste = [
 ].join("\r\n");
 
 const { rows, notes } = readItemReport(splitTsv(paste).filter((r) => r.some((c) => c.trim())), master);
-assert.deepEqual(rows[0], ["Stock ID", "Barcode", "Short", "Stock Name", "Qty", "Unit", "Pur Price", "Selling price", "SP1", "SP2", "SP3", "GP%", "Category", "Sub Category"]);
+assert.deepEqual(rows[0], ["Stock ID", "Barcode", "Short Name", "Stock Name", "Qty", "Unit", "Pur Price", "Selling price", "SP1", "SP2", "SP3", "GP%", "Category", "Sub Category"]);
 assert.equal(rows.length, 5);
 const at = (h: string) => rows[0].indexOf(h);
 assert.deepEqual(rows.slice(1).map((r) => [r[at("Stock ID")], r[at("Category")], r[at("Sub Category")]]), [
@@ -56,6 +56,21 @@ const targets = aiFillTargets([...rows, rows[1]]);
 assert.equal(targets.length, 4);
 assert.deepEqual(targets[0], { name: "J0973 IN 1 ကြိုးလွတ်", known: { "Category": "Acessories", "Sub Category": "3 IN 1 ကြိုးလွတ်", "Brand": "" } });
 assert.deepEqual(aiFillTargets([["Stock Name", "Category", "Sub Category", "Brand"], ["X", "A", "B", "C"]]), []);
+
+// The Short column is kept beside the name.
+assert.deepEqual(planImport(rows, master).rows.map((r) => r.shortName), [null]);   // P0001 has no Short
+const cams = readItemReport(splitTsv([
+  "Code\tAlCode\tShort\tDescription\tQty\tUnit\tPur Price\t\tSale Price\t\tSP1\tSP2\tSP3\tGP%",
+  "Phones", "Camera/Watch",
+  "DI001\t\tCamera\tOSMO-360\t1\t\t1831000\tK\t2080000\tK\t0\t0\t0\t12",
+  "TP001\t\tai tripod\tQ575 TK(AI Tripod)\t1\t\t89400\tK\t165000\tK\t0\t0\t0\t46",
+].join("\n")), master).rows;
+const cp = planImport(cams, { ...master, categories: [...master.categories, { id: "c3", code: "CW", name: "Camera/Watch", parent_id: "c2" }] });
+assert.deepEqual(cp.errors, []);
+assert.deepEqual(cp.rows.map((r) => [r.code, r.name, r.shortName, r.subCategoryName, r.salePrice]), [
+  ["DI001", "OSMO-360", "Camera", "Camera/Watch", 2080000],
+  ["TP001", "Q575 TK(AI Tripod)", "ai tripod", "Camera/Watch", 165000],
+]);
 
 // Model is never handed to the column matcher to guess.
 assert.ok(!openHeadings(["Stock Name", "Whatever"])?.wanted.includes("Model"));

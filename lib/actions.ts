@@ -936,11 +936,11 @@ export async function createItem(_prev: unknown, fd: FormData): Promise<ActionRe
       }
       const [item] = await tx`
         insert into item
-          (company_id, item_group_id, brand_id, serial, code, code_is_manual, name, name_my, base_uom_id, is_stocked,
+          (company_id, item_group_id, brand_id, serial, code, code_is_manual, name, name_my, short_name, base_uom_id, is_stocked,
            tracks_batch, tracks_expiry, identity, warranty_months, supplier_warranty_months, weight_kg)
         values
           (${co}, ${groupId}, ${brandId}, ${serial}, ${fullCode}, ${singleModel !== null || singleManual},
-           ${name}, ${str(fd, "name_my") || null},
+           ${name}, ${str(fd, "name_my") || null}, ${str(fd, "short_name") || null},
            ${uomId}, ${fd.get("is_stocked") !== null},
            -- Expiry without batches is a date attached to nothing, so the
            -- second is only honoured when the first is on.
@@ -1239,6 +1239,8 @@ export async function updateItem(_prev: unknown, fd: FormData): Promise<ActionRe
       await tx`
         update item set
           name = ${name}, name_my = ${str(fd, "name_my") || null},
+          -- Only from a form that has the field; another caller leaves it as it is.
+          short_name = case when ${fd.has("short_name")} then ${str(fd, "short_name") || null} else short_name end,
           brand_id = ${str(fd, "brand_id") || null}, base_uom_id = ${uomId},
           is_stocked = ${fd.get("is_stocked") !== null},
           is_active = ${fd.get("is_active") === "on"}

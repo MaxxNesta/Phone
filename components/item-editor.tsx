@@ -38,7 +38,7 @@ export type EditorItem = {
   uom: string; brand: string | null; category: string;
   /** A product that varies: what all variants share, the variants in a table below. */
   isModel: boolean;
-  nameMy: string; brandId: string; uomId: string; ownPhoto: string | null;
+  nameMy: string; shortName: string; brandId: string; uomId: string; ownPhoto: string | null;
   /** Whose photo shows and why: the model's default, a colour's own (2026-11-25). */
   photoInfo: PhotoInfo;
   packs: { uomId: string; factor: number; price?: number | null; barcode?: string | null }[];
@@ -108,7 +108,7 @@ export function ItemEditor({ item, action, tracking, photosOn }: {
 
   const start = () => ({
     name: item.name, code: item.code, barcode: item.barcode, active: item.isActive, weightKg: item.weightKg,
-    nameMy: item.nameMy, brandId: item.brandId, uomId: item.uomId,
+    nameMy: item.nameMy, shortName: item.shortName, brandId: item.brandId, uomId: item.uomId,
   });
   const [f, setF] = useState(start);
   useEffect(() => { setF(start()); setTouched(false); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [item]);
@@ -146,6 +146,7 @@ export function ItemEditor({ item, action, tracking, photosOn }: {
         {!isModel && <input type="hidden" name="weight_kg" value={f.weightKg} />}
         <input type="hidden" name="is_active" value={f.active ? "1" : "0"} />
         <input type="hidden" name="name_my" value={f.nameMy} />
+        <input type="hidden" name="short_name" value={f.shortName} />
         <input type="hidden" name="brand_id" value={f.brandId} />
         <input type="hidden" name="base_uom_id" value={f.uomId} />
         {item.isStocked && <input type="hidden" name="is_stocked" value="on" />}
@@ -184,6 +185,8 @@ export function ItemEditor({ item, action, tracking, photosOn }: {
                 )}
                 <label className="ie3-field"><span>{t("nameMy")}</span>
                   <input value={f.nameMy} placeholder={t("optional")} onChange={(e) => set({ nameMy: e.target.value })} /></label>
+                <label className="ie3-field"><span>{t("shortName")}</span>
+                  <input value={f.shortName} placeholder={t("optional")} onChange={(e) => set({ shortName: e.target.value })} /></label>
                 <ReadOnly label={t("category")} value={item.category} />
                 <label className="ie3-field"><span>Brand</span>
                   <select value={f.brandId} onChange={(e) => set({ brandId: e.target.value })}>

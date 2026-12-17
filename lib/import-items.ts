@@ -33,7 +33,7 @@ import { composeItemCode, modelItemCode, optionLabel, MODEL_CODE } from "./item-
 import { nameSplitter, squash } from "./variant-names";
 
 export const IMPORT_COLUMNS = [
-  "No", "Barcode", "Stock ID", "Stock Name", "Category", "Sub Category", "Brand", "Unit",
+  "No", "Barcode", "Stock ID", "Stock Name", "Short Name", "Category", "Sub Category", "Brand", "Unit",
   "Selling price", "Model", "Model Code",
 ] as const;
 
@@ -80,6 +80,7 @@ const IDENTIFIER_COLUMNS = ["Barcode", "Stock ID"];
 const HEADER_ALIASES: Record<string, string[]> = {
   "Stock ID": ["item code", "stock code", "product code", "sku", "item no", "item number", "code"],
   "Stock Name": ["item name", "product name", "name", "item", "product", "description"],
+  "Short Name": ["short", "shortname", "short description"],
   "Barcode": ["bar code", "ean", "upc", "gtin", "barcode no", "alcode", "al code", "alias code"],
   "Category": ["item group", "product group", "item category", "group"],
   "Sub Category": ["sub group", "subcategory", "sub-category", "item sub group", "sub item group"],
@@ -101,6 +102,7 @@ export const COLUMN_MEANING: Record<string, string> = {
   "Barcode": "Barcode (EAN/UPC printed on the box)",
   "Stock ID": "Stock ID (the shop's item code)",
   "Stock Name": "Stock Name (item name or description)",
+  "Short Name": "Short Name (a short label beside the full name, optional)",
   "Category": "Category (item group)",
   "Sub Category": "Sub Category",
   "Brand": "Brand",
@@ -188,6 +190,8 @@ export type PlannedRow = {
   row: number;
   barcode: string;
   name: string;
+  /** The sheet's Short column, kept beside the name (0284); null when blank. */
+  shortName?: string | null;
   itemId: string | null;        // set when the barcode matches an existing item
   isNew: boolean;
   categoryId: string;
@@ -696,6 +700,7 @@ export function planImport(rowsIn: string[][], master: MasterData): ImportPlan {
     const barcode = cell(r, "Barcode");
     const stockId = has("Stock ID") ? cell(r, "Stock ID") : "";
     const name = cell(r, "Stock Name");
+    const shortName = (has("Short Name") ? cell(r, "Short Name") : "") || null;
     const categoryText = cell(r, "Category");
     const subText = has("Sub Category") ? cell(r, "Sub Category") : "";
     const brandText = has("Brand") ? cell(r, "Brand") : "";
@@ -913,7 +918,7 @@ export function planImport(rowsIn: string[][], master: MasterData): ImportPlan {
         seenBarcode.set(barcode, rowNo);
       }
       rows.push({
-        row: rowNo, barcode, name: existingV?.name ?? ((split ? "" : name) || `${modelText} ${label}`),
+        row: rowNo, barcode, name: existingV?.name ?? ((split ? "" : name) || `${modelText} ${label}`), shortName,
         itemId: existingV?.id ?? null, isNew: !existingV,
         categoryId: group.id, identity, brandId, uomId: uom.id,
         serial: vSerial, code: vCode, codeIsManual: vManual, serialAssigned: !stockId, salePrice,
@@ -1021,6 +1026,7 @@ export function planImport(rowsIn: string[][], master: MasterData): ImportPlan {
       row: rowNo,
       barcode,
       name,
+      shortName,
       itemId: existing?.id ?? null,
       isNew: !existing,
       categoryId: group!.id,

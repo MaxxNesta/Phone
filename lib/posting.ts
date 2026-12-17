@@ -10021,6 +10021,7 @@ export type ImportRow = {
   row: number;
   barcode: string;
   name: string;
+  shortName?: string | null;
   itemId: string | null;
   categoryId: string;
   /** From the category; NONE where the company has serial tracking off. */
@@ -10130,7 +10131,7 @@ export async function importItems(input: {
     for (let i = 0; i < fresh.length; i += 1000) {
       const made = await tx`insert into item ${tx(fresh.slice(i, i + 1000).map((r) => ({
         company_id: companyId, item_group_id: r.categoryId, serial: r.serial, name: r.name,
-        barcode: r.barcode || null, brand_id: r.brandId, base_uom_id: r.uomId,
+        short_name: r.shortName || null, barcode: r.barcode || null, brand_id: r.brandId, base_uom_id: r.uomId,
         is_stocked: true, import_batch_id: batch.id,
         identity: feat.on ? (r.identity ?? "NONE") : "NONE",
         code_is_manual: Boolean(r.codeIsManual),

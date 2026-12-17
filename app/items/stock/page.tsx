@@ -27,7 +27,7 @@ import { PackageLocked } from "@/components/package-locked";
 import { currentUser, can } from "@/lib/auth";
 
 type Row = {
-  id: string; code: string; name: string; name_my: string | null;
+  id: string; code: string; name: string; name_my: string | null; short_name: string | null;
   item_group_id: string; group_name: string; parent_group_name: string | null;
   brand_name: string | null; barcode: string | null;
   uom_code: string; qty_on_hand: string; value_on_hand: string; is_stocked: boolean;
@@ -297,7 +297,7 @@ export default async function Stock({
     const variant = asVariant(i.variant);
     return {
       i, consignors, variant,
-      searchText: [i.code, i.name, i.model, i.name_my, i.group_name, i.parent_group_name, i.barcode, i.brand_name,
+      searchText: [i.code, i.name, i.model, i.name_my, i.short_name, i.group_name, i.parent_group_name, i.barcode, i.brand_name,
                    ...(variant ?? []).flatMap((v) => [v.a, v.o]), ...consignors].filter(Boolean).join(" ").toLowerCase(),
       facet: {
         status: i.status,

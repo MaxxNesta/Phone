@@ -11,6 +11,8 @@ export type ItemDraftPayload = {
   chain: string[];
   itemName: string;
   nameMy: string;
+  /** Older drafts have none. */
+  shortName?: string;
   brandId: string;
   baseUomId: string;
   salePrice: string;

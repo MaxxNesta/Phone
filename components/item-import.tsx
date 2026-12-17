@@ -21,7 +21,7 @@ type Registrable = {
 };
 type PlannedRow = {
   row: number; barcode: string; name: string; itemId: string | null; isNew: boolean;
-  serial: string; code: string; serialAssigned: boolean; salePrice: number | null;
+  serial: string; code: string; serialAssigned: boolean; salePrice: number | null; shortName?: string | null;
   unitName: string; categoryName: string; subCategoryName: string | null;
   brandName: string | null;
   model?: { name: string; parentId: string | null };
@@ -448,7 +448,9 @@ export function ItemImport({ action }: {
                       <th>{t("colRow")}</th>
                       {used((r) => r.barcode) && <th>{t("colBarcode")}</th>}
                       <th>{t("colCode")}</th>
-                      <th>{t("colStockName")}</th><th>{t("colCategory")}</th>
+                      <th>{t("colStockName")}</th>
+                      {used((r) => r.shortName) && <th>{t("colShort")}</th>}
+                      <th>{t("colCategory")}</th>
                       {used((r) => r.brandName) && <th>{t("colBrand")}</th>}
                       <th>{t("colUnit")}</th>
                       {used((r) => r.salePrice !== null) && <th className="r">{t("colPrice")}</th>}
@@ -487,6 +489,7 @@ export function ItemImport({ action }: {
                           {r.serialAssigned && <div className="subline" style={{ color: "var(--muted)" }}>{t("assigned")}</div>}
                         </td>
                         <td className="wrap">{r.name}{r.model && <div className="subline">{t("variantOf", { model: r.model.name })}</div>}</td>
+                        {used((x) => x.shortName) && <td className="wrap" style={{ color: "var(--muted)" }}>{r.shortName ?? "—"}</td>}
                         <td style={{ color: "var(--muted)" }}>
                           {r.categoryName}{mark("Category", r.categoryName)}
                           {r.subCategoryName && <> › {r.subCategoryName}</>}{mark("Sub Category", r.subCategoryName)}
