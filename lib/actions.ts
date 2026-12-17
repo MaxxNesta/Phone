@@ -8569,9 +8569,65 @@ async function readUpload(content: string, format: ItemSheetFormat, master: Mast
   return read;
 }
 
+type Track = "IMEI" | "SERIAL" | "NONE";
+export type NewGroup = { kind: "category" | "subcategory" | "option"; name: string; parent?: string; identity?: Track; existingParent?: boolean };
+
+/** A tracking choice per new category, as the screen sent it. */
+function readTracking(v: unknown): Record<string, Track> {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return {};
+  return Object.fromEntries(Object.entries(v as Record<string, unknown>).slice(0, 500)
+    .filter((e): e is [string, Track] => e[1] === "IMEI" || e[1] === "SERIAL" || e[1] === "NONE"));
+}
+
+/**
+ * The plan with the categories and sub categories the sheet names but this
+ * shop lacks pencilled in, so the preview shows their rows and codes; the
+ * import adds them (owner 2026-12-17: the old system's layout is known, so
+ * its headings are the categories). A name a letter or two off one already
+ * here is not pencilled in: it stays on the list to ask about.
+ */
+async function planWithNewGroups(co: string, rows: string[][], master: MasterData, tracking: Record<string, Track>) {
+  const first = planImport(rows, master);
+  const roots = master.categories.filter((c) => !c.parent_id);
+  const low = (x?: string) => (x ?? "").trim().toLowerCase();
+  const cats = first.missing.filter((m) => m.kind === "category" && !m.similarTo);
+  const subs = first.missing.filter((m) => m.kind === "subcategory" && !m.similarTo && m.parent
+    && (cats.some((c) => low(c.name) === low(m.parent)) || roots.some((r) => low(r.name) === low(m.parent))));
+  // A RAM or storage size ("6 GB" under Memory) cannot be a misspelling of another, so it is added too.
+  const sizes = (p: typeof first) => p.missing.filter((m) => m.kind === "option" && (master.attributes ?? []).some((a) => low(a.name) === low(m.parent)));
+  if (!cats.length && !subs.length && !sizes(first).length) return { plan: first, newGroups: [] as NewGroup[], entries: [] as MissingEntry[] };
+
+  // Codes made as addMasterData will make them, so the preview shows the codes the items get.
+  const taken = new Set((await sql`select segment from item_group where company_id = ${co}`).map((r) => r.segment as string));
+  const added: MasterData["categories"] = [];
+  const newGroups: NewGroup[] = [];
+  cats.forEach((m, i) => {
+    const identity = tracking[m.name] ?? m.identity ?? "NONE";
+    added.push({ id: `new:c${i}`, code: freeCode(m.name, "CAT", taken), name: m.name, parent_id: null, identity });
+    newGroups.push({ kind: "category", name: m.name, identity });
+  });
+  subs.forEach((m, i) => {
+    const parent = [...roots, ...added].find((r) => !r.parent_id && low(r.name) === low(m.parent))!;
+    added.push({ id: `new:s${i}`, code: parent.code + freeCode(m.name, "CAT", taken), name: m.name, parent_id: parent.id });
+    newGroups.push({ kind: "subcategory", name: m.name, parent: parent.name, existingParent: !parent.id.startsWith("new:") });
+  });
+  const withGroups = { ...master, categories: [...master.categories, ...added] };
+  // Sizes read again once the new categories exist: a new IMEI category is what makes "X6C(6+128)" a phone with 6 GB.
+  const opts = sizes(cats.length || subs.length ? planImport(rows, withGroups) : first);
+  const options = opts.map((m, i) => {
+    newGroups.push({ kind: "option", name: m.name, parent: m.parent });
+    const tb = /^(\d+)\s*tb$/i.exec(m.name), gb = /^(\d+)\s*gb$/i.exec(m.name);
+    return { id: `new:o${i}`, attribute_id: (master.attributes ?? []).find((a) => low(a.name) === low(m.parent))!.id,
+             code: tb ? `${tb[1]}T` : gb ? gb[1] : m.name, name: m.name, physical_value: low(m.name).replace(/\s+/g, "") };
+  });
+  const plan = planImport(rows, { ...withGroups, options: [...(master.options ?? []), ...options] });
+  const entries: MissingEntry[] = newGroups.map((g) => ({ kind: g.kind, name: g.name, parent: g.parent, identity: g.identity }));
+  return { plan, newGroups, entries };
+}
+
 export async function previewItemImport(
   content: string, filename: string, format: ItemSheetFormat = "csv", chosen?: string[], headingLooks?: [string, string][],
-  lastHeader?: string[]
+  lastHeader?: string[], tracking?: Record<string, string>
 ) {
   const u = await requirePermission("items.manage");
   await beginHeavy("preview.items", { companyId: u.companyId, who: u.id });
@@ -8602,14 +8658,14 @@ export async function previewItemImport(
       }
     }
   }
-  const plan = planImport(rows, master);
+  const { plan, newGroups } = await planWithNewGroups(co, rows, master, readTracking(tracking));
   plan.warnings.unshift(...notes);
   // The sheet as read (headings settled, report headings moved into columns):
   // the screen sends this back, as tab-separated text, for every later check
   // and for the import itself.
   const roots = master.categories.filter((c) => !c.parent_id);
   return {
-    plan, filename, headings, sheet: rows, pastedHeader: read.pastedHeader,
+    plan, newGroups, filename, headings, sheet: rows, pastedHeader: read.pastedHeader,
     ai: process.env.DEEPSEEK_API_KEY ? aiFillTargets(rows) : [],
     choices: {
       "Category": roots.map((c) => c.name).sort(),
@@ -8671,8 +8727,18 @@ export async function runItemImport(
     // already present) is exactly the kind that changes underneath you.
     const master = (await getImportMasterData(co)) as unknown as MasterData;
     const chosen = str(fd, "headings");
-    const { rows } = await readUpload(content, format, master);
-    const plan = planImport(chosen ? withHeadings(rows, JSON.parse(chosen)) : rows, master);
+    const { rows: read } = await readUpload(content, format, master);
+    const rows = chosen ? withHeadings(read, JSON.parse(chosen)) : read;
+    let tracking: Record<string, Track> = {};
+    try { tracking = readTracking(JSON.parse(str(fd, "tracking") || "{}")); } catch { /* none chosen */ }
+    const first = await planWithNewGroups(co, rows, master, tracking);
+    const entries = first.entries;
+    let plan = first.plan;
+    if (plan.errors.length === 0 && entries.length) {
+      // shortcut: names go in their own transaction, so a failed item import leaves them (empty); fine for master data.
+      await addMasterData(co, entries);
+      plan = planImport(rows, (await getImportMasterData(co)) as unknown as MasterData);
+    }
 
     if (plan.errors.length > 0) {
       return {
@@ -8696,6 +8762,7 @@ export async function runItemImport(
   }
 
   revalidatePath("/items");
+  revalidatePath("/items/categories");
   redirectWithToast(
     "/items/import",
     `${done.ref}: ${done.itemsCreated} item${done.itemsCreated === 1 ? "" : "s"} created` +
@@ -8846,6 +8913,15 @@ export type MissingEntry = {
  * user's. Guessing would silently merge two real products, which is worse
  * than the duplicate it avoids.
  */
+/** A generated code: letters and digits so it stays typeable, a numeric suffix settling the rare collision. */
+function freeCode(name: string, fallback: string, taken: Set<string>) {
+  const base = name.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 12) || fallback;
+  let code = base;
+  for (let i = 2; taken.has(code); i++) code = `${base.slice(0, 12 - String(i).length)}${i}`;
+  taken.add(code);
+  return code;
+}
+
 export async function createMissingMasterData(
   entries: MissingEntry[]
 ): Promise<{ ok: true; created: number } | { ok: false; error: string }> {
@@ -8856,9 +8932,28 @@ export async function createMissingMasterData(
     if (entries.some((e) => e.kind === "brand" && e.name?.trim()) && !can(me, "brands.manage")) {
       return { ok: false, error: "Only the owner can add a brand. Remove the new brands from the sheet or ask the owner." };
     }
+    const created = await addMasterData(co, entries);
 
-    // Codes in use, read once; a generated code is letters and digits so it
-    // stays typeable, with a numeric suffix settling the rare collision.
+    // Already committed. Revalidation is a hint, and letting it throw here
+    // would report failure for master data that now exists — the caller would
+    // show an error and the user would go and find it there.
+    try {
+      revalidatePath("/items/brands");
+      revalidatePath("/items/categories");
+      revalidatePath("/items/subcategories");
+      revalidatePath("/items/attributes");
+      revalidatePath("/items");
+    } catch {
+      // Outside a request context (scripts, tests). Nothing to revalidate.
+    }
+    return { ok: true, created };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/** Names from an import added, categories before their sub categories; the caller checks permission. */
+async function addMasterData(co: string, entries: MissingEntry[]): Promise<number> {
     const [brandCodes, segments] = await Promise.all([
       sql`select code from brand where company_id = ${co}`,
       sql`select segment from item_group where company_id = ${co}`,
@@ -8870,20 +8965,14 @@ export async function createMissingMasterData(
     const codeFor = async (
       _tx: typeof sql, table: "brand" | "item_group", _column: "code" | "segment",
       name: string, fallback: string
-    ) => {
-      const base = name.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 12) || fallback;
-      let code = base;
-      for (let i = 2; taken[table].has(code); i++) code = `${base.slice(0, 12 - String(i).length)}${i}`;
-      taken[table].add(code);
-      return code;
-    };
+    ) => freeCode(name, fallback, taken[table]);
 
     const order = { category: 0, subcategory: 1, brand: 2, option: 3 } as const;
     const wanted = entries
       .filter((e) => e.name?.trim())
       .map((e) => ({ ...e, name: e.name.trim(), parent: e.parent?.trim() }))
       .sort((a, b) => order[a.kind] - order[b.kind]);
-    if (wanted.length === 0) return { ok: true, created: 0 };
+    if (wanted.length === 0) return 0;
 
     let created = 0;
     await sql.begin(async (tx) => {
@@ -8912,7 +9001,7 @@ export async function createMissingMasterData(
                     coalesce((select max(sort_order) + 1 from variant_option where attribute_id = ${attr.id}), 0))`;
           // A list of sizes stays in size order (4 GB before 8 GB, 1 TB after 512 GB); any other list keeps its own.
           await tx`
-            with s as (select id, regexp_match(name, '^(\d+)\s*(GB|TB)$', 'i') m from variant_option where attribute_id = ${attr.id}),
+            with s as (select id, regexp_match(name, '^([0-9]+) *(GB|TB)$', 'i') m from variant_option where attribute_id = ${attr.id}),
                  r as (select id, row_number() over (order by (m[1])::int * case when upper(m[2]) = 'TB' then 1024 else 1 end) - 1 rn from s)
             update variant_option o set sort_order = r.rn from r
              where o.id = r.id and not exists (select 1 from s where m is null)`;
@@ -8954,23 +9043,7 @@ export async function createMissingMasterData(
         created++;
       }
     });
-
-    // Already committed. Revalidation is a hint, and letting it throw here
-    // would report failure for master data that now exists — the caller would
-    // show an error and the user would go and find it there.
-    try {
-      revalidatePath("/items/brands");
-      revalidatePath("/items/categories");
-      revalidatePath("/items/subcategories");
-      revalidatePath("/items/attributes");
-      revalidatePath("/items");
-    } catch {
-      // Outside a request context (scripts, tests). Nothing to revalidate.
-    }
-    return { ok: true, created };
-  } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : String(e) };
-  }
+    return created;
 }
 
 export async function createMissingBrands(

@@ -25,6 +25,9 @@ type PlannedRow = {
   brandName: string | null;
   model?: { name: string; parentId: string | null };
 };
+/** A category or sub category the sheet names that is added when the import runs. */
+type NewGroup = { kind: "category" | "subcategory" | "option"; name: string; parent?: string; identity?: "IMEI" | "SERIAL" | "NONE"; existingParent?: boolean };
+
 type Plan = {
   rows: PlannedRow[];
   missing: Registrable[];
@@ -87,6 +90,7 @@ export function ItemImport({ action }: {
   /** Which read the AI's answers belong to: a new file or Undo makes older answers stale. */
   const runRef = useRef(0);
   const [plan, setPlan] = useState<Plan | null>(null);
+  const [newGroups, setNewGroups] = useState<NewGroup[]>([]);
   const [choices, setChoices] = useState<Record<AiField, string[]> | null>(null);
   /** Cells the AI filled, as "row|field" (row counted as the preview counts it). */
   const [aiCells, setAiCells] = useState<Set<string>>(new Set());
@@ -146,10 +150,11 @@ export function ItemImport({ action }: {
     setReadError(null);
     startChecking(async () => {
       try {
-        const res = await previewItemImport(u.content, u.name, u.format, undefined, u.looks, lastHeader());
+        const res = await previewItemImport(u.content, u.name, u.format, undefined, u.looks, lastHeader(), track);
         // Remembered on this computer: the next category, copied without its heading row, reads the same way.
         if (res.pastedHeader) try { localStorage.setItem(LAST_HEADER, JSON.stringify(res.pastedHeader)); } catch { /* private mode */ }
         setPlan(res.plan as unknown as Plan);
+        setNewGroups(res.newGroups);
         setSheet(res.sheet);
         setChoices(res.choices);
         // Not awaited: the AI works with its own bar while the buttons stay usable.
@@ -167,13 +172,14 @@ export function ItemImport({ action }: {
   }
 
   /** The sheet checked again after a change on this screen. Its headings are already settled, so the column matcher is not asked again. */
-  function recheck(next = sheet) {
+  function recheck(next = sheet, tr = track) {
     if (!next) return;
     setSheet(next);
     startChecking(async () => {
       try {
-        const res = await previewItemImport(toTsv(next), filename, "tsv", next[0]);
+        const res = await previewItemImport(toTsv(next), filename, "tsv", next[0], undefined, undefined, tr);
         setPlan(res.plan as unknown as Plan);
+        setNewGroups(res.newGroups);
         setSheet(res.sheet);
       } catch (e) {
         setReadError(e instanceof Error ? e.message : String(e));
@@ -261,7 +267,26 @@ export function ItemImport({ action }: {
   /** A new category's tracking: the guess from its name until someone picks another. */
   type Track = "IMEI" | "SERIAL" | "NONE";
   const [track, setTrack] = useState<Record<string, Track>>({});
-  const trackOf = (m: Registrable): Track => track[m.name] ?? m.identity ?? "NONE";
+  const trackOf = (m: { name: string; identity?: Track }): Track => track[m.name] ?? m.identity ?? "NONE";
+  /** Tracking decides how a phone row is read (IMEI model + variants), so the sheet is checked again. */
+  const retrack = (name: string, v: Track) => { const tr = { ...track, [name]: v }; setTrack(tr); recheck(sheet, tr); };
+  /** New names by the category they sit in: new categories first, then existing ones gaining a sub category. */
+  const newByParent = useMemo(() => {
+    const out = new Map<string, { group?: NewGroup; subs: string[] }>();
+    for (const g of newGroups.filter((x) => x.kind !== "option")) {
+      const k = g.kind === "category" ? g.name : g.parent!;
+      const e = out.get(k) ?? { subs: [] };
+      if (g.kind === "category") e.group = g; else e.subs.push(g.name);
+      out.set(k, e);
+    }
+    return [...out];
+  }, [newGroups]);
+  /** New RAM / storage sizes by attribute: Memory → 6 GB, 12 GB. */
+  const newOptions = useMemo(() => {
+    const out = new Map<string, string[]>();
+    for (const g of newGroups) if (g.kind === "option") out.set(g.parent!, [...(out.get(g.parent!) ?? []), g.name]);
+    return [...out];
+  }, [newGroups]);
 
   function register(entries: Registrable[]) {
     setPendingName(entries.length === 1 ? entries[0].name : "*all*");
@@ -313,7 +338,7 @@ export function ItemImport({ action }: {
                 <ClipboardPaste size={16} aria-hidden="true" />
                 <strong>{filename}</strong>
                 <button type="button" className="ghost tiny" disabled={checking}
-                  onClick={() => { runRef.current++; setAiProgress(null); setPicked(false); setPlan(null); setSource(null); setSheet(null); setAiCells(new Set()); setAiError(null); setReadError(null); }}>
+                  onClick={() => { runRef.current++; setAiProgress(null); setPicked(false); setPlan(null); setNewGroups([]); setSource(null); setSheet(null); setAiCells(new Set()); setAiError(null); setReadError(null); }}>
                   {t("pasteAgain")}
                 </button>
               </div>
@@ -361,132 +386,146 @@ export function ItemImport({ action }: {
               </div>
             )}
 
-            {fixErrors.length > 0 && (
+            {/* Three calm panels, one look: a dot says how much it matters (2026-12-17, owner: the red box was scary). */}
+            {(fixErrors.length > 0 || plan.missing.length > 0 || newGroups.length > 0) && (
               <div className="card-body">
-                <div className="alert"><strong>{t("toFix", { n: fixErrors.length })}</strong></div>
-                {fixRows.size > 0 && (
-                  <p className="hint">
-                    <button type="button" className="btn ghost" onClick={leaveOut} disabled={checking}>
-                      {t("leaveOut", { n: fixRows.size })}
-                    </button>
-                  </p>
-                )}
-                <div className="tablewrap">
-                  <table>
-                    <thead>
-                      <tr><th>{t("colRow")}</th><th>{t("mustFix")}</th></tr>
-                    </thead>
-                    <tbody>
+                {fixErrors.length > 0 && (
+                  <section className="pimp-panel" data-tone="bad">
+                    <header className="pimp-panel-head">
+                      <span className="pimp-panel-dot" aria-hidden="true" />
+                      <strong>{t("toFix", { n: fixErrors.length })}</strong>
+                      {fixRows.size > 0 && (
+                        <span className="pimp-panel-act">
+                          <button type="button" className="ghost tiny" onClick={leaveOut} disabled={checking}>
+                            {t("leaveOut", { n: fixRows.size })}
+                          </button>
+                        </span>
+                      )}
+                    </header>
+                    <ul className="pimp-panel-list">
                       {fixErrors.slice(0, 200).map((e, i) => (
-                        <tr key={i}>
-                          <td className="code">{e.row}</td>
-                          <td className="wrap" style={{ color: "var(--bad)" }}>{e.message}</td>
-                        </tr>
+                        <li key={i} className="pimp-panel-row">
+                          <div className="pimp-panel-main">
+                            <span className="pimp-panel-name">{e.message}</span>
+                            <span className="pimp-panel-meta">{t("rowOne", { n: e.row })}</span>
+                          </div>
+                        </li>
                       ))}
                       {fixErrors.length > 200 && (
-                        <tr><td colSpan={2} className="empty">{t("andMoreFix", { n: fixErrors.length - 200 })}</td></tr>
+                        <li className="pimp-panel-row pimp-panel-meta">{t("andMoreFix", { n: fixErrors.length - 200 })}</li>
                       )}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            )}
+                    </ul>
+                  </section>
+                )}
 
-            {plan.missing.length > 0 && (
-              <div className="card-body">
-                <div className="alert">
-                  <strong>
-                    {t("missingTitle", { n: plan.missing.length })}
-                  </strong>
+                {plan.missing.length > 0 && (
+                  <section className="pimp-panel" data-tone="warn">
+                    <header className="pimp-panel-head">
+                      <span className="pimp-panel-dot" aria-hidden="true" />
+                      <strong>{t("missingTitle", { n: plan.missing.length })}</strong>
+                      {/* One name: its own Add is the only button. */}
+                      {plan.missing.length > 1 && (
+                        <span className="pimp-panel-act">
+                          <button type="button" className="tiny" onClick={() => register(plan.missing)} disabled={addingBrands || checking}>
+                            {addingBrands && pendingName === "*all*" ? t("adding") : t("addAll", { n: plan.missing.length })}
+                          </button>
+                        </span>
+                      )}
+                    </header>
+                    <ul className="pimp-panel-list">
+                      {(["category", "subcategory", "brand", "option"] as const).flatMap((kind) => {
+                        const group = plan.missing.filter((m) => m.kind === kind);
+                        if (group.length === 0) return [];
+                        const label = kind === "category" ? t("kindCategory") : kind === "subcategory" ? t("kindSub")
+                          : kind === "brand" ? t("kindBrand") : t("kindOption");
+                        return [
+                          <li key={`l-${kind}`} className="pimp-panel-label">{label}</li>,
+                          ...group.map((m) => (
+                            <li key={`${m.kind}-${m.parent ?? ""}-${m.name}`} className="pimp-panel-row">
+                              <div className="pimp-panel-main">
+                                <span className="pimp-panel-name">{m.name}</span>
+                                {m.parent && <span className="pimp-panel-muted">{t("underParent", { parent: m.parent })}</span>}
+                                <span className="pimp-panel-meta">
+                                  {m.rows.length === 1
+                                    ? t("rowOne", { n: m.rows[0] })
+                                    : t("rowsMany", { n: m.rows.length, list: `${m.rows.slice(0, 6).join(", ")}${m.rows.length > 6 ? "…" : ""}` })}
+                                </span>
+                              </div>
+                              <div className="pimp-panel-side">
+                                {/* The case worth stopping on: a name a keystroke away from one already here is usually the same thing. */}
+                                {m.similarTo && <span className="pimp-similar">{t("looksLike", { name: m.similarTo })}</span>}
+                                {m.kind === "category" && (
+                                  <label className="pimp-track">
+                                    {t("trackedBy")}
+                                    <select value={trackOf(m)} disabled={addingBrands || checking}
+                                            onChange={(e) => setTrack((p) => ({ ...p, [m.name]: e.target.value as Track }))}>
+                                      <option value="IMEI">{t("trackImei")}</option>
+                                      <option value="SERIAL">{t("trackSerial")}</option>
+                                      <option value="NONE">{t("trackQty")}</option>
+                                    </select>
+                                  </label>
+                                )}
+                                {m.similarTo && (
+                                  <button type="button" className="tiny" onClick={() => swapToExisting(m)} disabled={addingBrands || checking}>
+                                    {t("useExisting", { name: m.similarTo })}
+                                  </button>
+                                )}
+                                <button type="button" className={m.similarTo ? "ghost tiny" : "tiny"} onClick={() => register([m])} disabled={addingBrands || checking}>
+                                  {addingBrands && pendingName === m.name ? t("adding") : t("add")}
+                                </button>
+                              </div>
+                            </li>
+                          )),
+                        ];
+                      })}
+                    </ul>
+                  </section>
+                )}
 
-                  <div style={{ margin: "0.75rem 0 0.5rem" }}>
-                    {(["category", "subcategory", "brand", "option"] as const).map((kind) => {
-                      const group = plan.missing.filter((m) => m.kind === kind);
-                      if (group.length === 0) return null;
-                      const label =
-                        kind === "category" ? t("kindCategory")
-                        : kind === "subcategory" ? t("kindSub")
-                        : kind === "brand" ? t("kindBrand")
-                        : t("kindOption");
-                      return (
-                        <div key={kind} style={{ marginBottom: "0.6rem" }}>
-                          <div className="page-sub" style={{ marginBottom: "0.25rem" }}>
-                            {label} ({group.length})
+                {newGroups.length > 0 && (
+                  <section className="pimp-panel" data-tone="ok">
+                    <header className="pimp-panel-head">
+                      <span className="pimp-panel-dot" aria-hidden="true" />
+                      <strong>{t("newOnImport", { n: newGroups.length })}</strong>
+                    </header>
+                    <ul className="pimp-panel-list">
+                      {newByParent.map(([name, e]) => (
+                        <li key={name} className="pimp-panel-row">
+                          <div className="pimp-panel-main">
+                            <span className="pimp-panel-name">{name}</span>
+                            {!e.group && <span className="pimp-panel-muted"> · {t("existingCat")}</span>}
+                            {e.subs.length > 0 && (
+                              <span className="pimp-panel-meta">
+                                {t("subsLine", { n: e.subs.length, list: `${e.subs.slice(0, 6).join(", ")}${e.subs.length > 6 ? "…" : ""}` })}
+                              </span>
+                            )}
                           </div>
-                          <div className="tablewrap">
-                            <table>
-                              <tbody>
-                                {group.map((m) => (
-                                  <tr key={`${m.kind}-${m.parent ?? ""}-${m.name}`}>
-                                    <td className="wrap">
-                                      <strong>{m.name}</strong>
-                                      {m.parent && (
-                                        <span style={{ color: "var(--muted)" }}>{t("underParent", { parent: m.parent })}</span>
-                                      )}
-                                      <div className="subline" style={{ color: "var(--muted)" }}>
-                                        {m.rows.length === 1
-                                          ? t("rowOne", { n: m.rows[0] })
-                                          : t("rowsMany", { n: m.rows.length, list: `${m.rows.slice(0, 6).join(", ")}${m.rows.length > 6 ? "…" : ""}` })}
-                                      </div>
-                                    </td>
-                                    <td className="wrap">
-                                      {/* The case worth stopping on: a name a
-                                          keystroke away from one already here
-                                          is usually the same thing, and adding
-                                          it makes two. */}
-                                      {m.similarTo && (
-                                        <span style={{ color: "var(--warn)" }}>
-                                          {t("looksLike", { name: m.similarTo })}
-                                        </span>
-                                      )}
-                                      {m.kind === "category" && (
-                                        <label className="subline">
-                                          {t("trackedBy")}{" "}
-                                          <select value={trackOf(m)} disabled={addingBrands || checking} style={{ width: "auto", display: "inline-block" }}
-                                                  onChange={(e) => setTrack((p) => ({ ...p, [m.name]: e.target.value as Track }))}>
-                                            <option value="IMEI">{t("trackImei")}</option>
-                                            <option value="SERIAL">{t("trackSerial")}</option>
-                                            <option value="NONE">{t("trackQty")}</option>
-                                          </select>
-                                        </label>
-                                      )}
-                                    </td>
-                                    <td style={{ width: "1%", whiteSpace: "nowrap" }}>
-                                      {m.similarTo && (
-                                        <button type="button" className="tiny" style={{ marginRight: "0.35rem" }}
-                                                onClick={() => swapToExisting(m)} disabled={addingBrands || checking}>
-                                          {t("useExisting", { name: m.similarTo })}
-                                        </button>
-                                      )}
-                                      <button
-                                        type="button"
-                                        className={m.similarTo ? "ghost tiny" : "tiny"}
-                                        onClick={() => register([m])}
-                                        disabled={addingBrands || checking}
-                                      >
-                                        {addingBrands && pendingName === m.name ? t("adding") : t("add")}
-                                      </button>
-                                    </td>
-                                  </tr>
-                                ))}
-                              </tbody>
-                            </table>
+                          {e.group && (
+                            <div className="pimp-panel-side">
+                              <label className="pimp-track">
+                                {t("trackedBy")}
+                                <select value={trackOf(e.group)} disabled={checking || posting}
+                                        onChange={(ev) => retrack(name, ev.target.value as Track)}>
+                                  <option value="IMEI">{t("trackImei")}</option>
+                                  <option value="SERIAL">{t("trackSerial")}</option>
+                                  <option value="NONE">{t("trackQty")}</option>
+                                </select>
+                              </label>
+                            </div>
+                          )}
+                        </li>
+                      ))}
+                      {newOptions.map(([attr, list]) => (
+                        <li key={`o-${attr}`} className="pimp-panel-row">
+                          <div className="pimp-panel-main">
+                            <span className="pimp-panel-name">{attr}</span>
+                            <span className="pimp-panel-meta">{list.join(", ")}</span>
                           </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  {/* One name: its own Add is the only button. */}
-                  {plan.missing.length > 1 && (
-                    <button type="button" onClick={() => register(plan.missing)}
-                            disabled={addingBrands || checking}>
-                      {addingBrands && pendingName === "*all*"
-                        ? t("adding")
-                        : t("addAll", { n: plan.missing.length })}
-                    </button>
-                  )}
-                </div>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                )}
               </div>
             )}
 
@@ -589,6 +628,7 @@ export function ItemImport({ action }: {
               {/* The sheet exactly as previewed, guesses and changes included; the server checks it again before writing. */}
               <input type="hidden" name="csv" value={sheet ? toTsv(sheet) : ""} />
               <input type="hidden" name="format" value="tsv" />
+              <input type="hidden" name="tracking" value={JSON.stringify(Object.fromEntries(newGroups.filter((g) => g.kind === "category").map((g) => [g.name, trackOf(g)])))} />
               <input type="hidden" name="filename" value={filename} />
               <div className="card-body" style={{ borderTop: "1px solid var(--line)", display: "flex", gap: "1rem", alignItems: "center", flexWrap: "wrap" }}>
                 <button type="submit" disabled={blocked || posting || checking}>

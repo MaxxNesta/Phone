@@ -9402,6 +9402,30 @@ td.disccell { width: 9.5rem; }
 .sh-opening > td { font-style: italic; background: color-mix(in srgb, var(--ink) 3%, transparent) !important; }
 
 /* Purchase invoice import: steps, collapsible invoices, the result mark. */
+/* Import products: problems, names to check, names added on import. A dot carries the tone, not a red fill. */
+.pimp-panel { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); overflow: hidden; }
+.pimp-panel + .pimp-panel { margin-top: 12px; }
+.pimp-panel-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px 16px; border-bottom: 1px solid var(--line-soft); }
+.pimp-panel-head strong { font-size: 0.9375rem; font-weight: 600; }
+.pimp-panel-act { margin-left: auto; display: flex; gap: 8px; }
+.pimp-panel-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--blue); }
+.pimp-panel[data-tone="bad"] .pimp-panel-dot { background: var(--bad); }
+.pimp-panel[data-tone="warn"] .pimp-panel-dot { background: var(--warn); }
+.pimp-panel[data-tone="ok"] .pimp-panel-dot { background: var(--ok); }
+.pimp-panel-list { list-style: none; margin: 0; padding: 0; }
+.pimp-panel-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 16px; }
+.pimp-panel-row + .pimp-panel-row { border-top: 1px solid var(--line-soft); }
+.pimp-panel-label { padding: 12px 16px 2px; font-size: 0.75rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: color-mix(in srgb, var(--ink) 65%, transparent); }
+.pimp-panel-label + .pimp-panel-row { padding-top: 6px; }
+.pimp-panel-row + .pimp-panel-label { border-top: 1px solid var(--line-soft); }
+.pimp-panel-main { flex: 1 1 260px; min-width: 0; }
+.pimp-panel-name { font-weight: 500; }
+.pimp-panel-muted { color: color-mix(in srgb, var(--ink) 65%, transparent); }
+.pimp-panel-meta { display: block; margin-top: 2px; font-size: 0.8125rem; color: color-mix(in srgb, var(--ink) 65%, transparent); }
+.pimp-panel-side { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.pimp-similar { font-size: 0.8125rem; color: var(--warn); background: color-mix(in srgb, var(--warn) 10%, transparent); padding: 3px 10px; border-radius: 999px; }
+.pimp-track { display: inline-flex; align-items: center; gap: 8px; font-size: 0.8125rem; color: color-mix(in srgb, var(--ink) 65%, transparent); }
+.pimp-track select { width: auto; display: inline-block; }
 .pimp-steps { display: flex; align-items: center; gap: 10px; list-style: none; margin: 0 0 18px; padding: 0; font-size: 0.875rem; color: var(--ink); }
 .pimp-steps li { display: inline-flex; align-items: center; gap: 8px; opacity: 0.55; }
 .pimp-steps li[data-state="now"], .pimp-steps li[data-state="done"] { opacity: 1; }
