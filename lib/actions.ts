@@ -12,8 +12,9 @@ import { physicalKey, repeats } from "./variant-identity";
 import { redirect } from "next/navigation";
 import { money, sql } from "./db";
 import { setItemPhoneSettings } from "./phone-actions";
-import { parseCsv, planImport, openHeadings, withHeadings, COLUMN_MEANING, type MasterData, type Issue } from "./import-items";
-import { matchColumns } from "./ai-columns";
+import { parseCsv, planImport, openHeadings, withHeadings, readItemReport, aiFillTargets, AI_FIELDS, COLUMN_MEANING, type MasterData, type Issue } from "./import-items";
+import { matchColumns, guessItemFields } from "./ai-columns";
+import { splitTsv } from "./import-purchase-invoices";
 import { xlsxToRows, type UploadFormat } from "./read-spreadsheet";
 import { planVoucherImport, voucherColumns, type VoucherMasterData, type VoucherKind }
   from "./import-vouchers";
@@ -30,7 +31,7 @@ import { assertMyBranch, onlyMyLocations, seenLocations } from "./branch-scope";
 import { settleCountLines } from "./stock-count";
 import { encodeItemPhoto } from "./item-photo";
 import { putObject, deleteObject, newKey } from "./r2";
-import { sniff, ATTACHMENT_SNIFF } from "./upload-limits";
+import { sniff, ATTACHMENT_SNIFF, checkSpreadsheet, checkRowCount } from "./upload-limits";
 import { placeFields } from "./places";
 import {
   postSalesInvoice, postPurchaseInvoice, postSaleWithDelivery, postRetailSale, postPurchaseWithReceipt,
@@ -8538,22 +8539,31 @@ async function voidDocumentActionInner(_prev: unknown, fd: FormData): Promise<Ac
  * same validator: the preview a person approves has to be produced by the
  * code that later acts, or they are approving one thing and getting another.
  */
-/** Rows from whichever kind of file was uploaded. */
-async function readUpload(content: string, format: UploadFormat): Promise<string[][]> {
-  return format === "xlsx" ? xlsxToRows(content) : parseCsv(content);
+type ItemSheetFormat = UploadFormat | "tsv";
+
+/** Rows from whichever kind of file was uploaded, or cells pasted from Excel (tsv), read as an old report if it is one. */
+async function readUpload(content: string, format: ItemSheetFormat, master: MasterData) {
+  let rows: string[][];
+  if (format === "tsv") {
+    checkSpreadsheet(content, "csv");   // the size check; pasted text is plain text like a CSV
+    rows = splitTsv(content).filter((r) => r.some((c) => c.trim()));
+    checkRowCount(rows);
+  } else rows = format === "xlsx" ? await xlsxToRows(content) : parseCsv(content);
+  return readItemReport(rows, master);
 }
 
 export async function previewItemImport(
-  content: string, filename: string, format: UploadFormat = "csv", chosen?: string[]
+  content: string, filename: string, format: ItemSheetFormat = "csv", chosen?: string[]
 ) {
   const u = await requirePermission("items.manage");
   await beginHeavy("preview.items", { companyId: u.companyId, who: u.id });
   const co = await companyId();
   const master = (await getImportMasterData(co)) as unknown as MasterData;
-  let rows = await readUpload(content, format);
+  const read = await readUpload(content, format, master);
+  let rows = read.rows;
   // Headings our names and aliases leave open go to the column matcher once,
   // here; the import is handed the result, so it runs what was previewed.
-  const notes: Issue[] = [];
+  const notes: Issue[] = [...read.notes];
   let headings: string[] | undefined = chosen;
   if (chosen) rows = withHeadings(rows, chosen);
   else {
@@ -8576,7 +8586,44 @@ export async function previewItemImport(
   }
   const plan = planImport(rows, master);
   plan.warnings.unshift(...notes);
-  return { plan, filename, headings };
+  // The sheet as read (headings settled, report headings moved into columns):
+  // the screen sends this back, as tab-separated text, for every later check
+  // and for the import itself.
+  const roots = master.categories.filter((c) => !c.parent_id);
+  return {
+    plan, filename, headings, sheet: rows,
+    ai: process.env.DEEPSEEK_API_KEY ? aiFillTargets(rows) : [],
+    choices: {
+      "Category": roots.map((c) => c.name).sort(),
+      "Sub Category": [...new Set(master.categories.filter((c) => c.parent_id).map((c) => c.name))].sort(),
+      "Brand": master.brands.map((b) => b.name).sort(),
+    } as Record<(typeof AI_FIELDS)[number], string[]>,
+  };
+}
+
+/**
+ * The AI's category, sub category and brand for up to 40 product names whose
+ * sheet left them blank. The screen sends a long list in batches, so no one
+ * request waits long. Writes nothing: the guesses go into the sheet on the
+ * screen, marked, and are checked like anything typed.
+ */
+export async function guessItemFieldsForImport(items: { name: string; known: Record<string, string> }[]) {
+  await requirePermission("items.manage");
+  if (!Array.isArray(items) || items.length === 0 || items.length > 40) throw new Error("Send between 1 and 40 names at a time.");
+  const clean = items.map((it) => ({
+    name: String(it?.name ?? "").slice(0, 200),
+    // Only what the sheet says: a blank sent as "" reads to the model as a value to keep.
+    known: Object.fromEntries(AI_FIELDS.flatMap((f) => { const v = String(it?.known?.[f] ?? "").trim().slice(0, 80); return v ? [[f, v]] : []; })),
+  }));
+  const co = await companyId();
+  const [groups, brands] = await Promise.all([
+    sql`select id, name, parent_id from item_group where company_id = ${co} and is_active order by name`,
+    sql`select name from brand where company_id = ${co} and is_active order by name`,
+  ]);
+  const categories = groups.filter((g) => !g.parent_id).map((g) => ({
+    name: g.name as string, subs: groups.filter((s) => s.parent_id === g.id).map((s) => s.name as string),
+  }));
+  return guessItemFields(clean, { categories, brands: brands.map((b) => b.name as string) });
 }
 
 export async function runItemImport(
@@ -8590,7 +8637,8 @@ export async function runItemImport(
     const co = await companyId();
     const content = str(fd, "csv");
     const filename = str(fd, "filename") || "import.csv";
-    const format = (str(fd, "format") === "xlsx" ? "xlsx" : "csv") as UploadFormat;
+    const f = str(fd, "format");
+    const format: ItemSheetFormat = f === "xlsx" || f === "tsv" ? f : "csv";
     if (!content) return { error: "No file was uploaded" };
 
     // Re-validated here, against the database as it is now rather than as it
@@ -8599,7 +8647,7 @@ export async function runItemImport(
     // already present) is exactly the kind that changes underneath you.
     const master = (await getImportMasterData(co)) as unknown as MasterData;
     const chosen = str(fd, "headings");
-    const rows = await readUpload(content, format);
+    const { rows } = await readUpload(content, format, master);
     const plan = planImport(chosen ? withHeadings(rows, JSON.parse(chosen)) : rows, master);
 
     if (plan.errors.length > 0) {

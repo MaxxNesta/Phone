@@ -2250,7 +2250,7 @@
       "FAILED": "failed"
     },
     "step1": "1 · The file",
-    "step1Sub": "Excel (.xlsx) or CSV — upload the workbook directly, no need to convert it",
+    "step1Sub": "Excel (.xlsx) or CSV — upload the workbook directly, or paste the cells from Excel below",
     "preparing": "Preparing…",
     "downloadExcel": "Download Excel template",
     "csvInstead": "CSV instead",
@@ -2327,7 +2327,24 @@
     "toFix": "{n, plural, one {# problem} other {# problems}} to fix first",
     "notes": "{n, plural, one {# note} other {# notes}} worth a look",
     "importNote": "Nothing is posted and no stock moves. All of it lands or none of it does.",
-    "showPast": "Past imports ({n})"
+    "showPast": "Past imports ({n})",
+    "pastedName": "Pasted from Excel",
+    "pasteTitle": "Or copy the item list in Excel and paste it here",
+    "pasteHint": "Select the cells, heading row included · Ctrl+C · click here · Ctrl+V. An old system's report works as it is: its category and sub category headings are read.",
+    "pastedRows": "{n} rows pasted",
+    "shownFirst": "first {n} shown",
+    "clear": "Clear",
+    "readRows": "Read {n} rows",
+    "reading": "Reading…",
+    "aiFilling": "AI is filling in category, sub category and brand: {done} of {total} names",
+    "aiFillingShort": "AI progress",
+    "aiDone": "AI filled {n} blank cells. Each is marked — click a mark to choose another.",
+    "aiFailed": "AI could not read {n} names ({error}); those cells stay blank.",
+    "aiUndo": "Undo AI guesses",
+    "aiMark": "AI guess — click to change",
+    "aiChange": "Change {field}",
+    "useExisting": "Use “{name}”",
+    "aiNothing": "AI looked at every name with a blank category, sub category or brand and found nothing it could tell."
   },
   "supplierPanel": {
     "tab": {

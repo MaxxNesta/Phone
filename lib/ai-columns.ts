@@ -88,3 +88,45 @@ export async function matchColumns(targets: string[], rows: string[][]): Promise
   try { parsed = JSON.parse(body?.choices?.[0]?.message?.content ?? ""); } catch { parsed = null; }
   return readReply(parsed, targets.length, width);
 }
+
+/**
+ * Category, sub category and brand for product names a sheet left them blank
+ * on (2026-12-17, owner: "make it smooth with AI"). The model picks from this
+ * shop's own lists where one fits; a new name it offers lands in the
+ * preview's "not registered yet" list like any other, and every guess shows
+ * marked for a person to change before anything is imported.
+ * shortcut: no usage log or cap, like matchColumns; add them if imports become frequent.
+ */
+export async function guessItemFields(
+  items: { name: string; known: Record<string, string> }[],
+  lists: { categories: { name: string; subs: string[] }[]; brands: string[] },
+): Promise<string[][]> {
+  if (!process.env.DEEPSEEK_API_KEY) throw new Error("No AI key is set on this server.");
+  const res = await fetch(`${BASE}/chat/completions`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${process.env.DEEPSEEK_API_KEY}` },
+    signal: AbortSignal.timeout(90_000),
+    body: JSON.stringify({
+      model: MODEL, temperature: 0, max_tokens: 8000, response_format: { type: "json_object" },
+      messages: [
+        { role: "system", content:
+          "You file products for a retail shop in Myanmar (phones, electronics, accessories). Names may mix English and Myanmar. " +
+          "For each product give its category, sub category and brand. Use the shop's own categories, the sub categories listed " +
+          "under that category, and its brands, spelled exactly as listed, whenever one fits. Only when no category fits, give a short " +
+          "new name in English; leave sub category empty when none fits. The brand is the maker the name shows or plainly implies " +
+          "(Anker, Samsung, Apple for an iPhone…): the shop's spelling if listed, else as the maker writes it. Leave brand empty " +
+          "only when no maker can be told from the name. " +
+          "Where `known` gives a value, keep it exactly and fit the others to it. " +
+          'Reply with JSON only: {"rows": [[category, sub category, brand], ...]}, one entry per product, in the order given.' },
+        { role: "user", content: JSON.stringify({ ...lists, products: items }) },
+      ],
+    }),
+  });
+  if (!res.ok) throw new Error(`The AI is not answering (${res.status}).`);
+  const body = await res.json();
+  let parsed: { rows?: unknown } | null;
+  try { parsed = JSON.parse(body?.choices?.[0]?.message?.content ?? ""); } catch { parsed = null; }
+  const rows = parsed?.rows;
+  if (!Array.isArray(rows) || rows.length !== items.length) throw new Error("The AI gave an answer that does not fit. Try again.");
+  return rows.map((r) => [0, 1, 2].map((k) => (Array.isArray(r) && typeof r[k] === "string" ? r[k].trim().slice(0, 80) : "")));
+}

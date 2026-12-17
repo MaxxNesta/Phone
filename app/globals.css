@@ -9505,6 +9505,12 @@ td.disccell { width: 9.5rem; }
 .pimp-sheet tr.pimp-colhead td { font-weight: 600; background: color-mix(in srgb, var(--ink) 5%, transparent); }
 .pimp-sheet tr.pimp-net td { font-weight: 700; }
 .pimp-sheet tr.pimp-end td, .pimp-sheet tr.pimp-end th { border-bottom: 2px solid var(--ink); }
+/* Product import: what the AI filled in (2026-12-17). */
+.ai-bar { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; color: var(--ink); }
+.ai-bar > svg { color: var(--blue); }
+.ai-bar progress { flex: 1 1 160px; max-width: 320px; accent-color: var(--blue); }
+.ai-mark { border: 0; background: none; padding: 0 0.25rem; min-height: 0; color: var(--blue); cursor: pointer; vertical-align: middle; }
+.ai-mark:hover { background: none; color: var(--ink); }
 .pimp-sheet tr.pimp-band td { position: sticky; left: 0; padding: 7px 10px; font-weight: 600; font-size: 0.75rem; background: color-mix(in srgb, var(--ink) 7%, var(--surface)); border-right: 0; }
 .pimp, .pimp .card, .pimp .card-body, .pimp-pasted, .pimp-sheet-wrap { min-width: 0; max-width: 100%; }
 td.narrow, th.narrow { width: 1%; white-space: nowrap; }

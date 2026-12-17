@@ -1,9 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useState, useTransition } from "react";
-import { previewItemImport, itemImportTemplate, createMissingMasterData } from "@/lib/actions";
-import { FileDrop, type Upload } from "./file-drop";
+import { useActionState, useMemo, useState, useTransition } from "react";
+import { ClipboardPaste, Sparkles } from "lucide-react";
+import { previewItemImport, itemImportTemplate, createMissingMasterData, guessItemFieldsForImport } from "@/lib/actions";
+import { splitTsv } from "@/lib/import-purchase-invoices";
+import { AI_FIELDS } from "@/lib/import-items";
+import { FileDrop } from "./file-drop";
 import type { ActionResult } from "@/lib/actions";
 import { useTranslations } from "next-intl";
 import { useNotice } from "@/components/toast";
@@ -31,6 +34,20 @@ type Plan = {
   summary: { rows: number; newItems: number; existingItems: number };
 };
 
+type Source = { content: string; format: "csv" | "xlsx" | "tsv"; name: string };
+type AiField = (typeof AI_FIELDS)[number];
+type Target = { name: string; known: Record<string, string> };
+
+/** The sheet as tab-separated text, the way the server reads a paste back. */
+const toTsv = (rows: string[][]) => rows.map((r) => r.map((c) => {
+  const v = String(c ?? "").replace(/[\t\r\n]+/g, " ");
+  return v.includes('"') ? `"${v.replace(/"/g, '""')}"` : v;
+}).join("\t")).join("\n");
+
+/** Names per AI request, and requests at once: a 4,000-row list moves in small steps with a bar, never one long wait. */
+const AI_BATCH = 40;
+const AI_LANES = 4;
+
 /** Kinds of shop the template's example rows can be drawn for; "" lets this shop's own switches decide. */
 const INDUSTRIES = ["", "phone", "apparel", "optical", "parts", "general"] as const;
 
@@ -41,12 +58,18 @@ export function ItemImport({ action }: {
   const c = useTranslations("common");
   const [state, formAction, posting] = useActionState<ActionResult | null, FormData>(action as never, null);
   useNotice(state);
-  const [csv, setCsv] = useState("");
-  const [format, setFormat] = useState<"csv" | "xlsx">("csv");
-  const [filename, setFilename] = useState("");
+  /** What was uploaded or pasted, kept for "Undo AI guesses". */
+  const [source, setSource] = useState<Source | null>(null);
+  const filename = source?.name ?? "";
+  /** The sheet as the server read it, with any AI guesses and changes since: what is checked and imported. */
+  const [sheet, setSheet] = useState<string[][] | null>(null);
   const [plan, setPlan] = useState<Plan | null>(null);
-  /** The headings the preview read the sheet by, when the column matcher renamed any. */
-  const [headings, setHeadings] = useState<string[] | undefined>();
+  const [choices, setChoices] = useState<Record<AiField, string[]> | null>(null);
+  /** Cells the AI filled, as "row|field" (row counted as the preview counts it). */
+  const [aiCells, setAiCells] = useState<Set<string>>(new Set());
+  const [aiProgress, setAiProgress] = useState<{ done: number; total: number } | null>(null);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
   const [readError, setReadError] = useState<string | null>(null);
   const [picked, setPicked] = useState(false);
   const [gettingTemplate, startTemplate] = useTransition();
@@ -91,34 +114,114 @@ export function ItemImport({ action }: {
     });
   }
 
-  function onPick(u: Upload) {
+  /** Read and checked by the server; `ask` lets the AI fill what the sheet left blank, once per upload. */
+  function read(u: Source, ask: boolean) {
     setPlan(null);
-    setHeadings(undefined);
+    setSheet(null);
+    setAiCells(new Set());
+    setAiError(null);
     setReadError(null);
-    setCsv(u.content);
-    setFormat(u.format);
-    setFilename(u.name);
-    setPicked(true);
     startChecking(async () => {
       try {
         const res = await previewItemImport(u.content, u.name, u.format);
         setPlan(res.plan as unknown as Plan);
-        setHeadings(res.headings);
+        setSheet(res.sheet);
+        setChoices(res.choices);
+        if (ask && res.ai.length) await fillWithAi(res.sheet, res.ai);
       } catch (e) {
         setReadError(e instanceof Error ? e.message : String(e));
       }
     });
   }
 
-  function recheck() {
+  function onPick(u: Source) {
+    setSource(u);
+    setPicked(true);
+    read(u, true);
+  }
+
+  /** The sheet checked again after a change on this screen. Its headings are already settled, so the column matcher is not asked again. */
+  function recheck(next = sheet) {
+    if (!next) return;
+    setSheet(next);
     startChecking(async () => {
       try {
-        const res = await previewItemImport(csv, filename, format, headings);
+        const res = await previewItemImport(toTsv(next), filename, "tsv", next[0]);
         setPlan(res.plan as unknown as Plan);
+        setSheet(res.sheet);
       } catch (e) {
         setReadError(e instanceof Error ? e.message : String(e));
       }
     });
+  }
+
+  /**
+   * The AI's category, sub category and brand for every name the sheet left
+   * them blank on, in batches, then written into blank cells only, each
+   * marked so a person sees which values are guesses.
+   */
+  async function fillWithAi(base: string[][], targets: Target[]) {
+    const queue: Target[][] = [];
+    for (let i = 0; i < targets.length; i += AI_BATCH) queue.push(targets.slice(i, i + AI_BATCH));
+    const guesses = new Map<string, string[]>();
+    let done = 0, failed = 0, lastError = "";
+    setAiProgress({ done, total: targets.length });
+    await Promise.all(Array.from({ length: AI_LANES }, async () => {
+      for (let batch = queue.shift(); batch; batch = queue.shift()) {
+        try {
+          const g = await guessItemFieldsForImport(batch);
+          batch.forEach((it, k) => guesses.set(it.name, g[k]));
+        } catch (e) {
+          failed += batch.length;
+          lastError = e instanceof Error ? e.message : String(e);
+        }
+        done += batch.length;
+        setAiProgress({ done, total: targets.length });
+      }
+    }));
+    setAiProgress(null);
+    if (failed) setAiError(t("aiFailed", { n: failed, error: lastError }));
+
+    const head = [...base[0]];
+    for (const f of AI_FIELDS) if (!head.includes(f)) head.push(f);
+    const nameAt = head.indexOf("Stock Name");
+    const marks = new Set<string>();
+    const next = [head, ...base.slice(1).map((r, i) => {
+      const row = head.map((_, k) => r[k] ?? "");
+      const g = guesses.get(row[nameAt]?.trim() ?? "");
+      if (g) AI_FIELDS.forEach((f, k) => {
+        const at = head.indexOf(f);
+        if (!row[at].trim() && g[k]) { row[at] = g[k]; marks.add(`${i + 2}|${f}`); }
+      });
+      return row;
+    })];
+    setAiCells(marks);
+    if (!marks.size && !failed) setAiError(t("aiNothing"));
+    if (marks.size) {
+      const res = await previewItemImport(toTsv(next), filename, "tsv", next[0]);
+      setPlan(res.plan as unknown as Plan);
+      setSheet(res.sheet);
+    }
+  }
+
+  /** One cell changed by hand: no longer a guess. */
+  function setCell(row: number, field: AiField, value: string) {
+    if (!sheet) return;
+    const at = sheet[0].indexOf(field);
+    const next = sheet.map((r, i) => (i === row - 1 ? r.map((c, k) => (k === at ? value : c)) : r));
+    setAiCells((m) => { const n = new Set(m); n.delete(`${row}|${field}`); return n; });
+    setEditing(null);
+    recheck(next);
+  }
+
+  /** A name that is a near miss of one already here, swapped for that one wherever the sheet uses it. */
+  function swapToExisting(m: Registrable) {
+    if (!sheet || !m.similarTo) return;
+    const field = m.kind === "category" ? "Category" : m.kind === "subcategory" ? "Sub Category" : "Brand";
+    const at = sheet[0].indexOf(field), catAt = sheet[0].indexOf("Category");
+    const same = (a = "", b = "") => a.trim().toLowerCase() === b.trim().toLowerCase();
+    recheck(sheet.map((r, i) => i === 0 || !same(r[at], m.name) || (m.parent && !same(r[catAt], m.parent))
+      ? r : r.map((c, k) => (k === at ? m.similarTo! : c))));
   }
 
   function register(entries: Registrable[]) {
@@ -134,7 +237,7 @@ export function ItemImport({ action }: {
     });
   }
 
-  const blocked = !plan || plan.errors.length > 0 || plan.rows.length === 0;
+  const blocked = !plan || plan.errors.length > 0 || plan.rows.length === 0 || aiProgress !== null;
   // Only what this sheet uses (2026-12-16, owner: less to read): empty columns
   // stay out, headings read as ours are one line, and notes the row's own mark
   // already says are not listed again.
@@ -153,10 +256,11 @@ export function ItemImport({ action }: {
           <div className="card-body">
             <FileDrop
               onPick={onPick}
-              onClear={() => { setPicked(false); setPlan(null); setCsv(""); setFilename(""); setHeadings(undefined); }}
+              onClear={() => { setPicked(false); setPlan(null); setSource(null); setSheet(null); setAiCells(new Set()); setAiError(null); }}
               picked={picked ? filename : null}
               busy={checking}
             />
+            {!picked && <PasteBox busy={checking} onRead={(text) => onPick({ content: text, format: "tsv", name: t("pastedName") })} />}
             {!picked && (
               <p className="page-sub" style={{ marginTop: "0.75rem" }}>
                 {t("templateLine")}{" "}
@@ -174,7 +278,7 @@ export function ItemImport({ action }: {
               </p>
             )}
             {/* The one barcode risk left once a file is here: a CSV may already have lost digits. */}
-            {picked && format === "csv" && <div className="alert" style={{ marginTop: "0.75rem" }}>{t("barcodeCsv")}</div>}
+            {picked && source?.format === "csv" && <div className="alert" style={{ marginTop: "0.75rem" }}>{t("barcodeCsv")}</div>}
             {checking && <p className="page-sub">{t("checking")}</p>}
             {readError && <div className="alert">{readError}</div>}
           </div>
@@ -190,6 +294,24 @@ export function ItemImport({ action }: {
                 {t("summary", { rows: plan.summary.rows, fresh: plan.summary.newItems, here: plan.summary.existingItems })}
               </span>
             </div>
+
+            {(aiProgress || aiCells.size > 0 || aiError) && (
+              <div className="card-body ai-bar" role="status">
+                <Sparkles size={16} aria-hidden="true" />
+                {aiProgress ? (
+                  <>
+                    <span>{t("aiFilling", { done: aiProgress.done.toLocaleString("en-US"), total: aiProgress.total.toLocaleString("en-US") })}</span>
+                    <progress value={aiProgress.done} max={aiProgress.total} aria-label={t("aiFillingShort")} />
+                  </>
+                ) : (
+                  <>
+                    {aiCells.size > 0 && <span>{t("aiDone", { n: aiCells.size.toLocaleString("en-US") })}</span>}
+                    {aiError && <span style={{ color: "var(--warn)" }}>{aiError}</span>}
+                    {source && <button type="button" className="ghost tiny" disabled={checking} onClick={() => read(source, false)}>{t("aiUndo")}</button>}
+                  </>
+                )}
+              </div>
+            )}
 
             {plan.errors.length > 0 && (
               <div className="card-body">
@@ -266,6 +388,12 @@ export function ItemImport({ action }: {
                                       )}
                                     </td>
                                     <td style={{ width: "1%", whiteSpace: "nowrap" }}>
+                                      {m.similarTo && (
+                                        <button type="button" className="tiny" style={{ marginRight: "0.35rem" }}
+                                                onClick={() => swapToExisting(m)} disabled={addingBrands || checking}>
+                                          {t("useExisting", { name: m.similarTo })}
+                                        </button>
+                                      )}
                                       <button
                                         type="button"
                                         className={m.similarTo ? "ghost tiny" : "tiny"}
@@ -328,7 +456,29 @@ export function ItemImport({ action }: {
                     </tr>
                   </thead>
                   <tbody>
-                    {plan.rows.map((r) => (
+                    {plan.rows.map((r) => {
+                      // A guessed cell: marked, and a click turns it into a choice of this shop's names.
+                      const mark = (field: AiField, value: string | null) => {
+                        const key = `${r.row}|${field}`;
+                        if (!aiCells.has(key)) return null;
+                        if (editing === key && choices) {
+                          const list = choices[field].includes(value ?? "") || !value ? choices[field] : [value, ...choices[field]];
+                          return (
+                            <select autoFocus aria-label={t("aiChange", { field })} value={value ?? ""} style={{ width: "auto", display: "inline-block" }}
+                                    onChange={(e) => setCell(r.row, field, e.target.value)} onBlur={() => setEditing(null)}>
+                              {field !== "Category" && <option value="">—</option>}
+                              {list.map((v) => <option key={v} value={v}>{v}</option>)}
+                            </select>
+                          );
+                        }
+                        return (
+                          <button type="button" className="ai-mark" title={t("aiMark")} aria-label={t("aiChange", { field })}
+                                  onClick={() => setEditing(key)} disabled={checking}>
+                            <Sparkles size={12} aria-hidden="true" />
+                          </button>
+                        );
+                      };
+                      return (
                       <tr key={r.row}>
                         <td className="code">{r.row}</td>
                         {used((x) => x.barcode) && <td className="code">{r.barcode || "—"}</td>}
@@ -337,8 +487,11 @@ export function ItemImport({ action }: {
                           {r.serialAssigned && <div className="subline" style={{ color: "var(--muted)" }}>{t("assigned")}</div>}
                         </td>
                         <td className="wrap">{r.name}{r.model && <div className="subline">{t("variantOf", { model: r.model.name })}</div>}</td>
-                        <td style={{ color: "var(--muted)" }}>{r.categoryName}{r.subCategoryName && ` › ${r.subCategoryName}`}</td>
-                        {used((x) => x.brandName) && <td style={{ color: "var(--muted)" }}>{r.brandName ?? "—"}</td>}
+                        <td style={{ color: "var(--muted)" }}>
+                          {r.categoryName}{mark("Category", r.categoryName)}
+                          {r.subCategoryName && <> › {r.subCategoryName}</>}{mark("Sub Category", r.subCategoryName)}
+                        </td>
+                        {used((x) => x.brandName) && <td style={{ color: "var(--muted)" }}>{r.brandName ?? "—"}{mark("Brand", r.brandName)}</td>}
                         <td className="code">{r.unitName}</td>
                         {/* Shown because it is the one column that becomes
                             money later, and the preview is the last chance
@@ -356,7 +509,8 @@ export function ItemImport({ action }: {
                           </span>
                         </td>
                       </tr>
-                    ))}
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -378,10 +532,10 @@ export function ItemImport({ action }: {
             )}
 
             <form action={formAction} className="form">
-              <input type="hidden" name="csv" value={csv} />
-              <input type="hidden" name="format" value={format} />
+              {/* The sheet exactly as previewed, guesses and changes included; the server checks it again before writing. */}
+              <input type="hidden" name="csv" value={sheet ? toTsv(sheet) : ""} />
+              <input type="hidden" name="format" value="tsv" />
               <input type="hidden" name="filename" value={filename} />
-              {headings && <input type="hidden" name="headings" value={JSON.stringify(headings)} />}
               <div className="card-body" style={{ borderTop: "1px solid var(--line)", display: "flex", gap: "1rem", alignItems: "center", flexWrap: "wrap" }}>
                 <button type="submit" disabled={blocked || posting || checking}>
                   {posting ? t("importing") : t("confirmImport")}
@@ -396,5 +550,64 @@ export function ItemImport({ action }: {
         </section>
       )}
     </>
+  );
+}
+
+const COLS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+const SHOW = 200;
+
+/**
+ * Cells pasted from Excel, shown as the sheet they came from before anything
+ * is read, as the invoice import does. A row with one cell filled is a
+ * report's category or sub category heading, and is shown as one.
+ */
+function PasteBox({ busy, onRead }: { busy: boolean; onRead: (text: string) => void }) {
+  const t = useTranslations("itemImport");
+  const [text, setText] = useState("");
+  const rows = useMemo(() => splitTsv(text).filter((r) => r.some((c) => c.trim())), [text]);
+  const width = Math.min(COLS.length, Math.max(0, ...rows.slice(0, SHOW).map((r) => {
+    let w = r.length; while (w > 0 && !r[w - 1].trim()) w--; return w;
+  })));
+
+  if (!text) {
+    return (
+      <label className="pimp-paste" style={{ marginTop: "0.75rem" }}>
+        <ClipboardPaste size={26} aria-hidden="true" />
+        <span className="pimp-paste-t">{t("pasteTitle")}</span>
+        <span className="hint">{t("pasteHint")}</span>
+        <textarea aria-label={t("pasteTitle")} value="" onChange={(e) => setText(e.target.value)}
+          onPaste={(e) => { e.preventDefault(); setText(e.clipboardData.getData("text/plain")); }} />
+      </label>
+    );
+  }
+
+  return (
+    <div className="pimp-pasted" style={{ marginTop: "0.75rem" }}>
+      <div className="pimp-pasted-bar">
+        <strong>{t("pastedRows", { n: rows.length.toLocaleString("en-US") })}</strong>
+        {rows.length > SHOW && <span className="subline">{t("shownFirst", { n: SHOW })}</span>}
+        <button type="button" className="ghost tiny" onClick={() => setText("")} disabled={busy}>{t("clear")}</button>
+      </div>
+      <div className="pimp-sheet-wrap">
+        <table className="pimp-sheet">
+          <thead><tr><th />{COLS.slice(0, width).split("").map((c) => <th key={c}>{c}</th>)}</tr></thead>
+          <tbody>
+            {rows.slice(0, SHOW).map((r, i) => r.filter((c) => c.trim()).length === 1 && i > 0 ? (
+              <tr key={i} className="pimp-band"><th>{i + 1}</th><td colSpan={width}>{r.find((c) => c.trim())}</td></tr>
+            ) : (
+              <tr key={i}>
+                <th>{i + 1}</th>
+                {Array.from({ length: width }, (_, k) => <td key={k}>{(r[k] ?? "").trim()}</td>)}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="pimp-pasted-foot">
+        <button type="button" onClick={() => onRead(text)} disabled={busy || rows.length < 2}>
+          {busy ? t("reading") : t("readRows", { n: Math.max(0, rows.length - 1).toLocaleString("en-US") })}
+        </button>
+      </div>
+    </div>
   );
 }

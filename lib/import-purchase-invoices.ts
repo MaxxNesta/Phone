@@ -73,6 +73,11 @@ function labelled(cells: string[]): Record<string, string> {
 
 /** Cells copied from Excel: tabs between cells; a quoted cell may hold tabs, newlines or "". */
 export function parseTsv(text: string): string[][] {
+  return rejoin(splitTsv(text));
+}
+
+/** The cells as pasted, rows exactly as the line breaks give them (the item import reads these). */
+export function splitTsv(text: string): string[][] {
   const rows: string[][] = [];
   let row: string[] = [], cell = "", quoted = false;
   for (let i = 0; i < text.length; i++) {
@@ -89,7 +94,7 @@ export function parseTsv(text: string): string[][] {
     } else cell += c;
   }
   if (cell || row.length) { row.push(cell); rows.push(row); }
-  return rejoin(rows);
+  return rows;
 }
 
 /** Where a row of the report begins: a header label, the line table's head, a total, a serial list. */

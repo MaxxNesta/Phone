@@ -1,0 +1,62 @@
+// An old system's item report read into the importer's sheet, and what the AI
+// is asked to fill.  npx tsx scripts/check-item-report.mts
+import assert from "node:assert/strict";
+import { readItemReport, aiFillTargets, planImport, openHeadings, type MasterData } from "../lib/import-items.ts";
+import { splitTsv } from "../lib/import-purchase-invoices.ts";
+
+const master: MasterData = {
+  items: [], brands: [],
+  categories: [{ id: "c1", code: "ACC", name: "Accessories", parent_id: null }, { id: "c2", code: "PH", name: "Phones", parent_id: null }],
+  uoms: [{ id: "u1", code: "PCS", name: "Pieces" }],
+};
+
+// The owner's sample, as Excel copies it: a title above, headings, then a
+// category and sub category heading over their items; prices with " K".
+const paste = [
+  "Stock list as at 17/12/2026",
+  "Code\tAlCode\tShort\tDescription\tQty\tUnit\tPur Price\tSale Price\tSP1\tSP2\tSP3\tGP%",
+  "Acessories",
+  "3 IN 1 ကြိုးလွတ်",
+  "G0001\t\t3 IN 1 ကြိုးလွတ်\tJ0973 IN 1 ကြိုးလွတ်\t\t\t9000 K\t18000 K\t\t\t\t50",
+  "G0002\t\t3 IN 1 ကြိုးလွတ်\tRC199th3 IN 1 ကြိုးလွတ်\t\t\t12500 K\t25000 K\t\t\t\t50",
+  "Charger",                                   // one heading alone, not a category here: the next sub category
+  "G0010\t\t\tFast charger 20W\t\t\t5000\t9000\t\t\t\t44",
+  "Phones",                                    // one heading alone that is a category here
+  "P0001\t\t\tiPhone 17 Pro Max 256GB\t\t\t\t4850000\t\t\t\t",
+].join("\r\n");
+
+const { rows, notes } = readItemReport(splitTsv(paste).filter((r) => r.some((c) => c.trim())), master);
+assert.deepEqual(rows[0], ["Stock ID", "Barcode", "Short", "Stock Name", "Qty", "Unit", "Pur Price", "Selling price", "SP1", "SP2", "SP3", "GP%", "Category", "Sub Category"]);
+assert.equal(rows.length, 5);
+const at = (h: string) => rows[0].indexOf(h);
+assert.deepEqual(rows.slice(1).map((r) => [r[at("Stock ID")], r[at("Category")], r[at("Sub Category")]]), [
+  ["G0001", "Acessories", "3 IN 1 ကြိုးလွတ်"],
+  ["G0002", "Acessories", "3 IN 1 ကြိုးလွတ်"],
+  ["G0010", "Acessories", "Charger"],
+  ["P0001", "Phones", ""],
+]);
+assert.ok(notes.some((n) => /first 1 row is above/.test(n.message)));
+assert.ok(notes.some((n) => n.readAs === "Stock Name" && n.column === "Description"));
+
+// Reading the result again changes nothing: the screen sends back what it previewed.
+assert.deepEqual(readItemReport(rows, master).rows, rows);
+// A plain sheet with a Category column is left alone.
+const plain = [["Stock Name", "Category", "Unit"], ["Case", "Accessories", "PCS"]];
+assert.deepEqual(readItemReport(plain, master).rows, plain);
+
+// Prices printed with the currency after them are read as numbers.
+const plan = planImport(rows, master);
+assert.deepEqual(plan.rows.map((r) => r.salePrice), [4850000]);   // the rest wait on "Acessories" being registered
+assert.ok(plan.missing.some((m) => m.kind === "category" && m.name === "Acessories" && m.similarTo === "Accessories"));
+assert.ok(!plan.errors.some((e) => /not a number/.test(e.message)));
+assert.ok(plan.warnings.some((w) => w.column === "Pur Price"));    // cost is not read from this sheet, and says so
+
+// The AI is asked about each name once, only where something is blank, with what the row says.
+const targets = aiFillTargets([...rows, rows[1]]);
+assert.equal(targets.length, 4);
+assert.deepEqual(targets[0], { name: "J0973 IN 1 ကြိုးလွတ်", known: { "Category": "Acessories", "Sub Category": "3 IN 1 ကြိုးလွတ်", "Brand": "" } });
+assert.deepEqual(aiFillTargets([["Stock Name", "Category", "Sub Category", "Brand"], ["X", "A", "B", "C"]]), []);
+
+// Model is never handed to the column matcher to guess.
+assert.ok(!openHeadings(["Stock Name", "Whatever"])?.wanted.includes("Model"));
+console.log("item report: ok");

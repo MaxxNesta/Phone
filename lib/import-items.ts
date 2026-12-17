@@ -80,7 +80,7 @@ const IDENTIFIER_COLUMNS = ["Barcode", "Stock ID"];
 const HEADER_ALIASES: Record<string, string[]> = {
   "Stock ID": ["item code", "stock code", "product code", "sku", "item no", "item number", "code"],
   "Stock Name": ["item name", "product name", "name", "item", "product", "description"],
-  "Barcode": ["bar code", "ean", "upc", "gtin", "barcode no"],
+  "Barcode": ["bar code", "ean", "upc", "gtin", "barcode no", "alcode", "al code", "alias code"],
   "Category": ["item group", "product group", "item category", "group"],
   "Sub Category": ["sub group", "subcategory", "sub-category", "item sub group", "sub item group"],
   "Brand": ["make", "manufacturer"],
@@ -116,7 +116,8 @@ export function openHeadings(header: string[], attributes: { name: string; code:
   const taken = new Set(attributes.flatMap((a) => [norm(a.name), norm(a.code)]));
   const present = new Set<string>();
   for (const h of header) { const n = norm(h); if (ours.has(n)) present.add(n); else if (alias.has(n)) present.add(norm(alias.get(n)!)); }
-  const wanted = IMPORT_COLUMNS.filter((c) => c !== "No" && !present.has(norm(c)));
+  // Model and Model Code turn rows into variants, so they are read only under their own names, never guessed.
+  const wanted = IMPORT_COLUMNS.filter((c) => c !== "No" && c !== "Model" && c !== "Model Code" && !present.has(norm(c)));
   const spare = header.map((h, i) => ({ h, i })).filter(({ h }) => h.trim() && !ours.has(norm(h)) && !alias.has(norm(h)) && !taken.has(norm(h))).map(({ i }) => i);
   return wanted.length && spare.length ? { wanted, spare } : null;
 }
@@ -245,6 +246,99 @@ export type ImportPlan = {
   warnings: Issue[];
   summary: { rows: number; newItems: number; existingItems: number };
 };
+
+/* ------------------------------------------------ an old system's report -- */
+
+const ourName = (h: string) => IMPORT_COLUMNS.find((c) => norm(c) === norm(h));
+const aliasTarget = (h: string) =>
+  Object.entries(HEADER_ALIASES).find(([, list]) => list.some((a) => norm(a) === norm(h)))?.[0];
+
+/**
+ * A sheet as an old system's item report prints it (2026-12-17, owner's
+ * sample): title lines above the headings, and items grouped under heading
+ * rows, the category and then its sub category, each alone in one cell.
+ * Read into the plain sheet planImport checks: the headings row first, our
+ * names where an alias was used (said out loud, as planImport would say it),
+ * and the group headings moved into Category and Sub Category columns.
+ * A plain sheet comes back as it went in, so reading the result again
+ * changes nothing; that is what lets the screen send back what it previewed.
+ */
+export function readItemReport(rowsIn: string[][], master: Pick<MasterData, "categories">): { rows: string[][]; notes: Issue[] } {
+  const notes: Issue[] = [];
+  const known = (r: string[]) => r.filter((c) => c.trim() && (ourName(c) || aliasTarget(c))).length;
+  const start = Math.max(0, rowsIn.slice(0, 20).findIndex((r) => known(r) >= 2));
+  if (start > 0) notes.push({ row: 1, message: `The first ${start} row${start === 1 ? " is" : "s are"} above the headings and not read.` });
+
+  // An alias becomes our name only where exactly one heading claims a column
+  // the sheet lacks; two claims are left for planImport to ask about.
+  const raw = (rowsIn[start] ?? []).map((h) => h.trim());
+  const header = raw.map((h) => ourName(h) ?? h);
+  const claims = new Map<string, number[]>();
+  raw.forEach((h, i) => {
+    const t = ourName(h) ? undefined : aliasTarget(h);
+    if (t && !header.includes(t)) claims.set(t, [...(claims.get(t) ?? []), i]);
+  });
+  for (const [t, at] of claims) {
+    if (at.length > 1) continue;
+    notes.push({ row: 1, column: raw[at[0]], message: `"${raw[at[0]]}" is being read as ${t}.`, readAs: t });
+    header[at[0]] = t;
+  }
+
+  const body = rowsIn.slice(start + 1);
+  const nameAt = header.indexOf("Stock Name");
+  // A heading row: one cell filled, and not the name (an item with only a name is still an item).
+  const heading = (r: string[]) => {
+    const filled = r.flatMap((c, i) => (c.trim() ? [i] : []));
+    return filled.length === 1 && filled[0] !== nameAt ? r[filled[0]].trim() : null;
+  };
+  if (header.includes("Category") || header.includes("Sub Category") || !body.some((r) => heading(r) !== null)) {
+    return { rows: [header, ...body], notes };
+  }
+
+  const roots = new Set(master.categories.filter((c) => !c.parent_id).flatMap((c) => [norm(c.name), norm(c.code)]));
+  const rows: string[][] = [[...header, "Category", "Sub Category"]];
+  let category = "", sub = "", run: string[] = [];
+  const cats = new Set<string>(), subs = new Set<string>();
+  for (const r of body) {
+    const h = heading(r);
+    if (h !== null) { run.push(h); continue; }
+    if (run.length) {
+      // Two headings together are a category and its sub category. One alone
+      // is a category this shop already has (or the first), else the next sub
+      // category of the one above.
+      if (run.length > 1) { category = run[0]; sub = run[run.length - 1]; }
+      else if (!category || roots.has(norm(run[0]))) { category = run[0]; sub = ""; }
+      else sub = run[0];
+      run = [];
+      cats.add(category); if (sub) subs.add(`${category}|${sub}`);
+    }
+    rows.push([...header.map((_, i) => r[i] ?? ""), category, sub]);
+  }
+  notes.push({ row: 1, message: `Category and Sub Category are read from the report's heading rows: ${cats.size} categor${cats.size === 1 ? "y" : "ies"}, ${subs.size} sub categor${subs.size === 1 ? "y" : "ies"}.` });
+  return { rows, notes };
+}
+
+/** What the AI may fill from a product's name, and only where the sheet left it blank. */
+export const AI_FIELDS = ["Category", "Sub Category", "Brand"] as const;
+
+/**
+ * Each product name, once, whose Category, Sub Category or Brand is blank,
+ * with what its row does say, for the AI to fit the rest to (2026-12-17).
+ * The sheet must already carry our headings (readItemReport's rows).
+ */
+export function aiFillTargets(rows: string[][]): { name: string; known: Record<string, string> }[] {
+  const header = rows[0] ?? [];
+  const nameAt = header.indexOf("Stock Name");
+  if (nameAt < 0) return [];
+  const out = new Map<string, Record<string, string>>();
+  for (const r of rows.slice(1)) {
+    const name = (r[nameAt] ?? "").trim();
+    if (!name || out.has(name)) continue;
+    const known = Object.fromEntries(AI_FIELDS.map((f) => [f, (r[header.indexOf(f)] ?? "").trim()]));
+    if (AI_FIELDS.some((f) => !known[f])) out.set(name, known);
+  }
+  return [...out].map(([name, known]) => ({ name, known }));
+}
 
 /* ------------------------------------------------------------------ CSV -- */
 
@@ -442,7 +536,7 @@ export function planImport(rowsIn: string[][], master: MasterData): ImportPlan {
   // A sheet still carrying the old stock columns is worth naming rather than
   // ignoring: whoever filled it in meant those numbers to land somewhere, and
   // silently dropping them would look like they had.
-  for (const stale of ["Qty", "Unit Cost", "Location"]) {
+  for (const stale of ["Qty", "Unit Cost", "Location", "Pur Price", "Purchase Price"]) {
     if (indexOf.has(norm(stale))) {
       warnings.push({
         row: 1, column: stale,
@@ -723,7 +817,8 @@ export function planImport(rowsIn: string[][], master: MasterData): ImportPlan {
     // that turns into money on an invoice.
     let salePrice: number | null = null;
     if (priceText) {
-      const n = Number(priceText.replace(/,/g, ""));
+      // An old report prints the currency after the figure: "18000 K", "18,000 Ks".
+      const n = Number(priceText.replace(/,/g, "").replace(/\s*(k|ks|kyat|kyats|mmk|ကျပ်)\.?$/i, ""));
       if (!Number.isFinite(n)) {
         add(`Selling price "${priceText}" is not a number.`, "Selling price");
       } else if (n < 0) {
