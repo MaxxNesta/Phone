@@ -313,6 +313,8 @@ export function readItemReport(rowsIn: string[][], master: Pick<MasterData, "cat
       if (run.length > 1) { category = run[0]; sub = run[run.length - 1]; }
       else if (!category || roots.has(norm(run[0]))) { category = run[0]; sub = ""; }
       else sub = run[0];
+      // A sub category named like its category ("Acessories" over "Acessories") adds nothing: the rows sit in the category.
+      if (norm(sub) === norm(category)) sub = "";
       run = [];
       cats.add(category); if (sub) subs.add(`${category}|${sub}`);
     }

@@ -38,6 +38,11 @@ assert.deepEqual(rows.slice(1).map((r) => [r[at("Stock ID")], r[at("Category")],
 assert.ok(notes.some((n) => /first 1 row is above/.test(n.message)));
 assert.ok(notes.some((n) => n.readAs === "Stock Name" && n.column === "Description"));
 
+// A heading repeating the category's name is the category again, not a sub category of itself (owner's file, 2026-12-17).
+const again = readItemReport(splitTsv(["Code\tDescription\tUnit", "Acessories", "Cable", "G1\tA cable\tPCS", "Acessories", "G2\tA case\tPCS",
+  "Acessories", "Acessories", "G3\tA strap\tPCS"].join("\n")), master).rows;
+assert.deepEqual(again.slice(1).map((r) => r.slice(-2)), [["Acessories", "Cable"], ["Acessories", ""], ["Acessories", ""]]);
+
 // Reading the result again changes nothing: the screen sends back what it previewed.
 assert.deepEqual(readItemReport(rows, master).rows, rows);
 // A plain sheet with a Category column is left alone.
