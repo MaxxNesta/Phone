@@ -115,4 +115,25 @@ const sh = parseStockPaste([
 assert.deepEqual(sh.rows.map((r) => r.itemId), ["v1", "v2", "a1", "v3"]);
 assert.deepEqual(sh.errors.map((e) => e.line), [5, 7]);
 assert.match(sh.errors[0].text, /not in Products yet/);
+// The old system's Stock Status report pasted as it is (merged cells leave empty tabs).
+{
+  const its = [{ id: "a", code: "A0001", name: "GM05" }, { id: "p", code: "HO004", name: "X5c+(4+128)", tracks_serial: true }];
+  const T = (...c: string[]) => c.join("\t");
+  const rep = parseStockPaste([
+    T("အာသာဝတီမိုဘိုင်း"), T("Stock Status Report"), T("", "At", "", "30/11/2026"),
+    T("Class : Accessories"), T("Category : ကြိုးနားကြပ်"),
+    T("Code", "", "", "", "Description", "", "Max", "Min", "Balance", "", "Pur. Price", "", "Amount"),
+    T("A0001", "", "", "", "GM05", "", "100", "10", "270", "", "12500", "", "3375000"),
+    T("A0099", "", "", "", "Gone", "", "", "", "0", "", "100", "", "0"),
+    T("ကြိုးနားကြပ် Total", "", "", "", "", "", "", "", "270", "", "", "", "3375000"),
+    T("Class : Phone"), T("Category : Honor"),
+    T("Code", "", "", "", "Description", "", "Max", "Min", "Balance", "", "Pur. Price", "", "Amount"),
+    T("HO004", "", "", "", "X5c+(4+128)", "", "", "", "8", "", "556,900", "", "4455200"),
+    T("ZZ999", "", "", "", "Unknown", "", "", "", "2", "", "10", "", "20"),
+    T("Grand Total", "", "", "", "", "", "", "", "48,452", "", "", "", "1682770978"),
+  ].join("\n"), its, br, "b1");
+  assert.deepEqual(rep.rows.map((r) => [r.itemId, r.qty, r.unitCost, r.phones?.length ?? 0]), [["a", "270", "12500", 0], ["p", "8", "556900", 8]]);
+  assert.deepEqual(rep.errors.map((e) => e.line), [14]);
+  assert.match(rep.errors[0].text, /not in Products yet/);
+}
 console.log("opening paste: ok");

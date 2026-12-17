@@ -127,6 +127,8 @@ export function parseStockPaste(text: string, items: (Named & { tracks_serial?: 
   const exact = finder(items); const loc = finder(locations);
   const shaped = variants ? shapeFinder(items, variants.attributes, variants.options) : null;
   const find = (s: string) => { const r = exact(s); return r.hit || r.choices || !shaped ? r : shaped(s); };
+  const report = reportColumns(rows(text));
+  if (report) return parseStockReport(rows(text), report, find, defaultLoc);
   const out: PastedStock[] = []; const errors: PasteError[] = [];
   const phones = new Map<string, PastedStock>();
   // Each item row with the IMEI-only rows under it.
@@ -173,6 +175,50 @@ export function parseStockPaste(text: string, items: (Named & { tracks_serial?: 
     out.push({ itemId: it?.id ?? "", locationId, qty: String(q), unitCost: String(unitCost), ...choice });
   }
   return { rows: out, errors: errors.sort((x, y) => x.line - y.line) };
+}
+
+/** The old system's Stock Status report, known by its heading row: Code … Balance … Pur. Price. */
+function reportColumns(list: { c: string[] }[]) {
+  for (const { c } of list.slice(0, 40)) {
+    const at = (re: RegExp) => c.findIndex((x) => re.test(x));
+    // "Balance" is the report's own word; a plain Code | Qty | Cost sheet keeps the fixed columns (and its IMEI rows).
+    const code = at(/^code$/i), qty = at(/^balance$/i);
+    if (code >= 0 && qty >= 0 && code !== qty) return { code, qty, cost: at(/^(pur\.?\s*price|purchase price|unit cost|cost)$/i), desc: at(/^description$/i) };
+  }
+  return null;
+}
+
+/**
+ * The report pasted as it is (owner 2026-12-17: thousands of products): read
+ * by its headings, the Class / Category lines, repeated heading rows and Total
+ * lines passed over. Balance is the quantity, Pur. Price the unit cost. A
+ * phone comes with one empty IMEI place per handset, to scan before posting.
+ */
+function parseStockReport(list: { line: number; c: string[] }[], at: NonNullable<ReturnType<typeof reportColumns>>,
+  find: (s: string) => { hit?: Named & { tracks_serial?: boolean }; choices?: Named[] }, defaultLoc: string) {
+  const out: PastedStock[] = []; const errors: PasteError[] = [];
+  let started = false;
+  for (const { line, c } of list) {
+    const code = c[at.code] ?? "";
+    if (/^code$/i.test(code)) { started = true; continue; }
+    if (!started || !code || /^(class|category)\s*:/i.test(code) || /total$/i.test(code)) continue;
+    const zero = (t = "") => /^-?[0.,\s]*$/.test(t.trim());
+    if (zero(c[at.qty])) continue;   // nothing on hand
+    const q = signedAmount(c[at.qty]);
+    if (!q) { errors.push({ line, text: `${code}: balance “${c[at.qty] ?? ""}” is not a number` }); continue; }
+    if (q.negative) { errors.push({ line, text: `${code}: balance is below zero; count it and enter what is there` }); continue; }
+    let r = find(code);
+    if (!r.hit && !r.choices && at.desc >= 0 && c[at.desc]) r = find(c[at.desc]);
+    if (!r.hit && !r.choices) { errors.push({ line, text: `“${code}” is not in Products yet: import products first, then paste again` }); continue; }
+    const costText = at.cost >= 0 ? c[at.cost] ?? "" : "";
+    const cost = zero(costText) ? 0 : parseAmount(costText);
+    if (cost == null) { errors.push({ line, text: `${code}: cost “${costText}” is not a number` }); continue; }
+    const phones = r.hit?.tracks_serial
+      ? Array.from({ length: Math.min(5000, Math.floor(q.amount)) }, () => ({ serial: "", imei2: "", cost: "" })) : undefined;
+    out.push({ itemId: r.hit?.id ?? "", locationId: defaultLoc, qty: String(q.amount), unitCost: String(cost),
+      ...(phones ? { phones } : {}), ...(r.choices ? { choices: r.choices.map((x) => x.id) } : {}) });
+  }
+  return { rows: out, errors };
 }
 
 export type PastedAccount = { accountId: string; debit: string; credit: string; locationId: string };

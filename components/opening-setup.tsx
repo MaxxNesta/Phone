@@ -98,6 +98,8 @@ const slotsOf = (r: StockRow): Phone[] => {
 };
 /** Long lists fold away past this many phones, leaving the ones with a problem in view. */
 const FOLD_AT = 10;
+/** More stock rows than this: only those that need a person are shown at first. */
+const BIG_STOCK = 150;
 
 /** An amount with thousands commas, except while it is being typed (the caret would jump). n() reads it either way. */
 function Money(props: React.InputHTMLAttributes<HTMLInputElement> & { value: string }) {
@@ -132,7 +134,8 @@ const nice = (d: string) => {
  * so fixing them and pressing again adds only those.
  */
 function PasteArea({ columns, onAdd, done }: {
-  columns: string[]; onAdd: (text: string) => PasteError[]; done: () => void;
+  /** The errors, or with them how many rows went in, when lines and rows differ (a report's headings and totals). */
+  columns: string[]; onAdd: (text: string) => PasteError[] | { errors: PasteError[]; added: number }; done: () => void;
 }) {
   const [text, setText] = useState("");
   const [errors, setErrors] = useState<PasteError[]>([]);
@@ -162,11 +165,12 @@ function PasteArea({ columns, onAdd, done }: {
   };
   const addRows = () => {
     const before = grid.length;
-    const errs = onAdd(text);
+    const res = onAdd(text);
+    const errs = Array.isArray(res) ? res : res.errors;
     const bad = new Set(errs.map((x) => x.line));
     setText(text.split(/\r?\n/).filter((_, i) => bad.has(i + 1)).join("\n"));
     setErrors(errs.map((x, i) => ({ line: i + 1, text: x.text })));
-    setAdded(Math.max(0, before - errs.length));
+    setAdded(Array.isArray(res) ? Math.max(0, before - errs.length) : res.added);
     if (!errs.length) { setPreview(false); setNote(null); setFound(null); done(); }
   };
   const SHOWN = 300;
@@ -409,7 +413,9 @@ export function OpeningSetup({
     : a.is_control || a.subledger ? [[a.code.trim().toLowerCase(), "opened in its own step (stock, customers or suppliers), not here"]]
     : [])));
   const stocked = items.filter((i) => i.is_stocked !== false);
-  const itemOf = (id: string) => items.find((i) => i.id === id);
+  // A map, not a search: a pasted report is thousands of rows, each asking several times a render.
+  const itemById = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
+  const itemOf = (id: string) => itemById.get(id);
   const accountOf = (id: string) => accounts.find((a) => a.id === id);
   const isPhone = (id: string) => Boolean(itemOf(id)?.tracks_serial);
   const needsImei = (id: string) => itemOf(id)?.identity === "IMEI";
@@ -444,6 +450,17 @@ export function OpeningSetup({
   }, [imeiKey]);
   const imeiTaken = [...imeiAt.keys()].filter((k) => taken.has(k)).length;
   const [unfolded, setUnfolded] = useState<Set<number>>(new Set());
+  /**
+   * A long stock list (a pasted report) shows only the rows that need a
+   * person: IMEIs to scan, no cost, no item. Which rows those are is taken
+   * when the list changes length, so a row being typed into stays in view.
+   */
+  const stockNeeds = (r: StockRow) => !r.itemId || Boolean(r.choices) || !n(r.qty)
+    || (isPhone(r.itemId) ? slotsOf(r).some((p) => !p.serial.trim()) : !n(r.unitCost));
+  const [needAt, setNeedAt] = useState<{ len: number; keys: Set<number> } | null>(null);
+  if (stock.length > BIG_STOCK && needAt?.len !== stock.length) setNeedAt({ len: stock.length, keys: new Set(stock.filter(stockNeeds).map((r) => r.key)) });
+  const [allStock, setAllStock] = useState(false);
+  const shownStock = stock.length > BIG_STOCK && !allStock && needAt ? stock.filter((r) => needAt.keys.has(r.key)) : stock;
   const noCost = phones.reduce((c, r) => c + phonesOf(r).filter((p) => p.serial.trim() && !(p.cost.trim() ? n(p.cost) : n(r.unitCost))).length, 0);
   const imeiTwice = [...imeiAt.values()].filter((v) => v.length > 1).length;
 
@@ -997,7 +1014,7 @@ export function OpeningSetup({
               onAdd={(text) => {
                 const r = parseStockPaste(text, stocked, locations, firstLoc, variants);
                 merge(setStock, (x) => !x.itemId && !x.choices, r.rows);
-                return r.errors;
+                return { errors: r.errors, added: r.rows.length };
               }} />
           );
         }
@@ -1006,6 +1023,18 @@ export function OpeningSetup({
           <AddItemsBar title="Add items" items={stocked as unknown as PickerItem[]} categories={categories}
             onAdd={(picks: Pick[]) => merge(setStock, (x) => !x.itemId && !x.choices,
               picks.map((p) => ({ itemId: p.itemId, locationId: firstLoc, qty: String(p.qty), unitCost: "" })))} />
+          {stock.length > BIG_STOCK && (
+            <div className="ob-found" role="status">
+              <span>
+                {stock.length.toLocaleString("en-US")} rows · {money(stockRows.reduce((t, r) => t + rowValue(r), 0))}
+                {!allStock && ` · showing the ${shownStock.length.toLocaleString("en-US")} that need you: IMEIs to scan, no cost or no item`}
+              </span>
+              <button type="button" className="ghost tiny"
+                      onClick={() => { setAllStock(!allStock); setNeedAt(null); }}>
+                {allStock ? "Show only those" : `Show all ${stock.length.toLocaleString("en-US")}`}
+              </button>
+            </div>
+          )}
           <div className="tablewrap">
             <table className="ob-table">
               <thead>
@@ -1015,12 +1044,13 @@ export function OpeningSetup({
                 </tr>
               </thead>
               <tbody>
-                {stock.map((r) => (
+                {shownStock.map((r) => (
                   <Fragment key={r.key}>
                     <tr>
                       <td className="ob-wide">
                         {r.choices ? choose(r.choices, stocked, "item",
                           (id) => update(setStock, r.key, { itemId: id, choices: undefined })) :
+                        r.itemId && stock.length > BIG_STOCK ? <span>{itemOf(r.itemId)?.code} · {itemOf(r.itemId)?.name}</span> :
                         <select value={r.itemId} aria-label="Item" onChange={(e) => update(setStock, r.key, { itemId: e.target.value })}>
                           <option value="">Choose an item…</option>
                           {stocked.map((i) => <option key={i.id} value={i.id}>{i.code} · {i.name}</option>)}
