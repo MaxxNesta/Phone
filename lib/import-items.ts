@@ -163,10 +163,12 @@ export type MasterData = {
  * refuses to decide and says what it noticed instead.
  */
 export type Registrable = {
-  kind: "brand" | "category" | "subcategory";
+  kind: "brand" | "category" | "subcategory" | "option";
   name: string;
-  /** For a sub category: the category it will be created under. */
+  /** For a sub category: the category it will be created under. For an option: its attribute (Memory, Storage). */
   parent?: string;
+  /** For a category: how its products are tracked, as guessed from its name; the screen lets it be changed. */
+  identity?: "IMEI" | "SERIAL" | "NONE";
   /** An existing name close enough that this one may be a duplicate of it. */
   similarTo?: string;
   /** Sheet rows asking for it, so the user can go and look. */
@@ -269,7 +271,9 @@ const aliasTarget = (h: string) =>
  * A plain sheet comes back as it went in, so reading the result again
  * changes nothing; that is what lets the screen send back what it previewed.
  */
-export function readItemReport(rowsIn: string[][], master: Pick<MasterData, "categories">): { rows: string[][]; notes: Issue[] } {
+export function readItemReport(rowsIn: string[][], master: Pick<MasterData, "categories">,
+  /** One-cell rows' text and look (font, or Excel's style class on a paste), in order, when the source has them. */
+  headingLooks?: [string, string][]): { rows: string[][]; notes: Issue[] } {
   const notes: Issue[] = [];
   const known = (r: string[]) => r.filter((c) => c.trim() && (ourName(c) || aliasTarget(c))).length;
   const start = Math.max(0, rowsIn.slice(0, 20).findIndex((r) => known(r) >= 2));
@@ -307,26 +311,44 @@ export function readItemReport(rowsIn: string[][], master: Pick<MasterData, "cat
   const subNames = new Set(master.categories.filter((c) => c.parent_id).map((c) => norm(c.name)));
   let category = "", sub = "", run: string[] = [];
   const cats = new Set<string>(), subs = new Set<string>();
-  for (const r of body) {
+  // The report's own formatting says which heading is which (bold black category, blue sub
+  // category): with exactly two looks among the headings, the first one seen is the category's.
+  // Matched to the headings by text, in order, so a title line or a stray row costs nothing.
+  let at = 0;
+  const looks = body.map((r) => {
     const h = heading(r);
-    if (h !== null) { run.push(h); continue; }
+    if (h === null || !headingLooks?.length) return null;
+    const same = (t: string) => t.replace(/\s+/g, " ").trim() === h.replace(/\s+/g, " ");
+    while (at < headingLooks.length && !same(headingLooks[at][0])) at++;
+    return at < headingLooks.length ? headingLooks[at++][1] : null;
+  });
+  const distinct = [...new Set(looks.filter((l): l is string => l !== null))];
+  const categoryLook = distinct.length === 2 ? looks.find((l) => l !== null)! : null;
+  let runLooks: (string | null)[] = [];
+
+  for (const [i, r] of body.entries()) {
+    const h = heading(r);
+    if (h !== null) { run.push(h); runLooks.push(looks[i]); continue; }
     if (run.length) {
-      // Two headings together are a category and its sub category. One alone
+      if (categoryLook && runLooks.every((l) => l !== null)) {
+        run.forEach((x, k) => { if (runLooks[k] === categoryLook) { category = x; sub = ""; } else sub = x; });
+      }
+      // Without that: two headings together are a category and its sub category. One alone
       // is a category this shop already has (or the first), else the next sub
       // category of the one above.
       // A sub category with no rows of its own ("Cover38000" just above "Glass10000") is not a new category.
-      if (run.length > 1 && !(category && subNames.has(norm(run[0])) && !roots.has(norm(run[0])))) { category = run[0]; sub = run[run.length - 1]; }
+      else if (run.length > 1 && !(category && subNames.has(norm(run[0])) && !roots.has(norm(run[0])))) { category = run[0]; sub = run[run.length - 1]; }
       else if (run.length > 1) sub = run[run.length - 1];
       else if (!category || roots.has(norm(run[0]))) { category = run[0]; sub = ""; }
       else sub = run[0];
       // A sub category named like its category ("Acessories" over "Acessories") adds nothing: the rows sit in the category.
       if (norm(sub) === norm(category)) sub = "";
-      run = [];
+      run = []; runLooks = [];
       cats.add(category); if (sub) { subs.add(`${category}|${sub}`); subNames.add(norm(sub)); }
     }
     rows.push([...header.map((_, i) => r[i] ?? ""), category, sub]);
   }
-  notes.push({ row: 1, message: `Category and Sub Category are read from the report's heading rows: ${cats.size} categor${cats.size === 1 ? "y" : "ies"}, ${subs.size} sub categor${subs.size === 1 ? "y" : "ies"}.` });
+  notes.push({ row: 1, message: `Category and Sub Category are read from the report's heading rows: ${cats.size} categor${cats.size === 1 ? "y" : "ies"}, ${subs.size} sub categor${subs.size === 1 ? "y" : "ies"}.` + (categoryLook ? " Category and sub category told apart by the report's own formatting." : "") });
   return { rows, notes };
 }
 
@@ -429,6 +451,14 @@ function distance(a: string, b: string): number {
  * "did you mean Beverage?" tells them what to change, which is the difference
  * between an error they can act on and one they have to go hunting for.
  */
+/** How a new category's products are probably tracked, from its name; the import screen lets it be changed. */
+export function guessTracking(name: string): "IMEI" | "SERIAL" | "NONE" {
+  if (/cover|case|glass|charger|cable|ကြိုး|ကာဗာ|မှန်/i.test(name)) return "NONE";
+  if (/phone|mobile|ဖုန်း/i.test(name)) return "IMEI";
+  if (/tablet|ipad|\bpad\b|laptop|macbook|notebook|watch/i.test(name)) return "SERIAL";
+  return "NONE";
+}
+
 function suggest(typed: string, candidates: { name: string }[]): string | null {
   const t = norm(typed);
   if (!t) return null;
@@ -695,6 +725,32 @@ export function planImport(rowsIn: string[][], master: MasterData): ImportPlan {
     });
   };
 
+  // "X5c(4+64)", "Note14(8+256)Stable": a phone's RAM + storage the way shops here write them,
+  // read as the Memory and Storage options. An option not set up yet is listed to register.
+  const memAttr = attributes.find((a) => a.code === "MEM") ?? attributes.find((a) => /memory|\bram\b/i.test(a.name));
+  const stoAttr = attributes.find((a) => a.code === "STO") ?? attributes.find((a) => /storage/i.test(a.name));
+  const optionByValue = (attributeId: string, value: string) => (master.options ?? []).find((o) => o.attribute_id === attributeId
+    && (o.physical_value === value || norm(o.name).replace(/\s+/g, "") === value));
+  const ramStorage = (text: string, rowNo: number): { model: string; options: NonNullable<MasterData["options"]> } | "missing" | null => {
+    const m = memAttr && stoAttr ? /\(\s*(\d{1,2})\s*(?:gb)?\s*\+\s*(\d{2,4}|[12]\s*tb?)\s*(?:gb)?\s*([^)]*)\)/i.exec(text) : null;
+    if (!m || !memAttr || !stoAttr) return null;
+    const tb = /t/i.test(m[2]);
+    const want = [
+      { a: memAttr, value: `${Number(m[1])}gb`, label: `${Number(m[1])} GB` },
+      { a: stoAttr, value: tb ? `${parseInt(m[2])}tb` : `${Number(m[2])}gb`, label: tb ? `${parseInt(m[2])} TB` : `${Number(m[2])} GB` },
+    ];
+    const found = want.map((w) => optionByValue(w.a.id, w.value));
+    want.forEach((w, k) => {
+      if (found[k]) return;
+      noteMissing("option", w.label, rowNo, [], w.a.name);
+      errors.push({ row: rowNo, column: w.a.name, register: true,
+        message: `${w.a.name} "${w.label}" is not one of the ${w.a.name} options yet. Add it below.` });
+    });
+    if (found.some((o) => !o)) return "missing";
+    const model = `${text.slice(0, m.index)} ${m[3]} ${text.slice(m.index + m[0].length)}`.replace(/\s+/g, " ").trim();
+    return model ? { model, options: found as NonNullable<MasterData["options"]> } : null;
+  };
+
   const seenBarcode = new Map<string, number>();
   const seenCode = new Map<string, number>();
   // The same name twice in one category is two products an old system kept apart
@@ -725,9 +781,12 @@ export function planImport(rowsIn: string[][], master: MasterData): ImportPlan {
     const modelCodeText = has("Model Code") ? cell(r, "Model Code").toUpperCase() : "";
     // A row already here (by barcode or its exact code) stays as it is; only new names are read apart.
     const rowGroup = (() => { const c = rootCategories.get(norm(categoryText)); return (subText && c ? childrenOf(c.id).get(norm(subText)) : undefined) ?? c; })();
+    // Tracked as its type (the top category) says, as on the product form: Phones › Honor is an IMEI phone.
+    const tracking = rootCategories.get(norm(categoryText))?.identity || "NONE";
     const repeated = derive && (nameCount.get(nameKey(r)) ?? 0) > 1;
-    const split = derive && !repeated && name && rowGroup && !(barcode && itemByBarcode.has(barcode)) && !(stockId && itemByCode.has(norm(stockId)))
-      ? splitName(name, rowGroup.identity || "NONE") : null;
+    const readable = derive && !repeated && name && rowGroup && !(barcode && itemByBarcode.has(barcode)) && !(stockId && itemByCode.has(norm(stockId)));
+    const rs = readable && tracking !== "NONE" ? ramStorage(name, rowNo) : null;
+    const split = rs ? (rs === "missing" ? null : rs) : readable ? splitName(name, tracking) : null;
     const modelText = has("Model") ? cell(r, "Model")
       : split ? spell(rowGroup!.id, split.model) : "";
 
@@ -878,7 +937,7 @@ export function planImport(rowsIn: string[][], master: MasterData): ImportPlan {
       const attributeIds = ordered.map((o) => o.attribute_id);
       const attrOf = (id: string) => attributes.find((a) => a.id === id)!;
       // A cellular iPad has an IMEI where the Wi-Fi one has only a serial, as on the form.
-      const identity = (group.identity === "SERIAL" && ordered.some((o) => /cellular/i.test(o.name))) ? "IMEI" : (group.identity || "NONE");
+      const identity = (tracking === "SERIAL" && ordered.some((o) => /cellular/i.test(o.name))) ? "IMEI" : tracking;
       const off = attributeIds.map(attrOf).find((a) => a.identities && !a.identities.includes(identity));
       if (off) { add(`${off.name} is not offered for products tracked by ${identity}.`, off.name); continue; }
 
@@ -1047,7 +1106,7 @@ export function planImport(rowsIn: string[][], master: MasterData): ImportPlan {
       itemId: existing?.id ?? null,
       isNew: !existing,
       categoryId: group!.id,
-      identity: group!.identity || "NONE",
+      identity: tracking,
       brandId,
       uomId: uom!.id,
       serial,
@@ -1074,8 +1133,9 @@ export function planImport(rowsIn: string[][], master: MasterData): ImportPlan {
 
   // Categories before the sub categories that hang off them, so registering
   // the list top to bottom always has a parent to attach to.
-  const order = { category: 0, subcategory: 1, brand: 2 } as const;
+  const order = { category: 0, subcategory: 1, brand: 2, option: 3 } as const;
   missing.sort((a, b) => order[a.kind] - order[b.kind]);
+  for (const m of missing) if (m.kind === "category") m.identity = guessTracking(m.name);
 
   return {
     rows,

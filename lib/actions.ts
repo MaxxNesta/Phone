@@ -8544,24 +8544,32 @@ async function voidDocumentActionInner(_prev: unknown, fd: FormData): Promise<Ac
 type ItemSheetFormat = UploadFormat | "tsv";
 
 /** Rows from whichever kind of file was uploaded, or cells pasted from Excel (tsv), read as an old report if it is one. */
-async function readUpload(content: string, format: ItemSheetFormat, master: MasterData) {
+async function readUpload(content: string, format: ItemSheetFormat, master: MasterData, pastedLooks?: unknown) {
   let rows: string[][];
+  // A paste brings its headings' looks from the browser; a workbook's are read here.
+  let looks: [string, string][] = Array.isArray(pastedLooks)
+    ? pastedLooks.slice(0, 20_000).filter((p): p is [string, string] => Array.isArray(p) && typeof p[0] === "string" && typeof p[1] === "string")
+        .map(([a, b]) => [a.slice(0, 200), b.slice(0, 200)])
+    : [];
   if (format === "tsv") {
     checkSpreadsheet(content, "csv");   // the size check; pasted text is plain text like a CSV
     rows = splitTsv(content).filter((r) => r.some((c) => c.trim()));
     checkRowCount(rows);
-  } else rows = format === "xlsx" ? await xlsxToRows(content, false, true) : parseCsv(content);
-  return readItemReport(rows, master);
+  } else if (format === "xlsx") {
+    looks = [];
+    rows = await xlsxToRows(content, false, true, looks);
+  } else rows = parseCsv(content);
+  return readItemReport(rows, master, looks);
 }
 
 export async function previewItemImport(
-  content: string, filename: string, format: ItemSheetFormat = "csv", chosen?: string[]
+  content: string, filename: string, format: ItemSheetFormat = "csv", chosen?: string[], headingLooks?: [string, string][]
 ) {
   const u = await requirePermission("items.manage");
   await beginHeavy("preview.items", { companyId: u.companyId, who: u.id });
   const co = await companyId();
   const master = (await getImportMasterData(co)) as unknown as MasterData;
-  const read = await readUpload(content, format, master);
+  const read = await readUpload(content, format, master, headingLooks);
   let rows = read.rows;
   // Headings our names and aliases leave open go to the column matcher once,
   // here; the import is handed the result, so it runs what was previewed.
@@ -8808,10 +8816,12 @@ export async function runVoucherImport(_prev: unknown, fd: FormData): Promise<Ac
  * one for each of forty brands will not enjoy it.
  */
 export type MissingEntry = {
-  kind: "brand" | "category" | "subcategory";
+  kind: "brand" | "category" | "subcategory" | "option";
   name: string;
-  /** For a sub category: the name of the category it belongs under. */
+  /** For a sub category: the name of the category it belongs under. For an option: its attribute's name. */
   parent?: string;
+  /** For a category: how its products are tracked. */
+  identity?: string;
 };
 
 /**
@@ -8860,7 +8870,7 @@ export async function createMissingMasterData(
       return code;
     };
 
-    const order = { category: 0, subcategory: 1, brand: 2 } as const;
+    const order = { category: 0, subcategory: 1, brand: 2, option: 3 } as const;
     const wanted = entries
       .filter((e) => e.name?.trim())
       .map((e) => ({ ...e, name: e.name.trim(), parent: e.parent?.trim() }))
@@ -8876,6 +8886,28 @@ export async function createMissingMasterData(
           if (existing) continue;   // added by someone else since the preview
           const code = await codeFor(tx as never, "brand", "code", e.name, "BRAND");
           await tx`insert into brand (company_id, code, name) values (${co}, ${code}, ${e.name})`;
+          created++;
+          continue;
+        }
+
+        if (e.kind === "option") {
+          // "4 GB" under Memory, "1 TB" under Storage: code as the Variants page writes them (8, 1T).
+          const [attr] = await tx`select id from variant_attribute where company_id = ${co} and lower(name) = ${(e.parent ?? "").toLowerCase()}`;
+          if (!attr) throw new Error(`"${e.parent}" is not one of the variant attributes, so "${e.name}" cannot go under it`);
+          const [existing] = await tx`select id from variant_option where attribute_id = ${attr.id} and lower(name) = ${e.name.toLowerCase()}`;
+          if (existing) continue;
+          const tb = /^(\d+)\s*tb$/i.exec(e.name), gb = /^(\d+)\s*gb$/i.exec(e.name);
+          const code = tb ? `${tb[1]}T` : gb ? gb[1] : e.name.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 12) || "OPT";
+          await tx`
+            insert into variant_option (company_id, attribute_id, code, name, sort_order)
+            values (${co}, ${attr.id}, ${code}, ${e.name},
+                    coalesce((select max(sort_order) + 1 from variant_option where attribute_id = ${attr.id}), 0))`;
+          // A list of sizes stays in size order (4 GB before 8 GB, 1 TB after 512 GB); any other list keeps its own.
+          await tx`
+            with s as (select id, regexp_match(name, '^(\d+)\s*(GB|TB)$', 'i') m from variant_option where attribute_id = ${attr.id}),
+                 r as (select id, row_number() over (order by (m[1])::int * case when upper(m[2]) = 'TB' then 1024 else 1 end) - 1 rn from s)
+            update variant_option o set sort_order = r.rn from r
+             where o.id = r.id and not exists (select 1 from s where m is null)`;
           created++;
           continue;
         }
@@ -8908,8 +8940,9 @@ export async function createMissingMasterData(
         const [composed] = await tx`
           select fn_compose_group_code(${parentId}::uuid, ${segment}) as code`;
         await tx`
-          insert into item_group (company_id, parent_id, segment, code, name)
-          values (${co}, ${parentId}, ${segment}, ${composed.code}, ${e.name})`;
+          insert into item_group (company_id, parent_id, segment, code, name, identity)
+          values (${co}, ${parentId}, ${segment}, ${composed.code}, ${e.name},
+                  ${e.kind === "category" && ["IMEI", "SERIAL", "OPTIONAL"].includes(e.identity ?? "") ? e.identity! : "NONE"})`;
         created++;
       }
     });
@@ -8921,6 +8954,7 @@ export async function createMissingMasterData(
       revalidatePath("/items/brands");
       revalidatePath("/items/categories");
       revalidatePath("/items/subcategories");
+      revalidatePath("/items/attributes");
       revalidatePath("/items");
     } catch {
       // Outside a request context (scripts, tests). Nothing to revalidate.

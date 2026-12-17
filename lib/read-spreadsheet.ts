@@ -50,7 +50,9 @@ function cellText(value: unknown): string {
  * mergedOnce: a cell merged across columns gives its value once, as copying it in Excel does
  * (an old report's category heading spans the row; "Sale Price" spans the price and its "K").
  */
-export async function xlsxToRows(base64: string, allSheets = false, mergedOnce = false): Promise<string[][]> {
+export async function xlsxToRows(base64: string, allSheets = false, mergedOnce = false,
+  /** Filled with each one-cell row's text and font, in order: how an old report tells a category heading from a sub category. */
+  headings?: [string, string][]): Promise<string[][]> {
   checkSpreadsheet(base64, "xlsx");
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(Buffer.from(base64, "base64") as unknown as ArrayBuffer);
@@ -70,6 +72,11 @@ export async function xlsxToRows(base64: string, allSheets = false, mergedOnce =
       mergedOnce && cell.isMerged && cell.master.address !== cell.address && cell.master.row === cell.row ? "" : cellText(cell.value)));
     width = Math.max(width, cells.length);
     rows.push(cells);
+    const filled = cells.flatMap((c, i) => (c ? [i] : []));
+    if (headings && filled.length === 1) {
+      const f = row.getCell(filled[0] + 1).font ?? {};
+      headings.push([cells[filled[0]], `${f.bold ? "b" : ""}${f.italic ? "i" : ""}${f.underline ? "u" : ""}|${f.size ?? ""}|${f.color?.argb ?? f.color?.theme ?? ""}`]);
+    }
   });
 
   // Pad short rows so the header's column positions hold for every row.

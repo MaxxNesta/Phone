@@ -1,7 +1,7 @@
 // An old system's item report read into the importer's sheet, and what the AI
 // is asked to fill.  npx tsx scripts/check-item-report.mts
 import assert from "node:assert/strict";
-import { readItemReport, aiFillTargets, planImport, openHeadings, type MasterData } from "../lib/import-items.ts";
+import { readItemReport, aiFillTargets, planImport, openHeadings, guessTracking, type MasterData } from "../lib/import-items.ts";
 import { splitTsv } from "../lib/import-purchase-invoices.ts";
 
 const master: MasterData = {
@@ -109,4 +109,35 @@ assert.ok(!openHeadings(["Stock Name", "Whatever"])?.wanted.includes("Model"));
   assert.deepEqual(like, { Acessories: "Accessories", HP: "", OPPO: "", REMAX: "", itel: "", Samsng: "Samsung", "Coca Cola": "Coca-Cola" });
   assert.ok(p.errors.every((e) => e.register), "a name to register is marked as such");
 }
+// A phone written "X5c(4+64)" is model X5c with Memory 4 GB + Storage 64 GB, tracked as its top category
+// says (IMEI); a size not set up yet is listed to register, not guessed.
+{
+  const m: MasterData = { items: [], brands: [], uoms: [{ id: "u", code: "PCS", name: "Piece" }],
+    categories: [{ id: "p", code: "PH", name: "Phones", parent_id: null, identity: "IMEI" },
+                 { id: "h", code: "PHHO", name: "Honor", parent_id: "p", identity: "NONE" }],
+    attributes: [{ id: "sto", code: "STO", name: "Storage", sort_order: 1, identities: null },
+                 { id: "mem", code: "MEM", name: "Memory", sort_order: 2, identities: null }],
+    options: [{ id: "s64", attribute_id: "sto", code: "64", name: "64 GB", physical_value: "64gb" },
+              { id: "s256", attribute_id: "sto", code: "256", name: "256 GB", physical_value: "256gb" },
+              { id: "m4", attribute_id: "mem", code: "4", name: "4 GB", physical_value: "4gb" },
+              { id: "m8", attribute_id: "mem", code: "8", name: "8 GB", physical_value: "8gb" }] };
+  const p = planImport([["Stock ID", "Stock Name", "Category", "Sub Category", "Unit"],
+    ["HO1", "X5c(4+64)", "Phones", "Honor", "Piece"], ["HO2", "Note14(8+256)Stable", "Phones", "Honor", "Piece"],
+    ["HO3", "V50(12+256)", "Phones", "Honor", "Piece"]], m);
+  assert.equal(p.rows.filter((x) => x.model).length, 2);
+  assert.ok(p.rows.every((x) => x.identity === "IMEI"), "tracked as the top category says");
+  assert.deepEqual(p.rows.map((x) => x.model?.name), ["X5c", "Note14 Stable"]);
+  assert.deepEqual(p.missing.map((x) => `${x.kind}:${x.name}<${x.parent}`), ["option:12 GB<Memory"]);
+  assert.ok(p.errors.every((e) => e.register));
+}
+// The report's formatting tells the headings apart: a lone "Smart Watch" in the category look is a category.
+{
+  const rows = [["Code", "Description", "Unit"], ["Mobile Phone"], ["TECNO"], ["TE1", "Spark", "Piece"], ["Smart Watch"], ["SW1", "Watch 5", "Piece"]];
+  const looks: [string, string][] = [["Mobile Phone", "cat"], ["TECNO", "sub"], ["Smart Watch", "cat"]];
+  const withLooks = readItemReport(rows, { categories: [] }, looks).rows.map((r) => r.slice(-2).join(" › "));
+  assert.deepEqual(withLooks.slice(1), ["Mobile Phone › TECNO", "Smart Watch › "]);
+  const without = readItemReport(rows, { categories: [] }).rows.map((r) => r.slice(-2).join(" › "));
+  assert.deepEqual(without.slice(1), ["Mobile Phone › TECNO", "Mobile Phone › Smart Watch"]);
+}
+assert.deepEqual(["Phone", "Mobile Phone", "COVER (I Phone)", "Smart Watch", "Glass"].map(guessTracking), ["IMEI", "IMEI", "NONE", "SERIAL", "NONE"]);
 console.log("item report: ok");

@@ -13,8 +13,9 @@ import { useNotice } from "@/components/toast";
 
 type Issue = { row: number; column?: string; message: string; readAs?: string; repeats?: boolean; register?: boolean };
 type Registrable = {
-  kind: "brand" | "category" | "subcategory";
+  kind: "brand" | "category" | "subcategory" | "option";
   name: string;
+  identity?: "IMEI" | "SERIAL" | "NONE";
   parent?: string;
   similarTo?: string;
   rows: number[];
@@ -34,7 +35,23 @@ type Plan = {
   summary: { rows: number; newItems: number; existingItems: number };
 };
 
-type Source = { content: string; format: "csv" | "xlsx" | "tsv"; name: string };
+type Source = { content: string; format: "csv" | "xlsx" | "tsv"; name: string; looks?: [string, string][] };
+
+/**
+ * A paste's one-cell rows with their look (Excel's style class, or inline style), in order.
+ * Text alone loses the old report's formatting: bold black category, blue sub category.
+ */
+function headingLooksOf(html: string): [string, string][] {
+  if (!html) return [];
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  return [...doc.querySelectorAll("tr")].flatMap((tr): [string, string][] => {
+    const cells = [...tr.querySelectorAll("td, th")].filter((c) => c.textContent?.trim());
+    if (cells.length !== 1) return [];
+    const c = cells[0], inner = c.querySelector("[style], [class], font, b, u");
+    return [[(c.textContent ?? "").replace(/\s+/g, " ").trim(),
+      `${c.className}|${c.getAttribute("style") ?? ""}|${inner ? inner.outerHTML.replace(/>[\s\S]*$/, ">") : ""}`]];
+  });
+}
 type AiField = (typeof AI_FIELDS)[number];
 type Target = { name: string; known: Record<string, string> };
 
@@ -136,7 +153,7 @@ export function ItemImport({ action }: {
     setReadError(null);
     startChecking(async () => {
       try {
-        const res = await previewItemImport(u.content, u.name, u.format);
+        const res = await previewItemImport(u.content, u.name, u.format, undefined, u.looks);
         setPlan(res.plan as unknown as Plan);
         setSheet(res.sheet);
         setChoices(res.choices);
@@ -246,12 +263,17 @@ export function ItemImport({ action }: {
       ? r : r.map((c, k) => (k === at ? m.similarTo! : c))));
   }
 
+  /** A new category's tracking: the guess from its name until someone picks another. */
+  type Track = "IMEI" | "SERIAL" | "NONE";
+  const [track, setTrack] = useState<Record<string, Track>>({});
+  const trackOf = (m: Registrable): Track => track[m.name] ?? m.identity ?? "NONE";
+
   function register(entries: Registrable[]) {
     setPendingName(entries.length === 1 ? entries[0].name : "*all*");
     startBrands(async () => {
       setReadError(null);
       const res = await createMissingMasterData(
-        entries.map((e) => ({ kind: e.kind, name: e.name, parent: e.parent }))
+        entries.map((e) => ({ kind: e.kind, name: e.name, parent: e.parent, identity: e.kind === "category" ? trackOf(e) : undefined }))
       );
       setPendingName(null);
       if (!res.ok) { setReadError(res.error); return; }
@@ -297,7 +319,7 @@ export function ItemImport({ action }: {
               picked={picked ? filename : null}
               busy={checking}
             />
-            {!picked && <PasteBox busy={checking} onRead={(text) => onPick({ content: text, format: "tsv", name: t("pastedName") })} />}
+            {!picked && <PasteBox busy={checking} onRead={(text, looks) => onPick({ content: text, format: "tsv", name: t("pastedName"), looks })} />}
             {!picked && (
               <p className="page-sub" style={{ marginTop: "0.75rem" }}>
                 {t("templateLine")}{" "}
@@ -391,13 +413,14 @@ export function ItemImport({ action }: {
                   {t("missingBody")}
 
                   <div style={{ margin: "0.75rem 0 0.5rem" }}>
-                    {(["category", "subcategory", "brand"] as const).map((kind) => {
+                    {(["category", "subcategory", "brand", "option"] as const).map((kind) => {
                       const group = plan.missing.filter((m) => m.kind === kind);
                       if (group.length === 0) return null;
                       const label =
                         kind === "category" ? t("kindCategory")
                         : kind === "subcategory" ? t("kindSub")
-                        : t("kindBrand");
+                        : kind === "brand" ? t("kindBrand")
+                        : t("kindOption");
                       return (
                         <div key={kind} style={{ marginBottom: "0.6rem" }}>
                           <div className="page-sub" style={{ marginBottom: "0.25rem" }}>
@@ -429,6 +452,17 @@ export function ItemImport({ action }: {
                                         <span style={{ color: "var(--warn)" }}>
                                           {t("looksLike", { name: m.similarTo })}
                                         </span>
+                                      )}
+                                      {m.kind === "category" && (
+                                        <label className="subline">
+                                          {t("trackedBy")}{" "}
+                                          <select value={trackOf(m)} disabled={addingBrands || checking} style={{ width: "auto", display: "inline-block" }}
+                                                  onChange={(e) => setTrack((p) => ({ ...p, [m.name]: e.target.value as Track }))}>
+                                            <option value="IMEI">{t("trackImei")}</option>
+                                            <option value="SERIAL">{t("trackSerial")}</option>
+                                            <option value="NONE">{t("trackQty")}</option>
+                                          </select>
+                                        </label>
                                       )}
                                     </td>
                                     <td style={{ width: "1%", whiteSpace: "nowrap" }}>
@@ -608,9 +642,10 @@ const SHOW = 200;
  * is read, as the invoice import does. A row with one cell filled is a
  * report's category or sub category heading, and is shown as one.
  */
-function PasteBox({ busy, onRead }: { busy: boolean; onRead: (text: string) => void }) {
+function PasteBox({ busy, onRead }: { busy: boolean; onRead: (text: string, looks: [string, string][]) => void }) {
   const t = useTranslations("itemImport");
   const [text, setText] = useState("");
+  const [looks, setLooks] = useState<[string, string][]>([]);
   const rows = useMemo(() => splitTsv(text).filter((r) => r.some((c) => c.trim())), [text]);
   const width = Math.min(COLS.length, Math.max(0, ...rows.slice(0, SHOW).map((r) => {
     let w = r.length; while (w > 0 && !r[w - 1].trim()) w--; return w;
@@ -623,7 +658,11 @@ function PasteBox({ busy, onRead }: { busy: boolean; onRead: (text: string) => v
         <span className="pimp-paste-t">{t("pasteTitle")}</span>
         <span className="hint">{t("pasteHint")}</span>
         <textarea aria-label={t("pasteTitle")} value="" onChange={(e) => setText(e.target.value)}
-          onPaste={(e) => { e.preventDefault(); setText(e.clipboardData.getData("text/plain")); }} />
+          onPaste={(e) => {
+            e.preventDefault();
+            setText(e.clipboardData.getData("text/plain"));
+            setLooks(headingLooksOf(e.clipboardData.getData("text/html")));
+          }} />
       </label>
     );
   }
@@ -633,7 +672,7 @@ function PasteBox({ busy, onRead }: { busy: boolean; onRead: (text: string) => v
       <div className="pimp-pasted-bar">
         <strong>{t("pastedRows", { n: rows.length.toLocaleString("en-US") })}</strong>
         {rows.length > SHOW && <span className="subline">{t("shownFirst", { n: SHOW })}</span>}
-        <button type="button" className="ghost tiny" onClick={() => setText("")} disabled={busy}>{t("clear")}</button>
+        <button type="button" className="ghost tiny" onClick={() => { setText(""); setLooks([]); }} disabled={busy}>{t("clear")}</button>
       </div>
       <div className="pimp-sheet-wrap">
         <table className="pimp-sheet">
@@ -651,7 +690,7 @@ function PasteBox({ busy, onRead }: { busy: boolean; onRead: (text: string) => v
         </table>
       </div>
       <div className="pimp-pasted-foot">
-        <button type="button" onClick={() => onRead(text)} disabled={busy || rows.length < 2}>
+        <button type="button" onClick={() => onRead(text, looks)} disabled={busy || rows.length < 2}>
           {busy ? t("reading") : t("readRows", { n: Math.max(0, rows.length - 1).toLocaleString("en-US") })}
         </button>
       </div>
