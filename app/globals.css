@@ -15137,6 +15137,7 @@ a.od-tile-link:hover { box-shadow: 0 4px 14px rgba(0,0,0,.06); }
 .db-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
 .db-date { font-size: 12.5px; color: var(--muted); }
 .db-head h1 { margin: 2px 0 0; font-size: 36px; font-weight: 400; letter-spacing: -0.03em; }
+.db-head h1.db-date { margin: 0; font-size: 12.5px; letter-spacing: 0; align-self: center; }
 .db-tools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .db-pill { height: 36px; display: inline-flex; align-items: center; padding: 0 14px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line-soft); font-size: 13px; color: var(--ink); text-decoration: none; }
 .db-pill:hover { background: color-mix(in srgb, var(--ink) 4%, var(--surface)); }

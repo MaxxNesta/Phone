@@ -49,10 +49,6 @@ const DOC_TYPES = new Set(["GOODS_RECEIPT", "PURCHASE_ORDER", "PURCHASE_INVOICE"
   "SALES_ORDER", "DELIVERY", "SALES_INVOICE", "CUSTOMER_RECEIPT", "STOCK_TRANSFER", "STOCK_ADJUSTMENT"]);
 
 const MODEL_TINT = ["#7C70D8", "#A99FEA", "#8CC5A6", "#EFC9A4", "#E4E1DA"];
-const greeting = (tx: Awaited<ReturnType<typeof getTranslations<"home">>>) => {
-  const h = Number(new Date().toLocaleString("en-GB", { hour: "2-digit", hour12: false, timeZone: "Asia/Yangon" }));
-  return h < 12 ? tx("goodMorning") : h < 17 ? tx("goodAfternoon") : tx("goodEvening");
-};
 
 /**
  * The main dashboard (redesigned 2026-12-05, owner): how the business is
@@ -148,10 +144,8 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   return (
     <div className="db">
       <header className="db-head">
-        <div>
-          <span className="db-date">{date}</span>
-          <h1>{greeting(tx)}{user.name ? `, ${user.name.split(/\s+/)[0]}` : ""}</h1>
-        </div>
+        {/* No greeting here: the welcome island says hello after sign-in (owner, 2026-12-19). */}
+        <h1 className="db-date">{date}</h1>
         <div className="db-tools">
           <Link href="/sales" className="db-pill">{tx("sales")}</Link>
           <Link href="/purchases" className="db-pill">{tx("purchases")}</Link>
