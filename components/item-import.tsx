@@ -684,6 +684,7 @@ function PasteBox({ busy, onRead }: { busy: boolean; onRead: (text: string, look
         <ClipboardPaste size={26} aria-hidden="true" />
         <span className="pimp-paste-t">{t("pasteTitle")}</span>
         <span className="hint">{t("pasteHint")}</span>
+        <span className="hint">{t("columnsGuide")}</span>
         <textarea aria-label={t("pasteTitle")} value="" onChange={(e) => setText(e.target.value)}
           onPaste={(e) => {
             e.preventDefault();

@@ -133,7 +133,9 @@ const nice = (d: string) => {
  * rows join the table; the ones that could not be read stay with the reason,
  * so fixing them and pressing again adds only those.
  */
-function PasteArea({ columns, onAdd, done }: {
+function PasteArea({ columns, onAdd, done, also }: {
+  /** Other layouts this box reads as they are, said under its columns. */
+  also?: React.ReactNode;
   /** The errors, or with them how many rows went in, when lines and rows differ (a report's headings and totals). */
   columns: string[]; onAdd: (text: string) => PasteError[] | { errors: PasteError[]; added: number }; done: () => void;
 }) {
@@ -184,6 +186,7 @@ function PasteArea({ columns, onAdd, done }: {
           {columns.map((c, i) => <span key={c}><i>{String.fromCharCode(65 + i)}</i>{c}</span>)}
         </div>
       )}
+      {!preview && also && <p className="page-sub" style={{ margin: "0.25rem 0 0.5rem" }}>{also}</p>}
       {preview ? (
         <div className="tablewrap ob-preview">
           <table className="ob-table">
@@ -1023,6 +1026,7 @@ export function OpeningSetup({
               </label>
             )}
             <PasteArea done={() => setMode("rows")}
+              also={<>Also read as they are: the old system&rsquo;s <strong>Stock Status report</strong> (Code … Balance … Pur. Price), and an <strong>IMEI list</strong> (Code, IMEI (1), IMEI (2)), which fills the phones&rsquo; empty IMEI places.</>}
               columns={["Item code or name", "Quantity", "Unit cost", "IMEI", "IMEI 2", ...(locations.length > 1 ? ["Warehouse code"] : [])]}
               onAdd={(text) => {
                 const r = parseStockPaste(text, stocked, locations, pasteLoc || firstLoc, variants);

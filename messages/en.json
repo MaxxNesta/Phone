@@ -2279,6 +2279,7 @@
     "newOnImport": "{n, plural, one {# new name} other {# new names}}, added when you import",
     "existingCat": "already here",
     "subsCount": "{n, plural, one {# sub category} other {# sub categories}}",
+    "columnsGuide": "Columns, any order: Code · Description · Short · Class · Category · Unit · Sale Price · AlCode. Or the old report with its heading rows.",
     "pasteAgain": "Paste again",
     "tooMany": "{n} products. Paste {max} or fewer.",
     "kindBrand": "Brands",
