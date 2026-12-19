@@ -6,6 +6,7 @@ import { categoryCodeTakenBy } from "@/lib/item-code-actions";
 import { useTranslations } from "next-intl";
 import { useNotice } from "@/components/toast";
 
+import { SearchSelect } from "@/components/search-select";
 type Uom = { id: string; code: string; name: string };
 type ParentOption = { id: string; code: string; name: string };
 
@@ -107,13 +108,13 @@ export function AddCategoryForm({
             {choosingParent && (
               <div className="field">
                 <label htmlFor="parent_id">{c("category")}</label>
-                <select id="parent_id" name="parent_id" value={chosenParentId}
+                <SearchSelect id="parent_id" name="parent_id" value={chosenParentId}
                   onChange={(e) => setChosenParentId(e.target.value)} required>
                   {categories?.length === 0 && <option value="">{t("noCategoriesYet")}</option>}
                   {categories?.map((c) => (
                     <option key={c.id} value={c.id}>{c.code} · {c.name}</option>
                   ))}
-                </select>
+                </SearchSelect>
               </div>
             )}
             <div className="field">

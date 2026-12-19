@@ -1,6 +1,7 @@
 import type { CatalogFacets } from "@/lib/phone";
 import { useTranslations } from "next-intl";
 
+import { SearchSelect } from "@/components/search-select";
 type Search = Record<string, string | undefined>;
 
 /**
@@ -45,10 +46,10 @@ export function CatalogFilterFields({ groups, facets, sp, prefix }: {
       )}
       <div className="field">
         <label htmlFor={`${prefix}-cat`}>{c("category")}</label>
-        <select id={`${prefix}-cat`} name="category" defaultValue={sp.category ?? ""}>
+        <SearchSelect id={`${prefix}-cat`} name="category" defaultValue={sp.category ?? ""}>
           <option value="">{c("all")}</option>
           {groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
-        </select>
+        </SearchSelect>
       </div>
       {category && facets.models.length > 0 && (
         <div className="field">

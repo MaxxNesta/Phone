@@ -9,6 +9,7 @@ import type { ActionResult } from "@/lib/actions";
 import { useTranslations } from "next-intl";
 import { useNotice } from "@/components/toast";
 
+import { SearchSelect } from "@/components/search-select";
 type Issue = { row: number; column?: string; message: string; readAs?: string; repeats?: boolean; register?: boolean };
 type Registrable = {
   kind: "brand" | "category" | "subcategory" | "option";
@@ -564,11 +565,11 @@ export function ItemImport({ action }: {
                         if (editing === key && choices) {
                           const list = choices[field].includes(value ?? "") || !value ? choices[field] : [value, ...choices[field]];
                           return (
-                            <select autoFocus aria-label={t("aiChange", { field })} value={value ?? ""} style={{ width: "auto", display: "inline-block" }}
+                            <SearchSelect autoFocus aria-label={t("aiChange", { field })} value={value ?? ""} style={{ width: "auto", display: "inline-block" }}
                                     onChange={(e) => setCell(r.row, field, e.target.value)} onBlur={() => setEditing(null)}>
                               {field !== "Category" && <option value="">—</option>}
                               {list.map((v) => <option key={v} value={v}>{v}</option>)}
-                            </select>
+                            </SearchSelect>
                           );
                         }
                         return (

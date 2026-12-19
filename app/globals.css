@@ -2599,6 +2599,17 @@ button, .btn { display: inline-flex; align-items: center; gap: 0.35rem; }
 .ppick-list li.on { background: var(--line-soft); }
 .ppick-where, .ppick-none { color: var(--muted); }
 .ppick-none { padding: 0.4rem 0.45rem; font-size: var(--t-sm); }
+/* A select you can type into (components/search-select.tsx): the box takes the select's
+   place and its arrow; the real select sits right after it, invisible, for the form
+   and for "please choose" (absolute with no offsets stays where it would have been). */
+input.ssel-input {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%231F5FBF' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 0.85rem center;
+  padding-right: 2.25rem; cursor: pointer; text-overflow: ellipsis;
+}
+input.ssel-input:focus { cursor: text; }
+select.ssel-native { position: absolute; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; pointer-events: none; }
+.ppick-list li.ssel-off { color: var(--muted); cursor: default; }
 
 /* Which route a transaction took. Sits with the related documents because it
    answers the same question from the other side: those say what exists, this

@@ -5,6 +5,7 @@ import { useActionState, useState } from "react";
 import type { ActionResult } from "@/lib/actions";
 import { useNotice } from "@/components/toast";
 
+import { SearchSelect } from "@/components/search-select";
 type Item = { id: string; code: string; name: string };
 type Group = { id: string; name: string };
 
@@ -105,10 +106,10 @@ export function VolumeDiscountForm({
               </div>
               <div className="field">
                 <label htmlFor="item_group_id">Or this category</label>
-                <select id="item_group_id" name="item_group_id" defaultValue="">
+                <SearchSelect id="item_group_id" name="item_group_id" defaultValue="">
                   <option value="">any category</option>
                   {groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
-                </select>
+                </SearchSelect>
                 <span className="hint">
                   A band naming an item beats one naming its category, which
                   beats one naming neither.

@@ -13,6 +13,7 @@ import { ItemThumb } from "./item-thumb";
 import { ExportCsvButton } from "./export-csv";
 import { HelpHint } from "./help-hint";
 
+import { SearchSelect } from "@/components/search-select";
 export type PlanRowLite = {
   id: string; code: string; name: string; uom: string; categoryId: string | null; photo: string | null;
   supplier: string | null; supplierId: string | null;
@@ -214,10 +215,10 @@ export function PlanWorkbench({
             <input type="search" className="rp-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("search")} aria-label={t("search")} />
             <Pop label={<><SlidersHorizontal size={14} aria-hidden="true" />{t("filter")}{filters.length > 0 && <span className="rp-n">{filters.length}</span>}</>}>
               <label className="rp-field">{t("category")}
-                <select value={cat} onChange={(e) => setCat(e.target.value)}>
+                <SearchSelect value={cat} onChange={(e) => setCat(e.target.value)}>
                   <option value="">{t("any")}</option>
                   {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                </select>
+                </SearchSelect>
               </label>
               <label className="rp-field">{t("supplier")}
                 <select value={sup} onChange={(e) => setSup(e.target.value)}>

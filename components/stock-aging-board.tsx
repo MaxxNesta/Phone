@@ -8,6 +8,7 @@ import { bucketOf, type AgingLot, type Pace } from "@/lib/aging-rules";
 import { AgingStrip, AgingMix, downloadCsv } from "@/components/aging-strip";
 import { AutoApply } from "@/components/auto-apply";
 
+import { SearchSelect } from "@/components/search-select";
 /** One variant at one branch, as agingReport gives it. */
 export type StockAgingRow = {
   key: string; id: string; code: string; model: string; variant: string | null; brand: string | null;
@@ -194,10 +195,10 @@ export function StockAgingBoard({ rows, labels, ranges, seeCost, pace, multiBran
           </div>
           <div className="ax-tools">
             <form method="get" className="ag-filters">
-              <select name="category" defaultValue={category} aria-label="Category" className={`dt-filter${category ? " dt-filter-on" : ""}`}>
+              <SearchSelect name="category" defaultValue={category} aria-label="Category" className={`dt-filter${category ? " dt-filter-on" : ""}`}>
                 <option value="">All categories</option>
                 {categories.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
-              </select>
+              </SearchSelect>
               {multiBranch && (
                 <select name="branch" defaultValue={branch} aria-label="Branch" className={`dt-filter${branch ? " dt-filter-on" : ""}`}>
                   <option value="">All branches</option>

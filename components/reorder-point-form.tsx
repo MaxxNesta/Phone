@@ -6,6 +6,7 @@ import { reorderChoices } from "@/lib/stock-detail";
 import { useTranslations } from "next-intl";
 import { useNotice } from "@/components/toast";
 
+import { SearchSelect } from "@/components/search-select";
 /** A model and the variants on its shelves; a plain item has none. */
 type Model = { id: string; name: string; category: string; variants: { id: string; parts: { a: string; o: string }[] }[] };
 type Location = { id: string; code: string; name: string };
@@ -92,13 +93,13 @@ export function AddReorderPointForm({
             <div className="sheet-row">
               <div className="field">
                 <label htmlFor="rp-cat">{c("category")}</label>
-                <select id="rp-cat" value={category} onChange={(e) => {
+                <SearchSelect id="rp-cat" value={category} onChange={(e) => {
                   setCategory(e.target.value);
                   setModelId(all.find((m) => m.category === e.target.value)?.id ?? "");
                   setPicked({});
                 }}>
                   {categories.map((cat) => <option key={cat} value={cat}>{cat}</option>)}
-                </select>
+                </SearchSelect>
               </div>
               <div className="field">
                 <label htmlFor="rp-item">{category ? c("model", { category }) : t("rp.model")}</label>

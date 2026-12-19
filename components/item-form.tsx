@@ -17,6 +17,7 @@ import { useNotice, notify } from "@/components/toast";
 import type { ItemDraftPayload } from "@/lib/item-drafts";
 import { saveItemDraft } from "@/lib/item-draft-actions";
 
+import { SearchSelect } from "@/components/search-select";
 type Node = {
   id: string; code: string; segment: string; name: string;
   parent_id: string | null;
@@ -391,12 +392,12 @@ export function ItemForm({
                 {selects.map((sel) => (
                   <div className="field" key={sel.depth}>
                     <label htmlFor={`lvl-${sel.depth}`}>{sel.depth === 0 ? c("category") : c("subCategory")}<b>*</b></label>
-                    <select id={`lvl-${sel.depth}`} value={sel.value} onChange={(e) => pick(sel.depth, e.target.value)}>
+                    <SearchSelect id={`lvl-${sel.depth}`} value={sel.value} onChange={(e) => pick(sel.depth, e.target.value)}>
                       <option value="">{sel.depth === 0 ? tx("choose") : tx("fileHere")}</option>
                       {sel.options.map((o) => (
                         <option key={o.id} value={o.id}>{o.segment} · {o.name}</option>
                       ))}
-                    </select>
+                    </SearchSelect>
                   </div>
                 ))}
 

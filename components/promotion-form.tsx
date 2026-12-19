@@ -6,6 +6,7 @@ import { savePromotion, setPromotionActive } from "@/lib/retail-actions";
 import { useNotice } from "@/components/toast";
 import type { OfferRow } from "@/lib/retail-data";
 
+import { SearchSelect } from "@/components/search-select";
 type Opt = { id: string; name: string; code?: string };
 const KINDS = ["BUY_GET", "BUNDLE", "AMOUNT_OFF", "PCT_OFF"] as const;
 
@@ -46,9 +47,9 @@ export function PromotionForm({ offer, items, groups, tiers, today }: {
           </div>
           {scope === "item" && itemSelect("item_id", offer?.item_id, t("scope.item"))}
           {scope === "group" && (
-            <select name="item_group_id" defaultValue={offer?.item_group_id ?? ""} required aria-label={t("scope.group")}>
+            <SearchSelect name="item_group_id" defaultValue={offer?.item_group_id ?? ""} required aria-label={t("scope.group")}>
               <option value="">{t("choose")}</option>{groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
-            </select>)}
+            </SearchSelect>)}
         </div>)}
 
       {kind === "PCT_OFF" && <label className="csg-f2">{t("pctOff")}<input name="discount_pct" type="number" min={0.01} max={100} step="any" required defaultValue={offer?.discount_pct ?? ""} /></label>}

@@ -8,6 +8,7 @@ import { PartnerPicker } from "./partner-picker";
 import { useTranslations } from "next-intl";
 import { useNotice } from "@/components/toast";
 
+import { SearchSelect } from "@/components/search-select";
 type AgreementLine = {
   lineId: string; itemId: string; itemCode: string; itemName: string;
   pricingMethod: "PERCENTAGE" | "FIXED"; pricingValue: number;
@@ -281,10 +282,10 @@ export function ConsignmentHub({
                     </div>
                     <div>
                       <label style={{ display: "block", fontSize: "var(--erp-text-xs)", color: "var(--erp-fg-muted)" }}>{c("category")}</label>
-                      <select value={itemGroupId} onChange={(e) => setItemGroupId(e.target.value)}>
+                      <SearchSelect value={itemGroupId} onChange={(e) => setItemGroupId(e.target.value)}>
                         <option value="">{t("cons.choose")}</option>
                         {categories.map((g) => <option key={g.id} value={g.id}>{g.code} · {g.name}</option>)}
-                      </select>
+                      </SearchSelect>
                     </div>
                     <div>
                       <label style={{ display: "block", fontSize: "var(--erp-text-xs)", color: "var(--erp-fg-muted)" }}>{c("unit")}</label>

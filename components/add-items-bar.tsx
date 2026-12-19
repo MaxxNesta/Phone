@@ -8,6 +8,7 @@ import { scans } from "@/lib/barcode";
 import { useTranslations } from "next-intl";
 import { NewItemForm, type Node as CatNode, type Uom } from "./item-picker";
 
+import { SearchSelect } from "@/components/search-select";
 type Node = { id: string; name: string; parent_id: string | null };
 export type Pick = { itemId: string; qty: number; uomId?: string | null };
 type Filters = { category: string; brand: string; model: string; opts: Record<string, string> };
@@ -150,10 +151,10 @@ export function AddItemsBar({
   const setOpt = (a: string, o: string) => setF((x) => ({ ...x, opts: { ...x.opts, [a]: o } }));
   const filterFields = (
     <div className="aib-filters">
-      <label>{pk("category")}<select value={f.category} onChange={(e) => setF({ ...NONE, category: e.target.value })}>
+      <label>{pk("category")}<SearchSelect value={f.category} onChange={(e) => setF({ ...NONE, category: e.target.value })}>
         <option value="">{pk("allCategories")}</option>
         {facets.cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-      </select></label>
+      </SearchSelect></label>
       {facets.brands.length > 1 && (
         <label>{pk("brand")}<select value={f.brand} onChange={(e) => setF((x) => ({ ...x, brand: e.target.value, model: "", opts: {} }))}>
           <option value="">{pk("allBrands")}</option>

@@ -12,6 +12,7 @@ import { todayLocal } from "@/lib/format";
 import { getTranslations } from "next-intl/server";
 import { KINDS, bucketFor, movementFlow, movementList, movementMonths, type MoveKind, type MoveFilter } from "@/lib/movements";
 
+import { SearchSelect } from "@/components/search-select";
 /**
  * Stock movements (2026-12-06, owner-approved preview): what came in and went
  * out, by day; the kind of movement as cards that filter; the list grouped by
@@ -220,10 +221,10 @@ export default async function StockMovements({ searchParams }: { searchParams: P
             {Object.entries({ item: selected?.id, from: sp.from, to: sp.to, period: sp.period, cond })
               .filter(([, v]) => v).map(([k, v]) => <input key={k} type="hidden" name={k} value={v!} />)}
             <AutoApply />
-            <select name="category" defaultValue={category?.id ?? ""} aria-label={c("category")}>
+            <SearchSelect name="category" defaultValue={category?.id ?? ""} aria-label={c("category")}>
               <option value="">{tx("allCategories")}</option>
               {categories.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
-            </select>
+            </SearchSelect>
           </form>
           {(filtered || selected) && <Link href={`/inventory/movements${sp.from || sp.to || sp.period ? `?${new URLSearchParams(Object.entries({ from: sp.from, to: sp.to, period: sp.period }).filter(([, v]) => v) as [string, string][])}` : ""}`} className="mv-clear">{c("clearFilters")}</Link>}
           <span className="mv-count">{total === 1 ? tx("countOne") : tx("count", { shown: total.toLocaleString("en-US") })}</span>
