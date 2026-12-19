@@ -167,8 +167,12 @@ export function homeFor(user: Pick<SessionUser, "role" | "seat">): string {
 const ARGON2 = { memoryCost: 19456, timeCost: 2, parallelism: 1 };
 const ARGON2_PREFIX = `$argon2id$v=19$m=${ARGON2.memoryCost},t=${ARGON2.timeCost},p=${ARGON2.parallelism}$`;
 
+/** Longer is refused: a form may post 12 MB (uploads), and no one types more. */
+export const MAX_PASSWORD = 256;
+
 export function hashPassword(password: string): string {
   if (password.length < 8) throw new Error("A password needs at least 8 characters");
+  if (password.length > MAX_PASSWORD) throw new Error(`A password can be at most ${MAX_PASSWORD} characters`);
   return argon2Hash(password, ARGON2);
 }
 

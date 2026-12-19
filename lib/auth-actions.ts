@@ -11,7 +11,7 @@ import { LOCALE_COOKIE } from "@/i18n/config";
 import { sql } from "./db";
 import { tooManyFailures, recordFailure, clearFailures, logSignInProblem, deviceOf, LOGIN_LIMITS } from "./login-throttle";
 import {
-  createSession, endSession, hashPassword, verifySignIn, needsRehash, requirePermission,
+  createSession, endSession, hashPassword, verifySignIn, needsRehash, MAX_PASSWORD, requirePermission,
   ROLES, ROLE_LABEL, ALL_BRANCH_ROLES, type Role,
 } from "./auth";
 import { userChangeRefused } from "./auth-core";
@@ -54,7 +54,9 @@ export async function signIn(_prev: Result, fd: FormData): Promise<Result> {
   // One message for every failure, so the form does not say which emails exist.
   // An unknown email still pays for one hash, so how long the answer takes
   // does not tell which emails exist either.
-  const ok = verifySignIn(password, u?.password_hash ?? null) && !!u;
+  // An over-long password is simply wrong: same cost, same message, counted as a failure.
+  const tooLong = password.length > MAX_PASSWORD;
+  const ok = verifySignIn(tooLong ? "" : password, u?.password_hash ?? null) && !!u && !tooLong;
   if (!u || !u.is_active || !ok) {
     await recordFailure(sql, email, ip);
     await logSignInProblem(sql, email, "FAILED", ip, device);
