@@ -28,9 +28,9 @@ const s = parseStockPaste([
   "IPC150\t1\t1,450,000\t356789012345678",
   "IPC150\t\t1,500,000\t356789012345686\t356789012345694",
   "AP01\t20\t3,000",
-  "IPC150\t1\t1,000",                               // phone with no IMEI
+  "IPC150\t1\t1,000",                               // phone with no IMEI yet: one empty place (2026-12-19)
 ].join("\n"), items, br, "b1");
-assert.equal(s.rows.length, 2);
+assert.equal(s.rows.length, 3);
 assert.equal(s.rows[0].qty, "2");
 assert.equal(s.rows[0].unitCost, "1450000");
 assert.deepEqual(s.rows[0].phones, [
@@ -38,7 +38,8 @@ assert.deepEqual(s.rows[0].phones, [
   { serial: "356789012345686", imei2: "356789012345694", cost: "1500000" },
 ]);
 assert.deepEqual(s.rows[1], { itemId: "i2", locationId: "b1", qty: "20", unitCost: "3000" });
-assert.deepEqual(s.errors.map((e) => e.line), [5]);
+assert.deepEqual([s.rows[2].qty, s.rows[2].phones], ["1", [{ serial: "", imei2: "", cost: "" }]]);
+assert.deepEqual(s.errors.map((e) => e.line), []);
 
 
 // The old system's layout: an item row with its quantity, its IMEIs on the rows under it (2026-12-16).
@@ -148,5 +149,30 @@ assert.match(sh.errors[0].text, /not in Products yet/);
   ].join("\n"), its, br, "b1");
   assert.deepEqual(sheet.rows.map((r) => [r.itemId, r.qty, r.unitCost]), [["c1", "21", "3000"], ["c2", "16", "3000"]]);
   assert.equal(sheet.errors.length, 0);
+}
+// Their IMEI list: one row a handset; fills places, adds no stock; a row with no IMEI is said, not added.
+{
+  const its = [{ id: "a4", code: "AP004", name: "18 ProMax 1Sim(512)CH/A", tracks_serial: true }, { id: "a5", code: "AP005", name: "18 ProMax 1Sim(512)", tracks_serial: true },
+               { id: "h3", code: "HO003", name: "X5c(4+64)", tracks_serial: true }, { id: "c1", code: "CB1001", name: "TURO3(Mi)" }];
+  const T = (...c: string[]) => c.join("\t");
+  const l = parseStockPaste([
+    T("No", "Code", "Description", "Brand", "Colour", "IMEI (1)", "IMEI (2)"),
+    T("1", "AP004", "18 ProMax 1Sim(512)CH/A", "Apple", "Black", "353272923018053", ""),
+    T("2", "AP005", "18ProMax 1Sim(512)", "Apple", "", "", ""),
+    T("12", "HO003", "X5c(4+64)", "Honor", "Green", "864026085627347", "864026085627354"),
+    T("13", "ZZ9", "Gone", "X", "", "111111111111111", ""),
+    T("14", "CB1001", "TURO3(Mi)", "Mi", "", "222222222222222", ""),
+  ].join("\n"), its, br, "b1") as ReturnType<typeof parseStockPaste> & { imeis?: { itemId: string; serial: string; imei2: string }[] };
+  assert.equal(l.rows.length, 0, "an IMEI list adds no stock");
+  assert.deepEqual(l.imeis!.map((p) => [p.itemId, p.serial, p.imei2]), [["a4", "353272923018053", ""], ["h3", "864026085627347", "864026085627354"]]);
+  assert.deepEqual(l.errors.map((e) => e.line), [3, 5, 6]);
+  assert.match(l.errors[0].text, /no IMEI on this row yet/);
+}
+// A phone with a quantity and no IMEIs yet comes in with that many empty places, not a refusal.
+{
+  const its = [{ id: "z1", code: "ZH01", name: "X6C", tracks_serial: true }];
+  const q = parseStockPaste(["Code\tQty\tCost", "ZH01\t2\t600,000"].join("\n"), its, br, "b1");
+  assert.equal(q.errors.length, 0, JSON.stringify(q.errors));
+  assert.deepEqual([q.rows[0].qty, q.rows[0].unitCost, q.rows[0].phones?.length], ["2", "600000", 2]);
 }
 console.log("opening paste: ok");

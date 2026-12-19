@@ -127,6 +127,8 @@ export function parseStockPaste(text: string, items: (Named & { tracks_serial?: 
   const exact = finder(items); const loc = finder(locations);
   const shaped = variants ? shapeFinder(items, variants.attributes, variants.options) : null;
   const find = (s: string) => { const r = exact(s); return r.hit || r.choices || !shaped ? r : shaped(s); };
+  const imeiList = imeiListColumns(rows(text));
+  if (imeiList) return { rows: [] as PastedStock[], ...parseImeiList(rows(text), imeiList, find) };
   const report = reportColumns(rows(text));
   if (report) return parseStockReport(rows(text), report, find, defaultLoc);
   const out: PastedStock[] = []; const errors: PasteError[] = [];
@@ -158,7 +160,14 @@ export function parseStockPaste(text: string, items: (Named & { tracks_serial?: 
     const list = [...(imei ? [{ serial: imei, imei2 }] : []), ...under.flatMap((u) => u.list)];
     // Not yet chosen: IMEIs on or under the row say it is a phone.
     if (it ? it.tracks_serial : list.length) {
-      if (!list.length) { fail(`${it!.code} is tracked by IMEI: list its IMEIs under it, or give one row per phone`); continue; }
+      if (!list.length) {
+        // A quantity with no IMEIs yet: that many empty places, filled by scanning or an IMEI list before posting (owner 2026-12-19).
+        const q = parseAmount(qty);
+        if (!q) { fail(`${it!.code} is tracked by IMEI: give its quantity, or list its IMEIs under it`); continue; }
+        out.push({ itemId: it!.id, locationId, qty: String(q), unitCost: String(unitCost),
+          phones: Array.from({ length: Math.min(5000, Math.floor(q)) }, () => ({ serial: "", imei2: "", cost: "" })) });
+        continue;
+      }
       const said = qty ? parseAmount(qty) : null;
       if (said != null && said !== list.length) { fail(`${code}: quantity ${said} but ${list.length} IMEI${list.length === 1 ? "" : "s"}`); continue; }
       const k = `${it?.id ?? `?${key(code)}`}|${locationId}`;
@@ -175,6 +184,44 @@ export function parseStockPaste(text: string, items: (Named & { tracks_serial?: 
     out.push({ itemId: it?.id ?? "", locationId, qty: String(q), unitCost: String(unitCost), ...choice });
   }
   return { rows: out, errors: errors.sort((x, y) => x.line - y.line) };
+}
+
+/** One handset of a pasted IMEI list, for a phone already on the stock step. */
+export type PastedImei = { line: number; itemId: string; code: string; serial: string; imei2: string };
+
+/**
+ * A handset list (Artharwaddy, 2026-12-19): Code … IMEI (1) … IMEI (2), one row a
+ * phone, known by its headings. No quantity or cost column: those make it the
+ * ordinary stock paste, whose IMEI column adds stock.
+ */
+function imeiListColumns(list: { c: string[] }[]) {
+  for (const { c } of list.slice(0, 40)) {
+    const at = (re: RegExp) => c.findIndex((x) => re.test(x));
+    const code = at(/^code$/i), imei = at(/^imei\s*\(?1?\)?$/i), imei2 = at(/^imei\s*\(?2\)?$/i);
+    if (code < 0 || imei < 0 || c.some((x) => /^(qty|quantity|balance|cost|unit cost|pur\.?\s*price)$/i.test(x))) continue;
+    return { code, imei, imei2, desc: at(/^description$/i) };
+  }
+  return null;
+}
+
+/** The handsets of an IMEI list; they fill the empty IMEI places of phones already pasted, never add stock. */
+function parseImeiList(list: { line: number; c: string[] }[], at: NonNullable<ReturnType<typeof imeiListColumns>>,
+  find: (s: string) => { hit?: Named & { tracks_serial?: boolean }; choices?: Named[] }) {
+  const imeis: PastedImei[] = []; const errors: PasteError[] = [];
+  let started = false;
+  for (const { line, c } of list) {
+    const code = c[at.code] ?? "";
+    if (/^code$/i.test(code)) { started = true; continue; }
+    if (!started || !code) continue;
+    const serial = (c[at.imei] ?? "").replace(/\s/g, ""), imei2 = at.imei2 >= 0 ? (c[at.imei2] ?? "").replace(/\s/g, "") : "";
+    if (!serial) { errors.push({ line, text: `${code}: no IMEI on this row yet` }); continue; }
+    let r = find(code);
+    if (!r.hit && at.desc >= 0 && c[at.desc]) r = find(c[at.desc]);
+    if (!r.hit) { errors.push({ line, text: r.choices ? `“${code}” is the name of ${r.choices.length} items: use the code` : `“${code}” is not in Products yet` }); continue; }
+    if (!r.hit.tracks_serial) { errors.push({ line, text: `${r.hit.code} is not tracked by IMEI` }); continue; }
+    imeis.push({ line, itemId: r.hit.id, code: r.hit.code, serial, imei2 });
+  }
+  return { imeis, errors };
 }
 
 /** The old system's Stock Status report, known by its heading row: Code … Balance … Pur. Price. */

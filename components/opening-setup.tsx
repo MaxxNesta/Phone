@@ -12,7 +12,7 @@ import { useNotice } from "@/components/toast";
 import { PartnerPicker } from "@/components/partner-picker";
 import { AddItemsBar, type Pick } from "@/components/add-items-bar";
 import type { PickerItem } from "@/lib/actions";
-import { parseAccountPaste, parseHundiPaste, parsePartnerPaste, parseStockPaste, type PasteError } from "@/lib/opening-paste";
+import { parseAccountPaste, parseHundiPaste, parsePartnerPaste, parseStockPaste, type PasteError, type PastedImei } from "@/lib/opening-paste";
 import type { SplitAttribute, SplitOption } from "@/lib/variant-names";
 import { matchPasteColumns } from "@/lib/column-match-actions";
 import { assetAtCutover, monthLabel, openingThrough, type OpeningAsset } from "@/lib/opening-assets";
@@ -1026,6 +1026,26 @@ export function OpeningSetup({
               columns={["Item code or name", "Quantity", "Unit cost", "IMEI", "IMEI 2", ...(locations.length > 1 ? ["Warehouse code"] : [])]}
               onAdd={(text) => {
                 const r = parseStockPaste(text, stocked, locations, pasteLoc || firstLoc, variants);
+                const imeis = (r as { imeis?: PastedImei[] }).imeis;
+                if (imeis) {
+                  // An IMEI list fills the empty places of phones already here (the chosen warehouse first); it never adds stock.
+                  const loc = pasteLoc || firstLoc, errors = [...r.errors];
+                  const next = stock.map((x) => ({ ...x }));
+                  const seen = new Set(next.flatMap((x) => phonesOf(x).map((p) => p.serial.trim())).filter(Boolean));
+                  const open = (x: StockRow) => slotsOf(x).some((p) => !p.serial.trim() && !p.imei2.trim());
+                  let filled = 0;
+                  for (const p of imeis) {
+                    if (seen.has(p.serial)) { errors.push({ line: p.line, text: `${p.serial} is already on the list` }); continue; }
+                    const row = next.find((x) => x.itemId === p.itemId && x.locationId === loc && open(x)) ?? next.find((x) => x.itemId === p.itemId && open(x));
+                    if (!row) { errors.push({ line: p.line, text: `${p.code}: no empty IMEI place. Paste the stock list (quantity and cost) first, or this model has more IMEIs than its quantity` }); continue; }
+                    const slots = slotsOf(row), i = slots.findIndex((q) => !q.serial.trim() && !q.imei2.trim());
+                    slots[i] = { ...slots[i], serial: p.serial, imei2: p.imei2 };
+                    row.phones = slots; row.units = undefined;
+                    seen.add(p.serial); filled++;
+                  }
+                  setStock(next);
+                  return { errors: errors.sort((x, y) => x.line - y.line), added: filled };
+                }
                 merge(setStock, (x) => !x.itemId && !x.choices, r.rows);
                 return { errors: r.errors, added: r.rows.length };
               }} />
