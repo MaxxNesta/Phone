@@ -1,0 +1,50 @@
+// One opening per branch (0285). Local test DB only; everything runs in one
+// transaction that is rolled back, so the data stays as it was.
+//   npx tsx --env-file=.env.test scripts/test-opening-per-branch.mts
+import postgres from "postgres";
+import { postOpeningBatch, undoOpeningBatch } from "../lib/posting.ts";
+
+const url = process.env.DATABASE_URL ?? "";
+if (!/@(localhost|127\.0\.0\.1):55433\//.test(url)) { console.error("Refused: local test DB only"); process.exit(2); }
+const sql = postgres(url, { max: 1 });
+let failed = 0;
+const check = (name: string, ok: boolean, detail = "") => { if (!ok) failed++; console.log(`  ${ok ? "PASS" : "FAIL"}  ${name}${detail ? `  ${detail}` : ""}`); };
+const refused = async (fn: () => Promise<unknown>) => { try { await fn(); return ""; } catch (e) { return (e as Error).message; } };
+
+class Rollback extends Error {}
+try {
+  await sql.begin(async (tx) => {
+    const [co] = await tx`select id from company order by created_at limit 1`;
+    const companyId = co.id as string;
+    // A clean slate inside the transaction: no opening posted yet.
+    await tx`update opening_batch set status = 'REVERSED', reversed_at = now() where company_id = ${companyId} and status = 'POSTED'`;
+    const [a] = await tx`insert into location (company_id, code, name, is_stock_location) values (${companyId}, 'TA', 'Test A', false) returning id`;
+    const [aw] = await tx`insert into location (company_id, parent_id, code, name, is_stock_location) values (${companyId}, ${a.id}, 'TA-WH', 'Test A WH', true) returning id`;
+    const [b] = await tx`insert into location (company_id, code, name, is_stock_location) values (${companyId}, 'TB', 'Test B', false) returning id`;
+    const [bw] = await tx`insert into location (company_id, parent_id, code, name, is_stock_location) values (${companyId}, ${b.id}, 'TB-WH', 'Test B WH', true) returning id`;
+    const [item] = await tx`select id from item where company_id = ${companyId} and is_stocked and not tracks_serial and is_active limit 1`;
+    const line = (loc: string) => [{ itemId: item.id as string, locationId: loc, qty: 2, unitCost: 1000 }];
+    const cutoverDate = "2026-12-01";
+
+    await postOpeningBatch({ companyId, cutoverDate, branchId: a.id, stock: line(aw.id) }, tx as never);
+    check("a branch opens", true);
+    const again = await refused(() => postOpeningBatch({ companyId, cutoverDate, branchId: a.id, stock: line(aw.id) }, tx as never));
+    check("the same branch cannot open twice", /already posted for this branch/.test(again), again.slice(0, 80));
+    const wrong = await refused(() => postOpeningBatch({ companyId, cutoverDate, branchId: b.id, stock: line(aw.id) }, tx as never));
+    check("another branch's stock is refused", /belongs? to another branch/.test(wrong), wrong.slice(0, 80));
+    await postOpeningBatch({ companyId, cutoverDate: "2026-12-10", branchId: b.id, stock: line(bw.id) }, tx as never);
+    check("the second branch opens later, on its own date", true);
+    await undoOpeningBatch({ companyId, reason: "test", branchId: b.id }, tx as never);
+    const [left] = await tx`select count(*)::int as n from opening_batch where company_id = ${companyId} and status = 'POSTED' and location_id = ${a.id}`;
+    const [gone] = await tx`select count(*)::int as n from opening_batch where company_id = ${companyId} and status = 'POSTED' and location_id = ${b.id}`;
+    check("undoing one branch leaves the other standing", left.n === 1 && gone.n === 0, `${left.n} / ${gone.n}`);
+    const whole = await refused(() => postOpeningBatch({ companyId, cutoverDate, stock: line(bw.id) }, tx as never));
+    check("a company-wide opening is refused while a branch has one", /already posted/.test(whole), whole.slice(0, 80));
+    throw new Rollback();
+  });
+} catch (e) {
+  if (!(e instanceof Rollback)) { console.error(e); failed++; }
+}
+await sql.end();
+console.log(failed ? `\n${failed} FAILED` : "\nAll passed.");
+process.exit(failed ? 1 : 0);

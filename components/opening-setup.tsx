@@ -1,12 +1,12 @@
 "use client";
 
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useActionState } from "react";
 import Link from "next/link";
 import { ArrowUpRight, Check, ChevronLeft, ChevronRight, Landmark, Sparkles, TriangleAlert, Upload } from "lucide-react";
 import { money } from "@/lib/format";
 import type { ActionResult } from "@/lib/actions";
-import { openingImeisTaken } from "@/lib/actions";
+import { openingImeisTaken, saveOpeningDraft } from "@/lib/actions";
 import { imeiProblem } from "@/lib/imei";
 import { useNotice } from "@/components/toast";
 import { PartnerPicker } from "@/components/partner-picker";
@@ -310,7 +310,14 @@ const DRAFT = "opening-draft-v1";
  */
 export function OpeningSetup({
   action, items, categories, locations, branches, customers, suppliers, accounts, today, consignmentHref, fa, early = [], restore = null, agents = [], variants, fiscalYears, accountRoles,
+  branchId = null, canPost = true, serverDraft = null,
 }: {
+  /** The branch this opening is for (0285); null for a shop with one branch. */
+  branchId?: string | null;
+  /** A branch admin prepares and saves; the owner or a company-wide admin posts. */
+  canPost?: boolean;
+  /** The branch's shared draft, when one was saved. */
+  serverDraft?: { draft: unknown; savedAt: string } | null;
   action: (prev: unknown, fd: FormData) => Promise<ActionResult>;
   items: Item[];
   /** For the search bar's filters. */
@@ -344,10 +351,12 @@ export function OpeningSetup({
   useNotice(state);
 
   const firstBranch = branches[0]?.id ?? "";
-  const firstLoc = locations[0]?.id ?? "";
+  // Real warehouses: quarantine and transit bins are not where opening stock is counted.
+  const shelves = locations.filter((l) => !(l as { is_quarantine?: boolean }).is_quarantine && !(l as { is_transit?: boolean }).is_transit);
+  const firstLoc = shelves[0]?.id ?? locations[0]?.id ?? "";
+  const draftKey = branchId ? `${DRAFT}:${branchId}` : DRAFT;
   /** Where a pasted stock list goes when its rows name no warehouse: one branch's sheet at a time. */
   const [pasteLoc, setPasteLoc] = useState("");
-  const shelves = locations.filter((l) => !(l as { is_quarantine?: boolean }).is_quarantine && !(l as { is_transit?: boolean }).is_transit);
   const blankStock = (key: number): StockRow => ({ key, itemId: "", locationId: firstLoc, qty: "", unitCost: "" });
   const blankPartner = (key: number): PartnerRow => ({ key, partnerId: "", reference: "", amount: "", dueDate: "",
     invoiceDate: "", advance: false, locationId: firstBranch });
@@ -378,7 +387,7 @@ export function OpeningSetup({
     // Once: a second run (React's dev double mount) would read back the blank rows saved in between.
     if (loaded.current) return;
     try {
-      const d = JSON.parse(localStorage.getItem(DRAFT) ?? "null") ?? restore;
+      const d = JSON.parse(localStorage.getItem(draftKey) ?? "null") ?? serverDraft?.draft ?? restore;
       if (d && typeof d === "object") {
         if (d.cutover) setCutover(d.cutover);
         if (d.stock?.length) setStock((d.stock as StockRow[]).map((r) => (r.units && !r.phones ? { ...r, phones: toPhones(r.units), units: undefined } : r)));
@@ -396,12 +405,12 @@ export function OpeningSetup({
   useEffect(() => {
     if (!loaded.current) return;
     try {
-      localStorage.setItem(DRAFT, JSON.stringify({ cutover, stock, receivables, payables, others, hundi, profit }));
+      localStorage.setItem(draftKey, JSON.stringify({ cutover, stock, receivables, payables, others, hundi, profit }));
       setRestored(true);
     } catch { /* storage full or off: the screen still works */ }
   }, [cutover, stock, receivables, payables, others, hundi, profit]);
   const startOver = () => {
-    localStorage.removeItem(DRAFT);
+    localStorage.removeItem(draftKey);
     loaded.current = false;
     setStock([blankStock(1)]); setReceivables([blankPartner(1)]); setPayables([blankPartner(1)]);
     setOthers([blankAccount(1)]); setHundi([blankHundi(1)]); setProfit({ kind: "profit", amount: "", locationId: firstBranch });
@@ -565,7 +574,15 @@ export function OpeningSetup({
     fixedAssets: faIn.length > 0,
     // Kept on the batch, so an undone opening comes back as it was typed.
     draft: { cutover, stock, receivables, payables, others, hundi, profit },
+    branchId,
   };
+  // Saved for the owner (0285): the branch admin's entries, seen from any computer.
+  const [saving, startSave] = useTransition();
+  const [savedNote, setSavedNote] = useState(serverDraft?.savedAt ? `Draft saved ${serverDraft.savedAt}` : "");
+  const saveDraft = () => branchId && startSave(async () => {
+    const r = await saveOpeningDraft(branchId, payload.draft);
+    setSavedNote(r.ok ? `Draft saved ${r.savedAt}${canPost ? "" : ". The owner can review and post it."}` : r.error);
+  });
 
   const add = <T,>(set: React.Dispatch<React.SetStateAction<T[]>>, blank: (k: number) => T) =>
     set((rs) => [...rs, blank(Math.max(0, ...rs.map((r) => (r as { key: number }).key)) + 1)]);
@@ -1027,7 +1044,7 @@ export function OpeningSetup({
             )}
             <PasteArea done={() => setMode("rows")}
               also={<>Also read as they are: the old system&rsquo;s <strong>Stock Status report</strong> (Code … Balance … Pur. Price), and an <strong>IMEI list</strong> (Code, IMEI (1), IMEI (2)), which fills the phones&rsquo; empty IMEI places.</>}
-              columns={["Item code or name", "Quantity", "Unit cost", "IMEI", "IMEI 2", ...(locations.length > 1 ? ["Warehouse code"] : [])]}
+              columns={["Item code or name", "Quantity", "Unit cost", "IMEI", "IMEI 2", ...(shelves.length > 1 ? ["Warehouse code"] : [])]}
               onAdd={(text) => {
                 const r = parseStockPaste(text, stocked, locations, pasteLoc || firstLoc, variants);
                 const imeis = (r as { imeis?: PastedImei[] }).imeis;
@@ -1077,7 +1094,7 @@ export function OpeningSetup({
             <table className="ob-table">
               <thead>
                 <tr>
-                  <th>Item</th>{locations.length > 1 && <th>Warehouse</th>}
+                  <th>Item</th>{shelves.length > 1 && <th>Warehouse</th>}
                   <th className="r ob-qty">Quantity</th><th className="r ob-money">Unit cost</th><th className="r ob-money">Value</th><th />
                 </tr>
               </thead>
@@ -1094,7 +1111,7 @@ export function OpeningSetup({
                           {stocked.map((i) => <option key={i.id} value={i.id}>{i.code} · {i.name}</option>)}
                         </select>}
                       </td>
-                      {locations.length > 1 && (
+                      {shelves.length > 1 && (
                         <td>
                           <select value={r.locationId} aria-label="Warehouse" onChange={(e) => update(setStock, r.key, { locationId: e.target.value })}>
                             {locations.map((l) => <option key={l.id} value={l.id}>{l.code} · {l.name}</option>)}
@@ -1123,7 +1140,7 @@ export function OpeningSetup({
                     </tr>
                     {isPhone(r.itemId) && (() => {
                       const list = slotsOf(r);
-                      const span = locations.length > 1 ? 2 : 1;
+                      const span = shelves.length > 1 ? 2 : 1;
                       // The quantity is the number of places, filled or not.
                       const put = (next: Phone[]) => update(setStock, r.key, { phones: next, units: undefined, qty: String(next.length) });
                       const edit = (i: number, patch: Partial<Phone>) => put(list.map((p, j) => (j === i ? { ...p, ...patch } : p)));
@@ -1215,7 +1232,7 @@ export function OpeningSetup({
               </tbody>
               <tfoot>
                 <tr>
-                  <td colSpan={locations.length > 1 ? 4 : 3}>
+                  <td colSpan={shelves.length > 1 ? 4 : 3}>
                     <button type="button" className="ghost tiny" onClick={() => add(setStock, blankStock)}>+ Add item</button>
                   </td>
                   <td className="r m">{money(stockValue)}</td><td />
@@ -1413,7 +1430,15 @@ export function OpeningSetup({
           )}
           {(STEPS[step] === "Customers" || STEPS[step] === "Suppliers") && detail && <span className="page-sub">No due date: invoice date plus their credit days.</span>}
           <span style={{ flex: 1 }} />
-          {step < REVIEW ? (
+          {branchId && (
+            <>
+              {savedNote && <span className="page-sub" role="status">{savedNote}</span>}
+              <button type="button" className="ghost" disabled={saving} onClick={saveDraft}>{saving ? "Saving…" : canPost ? "Save draft" : "Save draft for the owner"}</button>
+            </>
+          )}
+          {step === REVIEW && !canPost ? (
+            <span className="page-sub">The owner posts this branch&rsquo;s opening.</span>
+          ) : step < REVIEW ? (
             <button type="button" onClick={() => go(next ?? REVIEW)}>
               Next: {STEPS[next ?? REVIEW]} <ChevronRight size={15} aria-hidden="true" />
             </button>

@@ -9124,7 +9124,9 @@ export async function openingImeisTaken(list: string[]): Promise<string[]> {
 }
 
 export async function createOpeningBatch(_prev: unknown, fd: FormData): Promise<ActionResult> {
-  await requirePermission("accounting.post");
+  const me = await requirePermission("accounting.post");
+  // A branch admin prepares their branch's opening; the owner or a company-wide admin posts it (owner 2026-12-19).
+  if (me.branchId) return { error: "The owner posts a branch's opening. Save your draft; they review and post it." };
   let id: string;
   try {
     const co = await companyId();
@@ -9141,6 +9143,7 @@ export async function createOpeningBatch(_prev: unknown, fd: FormData): Promise<
       profitToDate?: { amount: number; locationId: string } | null;
       fixedAssets?: boolean;
       draft?: unknown;
+      branchId?: string | null;
     };
     try {
       parsed = JSON.parse(raw);
@@ -9185,6 +9188,7 @@ export async function createOpeningBatch(_prev: unknown, fd: FormData): Promise<
       profitToDate: parsed.profitToDate ?? null,
       fixedAssets: parsed.fixedAssets === true,
       draft: parsed.draft ?? null,
+      branchId: parsed.branchId || null,
     });
     id = r.documents[0]?.id ?? "";
   } catch (e) {
@@ -9195,6 +9199,31 @@ export async function createOpeningBatch(_prev: unknown, fd: FormData): Promise<
   redirectWithToast(id ? `/documents/${id}` : "/finance/opening", "Opening balances posted");
 }
 
+/**
+ * A branch's opening draft, shared (0285): its admin prepares it on one
+ * computer, the owner reviews and posts it on another. A branch admin saves
+ * only their own branch's.
+ */
+export async function saveOpeningDraft(branchId: string, draft: unknown): Promise<{ ok: true; savedAt: string } | { ok: false; error: string }> {
+  const me = await requirePermission("accounting.post");
+  try {
+    const co = await companyId();
+    if (me.branchId && me.branchId !== branchId) return { ok: false, error: "You can prepare only your own branch's opening." };
+    const [b] = await sql`select 1 from location where id = ${branchId} and company_id = ${co} and parent_id is null`;
+    if (!b) return { ok: false, error: "Choose a branch" };
+    const json = JSON.stringify(draft ?? null);
+    if (json.length > 8_000_000) return { ok: false, error: "This draft is too large to save" };
+    const [r] = await sql`
+      insert into opening_draft (company_id, location_id, draft, saved_by)
+      values (${co}, ${branchId}, ${sql.json(draft as never)}, ${me.id})
+      on conflict (company_id, location_id) do update set draft = excluded.draft, saved_by = excluded.saved_by, saved_at = now()
+      returning to_char(saved_at, 'DD Mon HH24:MI') as at`;
+    return { ok: true, savedAt: r.at as string };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
 /** Undo the posted opening while nothing is built on it; the screen comes back filled in. */
 export async function undoOpening(prev: unknown, fd: FormData): Promise<ActionResult> {
   // Named on the reversals and the asset history, as a single void is.
@@ -9202,10 +9231,11 @@ export async function undoOpening(prev: unknown, fd: FormData): Promise<ActionRe
 }
 async function undoOpeningInner(_prev: unknown, fd: FormData): Promise<ActionResult> {
   // It posts against the opening and voids documents: both permissions.
-  await requirePermission("accounting.post");
+  const me = await requirePermission("accounting.post");
   await requirePermission("documents.void");
+  if (me.branchId) return { error: "Only the owner can undo an opening." };
   try {
-    await undoOpeningBatch({ companyId: await companyId(), reason: str(fd, "reason") });
+    await undoOpeningBatch({ companyId: await companyId(), reason: str(fd, "reason"), branchId: str(fd, "branch_id") || null });
   } catch (e) {
     return { error: e instanceof Error ? e.message : String(e) };
   }

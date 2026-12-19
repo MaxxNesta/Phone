@@ -12503,6 +12503,12 @@ export type OpeningBatchInput = {
    * and the ledger agree with no reconciliation afterwards.
    */
   fixedAssets?: boolean;
+  /**
+   * The branch this opening is for (0285, owner 2026-12-19): one posted opening
+   * per branch, every line inside it. Left out, the opening is the whole
+   * company's, as before.
+   */
+  branchId?: string | null;
 };
 
 /**
@@ -12537,7 +12543,8 @@ export async function postOpeningBatch(input: OpeningBatchInput, outer?: Transac
   // Only hundi lines name a partner here, and they are added below from input.hundi.
   const accounts: { accountId: string; amount: number; fcAmount?: number | null; locationId?: string | null; partnerId?: string }[] =
     (input.accounts ?? []).filter((l) => l.accountId && l.amount !== 0)
-      .map((l) => ({ accountId: l.accountId, amount: l.amount, fcAmount: l.fcAmount, locationId: l.locationId }));
+      .map((l) => ({ accountId: l.accountId, amount: l.amount, fcAmount: l.fcAmount, locationId: l.locationId ?? input.branchId ?? null }));
+  const branch = input.branchId ?? null;
   const hundi = (input.hundi ?? []).filter((l) => l.agentId && l.amount !== 0);
   const profit = input.profitToDate && Number(input.profitToDate.amount) !== 0 ? input.profitToDate : null;
 
@@ -12577,15 +12584,26 @@ export async function postOpeningBatch(input: OpeningBatchInput, outer?: Transac
 
     // The unique index is the real guard; this turns its message into one
     // that says what happened and what to do about it.
+    // Per branch (0285): a company-wide opening, or this branch's own, already stands.
     const existing = await tx`
-      select cutover_date from opening_batch
-       where company_id = ${companyId} and status = 'POSTED'`;
+      select cutover_date, location_id from opening_batch
+       where company_id = ${companyId} and status = 'POSTED'
+         and (location_id is null or ${branch}::uuid is null or location_id = ${branch}::uuid)`;
     if (existing.length > 0) {
       throw new Error(
-        `Opening balances were already posted for this company, as at `
+        `Opening balances were already posted for ${existing[0].location_id ? "this branch" : "this company"}, as at `
         + `${String(existing[0].cutover_date).slice(0, 10)}. A second set would `
         + `double the stock and the debts. Void the first batch to replace it.`
       );
+    }
+    // Every line inside the branch: another branch's stock or debt would open twice, or in the wrong books.
+    if (branch) {
+      const locs = [...new Set([...stock.map((l) => l.locationId), ...receivables.map((l) => l.locationId), ...payables.map((l) => l.locationId),
+        ...accounts.map((l) => l.locationId), ...hundi.map((l) => l.locationId), ...(profit ? [profit.locationId] : [])].filter(Boolean))] as string[];
+      const [out] = await tx`
+        select count(*)::int as n from unnest(${locs}::uuid[]) as x(id)
+         where fn_location_branch(x.id) is distinct from ${branch}::uuid`;
+      if (out.n > 0) throw new Error(`${out.n} line${out.n === 1 ? " belongs" : "s belong"} to another branch. A branch's opening holds only its own stock, debts and money.`);
     }
 
     // Opening figures sit the day before the start date, so trading already
@@ -12596,6 +12614,7 @@ export async function postOpeningBatch(input: OpeningBatchInput, outer?: Transac
       select count(*)::int as n, min(doc_date)::text as first from document d
        where d.company_id = ${companyId} and d.status in ('POSTED', 'REVERSED')
          and d.doc_date < ${input.cutoverDate}::date
+         and (${branch}::uuid is null or fn_location_branch(d.location_id) = ${branch}::uuid)
          and d.opening_batch_id is null
          and not exists (select 1 from document o where o.id = d.reverses_document_id and o.opening_batch_id is not null)`;
     if (early.n > 0) {
@@ -12618,10 +12637,11 @@ export async function postOpeningBatch(input: OpeningBatchInput, outer?: Transac
     }
 
     const [batch] = await tx`
-      insert into opening_batch (company_id, cutover_date, status, memo, posted_at, draft)
+      insert into opening_batch (company_id, cutover_date, status, memo, posted_at, draft, location_id)
       values (${companyId}, ${input.cutoverDate}::date, 'POSTED', ${input.memo ?? null}, now(),
-              ${input.draft == null ? null : tx.json(input.draft as never)})
+              ${input.draft == null ? null : tx.json(input.draft as never)}, ${branch})
       returning id`;
+    if (branch) await tx`delete from opening_draft where company_id = ${companyId} and location_id = ${branch}`;
 
     const documents: { id: string; docNo: string; kind: string }[] = [];
 
@@ -12885,6 +12905,7 @@ export async function postOpeningBatch(input: OpeningBatchInput, outer?: Transac
         sums.set(k, s);
       };
       for (const a of assets) {
+        if (branch && a.branchId !== branch) continue;   // another branch's assets open with that branch
         const at = assetAtCutover(a, input.cutoverDate);
         if (at.kind === "later") continue;
         if (at.kind === "problem") throw new Error(`${a.code}: ${at.problem}. Correct it in the asset register.`);
@@ -13010,14 +13031,16 @@ export async function postOpeningBatch(input: OpeningBatchInput, outer?: Transac
  * shortcut: plans and voids document by document (a few dozen queries each);
  * fine for hundreds of opening lines, batch it if an opening ever has thousands.
  */
-export async function undoOpeningBatch(input: { companyId: string; reason: string }, outer?: TransactionSql) {
+export async function undoOpeningBatch(input: { companyId: string; reason: string; branchId?: string | null }, outer?: TransactionSql) {
   const reason = input.reason.trim();
   if (!reason) throw new Error("Say why the opening is being undone");
   return inTransaction(outer, async (tx) => {
     const { companyId } = input;
     const [batch] = await tx`
       select id, to_char(cutover_date - 1, 'YYYY-MM-DD') as as_at from opening_batch
-       where company_id = ${companyId} and status = 'POSTED' for update`;
+       where company_id = ${companyId} and status = 'POSTED'
+         and (${input.branchId ?? null}::uuid is null or location_id = ${input.branchId ?? null}::uuid)
+       order by posted_at desc limit 1 for update`;
     if (!batch) throw new Error("There is no posted opening to undo");
     const docs = await tx`
       select id, doc_no, journal_entry_id from document
