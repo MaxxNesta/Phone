@@ -157,6 +157,27 @@ assert.ok(!openHeadings(["Stock Name", "Whatever"])?.wanted.includes("Model"));
   assert.deepEqual(p.rows.map((x) => x.name), names, "names stay as typed");
   assert.ok(p.rows.filter((x) => x.model).every((x) => x.model!.nameIsCustom));
 }
+// "1 Sim" and "Dual Sim" are the seeded SIM options (Artharwaddy 2026-12-19): one 18 Pro Max ZAA model with
+// storage and SIM, codes as typed; the region stays in the name (owner), so CH/A is its own model.
+{
+  const m: MasterData = { items: [], brands: [], uoms: [{ id: "u", code: "PCS", name: "Piece" }],
+    categories: [{ id: "p", code: "PH", name: "Phone", parent_id: null, identity: "IMEI" }],
+    attributes: [{ id: "sto", code: "STO", name: "Storage", sort_order: 1, identities: null },
+                 { id: "sim", code: "SIM", name: "SIM", sort_order: 2, identities: null },
+                 { id: "mem", code: "MEM", name: "Memory", sort_order: 3, identities: null }],
+    options: [{ id: "s256", attribute_id: "sto", code: "256", name: "256 GB", physical_value: "256gb" },
+              { id: "s512", attribute_id: "sto", code: "512", name: "512 GB", physical_value: "512gb" },
+              { id: "pe", attribute_id: "sim", code: "PE", name: "1 physical + eSIM", physical_value: "1physicalesim" },
+              { id: "pp", attribute_id: "sim", code: "PP", name: "2 physical", physical_value: "2physical" }] };
+  const names = ["18Promax(512gb) CH/A", "18Promax 1 Sim(512gb) ZAA", "18 Promax Dual Sim(512gb)ZAA", "18 Promax 1Sim (256gb)ZAA"];
+  const p = planImport([["Stock ID", "Stock Name", "Category", "Unit"], ...names.map((n, i) => [`AP00${i + 4}`, n, "Phone", "Piece"])], m);
+  assert.deepEqual(p.errors, []);
+  const opt = (id: string) => m.options!.find((o) => o.id === id)!.name;
+  assert.deepEqual(p.rows.map((x) => `${x.code} ${x.model?.name} = ${x.model?.optionIds.map(opt).sort().join(", ")}`), [
+    "AP004 18Promax CH/A = 512 GB", "AP005 18 Promax ZAA = 1 physical + eSIM, 512 GB",
+    "AP006 18 Promax ZAA = 2 physical, 512 GB", "AP007 18 Promax ZAA = 1 physical + eSIM, 256 GB"]);
+  assert.deepEqual(p.rows.map((x) => x.name), names, "names stay as typed");
+}
 // The report's formatting tells the headings apart: a lone "Smart Watch" in the category look is a category.
 {
   const rows = [["Code", "Description", "Unit"], ["Mobile Phone"], ["TECNO"], ["TE1", "Spark", "Piece"], ["Smart Watch"], ["SW1", "Watch 5", "Piece"]];

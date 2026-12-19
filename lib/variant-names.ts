@@ -8,8 +8,18 @@
  * (server) and the opening paste (browser) read names alike.
  */
 
-export type SplitAttribute = { id: string; identities?: string[] | null };
-export type SplitOption = { id: string; attribute_id: string; name: string; physical_value?: string | null };
+export type SplitAttribute = { id: string; code?: string; identities?: string[] | null };
+export type SplitOption = { id: string; attribute_id: string; name: string; code?: string; physical_value?: string | null };
+
+/**
+ * How shops here write the seeded SIM options (0121) in a product name
+ * (Artharwaddy, 2026-12-19): "18Promax 1 Sim(512gb)" is 1 physical + eSIM,
+ * "Dual Sim" is 2 physical. Keyed by attribute and option code, as every shop has them.
+ */
+const SHOP_SPELLINGS: Record<string, string[]> = {
+  "SIM:PE": ["1 sim", "single sim"],
+  "SIM:PP": ["dual sim", "dualsim", "2 sim"],
+};
 
 /** One model whether written "Pro Max" or "promax". */
 export const squash = (t: string) => t.trim().toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -27,8 +37,10 @@ function patternOf(v: string): RegExp | null {
 /** `identity` limits the options to those offered for it (Activation is for IMEI phones); omitted, all count. */
 export function nameSplitter<O extends SplitOption>(attributes: SplitAttribute[], options: O[]) {
   const rank = new Map(attributes.map((a, i) => [a.id, i]));
+  const attrCode = new Map(attributes.map((a) => [a.id, a.code]));
   const patterns = options.flatMap((o) =>
-    [...new Set([o.name, o.physical_value].filter(Boolean) as string[])].map((v) => ({ o, re: patternOf(v) })),
+    [...new Set([o.name, o.physical_value, ...(SHOP_SPELLINGS[`${attrCode.get(o.attribute_id)}:${o.code}`] ?? [])]
+      .filter(Boolean) as string[])].map((v) => ({ o, re: patternOf(v) })),
   ).filter((p): p is { o: O; re: RegExp } => p.re !== null && rank.has(p.o.attribute_id));
 
   return (text: string, identity?: string): { model: string; options: O[] } | null => {
