@@ -221,7 +221,7 @@ export function AssetForm({ action, value, categories, branches, pinned, company
             <label className="ie-field"><span>Opening accumulated through</span>
               <input type="month" name="opening_through" value={v.opening_through} onChange={set("opening_through")} {...lock} /></label>
           </div>
-          <p className="ie-note">An explicit depreciation start replaces the first-month rule. An opening figure is depreciation before MTK, through the end of its month: it shortens what is left to depreciate and is not posted.</p>
+          <p className="ie-note">Leave the opening figure empty: the opening works out depreciation from the in-service date to the month before you start. Fill it only when your old books show a different figure, with the last month they depreciated. An explicit depreciation start replaces the first-month rule.</p>
         </section>
 
         <section className="ie-card">

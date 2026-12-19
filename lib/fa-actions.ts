@@ -38,7 +38,8 @@ function checkHistory(v: { quantity: string; acquisition_cost: string; residual_
   opening_accumulated: string | null; opening_through: string | null; in_service_date: string | null }) {
   if (!MONEY.test(v.quantity) || units(v.quantity) === 0n) return "Quantity is a number above zero.";
   if (v.depreciation_start && !MONTH.test(v.depreciation_start)) return "Depreciation start is a month.";
-  if (!!v.opening_accumulated !== !!v.opening_through) return "An opening figure needs both its amount and the month it runs to.";
+  if (v.opening_accumulated && !v.opening_through) return "Say the month the opening accumulated runs to: the last month your old books depreciated, normally the month before you started using MTK. Leave both empty to have it worked out from the in-service date.";
+  if (!v.opening_accumulated && v.opening_through) return "Enter the opening accumulated amount, or leave the month empty.";
   if (v.opening_accumulated && !MONEY.test(v.opening_accumulated)) return "Enter the opening accumulated as an amount.";
   if (v.opening_through && !MONTH.test(v.opening_through)) return "The opening month is a month.";
   if (v.opening_accumulated && units(v.opening_accumulated) > units(v.acquisition_cost) - units(v.residual_value)) {
@@ -79,6 +80,8 @@ export async function saveAsset(_prev: unknown, fd: FormData): Promise<ActionRes
       opening_accumulated: str(fd, "opening_accumulated").replace(/,/g, "") || null,
       opening_through: str(fd, "opening_through") || null,
     };
+    // A month with no amount says nothing: the opening works the depreciation out from the in-service date (owner 2026-12-19).
+    if (!v.opening_accumulated) v.opening_through = null;
     // The assigned branch is the default; naming it again is no exception.
     if (v.posting_branch_id === v.branch_id) v.posting_branch_id = null;
     if (!/^[A-Z0-9][A-Z0-9._/-]{0,39}$/.test(v.code)) return { error: "Give the asset a code: letters, numbers, - . / only." };
