@@ -197,7 +197,9 @@ export function stockSheetAsIs(text: string): boolean {
 }
 
 /** One handset of a pasted IMEI list, for a phone already on the stock step. */
-export type PastedImei = { line: number; itemId: string; code: string; serial: string; imei2: string };
+export type PastedImei = { line: number; itemId: string; code: string; serial: string; imei2: string;
+  /** Taken from the Serial Number column: the row has no IMEI. */
+  bySerial?: boolean };
 
 /**
  * A handset list (Artharwaddy, 2026-12-19): Code … IMEI (1) … IMEI (2), one row a
@@ -231,7 +233,7 @@ function parseImeiList(list: { line: number; c: string[] }[], at: NonNullable<Re
     if (!r.hit && at.desc >= 0 && c[at.desc]) r = find(c[at.desc]);
     if (!r.hit) { errors.push({ line, text: r.choices ? `“${code}” is the name of ${r.choices.length} items: use the code` : `“${code}” is not in Products yet` }); continue; }
     if (!r.hit.tracks_serial) { errors.push({ line, text: `${r.hit.code} is not tracked by IMEI` }); continue; }
-    imeis.push({ line, itemId: r.hit.id, code: r.hit.code, serial, imei2 });
+    imeis.push({ line, itemId: r.hit.id, code: r.hit.code, serial, imei2, ...(c[at.imei]?.trim() ? {} : { bySerial: true }) });
   }
   return { imeis, errors };
 }

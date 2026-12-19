@@ -16744,3 +16744,17 @@ button.till-net { cursor: pointer; min-height: 0; }
 @keyframes wisleDrain { to { stroke-dashoffset: 50.3; } }
 @media (prefers-reduced-motion: reduce) { .wisle, .wisle *, .brchip, .brchip-ring { animation: none !important; transition: none !important; } }
 @media (max-width: 720px) { .brchip > span { display: none; } .brchip { padding: 0 9px; } .wisle { top: 64px; } }
+
+/* Import result popup (components/import-result.tsx): what an import did, in the middle of the screen. */
+.ir { display: grid; gap: 16px; min-width: min(30rem, 86vw); }
+.ir h2 { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -0.01em; }
+.ir-figs { display: flex; gap: 10px; flex-wrap: wrap; }
+.ir-fig { flex: 1 1 8.5rem; display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 2px 8px;
+  padding: 12px 14px; border-radius: 14px; background: var(--bg-soft, rgba(127,127,127,.08)); }
+.ir-fig b { font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ir-fig span { grid-column: 1 / -1; font-size: 13px; color: var(--muted); }
+.ir-fig.ok svg { color: var(--ok); }
+.ir-fig.same svg { color: var(--muted); }
+.ir-fig.bad svg { color: var(--bad); }
+.ir-why { margin: 0; padding-left: 1.1rem; display: grid; gap: 4px; font-size: 13.5px; }
+.ir-acts { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }

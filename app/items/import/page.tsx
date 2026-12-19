@@ -3,10 +3,12 @@ import Link from "next/link";
 import { getCompany, getImportBatches } from "@/lib/queries";
 import { runItemImport } from "@/lib/actions";
 import { ItemImport } from "@/components/item-import";
+import { ImportDone } from "@/components/import-result";
 import { HelpHint } from "@/components/help-hint";
 import { getTranslations } from "next-intl/server";
 
-export default async function ImportItems() {
+export default async function ImportItems({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
+  const sp = await searchParams;
   const t = await getTranslations("itemImport");
   const c = await getTranslations("common");
   const company = await getCompany();
@@ -29,6 +31,7 @@ export default async function ImportItems() {
         <Link href="/products" className="btn ghost">{t("backToItems")}</Link>
       </div>
 
+      {sp.imported && <ImportDone reference={sp.imported.slice(0, 40)} created={Number(sp.created) || 0} existed={Number(sp.existed) || 0} />}
       <ItemImport action={runItemImport} />
 
       {batches.length > 0 && (

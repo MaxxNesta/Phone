@@ -8778,11 +8778,8 @@ export async function runItemImport(
 
   revalidatePath("/items");
   revalidatePath("/items/categories");
-  redirectWithToast(
-    "/items/import",
-    `${done.ref}: ${done.itemsCreated} item${done.itemsCreated === 1 ? "" : "s"} created` +
-    (done.itemsMatched > 0 ? `, ${done.itemsMatched} already existed` : "")
-  );
+  // Said in a popup in the middle of the import page (components/import-result.tsx ImportDone), not a toast.
+  redirect(`/items/import?imported=${encodeURIComponent(done.ref)}&created=${done.itemsCreated}&existed=${done.itemsMatched}`);
 }
 
 /**
@@ -9219,6 +9216,35 @@ export async function createOpeningBatch(_prev: unknown, fd: FormData): Promise<
  * computer, the owner reviews and posts it on another. A branch admin saves
  * only their own branch's.
  */
+/**
+ * Wi-Fi tablets filed under an IMEI category (Artharwaddy's pads, 2026-12-19):
+ * their sheet gives a serial number, which can never post as an IMEI. Switched
+ * to serial numbers from the opening's popup. Only products with no unit
+ * recorded yet: one already holding IMEIs stays as it is.
+ */
+export async function trackBySerialNumber(ids: unknown): Promise<{ error: string } | { ok: true; ids: string[] }> {
+  try {
+    await requirePermission("items.manage");
+    const co = await companyId();
+    const list = Array.isArray(ids) ? ids.filter((x): x is string => typeof x === "string" && isUuid(x)).slice(0, 500) : [];
+    if (!list.length) return { error: "No products were named." };
+    const done = await sql`
+      update item i set identity = 'SERIAL'
+       where i.company_id = ${co} and i.id = any(${list}::uuid[]) and i.identity = 'IMEI'
+         and not exists (select 1 from stock_serial s where s.item_id = i.id)
+      returning i.id`;
+    const ids2 = done.map((r) => r.id as string);
+    if (ids2.length < list.length) {
+      const kept = await sql`select code from item where company_id = ${co} and id = any(${list}::uuid[]) and identity = 'IMEI'`;
+      if (kept.length) return { error: `${kept.map((k) => k.code).join(", ")} already hold IMEIs, so they stay tracked by IMEI. Change them on the product if they really have serial numbers.` };
+    }
+    revalidatePath("/finance/opening");
+    return { ok: true, ids: ids2 };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
 export async function saveOpeningDraft(branchId: string, draft: unknown): Promise<{ ok: true; savedAt: string } | { ok: false; error: string }> {
   const me = await requirePermission("accounting.post");
   try {

@@ -176,8 +176,9 @@ assert.match(sh.errors[0].text, /not in Products yet/);
     T("No", "Code", "Description", "Brand ", "Colour", "Serial Number", "IMEI (1)", "IMEI (2)"),
     T("1", "IPD01", "iPad Air", "Apple", "", "DMPXK2ABQ1GC", "", ""),
     T("2", "IPD01", "iPad Air", "Apple", "", "DMPXK2ABQ1GD", "353272923018053", ""),
-  ].join("\n"), its, br, "b1") as ReturnType<typeof parseStockPaste> & { imeis?: { serial: string }[] };
+  ].join("\n"), its, br, "b1") as ReturnType<typeof parseStockPaste> & { imeis?: { serial: string; bySerial?: boolean }[] };
   assert.deepEqual(l.imeis!.map((p) => p.serial), ["DMPXK2ABQ1GC", "353272923018053"]);
+  assert.deepEqual(l.imeis!.map((p) => !!p.bySerial), [true, false], "the screen offers serial tracking only for serial-only rows");
   assert.equal(l.errors.length, 0);
 }
 // A phone with a quantity and no IMEIs yet comes in with that many empty places, not a refusal.
