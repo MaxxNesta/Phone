@@ -93,6 +93,16 @@ export function AssetForm({ action, value, categories, branches, pinned, company
   const headings = [...new Set(categories.map((c) => c.heading))];
   const [group, setGroup] = useState(cat?.heading ?? (headings.length === 1 ? headings[0] : ""));
   const months = Number(v.useful_life_months);
+  // The hand-set figures stay out of the way unless the old books need them (owner 2026-12-19).
+  const [custom, setCustom] = useState(Boolean(value.depreciation_start || value.opening_accumulated || value.opening_through));
+  const monthly = months > 0 ? (num(v.acquisition_cost || "0") - num(v.residual_value || "0")) / months : 0;
+  const rule = v.start_convention || companyConvention;
+  const firstMonth = (() => {
+    const d = v.in_service_date ? new Date(`${v.in_service_date}T00:00:00`) : null;
+    if (!d || Number.isNaN(d.getTime())) return null;
+    if (rule === "NEXT_MONTH") d.setMonth(d.getMonth() + 1);
+    return d.toLocaleString("en-GB", { month: "long", year: "numeric" });
+  })();
   const isDraft = !value.id || value.status === "DRAFT";
   const lock = pinned ? { disabled: true, title: "Locked: depreciation for this asset is on the ledger" } : {};
 
@@ -207,21 +217,38 @@ export function AssetForm({ action, value, categories, branches, pinned, company
             <div className="ie-field"><span>That is</span>
               <output className="ie-ro">{months > 0 ? `${Math.floor(months / 12)} yr ${months % 12 ? `${months % 12} mo` : ""}` : "—"} · straight line</output></div>
           </div>
-          <div className="ie-grid4" style={{ marginTop: "var(--s2)" }}>
+          {/* Quarter-width tracks that still fold on a phone: First month alone keeps its size. */}
+          <div className="ie-grid4" style={{ marginTop: "var(--s2)", gridTemplateColumns: "repeat(auto-fill, minmax(max(130px, calc((100% - 3 * var(--s2)) / 4)), 1fr))" }}>
             <label className="ie-field"><span>First month</span>
               <select name="start_convention" value={v.start_convention} onChange={set("start_convention")} {...lock}>
                 {Object.entries(CONVENTION).map(([k, l]) => (
                   <option key={k} value={k} title={k === "" ? CONVENTION[companyConvention] : undefined}>{l}</option>))}
               </select></label>
+            {custom && <>
             <label className="ie-field"><span>Depreciation start <small className="fa-muted">(optional)</small></span>
               <input type="month" name="depreciation_start" value={v.depreciation_start} onChange={set("depreciation_start")} {...lock} /></label>
-            <label className="ie-field"><span>Opening accumulated <small className="fa-muted">(optional)</small></span>
+            <label className="ie-field"><span>Opening accumulated <small className="fa-muted">(old books)</small></span>
               <span className="ie-money"><i>MMK</i>
                 <input name="opening_accumulated" value={v.opening_accumulated} onChange={set("opening_accumulated")} inputMode="decimal" {...lock} /></span></label>
             <label className="ie-field"><span>Opening accumulated through</span>
               <input type="month" name="opening_through" value={v.opening_through} onChange={set("opening_through")} {...lock} /></label>
+            </>}
           </div>
-          <p className="ie-note">Leave the opening figure empty: the opening works out depreciation from the in-service date to the month before you start. Fill it only when your old books show a different figure, with the last month they depreciated. An explicit depreciation start replaces the first-month rule.</p>
+          {custom ? (
+            <p className="ie-note">
+              The old books&rsquo; accumulated depreciation and the last month it ran to. A depreciation start replaces the first-month rule.{" "}
+              {!pinned && <button type="button" className="linkish" onClick={() => { setCustom(false); setV((p) => ({ ...p, depreciation_start: "", opening_accumulated: "", opening_through: "" })); }}>Use the automatic figures</button>}
+            </p>
+          ) : (
+            <div className="ie-note" style={{ padding: "0.75rem 1rem", border: "1px solid var(--line)", borderRadius: 12, background: "var(--surface)" }}>
+              <strong>Worked out automatically.</strong>{" "}
+              {monthly > 0 && firstMonth
+                ? <>{Math.round(monthly).toLocaleString("en-US")} a month for {months} months, from {firstMonth}.</>
+                : <>From the cost, life and in-service date.</>}{" "}
+              Depreciation before your start date is counted in the opening.{" "}
+              {!pinned && <button type="button" className="linkish" onClick={() => setCustom(true)}>Old books show a different figure?</button>}
+            </div>
+          )}
         </section>
 
         <section className="ie-card">
