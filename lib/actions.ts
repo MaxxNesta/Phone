@@ -4686,10 +4686,25 @@ export async function getFinanceData() {
            allBranches: branches, costCenters };
 }
 
-/** Movements on one account with its running balance. */
-export async function getAccountLedger(accountId: string, from?: string, to?: string) {
+/** Lines at these locations only (a branch's book); the view names its location by code, unique in a company. */
+const atLocations = (co: string, locs: string[] | null) =>
+  locs ? sql`and location_code in (select code from location where company_id = ${co} and id = any(${locs}))` : sql``;
+
+/** Movements on one account with its running balance (for one branch: that branch's lines, balance run over them alone). */
+export async function getAccountLedger(accountId: string, from?: string, to?: string, locs: string[] | null = null) {
   await requirePermission("accounting.view");
   const co = await companyId();
+  if (locs) return sql`
+    select * from (
+      select entry_no, entry_date, memo, source_type, doc_no, doc_type,
+             partner_name, location_code, debit, credit,
+             sum(base_amount) over (order by entry_date, entry_no rows between unbounded preceding and current row) as running_balance,
+             journal_entry_id, source_id
+        from v_account_ledger
+       where company_id = ${co} and account_id = ${accountId} ${atLocations(co, locs)}
+         ${to ? sql`and entry_date <= ${to}::date` : sql``}) x
+     ${from ? sql`where entry_date >= ${from}::date` : sql``}
+     order by entry_date, entry_no`;
   return sql`
     select entry_no, entry_date, memo, source_type, doc_no, doc_type,
            partner_name, location_code, debit, credit, running_balance,
@@ -4713,7 +4728,7 @@ export async function getAccountLedger(accountId: string, from?: string, to?: st
  * check a cash book against is the balance of *an* account. Closing
  * balances are reported per account beside the list instead.
  */
-export async function getAccountsLedger(accountIds: string[], from?: string, to?: string) {
+export async function getAccountsLedger(accountIds: string[], from?: string, to?: string, locs: string[] | null = null) {
   await requirePermission("accounting.view");
   const co = await companyId();
   if (accountIds.length === 0) return [];
@@ -4723,7 +4738,7 @@ export async function getAccountsLedger(accountIds: string[], from?: string, to?
            account_id, account_code, account_name,
            journal_entry_id, source_id
       from v_account_ledger
-     where company_id = ${co} and account_id = any(${accountIds})
+     where company_id = ${co} and account_id = any(${accountIds}) ${atLocations(co, locs)}
        ${from ? sql`and entry_date >= ${from}::date` : sql``}
        ${to ? sql`and entry_date <= ${to}::date` : sql``}
      order by entry_date, entry_no`;
@@ -4735,7 +4750,7 @@ export async function getAccountsLedger(accountIds: string[], from?: string, to?
  * Read from the same view as the book itself, so the cards cannot disagree
  * with the lines under them.
  */
-export async function getAccountsDaily(accountIds: string[]) {
+export async function getAccountsDaily(accountIds: string[], locs: string[] | null = null) {
   await requirePermission("accounting.view");
   const co = await companyId();
   if (accountIds.length === 0) return [];
@@ -4743,20 +4758,20 @@ export async function getAccountsDaily(accountIds: string[]) {
     select account_id, to_char(entry_date, 'YYYY-MM-DD') as d,
            sum(debit)::float as dr, sum(credit)::float as cr, count(*)::int as n
       from v_account_ledger
-     where company_id = ${co} and account_id = any(${accountIds})
+     where company_id = ${co} and account_id = any(${accountIds}) ${atLocations(co, locs)}
      group by account_id, entry_date
      order by entry_date`) as unknown as { account_id: string; d: string; dr: number; cr: number; n: number }[];
 }
 
 /** In and out on these accounts between two dates, by the kind of document that moved it. */
-export async function getAccountsByType(accountIds: string[], from: string, to: string) {
+export async function getAccountsByType(accountIds: string[], from: string, to: string, locs: string[] | null = null) {
   await requirePermission("accounting.view");
   const co = await companyId();
   if (accountIds.length === 0) return [];
   return (await sql`
     select coalesce(doc_type, source_type, 'OTHER') as t, sum(debit)::float as dr, sum(credit)::float as cr
       from v_account_ledger
-     where company_id = ${co} and account_id = any(${accountIds})
+     where company_id = ${co} and account_id = any(${accountIds}) ${atLocations(co, locs)}
        and entry_date >= ${from}::date and entry_date <= ${to}::date
      group by 1`) as unknown as { t: string; dr: number; cr: number }[];
 }

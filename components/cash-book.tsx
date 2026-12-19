@@ -6,6 +6,7 @@ import { ArrowUpRight, Download, Search } from "lucide-react";
 import { money } from "@/lib/format";
 import { HelpHint } from "@/components/help-hint";
 import { downloadCsv } from "@/components/export-csv";
+import { BranchFilter } from "@/components/branch-filter";
 
 /**
  * The cash book and the bank book (2026-12-05, after the owner's references):
@@ -53,16 +54,17 @@ const isoWeek = (d: Date) => {
   return Math.ceil(((t.getTime() - Date.UTC(t.getUTCFullYear(), 0, 1)) / 864e5 + 1) / 7);
 };
 
-export function CashBook({ kind, accounts, selected, month, daily, lines, types }: {
+export function CashBook({ kind, accounts, selected, month, daily, lines, types, branches = [], branch = "" }: {
   kind: "cash" | "bank"; accounts: Acc[]; selected: string; month: string;
   daily: Daily[]; lines: BookLine[]; types: { t: string; dr: number; cr: number }[];
+  branches?: { id: string; name: string }[]; branch?: string;
 }) {
   const base = kind === "cash" ? "/finance/cash-detail" : "/finance/bank-detail";
   const all = selected === "all";
   const ids = all ? accounts.map((a) => a.id) : [selected];
   const sel = accounts.find((a) => a.id === selected);
   const y = Number(month.slice(0, 4)), mo = Number(month.slice(5, 7)) - 1;
-  const href = (acc: string, m: string) => `${base}?account=${acc}&month=${m}`;
+  const href = (acc: string, m: string) => `${base}?account=${acc}&month=${m}${branch ? `&branch=${branch}` : ""}`;
   const shift = (d: number) => iso(new Date(Date.UTC(y, mo + d, 1))).slice(0, 7);
   const [day, setDay] = useState<string | null>(null);
   const [hover, setHover] = useState<number | null>(null);
@@ -173,6 +175,7 @@ export function CashBook({ kind, accounts, selected, month, daily, lines, types 
       </div>
 
       <div className="pl-strip-bar">
+        <BranchFilter branches={branches} value={branch} />
         <div className="pl-seg ci-month"><small>Month</small>
           <span>
             <Link href={href(selected, shift(-1))} aria-label="Previous month" className="cb-step">‹</Link>
