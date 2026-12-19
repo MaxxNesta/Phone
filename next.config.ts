@@ -5,7 +5,7 @@ import createNextIntlPlugin from "next-intl/plugin";
 const withNextIntl = createNextIntlPlugin("./i18n/request.ts");
 
 const nextConfig: NextConfig = {
-  serverExternalPackages: ["postgres"],
+  serverExternalPackages: ["postgres", "@node-rs/argon2"],
   experimental: {
     /**
      * A scanned A4 bill is two to five megabytes and the default here is one,

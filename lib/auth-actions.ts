@@ -11,7 +11,7 @@ import { LOCALE_COOKIE } from "@/i18n/config";
 import { sql } from "./db";
 import { tooManyFailures, recordFailure, clearFailures, logSignInProblem, deviceOf, LOGIN_LIMITS } from "./login-throttle";
 import {
-  createSession, endSession, hashPassword, verifyPassword, requirePermission,
+  createSession, endSession, hashPassword, verifyPassword, needsRehash, requirePermission,
   ROLES, ROLE_LABEL, ALL_BRANCH_ROLES, type Role,
 } from "./auth";
 import { userChangeRefused } from "./auth-core";
@@ -54,7 +54,7 @@ export async function signIn(_prev: Result, fd: FormData): Promise<Result> {
   const [u] = await sql`
     select id, password_hash, is_active from app_user where lower(email) = ${email}`;
   // One message for every failure, so the form does not say which emails exist.
-  // An unknown email still pays for one scrypt, so how long the answer takes
+  // An unknown email still pays for one hash, so how long the answer takes
   // does not tell which emails exist either.
   const ok = u ? verifyPassword(password, u.password_hash) : (verifyPassword(password, DUMMY_HASH()), false);
   if (!u || !u.is_active || !ok) {
@@ -63,6 +63,14 @@ export async function signIn(_prev: Result, fd: FormData): Promise<Result> {
     return { error: "That email and password do not match an active account." };
   }
   await clearFailures(sql, email);
+  // Upgrade at sign-in: the only moment the plain password is in hand, so an
+  // old scrypt hash becomes argon2id now. Shows once as "Password changed" in
+  // the audit trail. A failure here must not stop the sign-in.
+  if (needsRehash(u.password_hash)) {
+    try {
+      await sql`update app_user set password_hash = ${hashPassword(password)} where id = ${u.id} and password_hash = ${u.password_hash}`;
+    } catch { /* stays on the old hash; tried again next time */ }
+  }
   await createSession(u.id);
   // Their language comes back with them.
   const locale = await savedLocale(u.id);

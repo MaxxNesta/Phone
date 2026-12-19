@@ -1,4 +1,5 @@
-import { randomBytes, scryptSync, timingSafeEqual, createHash } from "node:crypto";
+import { scryptSync, timingSafeEqual, createHash } from "node:crypto";
+import { hashSync as argon2Hash, verifySync as argon2Verify } from "@node-rs/argon2";
 import { sql } from "./db";
 
 // Roles, permissions, passwords and session lookup (migration 0118).
@@ -160,15 +161,28 @@ export function homeFor(user: Pick<SessionUser, "role" | "seat">): string {
 
 // ------------------------------------------------------------ passwords --
 
+// argon2id at OWASP's first setting: 19 MiB, 2 passes, 1 lane (~15-50 ms).
+// Sync on purpose: hashes run one at a time, so a burst of sign-ins never
+// holds more than one 19 MiB block of the function's 2 GB.
+const ARGON2 = { memoryCost: 19456, timeCost: 2, parallelism: 1 };
+const ARGON2_PREFIX = `$argon2id$v=19$m=${ARGON2.memoryCost},t=${ARGON2.timeCost},p=${ARGON2.parallelism}$`;
+
 export function hashPassword(password: string): string {
   if (password.length < 8) throw new Error("A password needs at least 8 characters");
-  const salt = randomBytes(16);
-  const hash = scryptSync(password, salt, 64);
-  return `scrypt$${salt.toString("base64")}$${hash.toString("base64")}`;
+  return argon2Hash(password, ARGON2);
+}
+
+/** Saved the old way (scrypt, or argon2id at other settings): re-save it at the next sign-in. */
+export function needsRehash(stored: string | null): boolean {
+  return !!stored && !stored.startsWith(ARGON2_PREFIX);
 }
 
 export function verifyPassword(password: string, stored: string | null): boolean {
   if (!stored) return false;
+  if (stored.startsWith("$argon2id$")) {
+    try { return argon2Verify(stored, password); } catch { return false; }
+  }
+  // Hashes from before 2026-12-19, and from the DEV scripts: scrypt$salt$hash.
   const [scheme, saltB64, hashB64] = stored.split("$");
   if (scheme !== "scrypt" || !saltB64 || !hashB64) return false;
   const expected = Buffer.from(hashB64, "base64");
