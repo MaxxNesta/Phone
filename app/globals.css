@@ -16006,7 +16006,10 @@ tr.ph-pick-row { cursor: pointer; } tr.ph-pick-row:hover td { background: color-
 .ph-pop { position: relative; }
 .ph-pop > summary { list-style: none; cursor: pointer; } .ph-pop > summary::-webkit-details-marker { display: none; }
 .ph-when { display: inline-flex; gap: 8px; align-items: center; height: 36px; padding: 0 14px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); font-size: 13.5px; font-weight: 500; white-space: nowrap; }
-.ph-when small { color: var(--ph-sub); font-weight: 400; } .ph-when::after, .ph-pill::after { content: "▾"; font-size: 10px; color: var(--ph-sub); }
+.ph-when small { color: var(--ph-sub); font-weight: 400; }
+/* Sales & margin: the branch picker in the When pill's shape (a select, so its own arrow). */
+.ph-when.ph-branch { flex-direction: row; min-width: 0; padding-right: 8px; } .ph-when.ph-branch::after { content: none; }
+.ph-when.ph-branch select { border: 0; background: transparent; font: inherit; color: inherit; padding: 0 4px; height: auto; box-shadow: none; } .ph-when::after, .ph-pill::after { content: "▾"; font-size: 10px; color: var(--ph-sub); }
 .ph-menu { position: absolute; top: calc(100% + 6px); left: 0; z-index: 35; min-width: 220px; max-height: 360px; overflow: auto; background: var(--surface); border: 1px solid var(--line-soft); border-radius: 14px; box-shadow: 0 14px 34px rgba(20,20,40,.14); padding: 6px; display: flex; flex-direction: column; }
 .ph-menu.right { left: auto; right: 0; } .ph-menu.wide { min-width: 280px; gap: 10px; padding: 12px; overflow: visible; max-height: none; }
 .ph-menu > a { padding: 8px 10px; border-radius: 9px; font-size: 13.5px; color: var(--ink); text-decoration: none; white-space: nowrap; }

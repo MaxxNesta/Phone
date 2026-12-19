@@ -77,7 +77,7 @@ export default async function PhoneSalesReport({ searchParams }: { searchParams:
         </div>
         <div className="ph-acts">
           <BranchScope />
-          <BranchFilter branches={branches} value={sp.branch} />
+          <BranchFilter branches={branches} value={sp.branch} className="ph-when ph-branch" />
           <details className="ph-pop">
             <summary className="ph-when"><small>When</small>{preset?.[0] ?? `${shortDate(from)} – ${shortDate(to)}`}</summary>
             <div className="ph-menu right">
@@ -85,6 +85,7 @@ export default async function PhoneSalesReport({ searchParams }: { searchParams:
               <form method="get" className="ph-range">
                 <input type="hidden" name="by" value={by} />
                 {sp.scope && <input type="hidden" name="scope" value={sp.scope} />}
+                {sp.branch && <input type="hidden" name="branch" value={sp.branch} />}
                 <label><span>From</span><input type="date" name="from" defaultValue={from} /></label>
                 <label><span>To</span><input type="date" name="to" defaultValue={to} /></label>
                 <button type="submit" className="btn">Show</button>

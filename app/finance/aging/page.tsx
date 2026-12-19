@@ -133,7 +133,6 @@ export default async function AgingPage({
       <div className="page-head">
         <h1>AR / AP aging</h1>
         <BranchScope />
-          <BranchFilter branches={branches} value={branch} />
         <span className="actions">
           <span className="asof">Measured as at {asOf}</span>
         </span>
@@ -151,6 +150,7 @@ export default async function AgingPage({
       </div>
 
       <nav className="segmented ax-side" aria-label="Side">{tab(false)}{tab(true)}</nav>
+      {branches.length > 1 && <div className="pl-strip-bar" style={{ width: "fit-content" }}><BranchFilter branches={branches} value={branch} /></div>}
 
       <ArAgingBoard key={showAp ? "ap" : "ar"} partners={partners} owedToUs={!showAp} backTo={backTo}
         overdue={sideOverdue} dueWeek={dueWeek} />

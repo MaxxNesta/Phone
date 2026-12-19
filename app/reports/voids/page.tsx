@@ -4,7 +4,6 @@ import { sql } from "@/lib/db";
 import { money, dateTime } from "@/lib/format";
 import { DataTable, type DataRow } from "@/components/data-table";
 import { branchLocations, reportBranches } from "@/lib/branch-scope";
-import { BranchFilter } from "@/components/branch-filter";
 import { BranchScope } from "@/components/branch-scope";
 
 export const metadata = { title: "Voids & corrections" };
@@ -98,9 +97,14 @@ export default async function VoidsReport({ searchParams }: { searchParams: Prom
       <form className="filters" method="get" style={{ display: "flex", gap: "var(--s2)", alignItems: "end", flexWrap: "wrap", marginBottom: "var(--s3)" }}>
         <div className="field" style={{ margin: 0 }}><label htmlFor="from">From</label><input id="from" name="from" type="date" defaultValue={from ?? ""} /></div>
         <div className="field" style={{ margin: 0 }}><label htmlFor="to">To</label><input id="to" name="to" type="date" defaultValue={to ?? ""} /></div>
-        {sp.branch && <input type="hidden" name="branch" value={sp.branch} />}
+        {branches.length > 1 && (
+          <div className="field" style={{ margin: 0 }}><label htmlFor="branch">Branch</label>
+            <select id="branch" name="branch" defaultValue={sp.branch ?? ""}>
+              <option value="">All branches</option>
+              {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+            </select></div>
+        )}
         <button type="submit" className="btn">Apply</button>
-        <BranchFilter branches={branches} value={sp.branch} />
         {(from || to) && <Link href={sp.branch ? `/reports/voids?branch=${sp.branch}` : "/reports/voids"} className="btn ghost">Clear</Link>}
       </form>
       <div className="kpis">

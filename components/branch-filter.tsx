@@ -7,8 +7,8 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
  * page number. Hidden with fewer than two branches to choose from, so a person
  * limited to one branch sees BranchScope's label instead.
  */
-export function BranchFilter({ branches, value, allLabel = "All branches" }: {
-  branches: { id: string; name: string }[]; value?: string | null; allLabel?: string;
+export function BranchFilter({ branches, value, allLabel = "All branches", className }: {
+  branches: { id: string; name: string }[]; value?: string | null; allLabel?: string; className?: string;
 }) {
   const router = useRouter();
   const path = usePathname();
@@ -21,11 +21,14 @@ export function BranchFilter({ branches, value, allLabel = "All branches" }: {
     const q = p.toString();
     router.push(q ? `${path}?${q}` : path, { scroll: false });
   };
+  // The same "Branch" segment as the customer ledger and outstanding summary: goes inside a .pl-strip-bar.
   return (
-    <select aria-label="Branch" value={value ?? ""} onChange={(e) => go(e.target.value)}
-            className={`dt-filter${value ? " dt-filter-on" : ""}`}>
-      <option value="">{allLabel}</option>
-      {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-    </select>
+    <label className={`pl-seg${className ? ` ${className}` : ""}`}>
+      <small>Branch</small>
+      <select value={value ?? ""} onChange={(e) => go(e.target.value)}>
+        <option value="">{allLabel}</option>
+        {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+      </select>
+    </label>
   );
 }

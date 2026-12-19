@@ -25,7 +25,6 @@ export default async function DiscountsReceived({ searchParams }: { searchParams
       <div className="page-head">
         <h1>Discounts &amp; free goods received</h1>
         <BranchScope />
-          <BranchFilter branches={branches} value={branch} />
         <HelpHint>
           A supplier&rsquo;s discount lowers what the goods cost (net method, IAS 2), so it reaches profit as
           each phone is sold rather than sitting in its own account. Discounts on the bill and discounts agreed
@@ -35,6 +34,7 @@ export default async function DiscountsReceived({ searchParams }: { searchParams
           Free units from a supplier share the price of the paid ones, so they carry a cost of their own.
         </HelpHint>
       </div>
+      {branches.length > 1 && <div className="pl-strip-bar" style={{ width: "fit-content" }}><BranchFilter branches={branches} value={branch} /></div>}
       <DiscountReportView side="purchases" r={r} period={period} hrefFor={(k) => `?p=${k}${branch ? `&branch=${branch}` : ""}`} seeCost={can(user, "cost.view")} months={months} />
     </>
   );

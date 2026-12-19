@@ -1,6 +1,5 @@
 import { CustomerScope } from "@/components/customer-scope";
-import { branchLocations, reportBranches } from "@/lib/branch-scope";
-import { BranchFilter } from "@/components/branch-filter";
+import { seenLocations, reportBranches } from "@/lib/branch-scope";
 import { BranchScope } from "@/components/branch-scope";
 import Link from "next/link";
 import { money, shortDate } from "@/lib/db";
@@ -50,7 +49,7 @@ export default async function SalesInvoices({
   if (!company) return <div className="empty">{tc("noCompany")}</div>;
 
   // Independent reads, so in parallel: one wait, not two.
-  const [locs, branches] = await Promise.all([branchLocations(sp.branch), reportBranches()]);
+  const [locs, branches] = await Promise.all([seenLocations(), reportBranches()]);
   const [postedAll, draftsAll] = await Promise.all([
     getInvoiceList(company.id, "SALES_INVOICE", locs),
     getDocumentDrafts(company.id, "SALES_INVOICE", locs),
@@ -73,7 +72,7 @@ export default async function SalesInvoices({
     partner_name: d.partner_name ?? t("noCustomerYet"),
     gross_total: d.total, paid: 0, outstanding: 0,
     doc_status: "DRAFT", payment_status: null, days_overdue: null,
-    line_count: Number(d.line_count ?? 0),
+    line_count: Number(d.line_count ?? 0), branch_id: d.branch_id ?? null,
   }));
 
   const withStatus = [...draftRows, ...posted_].map((r) => ({
@@ -96,7 +95,7 @@ export default async function SalesInvoices({
   const rowsAll: DataRow[] = forCustomer.map((i) => ({
     key: i.document_id,
     searchText: [i.doc_no, i.partner_name].filter(Boolean).join(" "),
-    facet: { channel: i.channel ?? "INVOICE", customer: i.partner_id ?? "" },
+    facet: { channel: i.channel ?? "INVOICE", customer: i.partner_id ?? "", branch: i.branch_id ?? "" },
     sort: {
       doc_no: i.doc_no ?? "",
       posting_date: toTime(i.posting_date),
@@ -259,7 +258,6 @@ export default async function SalesInvoices({
         </div>
         <span className="iv-head-acts">
           <BranchScope />
-          <BranchFilter branches={branches} value={sp.branch} />
           <InvoicePeriod label={t("invoiceDate")} value={dates} />
           <Link href="/pos" className="pl-ghost ci-btn">{t("openPos")}</Link>
           <Link href="/sales/invoices/import" className="pl-ghost ci-btn">{t("importInvoices")}</Link>
@@ -307,7 +305,8 @@ export default async function SalesInvoices({
           emptyLabel={t("noInvoices")}
           searchPlaceholder={t("searchInvoices")}
           defaultSort={DEFAULT_SORT}
-          filters={[{ key: "channel", allLabel: t("allChannels"),
+          filters={[...(branches.length > 1 ? [{ key: "branch", allLabel: t("allBranches"), label: t("branch"), options: branches.map((b) => ({ value: b.id, label: b.name })) }] : []),
+                    { key: "channel", allLabel: t("allChannels"),
                       options: [{ value: "POS", label: t("chPos") }, { value: "INVOICE", label: t("chInvoice") }, { value: "COD", label: t("chCod") }, { value: "OPENING", label: t("chOpening") }] },
                     // Some customers' invoices: what a statement or an export for a few shops starts from.
                     { key: "customer", allLabel: t("allCustomers"), label: t("customers"), multi: true,

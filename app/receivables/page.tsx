@@ -115,7 +115,6 @@ export default async function Receivables({
           <span className="eyebrow">{customers.length} {customers.length === 1 ? "customer" : "customers"} with a balance{overdueN ? ` · ${overdueN} overdue` : ""}</span>
           <h1>Receivables</h1>
           <BranchScope />
-          <BranchFilter branches={branches} value={sp.branch} />
           <HelpHint>
             What each customer owes, rolled up from their open invoices — not a
             balance kept on the customer, so it can never drift from the invoices
@@ -127,6 +126,7 @@ export default async function Receivables({
 
       {/* Date and the main action; search and status sit on the table they filter (2026-12-05). */}
       <div className="pl-strip-bar">
+        <BranchFilter branches={branches} value={sp.branch} />
         <div className="pl-seg"><small>Invoice date</small><UrlDateFilter /></div>
         <span className="pl-seg pl-exp" style={{ marginLeft: "auto" }}>
           <Link href="/receivables/receive" className="pl-export">Receive payment</Link>

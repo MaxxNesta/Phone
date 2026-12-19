@@ -11,7 +11,7 @@
  */
 import { sql } from "./db";
 import { requirePermission } from "./auth";
-import { branchLocations, seenLocations } from "./branch-scope";
+import { seenLocations } from "./branch-scope";
 import { getInvoiceList } from "./queries";
 import { invoiceDisplayStatus } from "./format";
 import { dateWindow, type DateRange } from "./date-range";
@@ -21,7 +21,7 @@ const BATCH = 50;
 /** The posted invoices the list shows for these search parameters, oldest first. */
 export async function salesExportIds(sp: Record<string, string>): Promise<string[]> {
   const user = await requirePermission("sales.view");
-  const rows = (await getInvoiceList(user.companyId, "SALES_INVOICE", await branchLocations(sp.branch))) as any[];
+  const rows = (await getInvoiceList(user.companyId, "SALES_INVOICE", await seenLocations())) as any[];
   const needle = (sp.q ?? "").trim().toLowerCase();
   const window = dateWindow({ preset: (sp.dp ?? "") as DateRange["preset"], from: sp.dfrom ?? "", to: sp.dto ?? "" });
   const picked = rows.filter((r) => {
@@ -32,6 +32,7 @@ export async function salesExportIds(sp: Record<string, string>): Promise<string
     // One customer or several (the list's checklist): their ids, comma-joined.
     if (sp.f_customer && !sp.f_customer.split(",").includes(r.partner_id)) return false;
     if (sp.customer && r.partner_id !== sp.customer) return false;
+    if (sp.f_branch && r.branch_id !== sp.f_branch) return false;
     if (sp.status && invoiceDisplayStatus({ docStatus: "POSTED", paymentStatus: r.payment_status,
       outstanding: r.outstanding, daysOverdue: r.days_overdue }) !== sp.status) return false;
     return true;

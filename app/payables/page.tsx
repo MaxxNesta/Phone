@@ -52,7 +52,6 @@ export default async function Payables({
       <div className="page-head">
         <h1>Payables</h1>
         <BranchScope />
-        {!couriers && <BranchFilter branches={branches} value={sp.branch} />}
         <HelpHint>
           {couriers
             ? `${section === "Landed costs" ? "Import cost" : "Carriage inward"} bills recorded as Pay later: what was charged for bringing goods in, what has been paid, and what is still open. Each bill is paid on its own or all together.`
@@ -158,6 +157,7 @@ export default async function Payables({
 
       {/* Date and the main action; search and status sit on the table they filter (2026-12-05). */}
       <div className="pl-strip-bar">
+        <BranchFilter branches={branches} value={sp.branch} />
         <div className="pl-seg"><small>Bill date</small><UrlDateFilter /></div>
         <span className="pl-seg pl-exp" style={{ marginLeft: "auto" }}>
           <Link href="/payables/pay" className="pl-export">Pay supplier</Link>

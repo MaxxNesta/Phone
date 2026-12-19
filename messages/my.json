@@ -3671,6 +3671,8 @@
     "searchInvoices": "Invoice ရှာရန်…",
     "allChannels": "ရောင်းချပုံ အားလုံး",
     "allCustomers": "ဖောက်သည် အားလုံး",
+    "allBranches": "ဆိုင်ခွဲ အားလုံး",
+    "branch": "ဆိုင်ခွဲ",
     "customers": "ဖောက်သည်များ",
     "chOpening": "Opening balance"
   },

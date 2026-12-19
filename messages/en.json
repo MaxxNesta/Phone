@@ -3671,6 +3671,8 @@
     "searchInvoices": "Search invoices…",
     "allChannels": "All channels",
     "allCustomers": "All customers",
+    "allBranches": "All branches",
+    "branch": "Branch",
     "customers": "Customers",
     "chOpening": "Opening balance"
   },

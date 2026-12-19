@@ -429,7 +429,8 @@ export async function getInvoiceList(companyId: string, docType: "SALES_INVOICE"
            case when d.opening_batch_id is not null then 'OPENING' when d.reference like 'POS:%' then 'POS' when d.payment_type = 'COD' then 'COD' else 'INVOICE' end as channel,
            coalesce(q.item_qty, 0)::float as item_qty,
            d.source_ref,
-           coalesce(a.adv, 0)::float as adv_applied
+           coalesce(a.adv, 0)::float as adv_applied,
+           fn_location_branch(d.location_id) as branch_id
       -- Joined once each, not looked up per row: a busy till makes this list
       -- thousands of invoices long, and four lookups a row added up.
       from v_invoice_status v
@@ -451,7 +452,8 @@ export async function getInvoiceList(companyId: string, docType: "SALES_INVOICE"
             'INVOICE' as channel,
             (select coalesce(sum(dl.entered_qty), 0)::float from document_line dl
               where dl.document_id = d.id and dl.item_id is not null) as item_qty,
-            d.source_ref, 0::float as adv_applied
+            d.source_ref, 0::float as adv_applied,
+            fn_location_branch(d.location_id) as branch_id
        from document d
        join business_partner p on p.id = d.partner_id
       -- Drafts only. This half used to admit anything not POSTED, which in
@@ -478,7 +480,9 @@ export async function getDocumentDrafts(
   return sql`
     select dd.id, dd.doc_date, dd.total, dd.line_count, dd.updated_at,
            dd.payload->>'draft_order_id' as source_id,
-           p.name as partner_name, p.code as partner_code
+           p.name as partner_name, p.code as partner_code,
+           case when dd.payload->>'location_id' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                then fn_location_branch((dd.payload->>'location_id')::uuid) end as branch_id
       from document_draft dd
       left join business_partner p on p.id = dd.partner_id
      where dd.company_id = ${companyId} and dd.doc_type = ${docType}
