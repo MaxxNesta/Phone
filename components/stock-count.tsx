@@ -9,6 +9,7 @@ import { notify } from "@/components/toast";
 import { CameraScan } from "@/components/camera-scan";
 import { startCount, sendScans, readCount, sendCount, setReason, markHandled, reopenCount, closeCount, type ScanIn } from "@/lib/stock-count-actions";
 import type { ScanKind } from "@/lib/stock-count";
+import { SearchSelect } from "@/components/search-select";
 
 /**
  * Stock counts (0261), from the approved preview: phone first, a Bluetooth
@@ -38,12 +39,12 @@ export function StartCount({ locations, groups, canManage }: { locations: { id: 
       <div className="stc-card-h"><b>{t("startTitle")}</b></div>
       <label className="stc-f"><span>{t("where")}</span>
         <select name="location_id" defaultValue={locations[0]?.id} required>{locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select></label>
-      <div className="stc-f"><span>{t("whatToCount")}</span>
-        <input type="hidden" name="item_group_id" value={group} />
-        <div className="stc-chips">
-          <button type="button" className={group === "" ? "on" : ""} onClick={() => setGroup("")}>{t("everythingHere")}</button>
-          {groups.map((g) => <button type="button" key={g.id} className={group === g.id ? "on" : ""} onClick={() => setGroup(g.id)}>{g.name}</button>)}
-        </div></div>
+      <label className="stc-f"><span>{t("whatToCount")}</span>
+        {/* Hundreds of categories: a search box, not a wall of buttons (owner 2026-12-19). */}
+        <SearchSelect name="item_group_id" value={group} onChange={(e) => setGroup(e.target.value)}>
+          <option value="">{t("everythingHere")}</option>
+          {groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+        </SearchSelect></label>
       {canManage ? (
         <label className="stc-toggle"><input type="checkbox" name="blind" />
           <span><b>{t("blindCount")}</b><small>{t("blindHint")}</small></span></label>

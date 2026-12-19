@@ -13,10 +13,8 @@
 .stc-card-h { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }
 .stc-card-h b { font-size: 15px; font-weight: 600; } .stc-card-h small { font-size: 12.5px; color: var(--sub); }
 .stc-f { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; color: var(--sub); }
-.stc-f select, .stc-f textarea, .stc-rv select { font: inherit; font-size: 15px; color: var(--ink); border: 1px solid var(--stc-field); border-radius: 12px; padding: 10px 12px; background: var(--stc-card); min-height: 44px; }
-.stc-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.stc-chips button { border: 1px solid var(--stc-field); background: var(--stc-card); border-radius: 99px; padding: 8px 14px; font-size: 14px; min-height: 40px; }
-.stc-chips button.on { background: var(--ink); border-color: var(--ink); color: var(--stc-on-ink); }
+.stc-f select, .stc-f input.ssel-input, .stc-f textarea, .stc-rv select { font: inherit; font-size: 15px; color: var(--ink); border: 1px solid var(--stc-field); border-radius: 12px; padding: 10px 12px; background: var(--stc-card); min-height: 44px; }
+.stc-f input.ssel-input { padding-right: 2.25rem; width: 100%; }
 .stc-toggle { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; }
 .stc-toggle input { width: 20px; height: 20px; margin-top: 2px; accent-color: var(--blue); }
 .stc-toggle small { display: block; color: var(--sub); font-size: 12.5px; line-height: 1.45; margin-top: 2px; }
