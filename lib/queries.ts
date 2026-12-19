@@ -8418,8 +8418,11 @@ function salesDimension(by: SalesBreakdownBy) {
       model:    sql`coalesce(m.name, ${MODEL_OF_NAME})`,
       brand:    sql`coalesce(b.name, 'No brand')`,
     }[by],
+    // A model is a product with variants, or a phone tracked by its serial:
+    // an accessory sold by quantity is neither, so the Models view leaves it out (owner 2026-12-19).
     joins: sql`
       join item i on i.id = dl.item_id
+       ${by === "model" ? sql`and (i.parent_item_id is not null or i.identity <> 'NONE')` : sql``}
       left join item_group g on g.id = i.item_group_id
       left join item_group pg on pg.id = g.parent_id
       left join item m on m.id = i.parent_item_id

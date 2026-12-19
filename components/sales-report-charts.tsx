@@ -308,7 +308,7 @@ export function ModelStack({ rows, variants, seeCost }: { rows: BRow[]; variants
   const SH = ["#2F6BD9", "#5B8BE3", "#86A9EC", "#B0C8F3", "#D3E0F8", "#E8EFFB"];
   return (
     <section className="sx-card">
-      <div className="sx-cardhead"><div><h2>Models and their variants</h2><p>Each bar split by its variants · hover a piece</p></div>{switcher}</div>
+      <div className="sx-cardhead"><div><h2>Models and their variants</h2><p>Each bar split by its variants · hover a piece · accessories sold by quantity are under Item</p></div>{switcher}</div>
       {top.map((r) => {
         const all = variants[r.key] ?? [];
         const parts = all.length > 6 ? [...all.slice(0, 5), { name: `${all.length - 5} more`, revenue: all.slice(5).reduce((s, v) => s + v.revenue, 0) }] : all;
