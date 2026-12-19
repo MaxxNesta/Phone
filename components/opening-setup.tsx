@@ -133,13 +133,16 @@ const nice = (d: string) => {
  * rows join the table; the ones that could not be read stay with the reason,
  * so fixing them and pressing again adds only those.
  */
-function PasteArea({ columns, onAdd, done, also }: {
+function PasteArea({ columns, onAdd, done, also, asIs }: {
   /** Other layouts this box reads as they are, said under its columns. */
   also?: React.ReactNode;
+  /** Sheets the server recognises by their headings go straight in, never through the AI match. */
+  asIs?: "stock";
   /** The errors, or with them how many rows went in, when lines and rows differ (a report's headings and totals). */
   columns: string[]; onAdd: (text: string) => PasteError[] | { errors: PasteError[]; added: number }; done: () => void;
 }) {
   const [text, setText] = useState("");
+  const textNow = text;
   const [errors, setErrors] = useState<PasteError[]>([]);
   const [added, setAdded] = useState<number | null>(null);
   const [matching, setMatching] = useState(false);
@@ -155,18 +158,20 @@ function PasteArea({ columns, onAdd, done, also }: {
   const match = async (from: { file?: File; text?: string }) => {
     const fd = new FormData();
     fd.set("columns", JSON.stringify(columns));
+    if (asIs) fd.set("asIs", asIs);
     if (from.file) fd.set("file", from.file); else fd.set("text", from.text ?? "");
     setMatching(true); setNote(null); setErrors([]); setAdded(null);
     try {
       const r = await matchPasteColumns(fd);
       if (r.error) setNote({ ok: false, text: r.error });
+      else if (r.asIs) { setText(r.text ?? ""); addRows(r.text ?? ""); }
       else { setText(r.text ?? ""); setFound({ sources: r.sources ?? [], unused: r.unused ?? [] }); setNote(null); setPreview(true); }
     } catch {
       setNote({ ok: false, text: "The file could not be read. Try again, or paste the rows." });
     } finally { setMatching(false); }
   };
-  const addRows = () => {
-    const before = grid.length;
+  const addRows = (text = textNow) => {
+    const before = text.split(/\r?\n/).filter((l) => l.trim()).length;
     const res = onAdd(text);
     const errs = Array.isArray(res) ? res : res.errors;
     const bad = new Set(errs.map((x) => x.line));
@@ -263,7 +268,7 @@ function PasteArea({ columns, onAdd, done, also }: {
             <button type="button" className="ghost" onClick={close}>Close</button>
           </>
         )}
-        <button type="button" disabled={!text.trim()} onClick={addRows}>Add {preview && grid.length ? `${grid.length} ` : "these "}row{grid.length === 1 ? "" : "s"}</button>
+        <button type="button" disabled={!text.trim()} onClick={() => addRows()}>Add {preview && grid.length ? `${grid.length} ` : "these "}row{grid.length === 1 ? "" : "s"}</button>
         <span className="page-sub">Dates day/month/year. Nothing is posted until the last step.</span>
       </div>
       {errors.length > 0 && (
@@ -1042,8 +1047,8 @@ export function OpeningSetup({
                 <span className="page-sub">Each branch&rsquo;s sheet on its own. A Warehouse code column overrides this.</span>
               </label>
             )}
-            <PasteArea done={() => setMode("rows")}
-              also={<>Also read as they are: the old system&rsquo;s <strong>Stock Status report</strong> (Code … Balance … Pur. Price), and an <strong>IMEI list</strong> (Code, IMEI (1), IMEI (2)), which fills the phones&rsquo; empty IMEI places.</>}
+            <PasteArea done={() => setMode("rows")} asIs="stock"
+              also={<>Also read as they are, <strong>with their heading row</strong>: the old system&rsquo;s <strong>Stock Status report</strong> (Code … Balance … Pur. Price) first, then the <strong>IMEI list</strong> (Code … Serial Number, IMEI (1), IMEI (2)), which fills the phones&rsquo; empty IMEI places and adds no stock.</>}
               columns={["Item code or name", "Quantity", "Unit cost", "IMEI", "IMEI 2", ...(shelves.length > 1 ? ["Warehouse code"] : [])]}
               onAdd={(text) => {
                 const r = parseStockPaste(text, stocked, locations, pasteLoc || firstLoc, variants);

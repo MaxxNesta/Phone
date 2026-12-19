@@ -166,7 +166,19 @@ assert.match(sh.errors[0].text, /not in Products yet/);
   assert.equal(l.rows.length, 0, "an IMEI list adds no stock");
   assert.deepEqual(l.imeis!.map((p) => [p.itemId, p.serial, p.imei2]), [["a4", "353272923018053", ""], ["h3", "864026085627347", "864026085627354"]]);
   assert.deepEqual(l.errors.map((e) => e.line), [3, 5, 6]);
-  assert.match(l.errors[0].text, /no IMEI on this row yet/);
+  assert.match(l.errors[0].text, /no IMEI or serial number on this row yet/);
+}
+// Their sheet's Serial Number column: an iPad with no IMEI goes in by its serial; an IMEI still wins.
+{
+  const its = [{ id: "ip", code: "IPD01", name: "iPad Air", tracks_serial: true }];
+  const T = (...c: string[]) => c.join("\t");
+  const l = parseStockPaste([
+    T("No", "Code", "Description", "Brand ", "Colour", "Serial Number", "IMEI (1)", "IMEI (2)"),
+    T("1", "IPD01", "iPad Air", "Apple", "", "DMPXK2ABQ1GC", "", ""),
+    T("2", "IPD01", "iPad Air", "Apple", "", "DMPXK2ABQ1GD", "353272923018053", ""),
+  ].join("\n"), its, br, "b1") as ReturnType<typeof parseStockPaste> & { imeis?: { serial: string }[] };
+  assert.deepEqual(l.imeis!.map((p) => p.serial), ["DMPXK2ABQ1GC", "353272923018053"]);
+  assert.equal(l.errors.length, 0);
 }
 // A phone with a quantity and no IMEIs yet comes in with that many empty places, not a refusal.
 {

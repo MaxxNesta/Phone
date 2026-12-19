@@ -186,6 +186,16 @@ export function parseStockPaste(text: string, items: (Named & { tracks_serial?: 
   return { rows: out, errors: errors.sort((x, y) => x.line - y.line) };
 }
 
+/**
+ * A stock sheet read by its own headings (the Stock Status report, the IMEI
+ * list): Match columns and Upload hand it over as it is, since forcing it into
+ * the five plain columns would lose what it means (an IMEI list would add stock).
+ */
+export function stockSheetAsIs(text: string): boolean {
+  const list = rows(text);
+  return !!(imeiListColumns(list) || reportColumns(list));
+}
+
 /** One handset of a pasted IMEI list, for a phone already on the stock step. */
 export type PastedImei = { line: number; itemId: string; code: string; serial: string; imei2: string };
 
@@ -199,7 +209,7 @@ function imeiListColumns(list: { c: string[] }[]) {
     const at = (re: RegExp) => c.findIndex((x) => re.test(x));
     const code = at(/^code$/i), imei = at(/^imei\s*\(?1?\)?$/i), imei2 = at(/^imei\s*\(?2\)?$/i);
     if (code < 0 || imei < 0 || c.some((x) => /^(qty|quantity|balance|cost|unit cost|pur\.?\s*price)$/i.test(x))) continue;
-    return { code, imei, imei2, desc: at(/^description$/i) };
+    return { code, imei, imei2, desc: at(/^description$/i), sn: at(/^serial\s*(no\.?|number|#)?$/i) };
   }
   return null;
 }
@@ -213,8 +223,10 @@ function parseImeiList(list: { line: number; c: string[] }[], at: NonNullable<Re
     const code = c[at.code] ?? "";
     if (/^code$/i.test(code)) { started = true; continue; }
     if (!started || !code) continue;
-    const serial = (c[at.imei] ?? "").replace(/\s/g, ""), imei2 = at.imei2 >= 0 ? (c[at.imei2] ?? "").replace(/\s/g, "") : "";
-    if (!serial) { errors.push({ line, text: `${code}: no IMEI on this row yet` }); continue; }
+    // No IMEI: the Serial Number column (iPads, watches). shortcut: a serial beside an IMEI is not kept, add it when wanted.
+    const serial = ((c[at.imei] ?? "") || (at.sn >= 0 ? c[at.sn] ?? "" : "")).replace(/\s/g, "");
+    const imei2 = at.imei2 >= 0 ? (c[at.imei2] ?? "").replace(/\s/g, "") : "";
+    if (!serial) { errors.push({ line, text: `${code}: no IMEI or serial number on this row yet` }); continue; }
     let r = find(code);
     if (!r.hit && at.desc >= 0 && c[at.desc]) r = find(c[at.desc]);
     if (!r.hit) { errors.push({ line, text: r.choices ? `“${code}” is the name of ${r.choices.length} items: use the code` : `“${code}” is not in Products yet` }); continue; }

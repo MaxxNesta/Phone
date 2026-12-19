@@ -7,9 +7,11 @@ import { checkRowCount } from "./upload-limits";
 import { applyMatch, matchColumns } from "./ai-columns";
 import { requireFaPoster } from "./fa-access";
 import { FA_COLUMNS, FA_OPTIONAL, findHeader } from "./fa-import";
+import { stockSheetAsIs } from "./opening-paste";
 
 /** sources: for each of our columns, the sheet heading it came from (null when the sheet has none); unused: the sheet's other headings. */
-type Result = { text?: string; sources?: (string | null)[]; unused?: string[]; error?: string };
+/** asIs: a sheet the screen reads by its own headings, returned untouched (no AI). */
+type Result = { text?: string; sources?: (string | null)[]; unused?: string[]; error?: string; asIs?: boolean };
 
 /**
  * A sheet (an uploaded .xlsx/.csv, or rows pasted with their headings) turned
@@ -25,6 +27,10 @@ export async function matchPasteColumns(fd: FormData): Promise<Result> {
     }
     const rows = await sheetRows(fd);
     if (!rows.length) return { error: "The sheet is empty." };
+    if (str(fd, "asIs") === "stock") {
+      const text = rows.map((r) => r.map((c) => String(c ?? "").replace(/[\t\r\n]/g, " ")).join("\t")).join("\n");
+      if (stockSheetAsIs(text)) return { text, asIs: true };
+    }
     return await matched(targets, rows);
   } catch (e) {
     return { error: e instanceof Error ? e.message : String(e) };
