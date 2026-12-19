@@ -1,6 +1,8 @@
 import { cache } from "react";
 import { requireUser, currentUser } from "./auth";
 import { locationsForUser, visibleLocationsForUser, visibleBranchForUser } from "./branch-rule";
+import { sql } from "./db";
+import { isUuid } from "./input";
 
 /** The rule (lib/branch-rule.ts), once per request. */
 export const allowedLocations = cache(locationsForUser);
@@ -82,4 +84,32 @@ export async function seenRows<T extends Record<string, unknown>>(rows: T[], key
   if (!seen) return rows;
   const set = new Set(seen);
   return rows.filter((r) => set.has(r[key] as string));
+}
+
+/**
+ * The branches a report's picker offers: the person's own when limited to one,
+ * every active branch otherwise. The picker shows only when there are two or more.
+ */
+export async function reportBranches(): Promise<{ id: string; name: string }[]> {
+  const user = await currentUser();
+  if (!user) return [];
+  const rows = await sql`select id, name from location
+     where company_id = ${user.companyId} and parent_id is null and is_active order by name`;
+  return seenBranches(rows as unknown as { id: string; name: string }[]);
+}
+
+/**
+ * seenLocations narrowed to the branch a report's ?branch= names (that branch
+ * and the places under it). No branch, or one the person may not see, leaves
+ * their usual scope: a limited person can never widen it from the address.
+ */
+export async function branchLocations(branch: string | null | undefined): Promise<string[] | null> {
+  const seen = await seenLocations();
+  if (!branch || !isUuid(branch)) return seen;
+  const user = await currentUser();
+  if (!user) return seen;
+  const rows = await sql`select id from location
+     where company_id = ${user.companyId} and (id = ${branch} or parent_id = ${branch})`;
+  const ids = rows.map((r) => r.id as string);
+  return seen ? ids.filter((id) => seen.includes(id)) : ids;
 }

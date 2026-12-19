@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { Info } from "lucide-react";
 import { BranchScope } from "@/components/branch-scope";
-import { seenLocations } from "@/lib/branch-scope";
+import { branchLocations, reportBranches } from "@/lib/branch-scope";
+import { BranchFilter } from "@/components/branch-filter";
 import { requirePermission, can } from "@/lib/auth";
 import { phoneSales, SALES_DIMENSIONS, type SalesDimension, stripCost } from "@/lib/phone";
 import { todayLocal, shortDate } from "@/lib/format";
@@ -18,7 +19,7 @@ export const metadata = { title: "Sales & margin" };
  * posted invoices less customer returns, at the cost each sale carried.
  */
 
-type Search = { from?: string; to?: string; by?: string; scope?: string };
+type Search = { from?: string; to?: string; by?: string; scope?: string; branch?: string };
 const TABS: SalesDimension[] = ["model", "customer", "salesperson", "storage"];
 const MORE: SalesDimension[] = ["brand", "variant", "ram", "colour", "region", "branch", "day", "imei"];
 const isDate = (d?: string) => !!d && /^\d{4}-\d{2}-\d{2}$/.test(d);
@@ -33,7 +34,7 @@ export default async function PhoneSalesReport({ searchParams }: { searchParams:
   if (to < from) to = from;
   const by = (sp.by && sp.by in SALES_DIMENSIONS ? sp.by : "model") as SalesDimension;
   const seeCost = can(user, "cost.view");
-  const locs = await seenLocations();
+  const [locs, branches] = await Promise.all([branchLocations(sp.branch), reportBranches()]);
 
   // The grouping asked for, the days for the month bars, and devices alone for the mix: one round.
   const [raw, days, devices] = await Promise.all([
@@ -52,7 +53,7 @@ export default async function PhoneSalesReport({ searchParams }: { searchParams:
 
   const link = (over: Partial<Search>) => {
     const q = new URLSearchParams();
-    for (const [k, v] of Object.entries({ from, to, by, scope: sp.scope, ...over })) if (v) q.set(k, String(v));
+    for (const [k, v] of Object.entries({ from, to, by, scope: sp.scope, branch: sp.branch, ...over })) if (v) q.set(k, String(v));
     return `/reports/phone-sales?${q.toString()}`;
   };
   const monthStart = (n: number) => { const d = new Date(`${today.slice(0, 7)}-01T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() + n); return d.toISOString().slice(0, 10); };
@@ -76,6 +77,7 @@ export default async function PhoneSalesReport({ searchParams }: { searchParams:
         </div>
         <div className="ph-acts">
           <BranchScope />
+          <BranchFilter branches={branches} value={sp.branch} />
           <details className="ph-pop">
             <summary className="ph-when"><small>When</small>{preset?.[0] ?? `${shortDate(from)} – ${shortDate(to)}`}</summary>
             <div className="ph-menu right">

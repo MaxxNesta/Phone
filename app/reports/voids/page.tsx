@@ -3,6 +3,9 @@ import { requirePermission } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { money, dateTime } from "@/lib/format";
 import { DataTable, type DataRow } from "@/components/data-table";
+import { branchLocations, reportBranches } from "@/lib/branch-scope";
+import { BranchFilter } from "@/components/branch-filter";
+import { BranchScope } from "@/components/branch-scope";
 
 export const metadata = { title: "Voids & corrections" };
 
@@ -31,6 +34,7 @@ export default async function VoidsReport({ searchParams }: { searchParams: Prom
   const from = /^\d{4}-\d{2}-\d{2}$/.test(sp.from ?? "") ? sp.from! : null;
   const to = /^\d{4}-\d{2}-\d{2}$/.test(sp.to ?? "") ? sp.to! : null;
 
+  const [locs, branches] = await Promise.all([branchLocations(sp.branch), reportBranches()]);
   const rows = await sql`
     select h.id, h.action, h.acted_at, h.reason,
            d.id as doc_id, d.doc_no, d.doc_type, d.gross_total, to_char(d.doc_date, 'YYYY-MM-DD') as doc_date,
@@ -44,6 +48,7 @@ export default async function VoidsReport({ searchParams }: { searchParams: Prom
      where h.company_id = ${user.companyId} and h.action in ('VOID', 'AMEND')
        and (${from}::date is null or h.acted_at >= ${from}::date)
        and (${to}::date is null or h.acted_at < ${to}::date + 1)
+       ${locs ? sql`and d.location_id = any(${locs})` : sql``}
      order by h.acted_at desc
      limit 2000` as unknown as Array<{
        id: string; action: string; acted_at: string; reason: string | null;
@@ -84,6 +89,7 @@ export default async function VoidsReport({ searchParams }: { searchParams: Prom
     <>
       <div className="page-head hero">
         <h1>Voids &amp; corrections</h1>
+        <BranchScope />
         <p className="page-sub">
           Every document voided or corrected — when, by whom and why, and what reversed or replaced it.
           Who acted is recorded from 29 Nov 2026; earlier entries show “Not recorded”.
@@ -92,8 +98,10 @@ export default async function VoidsReport({ searchParams }: { searchParams: Prom
       <form className="filters" method="get" style={{ display: "flex", gap: "var(--s2)", alignItems: "end", flexWrap: "wrap", marginBottom: "var(--s3)" }}>
         <div className="field" style={{ margin: 0 }}><label htmlFor="from">From</label><input id="from" name="from" type="date" defaultValue={from ?? ""} /></div>
         <div className="field" style={{ margin: 0 }}><label htmlFor="to">To</label><input id="to" name="to" type="date" defaultValue={to ?? ""} /></div>
+        {sp.branch && <input type="hidden" name="branch" value={sp.branch} />}
         <button type="submit" className="btn">Apply</button>
-        {(from || to) && <Link href="/reports/voids" className="btn ghost">Clear</Link>}
+        <BranchFilter branches={branches} value={sp.branch} />
+        {(from || to) && <Link href={sp.branch ? `/reports/voids?branch=${sp.branch}` : "/reports/voids"} className="btn ghost">Clear</Link>}
       </form>
       <div className="kpis">
         <div className="kpi"><span className="kpi-label">Voided</span><span className="kpi-value">{voids}</span></div>

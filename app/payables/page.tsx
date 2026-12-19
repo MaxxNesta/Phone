@@ -1,6 +1,8 @@
 import { BranchScope } from "@/components/branch-scope";
 import { PartnerTabs } from "@/components/partner-tabs";
-import { seenLocations, scopedBranch } from "@/lib/branch-scope";
+import { branchLocations, reportBranches, scopedBranch } from "@/lib/branch-scope";
+import { BranchFilter } from "@/components/branch-filter";
+import { isUuid } from "@/lib/input";
 import { periodFromParams } from "@/lib/date-range";
 import { UrlDateFilter } from "@/components/date-filter";
 import Link from "next/link";
@@ -25,14 +27,14 @@ const TABS: Array<["" | "current" | "overdue" | "partial", string]> = [
 export default async function Payables({
   searchParams,
 }: {
-  searchParams: Promise<{ status?: string; date?: string; from?: string; to?: string; view?: string }>;
+  searchParams: Promise<{ status?: string; date?: string; from?: string; to?: string; view?: string; branch?: string }>;
 }) {
   const sp = await searchParams;
   const couriers = sp.view === "couriers";
   const { status } = sp;
   // Invoices posted in the chosen period only; the tabs keep the period.
   const period = periodFromParams(sp);
-  const keep = new URLSearchParams(Object.entries({ date: sp.date, from: sp.from, to: sp.to })
+  const keep = new URLSearchParams(Object.entries({ date: sp.date, from: sp.from, to: sp.to, branch: sp.branch })
     .filter(([, v]) => v) as [string, string][]);
   const tabHref = (value: string) => {
     const q = new URLSearchParams(keep);
@@ -41,7 +43,7 @@ export default async function Payables({
   };
   const company = await getCompany();
   if (!company) return <div className="empty">No company found.</div>;
-  const section = await costSection(company.id);
+  const [section, locs, branches] = await Promise.all([costSection(company.id), branchLocations(sp.branch), reportBranches()]);
 
   // Two kinds of creditor: suppliers billing goods, and couriers owed for
   // bringing them in. Each its own tab, same page.
@@ -50,6 +52,7 @@ export default async function Payables({
       <div className="page-head">
         <h1>Payables</h1>
         <BranchScope />
+        {!couriers && <BranchFilter branches={branches} value={sp.branch} />}
         <HelpHint>
           {couriers
             ? `${section === "Landed costs" ? "Import cost" : "Carriage inward"} bills recorded as Pay later: what was charged for bringing goods in, what has been paid, and what is still open. Each bill is paid on its own or all together.`
@@ -62,12 +65,12 @@ export default async function Payables({
   if (couriers) return <>{head()}<CouriersView companyId={company.id} section={section} /></>;
 
   const [billed, unbilledRows, advances, bills] = await Promise.all([
-    getPartnerBalances(company.id, "PURCHASE_INVOICE", await seenLocations(), period) as Promise<any[]>,
-    seenLocations().then((locs) => unbilledReceipts(company.id, locs))
+    getPartnerBalances(company.id, "PURCHASE_INVOICE", locs, period) as Promise<any[]>,
+    unbilledReceipts(company.id, locs)
       .then((rows) => period ? rows.filter((r) => r.docDate >= period.from && r.docDate < period.to) : rows),
     // Only the branch someone is limited to; everything for everyone else.
-    scopedBranch(null).then((b) => getAdvanceBalances(company.id, "SUPPLIER", b)),
-    seenLocations().then((locs) => openBillsByPartner(company.id, "PURCHASE_INVOICE", locs)),
+    scopedBranch(isUuid(sp.branch) ? sp.branch : null).then((b) => getAdvanceBalances(company.id, "SUPPLIER", b)),
+    openBillsByPartner(company.id, "PURCHASE_INVOICE", locs),
   ]);
   // In a chosen period, only the bills posted in it, as the totals beside them.
   const billsOf = (id: string) => (bills.get(id) ?? []).filter((b) => !period || (b.date >= period.from && b.date < period.to));

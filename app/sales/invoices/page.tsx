@@ -1,5 +1,7 @@
 import { CustomerScope } from "@/components/customer-scope";
-import { seenLocations } from "@/lib/branch-scope";
+import { branchLocations, reportBranches } from "@/lib/branch-scope";
+import { BranchFilter } from "@/components/branch-filter";
+import { BranchScope } from "@/components/branch-scope";
 import Link from "next/link";
 import { money, shortDate } from "@/lib/db";
 import {
@@ -48,9 +50,10 @@ export default async function SalesInvoices({
   if (!company) return <div className="empty">{tc("noCompany")}</div>;
 
   // Independent reads, so in parallel: one wait, not two.
+  const [locs, branches] = await Promise.all([branchLocations(sp.branch), reportBranches()]);
   const [postedAll, draftsAll] = await Promise.all([
-    seenLocations().then((locs) => getInvoiceList(company.id, "SALES_INVOICE", locs)),
-    getDocumentDrafts(company.id, "SALES_INVOICE"),
+    getInvoiceList(company.id, "SALES_INVOICE", locs),
+    getDocumentDrafts(company.id, "SALES_INVOICE", locs),
   ]);
   const posted_ = postedAll as any[];
 
@@ -255,6 +258,8 @@ export default async function SalesInvoices({
           </HelpHint>
         </div>
         <span className="iv-head-acts">
+          <BranchScope />
+          <BranchFilter branches={branches} value={sp.branch} />
           <InvoicePeriod label={t("invoiceDate")} value={dates} />
           <Link href="/pos" className="pl-ghost ci-btn">{t("openPos")}</Link>
           <Link href="/sales/invoices/import" className="pl-ghost ci-btn">{t("importInvoices")}</Link>

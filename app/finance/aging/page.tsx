@@ -1,5 +1,6 @@
 import { BranchScope } from "@/components/branch-scope";
-import { seenLocations } from "@/lib/branch-scope";
+import { branchLocations, reportBranches } from "@/lib/branch-scope";
+import { BranchFilter } from "@/components/branch-filter";
 import Link from "next/link";
 import { money } from "@/lib/db";
 import { sql } from "@/lib/db";
@@ -37,9 +38,9 @@ const isoDay = (v: unknown): string | null => {
 export default async function AgingPage({
   searchParams,
 }: {
-  searchParams: Promise<{ side?: string }>;
+  searchParams: Promise<{ side?: string; branch?: string }>;
 }) {
-  const { side } = await searchParams;
+  const { side, branch } = await searchParams;
   const company = await getCompany();
   if (!company) return <div className="empty">No company found.</div>;
 
@@ -56,7 +57,7 @@ export default async function AgingPage({
    * otherwise invisible: the table shows issued and due, and a reader asked to
    * believe "90+ days" has no third date on screen to check it against.
    */
-  const locs = await seenLocations();
+  const [locs, branches] = await Promise.all([branchLocations(branch), reportBranches()]);
   const [asOfRow] = await sql`select to_char(fn_shop_today(), 'DD Mon YYYY') as d`;
   const asOf = String(asOfRow?.d ?? "");
 
@@ -114,13 +115,14 @@ export default async function AgingPage({
     p.invoices.sort((a, b) => (a.dueDate ?? "9999").localeCompare(b.dueDate ?? "9999"));
   }
 
-  const backTo = `/finance/aging${showAp ? "?side=ap" : ""}`;
+  const agingHref = (ap: boolean) => { const q = new URLSearchParams(); if (ap) q.set("side", "ap"); if (branch) q.set("branch", branch); return `/finance/aging${q.size ? `?${q}` : ""}`; };
+  const backTo = agingHref(showAp);
   // Not yet due, but due inside a week: what to chase, or to pay, next.
   const dueWeek = items.filter((i) => i.days_overdue !== null && i.days_overdue <= 0 && i.days_overdue > -8)
     .reduce((t, i) => t + n(i.outstanding), 0);
   const tab = (isAp: boolean) => (
     <Link className={`seg${showAp === isAp ? " on" : ""}`} aria-current={showAp === isAp ? "page" : undefined}
-          href={`/finance/aging${isAp ? "?side=ap" : ""}`}>
+          href={agingHref(isAp)}>
       {isAp ? "We owe suppliers" : "Customers owe us"}
       <small className="ax-seg-n">{money(isAp ? apTotal : arTotal)}</small>
     </Link>
@@ -131,6 +133,7 @@ export default async function AgingPage({
       <div className="page-head">
         <h1>AR / AP aging</h1>
         <BranchScope />
+          <BranchFilter branches={branches} value={branch} />
         <span className="actions">
           <span className="asof">Measured as at {asOf}</span>
         </span>

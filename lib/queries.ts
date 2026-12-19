@@ -472,8 +472,9 @@ export async function getInvoiceList(companyId: string, docType: "SALES_INVOICE"
  * would mean four columns of nulls on every row for the sake of one list.
  */
 export async function getDocumentDrafts(
-  companyId: string, docType: DraftDocType,
+  companyId: string, docType: DraftDocType, locs: string[] | null = null,
 ) {
+  // locs: the form's own location field; a draft saved before one was chosen still shows.
   return sql`
     select dd.id, dd.doc_date, dd.total, dd.line_count, dd.updated_at,
            dd.payload->>'draft_order_id' as source_id,
@@ -481,6 +482,7 @@ export async function getDocumentDrafts(
       from document_draft dd
       left join business_partner p on p.id = dd.partner_id
      where dd.company_id = ${companyId} and dd.doc_type = ${docType}
+       ${locs ? sql`and (coalesce(dd.payload->>'location_id', '') = '' or dd.payload->>'location_id' = any(${locs}))` : sql``}
      order by dd.updated_at desc`;
 }
 

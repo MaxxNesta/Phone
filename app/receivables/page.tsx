@@ -1,6 +1,8 @@
 import { BranchScope } from "@/components/branch-scope";
 import { PartnerTabs } from "@/components/partner-tabs";
-import { seenLocations, scopedBranch } from "@/lib/branch-scope";
+import { branchLocations, reportBranches, scopedBranch } from "@/lib/branch-scope";
+import { BranchFilter } from "@/components/branch-filter";
+import { isUuid } from "@/lib/input";
 import { periodFromParams } from "@/lib/date-range";
 import { UrlDateFilter } from "@/components/date-filter";
 import Link from "next/link";
@@ -23,7 +25,7 @@ const TABS: Array<["" | "current" | "overdue" | "partial", string]> = [
 export default async function Receivables({
   searchParams,
 }: {
-  searchParams: Promise<{ status?: string; date?: string; from?: string; to?: string; view?: string }>;
+  searchParams: Promise<{ status?: string; date?: string; from?: string; to?: string; view?: string; branch?: string }>;
 }) {
   const sp = await searchParams;
   // COD couriers moved to the Delivery menu (/receivables/couriers).
@@ -31,7 +33,7 @@ export default async function Receivables({
   const { status } = sp;
   // Invoices posted in the chosen period only; the tabs keep the period.
   const period = periodFromParams(sp);
-  const keep = new URLSearchParams(Object.entries({ date: sp.date, from: sp.from, to: sp.to })
+  const keep = new URLSearchParams(Object.entries({ date: sp.date, from: sp.from, to: sp.to, branch: sp.branch })
     .filter(([, v]) => v) as [string, string][]);
   const tabHref = (value: string) => {
     const q = new URLSearchParams(keep);
@@ -41,10 +43,10 @@ export default async function Receivables({
   const company = await getCompany();
   if (!company) return <div className="empty">No company found.</div>;
 
-  const locs = await seenLocations();
+  const [locs, branches] = await Promise.all([branchLocations(sp.branch), reportBranches()]);
   const [billed, advances, bills] = await Promise.all([
     getPartnerBalances(company.id, "SALES_INVOICE", locs, period) as Promise<any[]>,
-    scopedBranch(null).then((b) => getAdvanceBalances(company.id, "CUSTOMER", b)),
+    scopedBranch(isUuid(sp.branch) ? sp.branch : null).then((b) => getAdvanceBalances(company.id, "CUSTOMER", b)),
     openBillsByPartner(company.id, "SALES_INVOICE", locs),
   ]);
   const advanceOf = (id: string) => advances.get(id) ?? 0;
@@ -113,6 +115,7 @@ export default async function Receivables({
           <span className="eyebrow">{customers.length} {customers.length === 1 ? "customer" : "customers"} with a balance{overdueN ? ` · ${overdueN} overdue` : ""}</span>
           <h1>Receivables</h1>
           <BranchScope />
+          <BranchFilter branches={branches} value={sp.branch} />
           <HelpHint>
             What each customer owes, rolled up from their open invoices — not a
             balance kept on the customer, so it can never drift from the invoices
