@@ -748,19 +748,36 @@ export function planImport(rowsIn: string[][], master: MasterData): ImportPlan {
     });
   };
 
-  // "X5c(4+64)", "Note14(8+256)Stable": a phone's RAM + storage the way shops here write them,
-  // read as the Memory and Storage options. An option not set up yet is listed to register.
+  // A phone's RAM + storage as shops here write them, read as the Memory and Storage options whatever the
+  // category's tracking: "X5c(4+64)", "Note14(8+256)Stable", "A16 8/128", "8GB+256GB", "(512)", "256GB".
+  // A size alone: up to 24 GB is RAM (no phone has more), 32 GB and up or TB is storage; a bare number in
+  // brackets counts only as a storage size (an "(11)" is more likely a screen). Not set up yet: listed to register.
   const memAttr = attributes.find((a) => a.code === "MEM") ?? attributes.find((a) => /memory|\bram\b/i.test(a.name));
   const stoAttr = attributes.find((a) => a.code === "STO") ?? attributes.find((a) => /storage/i.test(a.name));
   const optionByValue = (attributeId: string, value: string) => (master.options ?? []).find((o) => o.attribute_id === attributeId
     && (o.physical_value === value || norm(o.name).replace(/\s+/g, "") === value));
-  const ramStorage = (text: string, rowNo: number): { model: string; options: NonNullable<MasterData["options"]> } | "missing" | null => {
-    const m = memAttr && stoAttr ? /\(\s*(\d{1,2})\s*(?:gb)?\s*\+\s*(\d{2,4}|[12]\s*tb?)\s*(?:gb)?\s*([^)]*)\)/i.exec(text) : null;
-    if (!m || !memAttr || !stoAttr) return null;
-    const tb = /t/i.test(m[2]);
+  const PAIR = /\(\s*(\d{1,2})\s*(?:gb)?\s*[+/]\s*(\d{2,4}|[12]\s*tb?)\s*(?:gb)?\s*([^)]*)\)|(?<![a-z0-9.])(\d{1,2})\s*(?:gb)?\s*[+/]\s*(\d{2,4}|[12]\s*tb?)\s*(?:gb)?(?![a-z0-9])/i;
+  const ONE = /\(\s*(\d{1,4})\s*(gb|tb)?\s*\)|(?<![a-z0-9.])(\d{1,4})\s*(gb|tb)(?![a-z0-9])/i;
+  const sizesIn = (text: string) => {
+    const p = PAIR.exec(text);
+    if (p) {
+      const ram = Number(p[1] ?? p[4]), st = p[2] ?? p[5], tb = /t/i.test(st), sto = parseInt(st);
+      if (ram >= 1 && ram <= 24 && (tb || (sto >= 16 && sto > ram))) return { m: p, keep: p[3] ?? "", ram, sto, tb };
+    }
+    const o = ONE.exec(text);
+    if (!o) return null;
+    const n = Number(o[1] ?? o[3]), unit = (o[2] ?? o[4] ?? "").toLowerCase();
+    if (unit === "tb") return n >= 1 && n <= 2 ? { m: o, keep: "", ram: 0, sto: n, tb: true } : null;
+    if (!unit) return [32, 64, 128, 256, 512].includes(n) ? { m: o, keep: "", ram: 0, sto: n, tb: false } : null;
+    return n >= 1 && n <= 24 ? { m: o, keep: "", ram: n, sto: 0, tb: false }
+      : n >= 32 && n <= 1024 ? { m: o, keep: "", ram: 0, sto: n, tb: false } : null;
+  };
+  const ramStorage = (text: string, rowNo: number, identity: string): { model: string; options: NonNullable<MasterData["options"]> } | "missing" | null => {
+    const s = memAttr && stoAttr ? sizesIn(text) : null;
+    if (!s || !memAttr || !stoAttr) return null;
     const want = [
-      { a: memAttr, value: `${Number(m[1])}gb`, label: `${Number(m[1])} GB` },
-      { a: stoAttr, value: tb ? `${parseInt(m[2])}tb` : `${Number(m[2])}gb`, label: tb ? `${parseInt(m[2])} TB` : `${Number(m[2])} GB` },
+      ...(s.ram ? [{ a: memAttr, value: `${s.ram}gb`, label: `${s.ram} GB` }] : []),
+      ...(s.sto ? [{ a: stoAttr, value: `${s.sto}${s.tb ? "tb" : "gb"}`, label: `${s.sto} ${s.tb ? "TB" : "GB"}` }] : []),
     ];
     const found = want.map((w) => optionByValue(w.a.id, w.value));
     want.forEach((w, k) => {
@@ -770,8 +787,13 @@ export function planImport(rowsIn: string[][], master: MasterData): ImportPlan {
         message: `${w.a.name} "${w.label}" is not one of the ${w.a.name} options yet. Add it below.` });
     });
     if (found.some((o) => !o)) return "missing";
-    const model = `${text.slice(0, m.index)} ${m[3]} ${text.slice(m.index + m[0].length)}`.replace(/\s+/g, " ").trim();
-    return model ? { model, options: found as NonNullable<MasterData["options"]> } : null;
+    const model = `${text.slice(0, s.m.index)} ${s.keep} ${text.slice(s.m.index + s.m[0].length)}`.replace(/\s+/g, " ").trim();
+    if (!model) return null;
+    // Colour, SIM and the like still read from what is left: "X6C(6+128) Green".
+    const rest = splitName(model, identity);
+    const options = found as NonNullable<MasterData["options"]>;
+    return rest ? { model: rest.model, options: [...options, ...rest.options.filter((o) => !options.some((f) => f.attribute_id === o.attribute_id))] }
+      : { model, options };
   };
 
   const seenBarcode = new Map<string, number>();
@@ -808,7 +830,7 @@ export function planImport(rowsIn: string[][], master: MasterData): ImportPlan {
     const tracking = rootCategories.get(norm(categoryText))?.identity || "NONE";
     const repeated = derive && (nameCount.get(nameKey(r)) ?? 0) > 1;
     const readable = derive && !repeated && name && rowGroup && !(barcode && itemByBarcode.has(barcode)) && !(stockId && itemByCode.has(norm(stockId)));
-    const rs = readable && tracking !== "NONE" ? ramStorage(name, rowNo) : null;
+    const rs = readable ? ramStorage(name, rowNo, tracking) : null;
     const split = rs ? (rs === "missing" ? null : rs) : readable ? splitName(name, tracking) : null;
     const modelText = has("Model") ? cell(r, "Model")
       : split ? spell(rowGroup!.id, split.model) : "";
@@ -1013,14 +1035,15 @@ export function planImport(rowsIn: string[][], master: MasterData): ImportPlan {
         seenBarcode.set(barcode, rowNo);
       }
       rows.push({
-        row: rowNo, barcode, name: existingV?.name ?? ((split ? "" : name) || `${modelText} ${label}`), shortName,
+        row: rowNo, barcode, // The name as typed ("17Promax(512gb)"): the model and options are read from it, the name is left alone.
+        name: existingV?.name ?? (name || `${modelText} ${label}`), shortName,
         itemId: existingV?.id ?? null, isNew: !existingV,
         categoryId: group.id, identity, brandId, uomId: uom.id,
         serial: vSerial, code: vCode, codeIsManual: vManual, serialAssigned: !stockId, salePrice,
         unitName: uom.name, categoryName: category ? category.name : group.name,
         subCategoryName: sub ? sub.name : null, brandName,
         model: { key, name: modelText, parentId: m.parentId, parentSerial: m.parentSerial, parentManual: m.parentManual,
-                 optionIds, attributeIds, nameIsCustom: Boolean(name) && !split },
+                 optionIds, attributeIds, nameIsCustom: Boolean(name) },
       });
       continue;
     }
@@ -1140,10 +1163,10 @@ export function planImport(rowsIn: string[][], master: MasterData): ImportPlan {
 
   // A model read from names takes the neatest spelling seen in the whole file, earlier rows too.
   for (const r of rows) {
-    if (!r.model || r.model.nameIsCustom) continue;
+    if (!r.model) continue;
     const best = modelSpelling.get(`${r.categoryId}|${squash(r.model.name)}`);
-    if (best && best !== r.model.name && r.name.startsWith(r.model.name)) {
-      r.name = best + r.name.slice(r.model.name.length);
+    if (best && best !== r.model.name) {
+      if (!r.model.nameIsCustom && r.name.startsWith(r.model.name)) r.name = best + r.name.slice(r.model.name.length);
       r.model.name = best;
     }
   }

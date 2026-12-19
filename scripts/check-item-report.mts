@@ -130,6 +130,31 @@ assert.ok(!openHeadings(["Stock Name", "Whatever"])?.wanted.includes("Model"));
   assert.deepEqual(p.missing.map((x) => `${x.kind}:${x.name}<${x.parent}`), ["option:12 GB<Memory"]);
   assert.ok(p.errors.every((e) => e.register));
 }
+// The same in a category nobody tracks (mytest 2026-12-19: Honor › Phone, NONE), and the other ways shops write sizes.
+{
+  const m: MasterData = { items: [], brands: [], uoms: [{ id: "u", code: "PCS", name: "Piece" }],
+    categories: [{ id: "h", code: "HO", name: "Honor", parent_id: null, identity: "NONE" }],
+    attributes: [{ id: "sto", code: "STO", name: "Storage", sort_order: 1, identities: null },
+                 { id: "col", code: "COL", name: "Colour", sort_order: 2, identities: null },
+                 { id: "mem", code: "MEM", name: "Memory", sort_order: 3, identities: null }],
+    options: [{ id: "s64", attribute_id: "sto", code: "64", name: "64 GB", physical_value: "64gb" },
+              { id: "s128", attribute_id: "sto", code: "128", name: "128 GB", physical_value: "128gb" },
+              { id: "s256", attribute_id: "sto", code: "256", name: "256 GB", physical_value: "256gb" },
+              { id: "s512", attribute_id: "sto", code: "512", name: "512 GB", physical_value: "512gb" },
+              { id: "m4", attribute_id: "mem", code: "4", name: "4 GB", physical_value: "4gb" },
+              { id: "m6", attribute_id: "mem", code: "6", name: "6 GB", physical_value: "6gb" },
+              { id: "m8", attribute_id: "mem", code: "8", name: "8 GB", physical_value: "8gb" },
+              { id: "green", attribute_id: "col", code: "GRN", name: "Green", physical_value: null }] };
+  const names = ["X5c(4+64)", "X6C(6+128) Green", "A16 8/128", "Magic 8GB+256GB", "18Promax 1 Sim(512) ZAA", "Pad(11)", "Play 6GB"];
+  const p = planImport([["Stock ID", "Stock Name", "Category", "Unit"], ...names.map((n, i) => ["H" + i, n, "Honor", "Piece"])], m);
+  assert.deepEqual(p.errors, []);
+  const opt = (id: string) => m.options!.find((o) => o.id === id)!.name;
+  const read = p.rows.map((x) => x.model ? `${x.model.name} = ${x.model.optionIds.map(opt).sort().join(", ")}` : `plain ${x.name}`);
+  assert.deepEqual(read, ["X5c = 4 GB, 64 GB", "X6C = 128 GB, 6 GB, Green", "A16 = 128 GB, 8 GB", "Magic = 256 GB, 8 GB",
+    "18Promax 1 Sim ZAA = 512 GB", "plain Pad(11)", "Play = 6 GB"]);
+  assert.deepEqual(p.rows.map((x) => x.name), names, "names stay as typed");
+  assert.ok(p.rows.filter((x) => x.model).every((x) => x.model!.nameIsCustom));
+}
 // The report's formatting tells the headings apart: a lone "Smart Watch" in the category look is a category.
 {
   const rows = [["Code", "Description", "Unit"], ["Mobile Phone"], ["TECNO"], ["TE1", "Spark", "Piece"], ["Smart Watch"], ["SW1", "Watch 5", "Piece"]];
