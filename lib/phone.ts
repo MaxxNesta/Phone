@@ -33,8 +33,11 @@ const optionMatching = (re: string) => sql`
   (select o.name from item_variant_option ivo
      join variant_option o on o.id = ivo.option_id
      join variant_attribute a on a.id = o.attribute_id
-    where ivo.item_id = i.id and (a.name ~* ${re} or a.code ~* ${re}) limit 1)`;
+    where ivo.item_id = i.id and (a.name ~* ${re} or a.code ~* ${re})
+    -- A phone with RAM and storage both: Storage is the storage; Memory only where a shop named its storage so.
+    order by (a.code = 'MEM' or a.name ~* '^(memory|ram)$') limit 1)`;
 const STORAGE_RE = "storage|capacity|rom|memory";
+const RAM_RE = "^(mem|ram|memory)$";
 const COLOUR_RE = "colou?r";
 
 // The till's price: the RETAIL level, or where a shop named its levels
@@ -501,7 +504,7 @@ export async function warrantiesEnding(companyId: string, days = 30, locs: strin
 // -------------------------------------------------------------- reports ----
 
 export const SALES_DIMENSIONS = {
-  model: "Model", brand: "Brand", variant: "Variant", storage: "Storage", colour: "Colour",
+  model: "Model", brand: "Brand", variant: "Variant", storage: "Storage", ram: "RAM", colour: "Colour",
   imei: "IMEI", salesperson: "Salesperson", customer: "Customer", region: "Region", branch: "Branch", day: "Day",
 } as const;
 export type SalesDimension = keyof typeof SALES_DIMENSIONS;
@@ -521,6 +524,7 @@ export async function phoneSales(companyId: string, from: string, to: string,
     brand: sql`coalesce(b.name, '—')`,
     variant: sql`i.name`,
     storage: sql`coalesce(${optionMatching(STORAGE_RE)}, '—')`,
+    ram: sql`coalesce(${optionMatching(RAM_RE)}, '—')`,
     colour: sql`coalesce(${optionMatching(COLOUR_RE)}, '—')`,
     imei: sql`coalesce(u.serial_no, '(not serialized)')`,
     salesperson: sql`coalesce(sm.name, '—')`,

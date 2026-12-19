@@ -20,7 +20,7 @@ export const metadata = { title: "Sales & margin" };
 
 type Search = { from?: string; to?: string; by?: string; scope?: string };
 const TABS: SalesDimension[] = ["model", "customer", "salesperson", "storage"];
-const MORE: SalesDimension[] = ["brand", "variant", "colour", "region", "branch", "day", "imei"];
+const MORE: SalesDimension[] = ["brand", "variant", "ram", "colour", "region", "branch", "day", "imei"];
 const isDate = (d?: string) => !!d && /^\d{4}-\d{2}-\d{2}$/.test(d);
 const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
