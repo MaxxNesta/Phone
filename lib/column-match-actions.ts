@@ -1,6 +1,6 @@
 "use server";
 import { requirePermission } from "./auth";
-import { str } from "./input";
+import { PAYLOAD_MAX, str } from "./input";
 import { xlsxToRows } from "./read-spreadsheet";
 import { parseCsv } from "./import-items";
 import { checkRowCount } from "./upload-limits";
@@ -47,7 +47,8 @@ async function sheetRows(fd: FormData): Promise<string[][]> {
       : /\.csv$/i.test(file.name) ? parseCsv(buf.toString("utf8").replace(/^\uFEFF/, ""))
       : (() => { throw new Error("Upload a .xlsx or .csv file."); })();
   } else {
-    rows = str(fd, "text").split(/\r?\n/).filter((l) => l.trim())
+    // A pasted sheet is as big as an uploaded one (PAYLOAD_MAX.file), not a 2,000-character remark.
+    rows = str(fd, "text", PAYLOAD_MAX.file).split(/\r?\n/).filter((l) => l.trim())
       .map((l) => (l.includes("\t") ? l.split("\t") : l.split(",")).map((c) => c.trim()));
   }
   rows = rows.filter((r) => r.some((c) => String(c ?? "").trim()));
