@@ -11,15 +11,13 @@ import { LOCALE_COOKIE } from "@/i18n/config";
 import { sql } from "./db";
 import { tooManyFailures, recordFailure, clearFailures, logSignInProblem, deviceOf, LOGIN_LIMITS } from "./login-throttle";
 import {
-  createSession, endSession, hashPassword, verifyPassword, needsRehash, requirePermission,
+  createSession, endSession, hashPassword, verifySignIn, needsRehash, requirePermission,
   ROLES, ROLE_LABEL, ALL_BRANCH_ROLES, type Role,
 } from "./auth";
 import { userChangeRefused } from "./auth-core";
 
 type Result = { error: string } | { ok: string } | null;
 
-let dummy: string | null = null;
-const DUMMY_HASH = () => (dummy ??= hashPassword("not a password anyone has"));
 const initialsOf = (name: string) =>
   name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("") || "?";
 
@@ -56,7 +54,7 @@ export async function signIn(_prev: Result, fd: FormData): Promise<Result> {
   // One message for every failure, so the form does not say which emails exist.
   // An unknown email still pays for one hash, so how long the answer takes
   // does not tell which emails exist either.
-  const ok = u ? verifyPassword(password, u.password_hash) : (verifyPassword(password, DUMMY_HASH()), false);
+  const ok = verifySignIn(password, u?.password_hash ?? null) && !!u;
   if (!u || !u.is_active || !ok) {
     await recordFailure(sql, email, ip);
     await logSignInProblem(sql, email, "FAILED", ip, device);

@@ -190,6 +190,25 @@ export function verifyPassword(password: string, stored: string | null): boolean
   return timingSafeEqual(actual, expected);
 }
 
+let dummies: { argon2: string; scrypt: string } | null = null;
+
+/**
+ * Sign-in's check: every attempt pays for one argon2id and one scrypt, so how
+ * long the answer takes says neither whether the email exists nor how its
+ * password is saved (unknown, no password, old scrypt, argon2id).
+ */
+export function verifySignIn(password: string, stored: string | null): boolean {
+  const salt = Buffer.alloc(16);
+  dummies ??= {
+    argon2: hashPassword("not a password anyone has"),
+    scrypt: `scrypt$${salt.toString("base64")}$${scryptSync("not a password anyone has", salt, 64).toString("base64")}`,
+  };
+  const ok = verifyPassword(password, stored);
+  if (!stored?.startsWith("$argon2id$")) verifyPassword(password, dummies.argon2);
+  if (!stored?.startsWith("scrypt$")) verifyPassword(password, dummies.scrypt);
+  return ok;
+}
+
 export const SESSION_COOKIE = "erp_session";
 
 export const tokenHash = (token: string) => createHash("sha256").update(token).digest("hex");
