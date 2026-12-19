@@ -111,5 +111,7 @@ export async function branchLocations(branch: string | null | undefined): Promis
   const rows = await sql`select id from location
      where company_id = ${user.companyId} and (id = ${branch} or parent_id = ${branch})`;
   const ids = rows.map((r) => r.id as string);
-  return seen ? ids.filter((id) => seen.includes(id)) : ids;
+  if (!seen) return ids;
+  const mine = ids.filter((id) => seen.includes(id));
+  return mine.length ? mine : seen;
 }

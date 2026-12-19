@@ -571,7 +571,8 @@ export async function getVariantAttributes(companyId: string) {
  * it.
  */
 /** Variants with their stock; `parentId` keeps it to one model's family (a product page) instead of the catalogue. */
-export async function getVariantStock(companyId: string, parentId: string | null = null) {
+/** locs: only stock at these locations (a branch-limited reader); null for everywhere. */
+export async function getVariantStock(companyId: string, parentId: string | null = null, locs: string[] | null = null) {
   return sql`
     select i.id, i.code, i.name, i.is_active,
            i.parent_item_id,
@@ -603,7 +604,8 @@ export async function getVariantStock(companyId: string, parentId: string | null
       left join (
             select item_id, sum(qty_on_hand) as qty, sum(value_on_hand) as val
               from v_stock_on_hand
-             where ${parentId}::uuid is null or item_id in (select id from item where parent_item_id = ${parentId}::uuid)
+             where (${parentId}::uuid is null or item_id in (select id from item where parent_item_id = ${parentId}::uuid))
+               ${locs ? sql`and location_id = any(${locs})` : sql``}
              group by item_id
       ) s on s.item_id = i.id
      where i.company_id = ${companyId} and i.is_active
@@ -4709,7 +4711,7 @@ export async function getStockBatches(companyId: string) {
  * of a trading catalogue never expires, and a permanent zero is a question
  * nobody asked being kept on the screen forever.
  */
-export async function getExpiryBands(companyId: string) {
+export async function getExpiryBands(companyId: string, locs: string[] | null = null) {
   return sql`
     with lots as (
       select l.item_id, l.expiry_date,
@@ -4721,6 +4723,7 @@ export async function getExpiryBands(companyId: string) {
         from stock_lot l
         join item i on i.id = l.item_id
        where l.company_id = ${companyId}
+         ${locs ? sql`and l.location_id = any(${locs})` : sql``}
          and i.tracks_batch and i.tracks_expiry
          and l.expiry_date is not null
     )

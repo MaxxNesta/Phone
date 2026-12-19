@@ -60,11 +60,13 @@ export default async function Stock({
   // Low-stock alerts and reorder points: Standard and Advanced (2026-11-25).
   const alerts = planIncludes(company.plan, "low_stock_alerts");
 
+  // A branch-limited reader: every figure from their own warehouses, "all" included.
+  const mine = await seenLocations();
   const [items, reserved, incoming, lowPlan, reorderPoints, locations, stockByLocation, consigned,
          batches, expiryBands, variantStock] = await Promise.all([
     getItems(company.id) as unknown as Promise<Row[]>,
-    getReservedQty(company.id) as unknown as Promise<Array<{ item_id: string; location_id: string; reserved_qty: string }>>,
-    getIncomingQty(company.id) as unknown as Promise<Array<{ item_id: string; location_id: string; incoming_qty: string }>>,
+    getReservedQty(company.id).then((r) => seenRows(r as unknown as Record<string, unknown>[])) as unknown as Promise<Array<{ item_id: string; location_id: string; reserved_qty: string }>>,
+    getIncomingQty(company.id).then((r) => seenRows(r as unknown as Record<string, unknown>[])) as unknown as Promise<Array<{ item_id: string; location_id: string; incoming_qty: string }>>,
     // Below the calculated reorder point (lib/replenish-data): the same plan
     // Replenishment and the dashboard read, for the warehouse in view.
     alerts ? loadPlan(company.id, { windowDays: 30, coverDays: 30, fallbackLeadDays: company.default_lead_time_days,
@@ -78,7 +80,7 @@ export default async function Stock({
     getStockByLocation(company.id).then((r) => seenRows(r as unknown as Record<string, unknown>[])) as unknown as Promise<Array<{
       item_id: string; location_id: string; qty_on_hand: string; value_on_hand: string;
     }>>,
-    getConsignedStockOnHand(company.id) as unknown as Promise<Array<{
+    getConsignedStockOnHand(company.id).then((r) => seenRows(r as unknown as Record<string, unknown>[])) as unknown as Promise<Array<{
       item_id: string; location_id: string; on_hand: string; consignor_name: string;
     }>>,
     // Only the items that keep lots return anything here, so this costs
@@ -88,10 +90,10 @@ export default async function Stock({
       batch_no: string | null; expiry_date: string | null;
       days_left: number | null; qty: string;
     }>>,
-    getExpiryBands(company.id) as unknown as Promise<Array<{
+    getExpiryBands(company.id, mine) as unknown as Promise<Array<{
       band: string; batches: number; qty: string; value: string;
     }>>,
-    getVariantStock(company.id) as unknown as Promise<VariantStockRow[]>,
+    getVariantStock(company.id, null, mine) as unknown as Promise<VariantStockRow[]>,
   ]);
 
   /**
@@ -185,8 +187,8 @@ export default async function Stock({
     if (!allLocations) return per.get(selectedLocationId) ?? 0;
     let s = 0; for (const v of per.values()) s += v; return s;
   };
-  const onHandOf = (itemId: string, companyWide: number) => allLocations ? companyWide : pick(qtyAt, itemId);
-  const valueOf = (itemId: string, companyWide: number) => allLocations ? companyWide : pick(valueAt, itemId);
+  const onHandOf = (itemId: string, companyWide: number) => allLocations && !mine ? companyWide : pick(qtyAt, itemId);
+  const valueOf = (itemId: string, companyWide: number) => allLocations && !mine ? companyWide : pick(valueAt, itemId);
   const reservedOf = (itemId: string) => pick(reservedAt, itemId);
   // Defective units in a warehouse's quarantine bin (0218): still stock,
   // never for sale. All warehouses: inside on hand, so out of available.
