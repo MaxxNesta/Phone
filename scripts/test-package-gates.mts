@@ -46,5 +46,11 @@ check("a shop can switch Logistics off", hasModule({ plan: "ENTERPRISE", modules
 check("switching Logistics off leaves Equity", hasModule({ plan: "ENTERPRISE", modules: [], features: { logistics: false } }, "equity"), true);
 check("switched off, Fixed Assets pages are refused", pathRefusal("/fixed-assets", { plan: "ENTERPRISE", modules: [], features: { fixed_assets: false } }, null), "package:fixed_assets");
 
+// Add-ons bought for some branches only: a reader at another branch has none, the package's own modules stay.
+check("a branch without the add-ons has no AI assistant", hasModule({ plan: "ENTERPRISE", modules: ["ai_assistant"], addons_off: true }, "ai_assistant"), false);
+check("a branch without the add-ons keeps Equity", hasModule({ plan: "ENTERPRISE", modules: ["ai_assistant"], addons_off: true }, "equity"), true);
+check("a branch without the add-ons keeps Sales", hasModule({ plan: "ENTERPRISE", modules: ["ai_assistant"], addons_off: true }, "sales"), true);
+check("the branch with the add-ons has AI", hasModule({ plan: "ENTERPRISE", modules: ["ai_assistant"], addons_off: false }, "ai_assistant"), true);
+
 console.log(failed ? `\n${failed} FAILED` : "\nAll passed.");
 process.exit(failed ? 1 : 0);

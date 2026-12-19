@@ -219,7 +219,7 @@ export const MODULES: { key: Module; name: string; covers: string }[] = [
  * add-on only when bought. A company read without the column (older code
  * paths) has them all.
  */
-export function hasModule(company: { modules?: string[] | null; plan?: Plan; seat?: string | null; features?: Record<string, unknown> | null } | null | undefined, m: Module): boolean {
+export function hasModule(company: { modules?: string[] | null; plan?: Plan; seat?: string | null; features?: Record<string, unknown> | null; addons_off?: boolean } | null | undefined, m: Module): boolean {
   // A module seat sees its own module only (2026-11-14).
   const seat = company?.seat;
   if (seat && seat !== "package") {
@@ -230,6 +230,7 @@ export function hasModule(company: { modules?: string[] | null; plan?: Plan; sea
   // Equity, Logistics, Fixed Assets and Landed cost come with Standard and Advanced (PACKAGE_MODULES), not as add-ons.
   // A shop may switch one off (features.<module> = false; owner 2026-12-19: Artharwaddy has no Logistics).
   if (isPackageModule(m)) return (!company?.plan || company.plan !== "STARTER") && company?.features?.[m] !== false;
+  if (company?.addons_off) return false;
   if (company?.plan && !addonAllowed(company.plan, m)) return false;
   return !company?.modules || company.modules.includes(m);
 }

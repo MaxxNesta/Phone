@@ -12,6 +12,8 @@ export type Company = { id: string; code: string; name: string; name_my: string 
   /** Which package this company is on. Read by lib/plans.ts to decide what
    *  is offered — never to decide what may be posted. */
   plan: Plan;
+  /** This reader works at a branch the shop's add-ons were not bought for (features.addons_at). */
+  addons_off?: boolean;
   /** Counter retail (the default here) or the trading flow — 0117. */
   retail_mode: boolean;
   /** Set by the provider's console (0217): the subscription's last day, and
@@ -47,9 +49,12 @@ export const getCompany = cache(async (): Promise<Company | null> => {
   // lower level their package seat was bought at. Every gate reads `plan`,
   // so each person sees their own level without any gate knowing seats.
   // `seat` likewise narrows the modules: a module seat sees only its module.
-  let me: { seatPlan?: string | null; seat?: string } | null = null;
+  let me: { seatPlan?: string | null; seat?: string; branchId?: string | null } | null = null;
   try { me = await (await import("./auth")).currentUser(); } catch { /* outside a request */ }
-  return { ...c, company_plan: c.plan, plan: capPlan((me?.seatPlan ?? null) as Plan | null, c.plan), seat: me?.seat ?? "package" };
+  // Add-ons bought for some branches only (owner 2026-12-19: Artharwaddy's main store, not Pyin Oo Lwin).
+  const at = (c.features as { addons_at?: string[] } | null)?.addons_at;
+  const addons_off = Boolean(at && me?.branchId && !at.includes(me.branchId));
+  return { ...c, company_plan: c.plan, plan: capPlan((me?.seatPlan ?? null) as Plan | null, c.plan), seat: me?.seat ?? "package", addons_off };
 });
 
 export async function getKpis(companyId: string) {

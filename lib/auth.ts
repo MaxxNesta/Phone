@@ -149,7 +149,7 @@ export async function assertShopWritable(): Promise<void> {
 export async function requireAddon(m: Module): Promise<void> {
   const { getCompany } = await import("./queries");
   const c = await getCompany();
-  if (!hasModule({ modules: c?.modules, plan: (c?.company_plan ?? c?.plan) as Plan | undefined }, m)) {
+  if (!hasModule({ modules: c?.modules, plan: (c?.company_plan ?? c?.plan) as Plan | undefined, features: c?.features, addons_off: c?.addons_off }, m)) {
     // Equity, Logistics and Fixed Assets come with Standard and Advanced rather than being bought on their own.
     throw new Error(`This is not in this company's package (${isPackageModule(m) ? "package" : "add-on"} ${m}).`);
   }
