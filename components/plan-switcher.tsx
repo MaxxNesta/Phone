@@ -12,7 +12,7 @@ const ORDER: Plan[] = ["STARTER", "BUSINESS", "ENTERPRISE"];
 
 const BLURB: Record<Plan, string> = {
   STARTER: "Everything to sell, buy and keep the books",
-  BUSINESS: "Adds the detailed reports and statements",
+  BUSINESS: "Adds detailed reports and statements, fixed assets, landed cost and equity",
   ENTERPRISE: "Adds planning and advanced analysis",
 };
 

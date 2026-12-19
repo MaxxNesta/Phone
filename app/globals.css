@@ -10809,7 +10809,8 @@ tfoot tr.tot-due td { font-weight: 700; border-top: 0; }
   background: color-mix(in srgb, var(--blue) 14%, transparent); color: var(--blue-ink); }
 .plan-badge-space { height: 1.4rem; }
 .plan-name { font-size: 1.25rem; font-weight: 700; letter-spacing: -0.015em; }
-.plan-blurb { font-size: var(--t-xs); color: var(--muted); font-weight: 400; margin-top: 0.2rem; min-height: 2.4em; }
+.plan-blurb { font-size: var(--t-xs); color: var(--muted); font-weight: 400; margin-top: 0.2rem; line-height: 1.45; min-height: 2.9em;
+  white-space: normal; max-width: 15rem; margin-inline: auto; }
 .plan-cta { margin-top: 0.9rem; }
 .plan-btn { width: 100%; max-width: 180px; justify-content: center; height: 40px; border-radius: 10px;
   background: var(--ink); color: var(--surface); border: 0; font-weight: 600; }

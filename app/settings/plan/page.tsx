@@ -193,7 +193,7 @@ export default async function PackageAndSeats({ searchParams }: { searchParams: 
         <>
           <PlanSwitcher current={plan} limits={PLAN_LIMITS} have={have as { branches: number; warehouses: number }}
             locked={!planSwitchable} action={setCompanyPlan} />
-          {/* Equity and Logistics are not modules to switch: they come with Standard and Advanced. */}
+          {/* Equity, Logistics, Fixed assets and Landed cost are not modules to switch: they come with Standard and Advanced. */}
           <ModuleSwitcher all={MODULES.filter((m) => !isPackageModule(m.key))}
             current={company.modules ?? MODULES.map((m) => m.key)}
             core={CORE_MODULES} planName={PLAN_NAME[plan]}
