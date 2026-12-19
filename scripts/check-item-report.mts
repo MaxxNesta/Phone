@@ -145,13 +145,15 @@ assert.ok(!openHeadings(["Stock Name", "Whatever"])?.wanted.includes("Model"));
               { id: "m6", attribute_id: "mem", code: "6", name: "6 GB", physical_value: "6gb" },
               { id: "m8", attribute_id: "mem", code: "8", name: "8 GB", physical_value: "8gb" },
               { id: "green", attribute_id: "col", code: "GRN", name: "Green", physical_value: null }] };
-  const names = ["X5c(4+64)", "X6C(6+128) Green", "A16 8/128", "Magic 8GB+256GB", "18Promax 1 Sim(512) ZAA", "Pad(11)", "Play 6GB"];
+  const names = ["X5c(4+64)", "X6C(6+128) Green", "A16 8/128", "Magic 8GB+256GB", "18Promax 1 Sim(512) ZAA", "Pad(11)", "Play 6GB",
+    "Y9 4 and 64", "Nova 8GB 256GB", "Redmi 13 8 256", "X6C 6 128", "iPhone 16 256", "Spark 10 Pro"];
   const p = planImport([["Stock ID", "Stock Name", "Category", "Unit"], ...names.map((n, i) => ["H" + i, n, "Honor", "Piece"])], m);
   assert.deepEqual(p.errors, []);
   const opt = (id: string) => m.options!.find((o) => o.id === id)!.name;
   const read = p.rows.map((x) => x.model ? `${x.model.name} = ${x.model.optionIds.map(opt).sort().join(", ")}` : `plain ${x.name}`);
   assert.deepEqual(read, ["X5c = 4 GB, 64 GB", "X6C = 128 GB, 6 GB, Green", "A16 = 128 GB, 8 GB", "Magic = 256 GB, 8 GB",
-    "18Promax 1 Sim ZAA = 512 GB", "plain Pad(11)", "Play = 6 GB"]);
+    "18Promax 1 Sim ZAA = 512 GB", "plain Pad(11)", "Play = 6 GB",
+    "Y9 = 4 GB, 64 GB", "Nova = 256 GB, 8 GB", "Redmi 13 = 256 GB, 8 GB", "X6C = 128 GB, 6 GB", "iPhone 16 = 256 GB", "plain Spark 10 Pro"]);
   assert.deepEqual(p.rows.map((x) => x.name), names, "names stay as typed");
   assert.ok(p.rows.filter((x) => x.model).every((x) => x.model!.nameIsCustom));
 }

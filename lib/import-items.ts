@@ -749,14 +749,22 @@ export function planImport(rowsIn: string[][], master: MasterData): ImportPlan {
   };
 
   // A phone's RAM + storage as shops here write them, read as the Memory and Storage options whatever the
-  // category's tracking: "X5c(4+64)", "Note14(8+256)Stable", "A16 8/128", "8GB+256GB", "(512)", "256GB".
+  // category's tracking: "X5c(4+64)", "Note14(8+256)Stable", "A16 8/128", "8 and 128",
+  // "8GB 256GB", "Redmi 13 8 256", "(512)", "256GB".
   // A size alone: up to 24 GB is RAM (no phone has more), 32 GB and up or TB is storage; a bare number in
   // brackets counts only as a storage size (an "(11)" is more likely a screen). Not set up yet: listed to register.
   const memAttr = attributes.find((a) => a.code === "MEM") ?? attributes.find((a) => /memory|\bram\b/i.test(a.name));
   const stoAttr = attributes.find((a) => a.code === "STO") ?? attributes.find((a) => /storage/i.test(a.name));
   const optionByValue = (attributeId: string, value: string) => (master.options ?? []).find((o) => o.attribute_id === attributeId
     && (o.physical_value === value || norm(o.name).replace(/\s+/g, "") === value));
-  const PAIR = /\(\s*(\d{1,2})\s*(?:gb)?\s*[+/]\s*(\d{2,4}|[12]\s*tb?)\s*(?:gb)?\s*([^)]*)\)|(?<![a-z0-9.])(\d{1,2})\s*(?:gb)?\s*[+/]\s*(\d{2,4}|[12]\s*tb?)\s*(?:gb)?(?![a-z0-9])/i;
+  // Between RAM and storage: + / & "and", or nothing but a space when both say GB ("8GB 128GB").
+  const BETWEEN = String.raw`\s*(?:(?:gb)?\s*(?:[+/&]|and\b)|gb[\s,]+)\s*`;
+  const SIZE = String.raw`(\d{2,4}|[12]\s*tb?)\s*(?:gb)?`;
+  const PAIR = new RegExp(String.raw`\(\s*(\d{1,2})${BETWEEN}${SIZE}\s*([^)]*)\)|(?<![a-z0-9.])(\d{1,2})${BETWEEN}${SIZE}(?![a-z0-9])`, "i");
+  // Two bare numbers at the end, "Redmi 13 8 256", "X6C 6 128": only after a word with a digit in it, so
+  // "iPhone 16 256" is not read as 16 GB RAM.
+  const TAIL = /(?<=\S*\d\S*\s+)(\d{1,2})\s+(\d{2,4}|[12]\s*tb)\s*$/i;
+  const RAM_SIZES = [1, 2, 3, 4, 6, 8, 12, 16, 24], STORAGE_SIZES = [32, 64, 128, 256, 512];
   const ONE = /\(\s*(\d{1,4})\s*(gb|tb)?\s*\)|(?<![a-z0-9.])(\d{1,4})\s*(gb|tb)(?![a-z0-9])/i;
   const sizesIn = (text: string) => {
     const p = PAIR.exec(text);
@@ -764,11 +772,17 @@ export function planImport(rowsIn: string[][], master: MasterData): ImportPlan {
       const ram = Number(p[1] ?? p[4]), st = p[2] ?? p[5], tb = /t/i.test(st), sto = parseInt(st);
       if (ram >= 1 && ram <= 24 && (tb || (sto >= 16 && sto > ram))) return { m: p, keep: p[3] ?? "", ram, sto, tb };
     }
+    const t = TAIL.exec(text);
+    if (t && RAM_SIZES.includes(Number(t[1])) && (/t/i.test(t[2]) || STORAGE_SIZES.includes(parseInt(t[2]))))
+      return { m: t, keep: "", ram: Number(t[1]), sto: parseInt(t[2]), tb: /t/i.test(t[2]) };
+    // One standard storage size last, "iPhone 16 256": storage, the model keeps its number.
+    const last = /(?<=\S\s+)(\d{2,3})\s*$/.exec(text);
+    if (last && STORAGE_SIZES.includes(Number(last[1]))) return { m: last, keep: "", ram: 0, sto: Number(last[1]), tb: false };
     const o = ONE.exec(text);
     if (!o) return null;
     const n = Number(o[1] ?? o[3]), unit = (o[2] ?? o[4] ?? "").toLowerCase();
     if (unit === "tb") return n >= 1 && n <= 2 ? { m: o, keep: "", ram: 0, sto: n, tb: true } : null;
-    if (!unit) return [32, 64, 128, 256, 512].includes(n) ? { m: o, keep: "", ram: 0, sto: n, tb: false } : null;
+    if (!unit) return STORAGE_SIZES.includes(n) ? { m: o, keep: "", ram: 0, sto: n, tb: false } : null;
     return n >= 1 && n <= 24 ? { m: o, keep: "", ram: n, sto: 0, tb: false }
       : n >= 32 && n <= 1024 ? { m: o, keep: "", ram: 0, sto: n, tb: false } : null;
   };
