@@ -147,6 +147,17 @@ assert.ok(!openHeadings(["Stock Name", "Whatever"])?.wanted.includes("Model"));
   assert.equal(plan.rows[0]?.name, "G0045");
   assert.ok(plan.warnings.some((w) => /named G0045, its code/.test(w.message)));
 }
+// The old system's own columns: Class = our category, Category = our sub category.
+{
+  const r = readItemReport([["Code", "Short", "Description", "Class", "Category", "Unit", "Sale Price"],
+    ["G0001", "3 IN 1", "J0973 3 IN 1", "Accessories", "3 IN 1 ကြိုးလွတ်", "Pcs", "18000"]], { categories: [] });
+  const h = r.rows[0];
+  assert.equal(r.rows[1][h.indexOf("Category")], "Accessories");
+  assert.equal(r.rows[1][h.indexOf("Sub Category")], "3 IN 1 ကြိုးလွတ်");
+  assert.equal(h.filter((x) => x === "Category").length, 1, "no second Category column");
+  const only = readItemReport([["Code", "Description", "Class", "Unit"], ["G1", "X", "Phone", "Pcs"]], { categories: [] });
+  assert.equal(only.rows[1][only.rows[0].indexOf("Category")], "Phone");
+}
 // One category copied from the middle of a report has no heading row: read with the last paste's.
 {
   const last = ["Code", "AlCode", "Short", "Description", "Unit"];

@@ -82,7 +82,7 @@ const HEADER_ALIASES: Record<string, string[]> = {
   "Stock Name": ["item name", "product name", "name", "item", "product", "description"],
   "Short Name": ["short", "shortname", "short description"],
   "Barcode": ["bar code", "ean", "upc", "gtin", "barcode no", "alcode", "al code", "alias code"],
-  "Category": ["item group", "product group", "item category", "group"],
+  "Category": ["item group", "product group", "item category", "group", "class"],
   "Sub Category": ["sub group", "subcategory", "sub-category", "item sub group", "sub item group"],
   "Brand": ["make", "manufacturer"],
   "Unit": ["uom", "unit of measure", "base unit", "stock uom", "base uom"],
@@ -291,6 +291,14 @@ export function readItemReport(rowsIn: string[][], master: Pick<MasterData, "cat
   // the sheet lacks; two claims are left for planImport to ask about.
   const raw = (rowsIn[start] ?? []).map((h) => h.trim());
   const header = raw.map((h) => ourName(h) ?? h);
+  // The old system's Class is our category and its Category our sub category (owner 2026-12-19).
+  const classAt = raw.findIndex((h) => norm(h) === "class");
+  if (classAt >= 0 && header.includes("Category") && !header.includes("Sub Category")) {
+    notes.push({ row: 1, column: raw[header.indexOf("Category")], message: `"Category" is being read as Sub Category.`, readAs: "Sub Category" });
+    header[header.indexOf("Category")] = "Sub Category";
+    notes.push({ row: 1, column: raw[classAt], message: `"${raw[classAt]}" is being read as Category.`, readAs: "Category" });
+    header[classAt] = "Category";
+  }
   const claims = new Map<string, number[]>();
   raw.forEach((h, i) => {
     const t = ourName(h) ? undefined : aliasTarget(h);
