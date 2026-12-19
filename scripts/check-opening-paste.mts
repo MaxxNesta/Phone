@@ -189,3 +189,19 @@ assert.match(sh.errors[0].text, /not in Products yet/);
   assert.deepEqual([q.rows[0].qty, q.rows[0].unitCost, q.rows[0].phones?.length], ["2", "600000", 2]);
 }
 console.log("opening paste: ok");
+// The plain sheet's Serial number column (F), warehouse now G: a tablet by serial, on its row or under it.
+{
+  const its = [{ id: "pd", code: "PO012", name: "Pad C1(6+128)", tracks_serial: true }];
+  const whs = [{ id: "w1", code: "MAIN-WH", name: "Main" }, { id: "w2", code: "PYL-WH", name: "Pyin Oo Lwin" }];
+  const T = (...c: string[]) => c.join("\t");
+  const p = parseStockPaste([
+    T("PO012", "1", "400,000", "", "", "79057/66T303472", "PYL-WH"),
+    T("PO012", "2", "400,000", "", "", "", "MAIN-WH"),
+    T("", "", "", "", "", "79057/66T401718"),
+    T("", "", "", "", "", "79057/66T303473"),
+  ].join("\n"), its, whs, "w1");
+  assert.equal(p.errors.length, 0, JSON.stringify(p.errors));
+  assert.deepEqual(p.rows.map((r) => [r.locationId, r.qty, r.phones!.map((x) => x.serial).join(" ")]),
+    [["w2", "1", "79057/66T303472"], ["w1", "2", "79057/66T401718 79057/66T303473"]]);
+}
+console.log("opening paste: serial column ok");

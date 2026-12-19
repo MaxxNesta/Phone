@@ -100,8 +100,10 @@ export type PastedStock = { itemId: string; locationId: string; qty: string; uni
 const numbersIn = (s: string) => s.split(/[\s,;/]+/).filter(Boolean);
 /** A row holding only IMEIs or serial numbers: the units of the item row above it. */
 function imeiOnly(c: string[]): { serial: string; imei2: string }[] | null {
-  // Only the IMEI columns filled: serial numbers too (iPads, watches), which are not all digits.
-  if (!c[0] && !c[1] && !c[2] && c[3] && !c.slice(5).some(Boolean)) {
+  // Only the IMEI or Serial number columns filled: serial numbers (iPads, watches) are not all digits.
+  if (!c[0] && !c[1] && !c[2] && (c[3] || c[5]) && !c.slice(6).some(Boolean)) {
+    // Serial numbers can hold a "/" (Xiaomi's 79057/66T303472): split on spaces, commas and semicolons only.
+    if (!c[3]) return c[5].split(/[\s,;]+/).filter(Boolean).map((serial) => ({ serial, imei2: "" }));
     const list = numbersIn(c[3]);
     return list.length === 1 && c[4] ? [{ serial: list[0], imei2: c[4] }] : list.map((serial) => ({ serial, imei2: "" }));
   }
@@ -113,8 +115,9 @@ function imeiOnly(c: string[]): { serial: string; imei2: string }[] | null {
 }
 
 /**
- * Stock: item code | quantity | unit cost | IMEI | IMEI 2 | warehouse code
- * (optional). A phone is one row per handset with its IMEI (quantity 1 or
+ * Stock: item code | quantity | unit cost | IMEI | IMEI 2 | serial number |
+ * warehouse code (optional). The serial number is the unit's when it has no
+ * IMEI (Wi-Fi tablets, watches, Macs; owner 2026-12-19). A phone is one row per handset with its IMEI (quantity 1 or
  * blank), or one item row with its quantity and the IMEIs on the rows under
  * it (2026-12-16, the old system's layout; several to a cell is fine). The
  * quantity must match the IMEIs counted. Rows of the same phone and warehouse
@@ -148,7 +151,9 @@ export function parseStockPaste(text: string, items: (Named & { tracks_serial?: 
   }
   for (const { line, c, under } of groups) {
     const fail = (text: string) => { errors.push({ line, text }); for (const u of under) errors.push({ line: u.line, text: "an IMEI of the item row above" }); };
-    const [code = "", qty = "", cost = "", imei = "", imei2 = "", wh = ""] = c;
+    const [code = "", qty = "", cost = "", imeiCol = "", imei2 = "", sn = "", wh = ""] = c;
+    // shortcut: a serial beside an IMEI is not kept (the IMEI names the phone); add device serials when wanted.
+    const imei = imeiCol || sn.replace(/\s/g, "");
     const r = find(code); const it = r.hit;
     const unitCost = cost ? parseAmount(cost) : 0;
     if (!it && !r.choices) { if (line === 1 && !under.length) continue; fail(code ? `“${code}” is not in Products yet: add it there first, then paste again` : "no item code or name on this row"); continue; }

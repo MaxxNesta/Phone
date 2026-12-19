@@ -1090,7 +1090,7 @@ export function OpeningSetup({
             )}
             <PasteArea done={() => setMode("rows")} asIs="stock"
               also={<>Also read as they are, <strong>with their heading row</strong>: the old system&rsquo;s <strong>Stock Status report</strong> (Code … Balance … Pur. Price) first, then the <strong>IMEI list</strong> (Code … Serial Number, IMEI (1), IMEI (2)), which fills the phones&rsquo; empty IMEI places and adds no stock.</>}
-              columns={["Item code or name", "Quantity", "Unit cost", "IMEI", "IMEI 2", ...(shelves.length > 1 ? ["Warehouse code"] : [])]}
+              columns={["Item code or name", "Quantity", "Unit cost", "IMEI", "IMEI 2", "Serial number", ...(shelves.length > 1 ? ["Warehouse code"] : [])]}
               onAdd={(text) => {
                 const r = parseStockPaste(text, stocked, locations, pasteLoc || firstLoc, variants);
                 const imeis = (r as { imeis?: PastedImei[] }).imeis;
@@ -1202,6 +1202,8 @@ export function OpeningSetup({
                     </tr>
                     {isPhone(r.itemId) && (() => {
                       const list = slotsOf(r);
+                      // Tracked by serial number (Wi-Fi tablet, watch): its places say so, with no IMEI 2.
+                      const bySerial = !needsImei(r.itemId);
                       const span = shelves.length > 1 ? 2 : 1;
                       // The quantity is the number of places, filled or not.
                       const put = (next: Phone[]) => update(setStock, r.key, { phones: next, units: undefined, qty: String(next.length) });
@@ -1236,22 +1238,24 @@ export function OpeningSetup({
                           {list.length > FOLD_AT && (
                             <tr className="ob-phone ob-phone-sum">
                               <td colSpan={span + 4}>
-                                <span>{filled} of {list.length} IMEIs entered{filled < list.length ? ` · ${list.length - filled} to scan` : ""}</span>
+                                <span>{filled} of {list.length} {bySerial ? "serial numbers" : "IMEIs"} entered{filled < list.length ? ` · ${list.length - filled} to scan` : ""}</span>
                                 <button type="button" className="ghost tiny" onClick={() => fold(folded)}>{folded ? `Show all ${list.length}` : "Show fewer"}</button>
                               </td>
                             </tr>
                           )}
                           {shown.map(({ p, i }) => {
                             const why = problem(p.serial), why2 = problem(p.imei2);
+                            const word = bySerial ? "Serial number" : "IMEI";
                             return (
                               <tr key={i} className="ob-phone">
                                 <td colSpan={span}>
                                   <div className="ob-phone-ids">
                                     <span className="ob-phone-n" aria-hidden="true">{i + 1}</span>
-                                    <input value={p.serial} inputMode="numeric" placeholder="IMEI" aria-label={`Phone ${i + 1} IMEI`}
+                                    <input value={p.serial} inputMode={bySerial ? "text" : "numeric"} placeholder={word} aria-label={`Unit ${i + 1} ${word}`}
                                       aria-invalid={Boolean(why) || undefined} onChange={(e) => edit(i, { serial: e.target.value.replace(/\s/g, "") })} />
-                                    <input value={p.imei2} inputMode="numeric" placeholder="IMEI 2 (dual SIM)" aria-label={`Phone ${i + 1} IMEI 2`}
-                                      aria-invalid={Boolean(why2) || undefined} onChange={(e) => edit(i, { imei2: e.target.value.replace(/\s/g, "") })} />
+                                    {/* A serial-number product (Wi-Fi tablet, watch) has no second SIM. */}
+                                    {!bySerial && <input value={p.imei2} inputMode="numeric" placeholder="IMEI 2 (dual SIM)" aria-label={`Phone ${i + 1} IMEI 2`}
+                                      aria-invalid={Boolean(why2) || undefined} onChange={(e) => edit(i, { imei2: e.target.value.replace(/\s/g, "") })} />}
                                   </div>
                                   {why && <span className="ob-phone-dup">{why}</span>}
                                   {why2 && <span className="ob-phone-dup">IMEI 2: {why2}</span>}
@@ -1268,8 +1272,9 @@ export function OpeningSetup({
                           })}
                           <tr className="ob-phone ob-phone-add">
                             <td colSpan={span}>
-                              <input placeholder={list.length ? "Scan or type the next IMEI, then Enter" : "Scan or type an IMEI, then Enter"}
-                                aria-label="Add a phone by IMEI" inputMode="numeric"
+                              <input placeholder={bySerial ? (list.length ? "Scan or type the next serial number, then Enter" : "Scan or type a serial number, then Enter")
+                                : list.length ? "Scan or type the next IMEI, then Enter" : "Scan or type an IMEI, then Enter"}
+                                aria-label={bySerial ? "Add a unit by serial number" : "Add a phone by IMEI"} inputMode={bySerial ? "text" : "numeric"}
                                 onKeyDown={(e) => {
                                   if (e.key !== "Enter") return;
                                   e.preventDefault();
