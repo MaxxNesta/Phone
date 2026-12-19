@@ -155,6 +155,9 @@ assert.ok(!openHeadings(["Stock Name", "Whatever"])?.wanted.includes("Model"));
   assert.equal(r.rows[1][h.indexOf("Category")], "Accessories");
   assert.equal(r.rows[1][h.indexOf("Sub Category")], "3 IN 1 ကြိုးလွတ်");
   assert.equal(h.filter((x) => x === "Category").length, 1, "no second Category column");
+  const typo = readItemReport([["Sr.", "Code", "Description", "Calss", "Category", "Balance", "Selling Price"], ["1", "CB1001", "TURO3(Mi)", "COVER(MI)", "COVER(mi)10000", "21", "10,000"]], { categories: [] });
+  assert.equal(typo.rows[1][typo.rows[0].indexOf("Category")], "COVER(MI)");
+  assert.equal(typo.rows[1][typo.rows[0].indexOf("Sub Category")], "COVER(mi)10000");
   const only = readItemReport([["Code", "Description", "Class", "Unit"], ["G1", "X", "Phone", "Pcs"]], { categories: [] });
   assert.equal(only.rows[1][only.rows[0].indexOf("Category")], "Phone");
 }

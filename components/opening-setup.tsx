@@ -342,6 +342,9 @@ export function OpeningSetup({
 
   const firstBranch = branches[0]?.id ?? "";
   const firstLoc = locations[0]?.id ?? "";
+  /** Where a pasted stock list goes when its rows name no warehouse: one branch's sheet at a time. */
+  const [pasteLoc, setPasteLoc] = useState("");
+  const shelves = locations.filter((l) => !(l as { is_quarantine?: boolean }).is_quarantine && !(l as { is_transit?: boolean }).is_transit);
   const blankStock = (key: number): StockRow => ({ key, itemId: "", locationId: firstLoc, qty: "", unitCost: "" });
   const blankPartner = (key: number): PartnerRow => ({ key, partnerId: "", reference: "", amount: "", dueDate: "",
     invoiceDate: "", advance: false, locationId: firstBranch });
@@ -1009,13 +1012,24 @@ export function OpeningSetup({
       case "Stock":
         if (mode === "paste") {
           return (
+            <>
+            {shelves.length > 1 && (
+              <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap", marginBottom: "0.75rem" }}>
+                <span>Paste into warehouse</span>
+                <select value={pasteLoc || firstLoc} onChange={(e) => setPasteLoc(e.target.value)} style={{ width: "auto" }}>
+                  {shelves.map((l) => <option key={l.id} value={l.id}>{l.code} · {l.name}</option>)}
+                </select>
+                <span className="page-sub">Each branch&rsquo;s sheet on its own. A Warehouse code column overrides this.</span>
+              </label>
+            )}
             <PasteArea done={() => setMode("rows")}
               columns={["Item code or name", "Quantity", "Unit cost", "IMEI", "IMEI 2", ...(locations.length > 1 ? ["Warehouse code"] : [])]}
               onAdd={(text) => {
-                const r = parseStockPaste(text, stocked, locations, firstLoc, variants);
+                const r = parseStockPaste(text, stocked, locations, pasteLoc || firstLoc, variants);
                 merge(setStock, (x) => !x.itemId && !x.choices, r.rows);
                 return { errors: r.errors, added: r.rows.length };
               }} />
+            </>
           );
         }
         return (

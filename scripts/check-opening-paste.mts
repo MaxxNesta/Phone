@@ -136,4 +136,17 @@ assert.match(sh.errors[0].text, /not in Products yet/);
   assert.deepEqual(rep.errors.map((e) => e.line), [14]);
   assert.match(rep.errors[0].text, /not in Products yet/);
 }
+// Their opening stock sheet (2026-12-19): title lines, Sr. first, Class/Category as columns, Selling Price and GP% after.
+{
+  const its = [{ id: "c1", code: "CB1001", name: "TURO3(Mi)" }, { id: "c2", code: "CB1002", name: "N13PRO 4G(Mi)" }];
+  const T = (...c: string[]) => c.join("\t");
+  const sheet = parseStockPaste([
+    T("", "", "", "အာသာဝတီ မိုဘိုင်း"), T("", "", "", "01.12.2026 Opening Stock"),
+    T("Sr.", "Code", "Description", "Calss", "Category", "Balance", "Pur. Price", "Amount", "Selling Price", "GP %"),
+    T("1688", "CB1001", "TURO3(Mi)", "COVER(MI)", "COVER(mi)10000", "21", "3,000", "63,000", "10,000", "70%"),
+    T("1689", "CB1002", "N13PRO 4G(Mi)", "COVER(MI)", "COVER(mi)10000", "16", "3,000", "48,000", "10,000", "70%"),
+  ].join("\n"), its, br, "b1");
+  assert.deepEqual(sheet.rows.map((r) => [r.itemId, r.qty, r.unitCost]), [["c1", "21", "3000"], ["c2", "16", "3000"]]);
+  assert.equal(sheet.errors.length, 0);
+}
 console.log("opening paste: ok");
