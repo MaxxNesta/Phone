@@ -178,6 +178,24 @@ assert.ok(!openHeadings(["Stock Name", "Whatever"])?.wanted.includes("Model"));
     "AP006 18 Promax ZAA = 2 physical, 512 GB", "AP007 18 Promax ZAA = 1 physical + eSIM, 256 GB"]);
   assert.deepEqual(p.rows.map((x) => x.name), names, "names stay as typed");
 }
+// Pro and Pro+ are two phones (mytest 2026-12-19: both were left plain as one name twice); a real repeat still stays plain.
+{
+  const m: MasterData = { items: [], brands: [], uoms: [{ id: "u", code: "PCS", name: "Piece" }],
+    categories: [{ id: "p", code: "PH", name: "Phone", parent_id: null, identity: "IMEI" }],
+    attributes: [{ id: "sto", code: "STO", name: "Storage", sort_order: 1, identities: null },
+                 { id: "mem", code: "MEM", name: "Memory", sort_order: 2, identities: null }],
+    options: [{ id: "s128", attribute_id: "sto", code: "128", name: "128 GB", physical_value: "128gb" },
+              { id: "s256", attribute_id: "sto", code: "256", name: "256 GB", physical_value: "256gb" },
+              { id: "m4", attribute_id: "mem", code: "4", name: "4 GB", physical_value: "4gb" },
+              { id: "m8", attribute_id: "mem", code: "8", name: "8 GB", physical_value: "8gb" },
+              { id: "m12", attribute_id: "mem", code: "12", name: "12 GB", physical_value: "12gb" }] };
+  const names = ["Hot60Pro(8+128)", "Hot60Pro+(8+128)", "Note14Pro(12+256)Stable", "Note14Pro+(12+256)Stable",
+    "Spark40Pro(8+256)", "Spark40Pro+(8+256)", "A17(4+128)4G", "A17(4+128)4G"];
+  const p = planImport([["Stock ID", "Stock Name", "Category", "Unit"], ...names.map((n, i) => [`X${i}`, n, "Phone", "Piece"])], m);
+  assert.deepEqual(p.errors, []);
+  assert.deepEqual(p.rows.map((x) => x.model?.name ?? `plain ${x.name}`), ["Hot60Pro", "Hot60Pro+", "Note14Pro Stable", "Note14Pro+ Stable",
+    "Spark40Pro", "Spark40Pro+", "plain A17(4+128)4G", "plain A17(4+128)4G"]);
+}
 // The report's formatting tells the headings apart: a lone "Smart Watch" in the category look is a category.
 {
   const rows = [["Code", "Description", "Unit"], ["Mobile Phone"], ["TECNO"], ["TE1", "Spark", "Piece"], ["Smart Watch"], ["SW1", "Watch 5", "Piece"]];

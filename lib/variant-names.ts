@@ -21,8 +21,8 @@ const SHOP_SPELLINGS: Record<string, string[]> = {
   "SIM:PP": ["dual sim", "dualsim", "2 sim"],
 };
 
-/** One model whether written "Pro Max" or "promax". */
-export const squash = (t: string) => t.trim().toLowerCase().replace(/[^a-z0-9]/g, "");
+/** One model whether written "Pro Max" or "promax"; "+" counts as "plus", so Pro+ is never Pro (2026-12-19). */
+export const squash = (t: string) => t.trim().toLowerCase().replace(/\+/g, "plus").replace(/[^a-z0-9]/g, "");
 
 const SEP = "[\\s\\-_/+.,]";
 
