@@ -115,10 +115,23 @@ export async function publishReceiptTemplate(input: { id: string }): Promise<Res
                updated_at = now(), updated_by = ${u.id}
          where id = ${t.id}`;
       await audit(tx as never, u, t.id, "PUBLISH", { version: next, paper: t.paper });
-      return next;
+      // Nothing prints a template that is not the default (resolveTemplate): the first one
+      // published for its scope becomes it, rather than publishing into nowhere (mytest 2026-12-19).
+      const [other] = await tx`
+        select name from receipt_template
+         where company_id = ${u.companyId} and is_default and is_active and id <> ${t.id}
+           and branch_id is not distinct from ${t.branch_id}`;
+      if (!other && t.is_active && !t.is_default) {
+        await tx`update receipt_template set is_default = true where id = ${t.id}`;
+        await audit(tx as never, u, t.id, "SET_DEFAULT", { branchId: t.branch_id, onPublish: true });
+      }
+      return { next, uses: other ? null : t.is_active ? "this" : null, other: other?.name as string | undefined };
     });
     revalidatePath(PATH);
-    return { ok: `Published as version ${version}. New sales print with it.`, version };
+    const ok = version.uses === "this" ? `Published as version ${version.next}. New sales print with it.`
+      : version.other ? `Published as version ${version.next}. Sales still print with “${version.other}”, the default: make this one the default to use it.`
+      : `Published as version ${version.next}. Turn it on and make it the default to print with it.`;
+    return { ok, version: version.next };
   } catch (e) {
     return { error: msg(e) };
   }

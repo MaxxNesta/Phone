@@ -146,6 +146,8 @@ try {
   check("an unpublished template cannot be made the default", refusedWith(notYet, /Publish/), notYet?.error);
   const p1 = await A.publishReceiptTemplate({ id: coT.id });
   check("publishing makes version 1", done(p1), p1?.error ?? "");
+  const [d1] = await sql`select is_default from receipt_template where id = ${coT.id}`;
+  check("publishing beside another default does not take over, and says so", d1.is_default === false && /still print with/.test(p1?.ok ?? ""), p1?.ok);
   const dup = await A.createReceiptTemplate({ name: `RT ${stamp} Company 80`, paper: "80", branchId: null });
   check("two templates cannot share a name", refusedWith(dup, /already exists/), dup?.error);
   const badPaper = await A.createReceiptTemplate({ name: `RT ${stamp} bad`, paper: "110", branchId: null });
@@ -163,7 +165,9 @@ try {
     resolvedDraft?.config?.custom?.footerText);
 
   const brT = await mk("Branch 58", "58", b2.id, { ...C.defaultConfig("58"), custom: { ...C.defaultConfig("58").custom, footerText: "BRANCH-58" } });
-  await A.publishReceiptTemplate({ id: brT.id });
+  const pBr = await A.publishReceiptTemplate({ id: brT.id });
+  const [brD] = await sql`select is_default from receipt_template where id = ${brT.id}`;
+  check("the first template published for a branch becomes its default", brD.is_default === true && /New sales print with it/.test(pBr?.ok ?? ""), pBr?.ok);
   await A.setDefaultReceiptTemplate({ id: brT.id });
   const r1 = await R.resolveTemplate(co.id, b1.id), r2 = await R.resolveTemplate(co.id, b2.id);
   check("a branch without its own default prints the company's", r1?.id === coT.id, r1?.name);
