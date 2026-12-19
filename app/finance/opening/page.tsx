@@ -2,7 +2,8 @@ import { shortDate, todayLocal } from "@/lib/format";
 import Link from "next/link";
 import { ArrowUpRight, Building2, CheckCircle2, FileText, FileX, Landmark, Package, Undo2 } from "lucide-react";
 import { getFinanceData, getFormData, createOpeningBatch, undoOpening } from "@/lib/actions";
-import { getCompany, getOpeningBatch, getVariantAttributes } from "@/lib/queries";
+import { getCompany, getOpeningBatch, getOpeningBranches, getOpeningDraft, getVariantAttributes } from "@/lib/queries";
+import { currentUser } from "@/lib/auth";
 import { money, sql } from "@/lib/db";
 import { OpeningSetup } from "@/components/opening-setup";
 import { HelpHint } from "@/components/help-hint";
@@ -36,11 +37,51 @@ const FIXES = [
     href: "/fixed-assets/reconcile", cta: "Journal reconciliation" },
 ];
 
-export default async function OpeningSetupPage() {
+type OpeningBranch = Awaited<ReturnType<typeof getOpeningBranches>>[number];
+
+/** The branches and where each stands: pick one to open; a posted one can be viewed, not opened again (0285). */
+function BranchChoice({ branches, current }: { branches: OpeningBranch[]; current?: string | null }) {
+  return (
+    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "0.75rem", marginBottom: "1rem" }}>
+      {branches.map((b) => (
+        <Link key={b.id} href={`/finance/opening?branch=${b.id}`} className="card"
+              style={{ padding: "1rem 1.1rem", display: "flex", flexDirection: "column", gap: "0.35rem", outline: b.id === current ? "2px solid var(--blue)" : undefined, color: "inherit" }}>
+          <strong>{b.name}</strong>
+          {b.posted_start
+            ? <span className="pill ok" style={{ alignSelf: "flex-start" }}>Posted · starts {b.posted_start}</span>
+            : <span className="pill" style={{ alignSelf: "flex-start" }}>{b.draft_saved ? `Draft saved ${b.draft_saved}` : "Remaining to open"}</span>}
+          <span className="page-sub">{b.posted_start ? "View its opening" : b.draft_saved ? "Continue its opening" : "Start its opening"}</span>
+        </Link>
+      ))}
+    </div>
+  );
+}
+
+export default async function OpeningSetupPage({ searchParams }: { searchParams: Promise<{ branch?: string }> }) {
   const company = await getCompany();
   if (!company) return <div className="empty">No company found.</div>;
 
-  const posted = await getOpeningBatch(company.id);
+  // One opening per branch (0285). A branch admin sees only their own branch.
+  const me = await currentUser().catch(() => null);
+  const allBranches = await getOpeningBranches(company.id);
+  const mine = me?.branchId ? allBranches.filter((b) => b.id === me.branchId) : allBranches;
+  const multi = allBranches.length > 1;
+  const sp = await searchParams;
+  const chosen = multi ? mine.find((b) => b.id === sp.branch) ?? (mine.length === 1 ? mine[0] : null) : null;
+  if (multi && !chosen) {
+    return (
+      <>
+        <div className="page-head"><h1>Opening balances</h1></div>
+        <p className="page-sub" style={{ marginBottom: "1rem" }}>Each branch opens on its own, with its own start date. Choose one.</p>
+        <BranchChoice branches={mine} />
+      </>
+    );
+  }
+  const branchId = chosen?.id ?? null;
+  const title = chosen ? `Opening balances for ${chosen.name}` : "Opening balances";
+  const choice = multi && mine.length > 1 ? <BranchChoice branches={mine} current={branchId} /> : null;
+
+  const posted = await getOpeningBatch(company.id, branchId);
 
   if (posted) {
     const { batch, documents } = posted as any;
@@ -50,13 +91,14 @@ export default async function OpeningSetupPage() {
     const total = standing.reduce((s, d) => s + Number(d.gross_total), 0);
     return (
       <>
-        <ClearOpeningDraft />
+        <ClearOpeningDraft branchId={branchId} />
         <div className="page-head">
-          <h1>Opening balances</h1>
+          <h1>{title}</h1>
           <HelpHint>
             Balances as at the day before {batch.cutover_date}, the first day in this system.
           </HelpHint>
         </div>
+        {choice}
 
         <div className="ob-hero">
           <div className="ob-hero-main">
@@ -96,6 +138,7 @@ export default async function OpeningSetupPage() {
                 }>
                 <input name="reason" required maxLength={300} placeholder="Why (required)" aria-label="Why the opening is undone"
                   style={{ flexBasis: "100%" }} />
+                <input type="hidden" name="branch_id" value={branchId ?? ""} />
               </DeleteButton>
                 </div>
             {FIXES.map(({ icon: Icon, wrong, fix, href, cta }) => (
@@ -176,10 +219,12 @@ export default async function OpeningSetupPage() {
     // An undone opening and its reversals net to nothing and do not count.
     sql`select id, doc_no, to_char(doc_date, 'YYYY-MM-DD') as date, coalesce(memo, '') as memo from document d
          where company_id = ${company.id} and status in ('POSTED', 'REVERSED') and opening_batch_id is null
+           and (${branchId}::uuid is null or fn_location_branch(d.location_id) = ${branchId}::uuid)
            and not exists (select 1 from document o where o.id = d.reverses_document_id and o.opening_batch_id is not null)
          order by doc_date, doc_no limit 50`,
     // The entries of the last undone opening, for a browser that holds no draft.
     sql`select draft from opening_batch where company_id = ${company.id} and status = 'REVERSED' and draft is not null
+           and (${branchId}::uuid is null or location_id = ${branchId}::uuid)
          order by reversed_at desc nulls last limit 1`,
     sql`select id, code, name, phone from business_partner where company_id = ${company.id} and is_hundi and is_active order by name`,
     // Storage, Colour… so a pasted name finds its product by shape, spelling aside.
@@ -187,6 +232,10 @@ export default async function OpeningSetupPage() {
     // What the posting needs set up, so each step can say so before Post.
     sql`select to_char(start_date, 'YYYY-MM-DD') as start, to_char(end_date, 'YYYY-MM-DD') as "end" from fiscal_year where company_id = ${company.id}`,
     sql`select role from system_account where company_id = ${company.id} and account_id is not null`]);
+  // This branch's own warehouses, money branch, assets and shared draft.
+  const inBranch = branchId ? new Set((await sql`select id from location where company_id = ${company.id} and fn_location_branch(id) = ${branchId}::uuid`).map((r) => r.id as string)) : null;
+  const serverDraft = branchId ? await getOpeningDraft(company.id, branchId) : null;
+  const faHere = fa && branchId ? { ...fa, assets: fa.assets.filter((a) => a.branchId === branchId) } : fa;
   const variants = {
     attributes: attributes.map((a: { id: string; identities: string[] | null }) => ({ id: a.id, identities: a.identities })),
     options: attributes.flatMap((a: { options: { id: string; attribute_id: string; name: string; physical_value: string | null }[] }) => a.options),
@@ -196,26 +245,30 @@ export default async function OpeningSetupPage() {
   return (
     <>
       <div className="page-head">
-        <h1>Opening balances</h1>
+        <h1>{title}</h1>
         <HelpHint>
           Stock, customer and supplier balances, cash and other balances on the day
           before you start. Posted once, together, so stock and accounts agree from day one.
         </HelpHint>
       </div>
 
+      {choice}
       <OpeningSetup
         action={createOpeningBatch}
+        branchId={branchId}
+        canPost={!me?.branchId}
+        serverDraft={serverDraft}
         items={form.items as never}
         categories={categories}
-        locations={form.locations as never}
-        branches={finance.branches as never}
+        locations={(inBranch ? (form.locations as { id: string }[]).filter((l) => inBranch.has(l.id)) : form.locations) as never}
+        branches={(branchId ? (finance.branches as { id: string }[]).filter((b) => b.id === branchId) : finance.branches) as never}
         customers={form.customers as never}
         suppliers={form.suppliers as never}
         accounts={(finance.accounts as unknown as { id: string }[])
           .filter((a) => !held.some((h) => h.account_id === a.id)) as never}
         today={today}
         consignmentHref={consignmentOn(company as never) ? "/inventory/consignment/receive" : null}
-        fa={fa}
+        fa={faHere}
         early={early as never}
         restore={undone[0]?.draft ?? null}
         agents={agents as never}

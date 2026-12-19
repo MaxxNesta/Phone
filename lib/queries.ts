@@ -7193,11 +7193,14 @@ export async function getLedgerDetails(
 // -------------------------------------------------------------- cutover --
 
 /** The posted cutover, if this company has had one. */
-export async function getOpeningBatch(companyId: string) {
+export async function getOpeningBatch(companyId: string, branchId?: string | null) {
+  // A branch's own opening, or the company-wide one that stands for every branch (0285).
   const [batch] = await sql`
-    select id, to_char(cutover_date, 'YYYY-MM-DD') as cutover_date, to_char(cutover_date - 1, 'YYYY-MM-DD') as as_at, memo, posted_at
+    select id, to_char(cutover_date, 'YYYY-MM-DD') as cutover_date, to_char(cutover_date - 1, 'YYYY-MM-DD') as as_at, memo, posted_at, location_id
       from opening_batch
      where company_id = ${companyId} and status = 'POSTED'
+       and (${branchId ?? null}::uuid is null or location_id is null or location_id = ${branchId ?? null}::uuid)
+     order by location_id nulls last
      limit 1`;
   if (!batch) return null;
   const documents = await sql`
@@ -7210,6 +7213,28 @@ export async function getOpeningBatch(companyId: string) {
      where d.opening_batch_id = ${batch.id}
      order by d.doc_type, d.doc_no`;
   return { batch, documents };
+}
+
+/**
+ * Each branch's opening (0285): posted (and when), being prepared (a shared
+ * draft), or not started. A company-wide opening counts as every branch's.
+ */
+export async function getOpeningBranches(companyId: string) {
+  return (await sql`
+    select l.id, l.code, l.name,
+           coalesce(b.cutover_date, w.cutover_date)::text as posted_start,
+           to_char(d.saved_at, 'DD Mon') as draft_saved
+      from location l
+      left join opening_batch b on b.company_id = l.company_id and b.status = 'POSTED' and b.location_id = l.id
+      left join opening_batch w on w.company_id = l.company_id and w.status = 'POSTED' and w.location_id is null
+      left join opening_draft d on d.company_id = l.company_id and d.location_id = l.id
+     where l.company_id = ${companyId} and l.parent_id is null and l.is_active
+     order by l.code`) as unknown as { id: string; code: string; name: string; posted_start: string | null; draft_saved: string | null }[];
+}
+
+export async function getOpeningDraft(companyId: string, branchId: string) {
+  const [d] = await sql`select draft, to_char(saved_at, 'DD Mon HH24:MI') as saved_at from opening_draft where company_id = ${companyId} and location_id = ${branchId}`;
+  return d ? { draft: d.draft as unknown, savedAt: d.saved_at as string } : null;
 }
 
 // --------------------------------------------------- stock by ownership --
