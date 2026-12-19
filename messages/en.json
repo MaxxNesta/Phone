@@ -204,6 +204,12 @@
     "emptyTitle": "Nothing set up yet",
     "emptyBody": "This database is empty. Creating a company builds the chart of accounts, the financial calendar and the posting rules — everything the ledger needs before anything can be recorded.",
     "setUpCompany": "Set up your company",
+    "allBranches": "All branches",
+    "welcomeMorning": "Good morning,",
+    "welcomeAfternoon": "Good afternoon,",
+    "welcomeEvening": "Good evening,",
+    "welcomeOnly": "{branch} only",
+    "welcomeShowAgain": "Show the welcome again",
     "signOutWaiting": "{n, plural, one {# POS sale on this computer is} other {# POS sales on this computer are}} not sent yet. Sign out once they are sent: connect to the internet and open the POS."
   },
   "roles": {

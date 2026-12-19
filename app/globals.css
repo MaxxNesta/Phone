@@ -16719,3 +16719,27 @@ button.till-net { cursor: pointer; min-height: 0; }
 .till-net-amt { font-variant-numeric: tabular-nums; font-weight: 600; }
 .till-net-empty { margin: 0; color: var(--muted, #6b6b70); }
 .rt-banner-img { display: block; max-width: 100%; max-height: 90px; object-fit: contain; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--line, #ddd); }
+
+/* Branch label in the top bar + the welcome island after sign-in (owner chose option A, 2026-12-19). */
+.brchip { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; font-weight: 500; white-space: nowrap; cursor: pointer; transition: background .4s, border-color .4s, color .4s; }
+.brchip:hover { border-color: var(--muted); }
+.brchip.on { background: color-mix(in srgb, var(--blue) 10%, var(--surface)); border-color: var(--blue); color: var(--blue); }
+.brchip-ring { position: absolute; inset: -5px; border-radius: 999px; border: 2px solid var(--blue); opacity: 0; pointer-events: none; animation: brRing 1.4s cubic-bezier(.2,.8,.2,1) 2; }
+.wisle { position: fixed; top: 72px; left: 50%; z-index: 1000; transform: translateX(-50%); box-sizing: border-box; width: 50px; height: 50px; padding: 0 6px; border-radius: 999px; background: #0A0A0B; color: #FFFFFF; box-shadow: 0 14px 36px rgba(0,0,0,.22); display: flex; align-items: center; gap: 14px; overflow: hidden; transition: width .6s cubic-bezier(.34,1.42,.5,1), height .6s cubic-bezier(.34,1.42,.5,1), padding .6s cubic-bezier(.34,1.42,.5,1), opacity .35s ease; animation: wisleDrop .4s cubic-bezier(.2,.8,.2,1) backwards; }
+.wisle.open { width: min(500px, calc(100vw - 24px)); height: 70px; padding: 0 16px; }
+.wisle.close { opacity: 0; }
+.wisle-av { width: 38px; height: 38px; flex-shrink: 0; border-radius: 50%; background: #2F5BEA; display: grid; place-items: center; font-weight: 600; font-size: 15px; animation: wislePop .45s cubic-bezier(.34,1.56,.64,1) .1s backwards; }
+.wisle-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.wisle-txt b { font-size: 17px; font-weight: 600; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wisle-txt b span { display: inline-block; margin-right: .28em; animation: wisleBlur .6s cubic-bezier(.2,.8,.2,1) backwards; }
+.wisle-txt small { display: flex; align-items: center; gap: 6px; font-size: 13px; color: #B4B4B9; white-space: nowrap; overflow: hidden; animation: wisleUp .5s ease backwards; }
+.wisle-timer { flex-shrink: 0; transform: rotate(-90deg); }
+.wisle-timer circle + circle { stroke-dashoffset: 0; animation: wisleDrain linear .5s forwards; }
+@keyframes brRing { from { opacity: .95; transform: scale(.92); } to { opacity: 0; transform: scale(1.35); } }
+@keyframes wisleDrop { from { opacity: 0; transform: translate(-50%, -16px) scale(.55); } }
+@keyframes wislePop { from { opacity: 0; transform: scale(.4); } }
+@keyframes wisleBlur { from { opacity: 0; filter: blur(8px); transform: translateY(5px); } }
+@keyframes wisleUp { from { opacity: 0; transform: translateY(6px); } }
+@keyframes wisleDrain { to { stroke-dashoffset: 50.3; } }
+@media (prefers-reduced-motion: reduce) { .wisle, .wisle *, .brchip, .brchip-ring { animation: none !important; transition: none !important; } }
+@media (max-width: 720px) { .brchip > span { display: none; } .brchip { padding: 0 9px; } .wisle { top: 64px; } }

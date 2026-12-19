@@ -67,6 +67,8 @@ export async function signIn(_prev: Result, fd: FormData): Promise<Result> {
   // Their language comes back with them.
   const locale = await savedLocale(u.id);
   if (locale) (await cookies()).set(LOCALE_COOKIE, locale, { path: "/", maxAge: 60 * 60 * 24 * 365, sameSite: "lax" });
+  // The welcome island (components/welcome-island.tsx) plays once on the first page after this.
+  (await cookies()).set("mtk_welcome", "1", { path: "/", maxAge: 120, sameSite: "lax" });
   redirect(safeNext(str(fd, "next")));
 }
 

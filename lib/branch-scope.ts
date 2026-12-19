@@ -115,3 +115,21 @@ export async function branchLocations(branch: string | null | undefined): Promis
   const mine = ids.filter((id) => seen.includes(id));
   return mine.length ? mine : seen;
 }
+
+/**
+ * The top bar's branch label (owner, 2026-12-19): the person's own branch, or
+ * "all branches" for someone who sees every one. `limited` says the person is
+ * kept to that branch, so the welcome can say "Pyin Oo Lwin only".
+ */
+export const myBranch = cache(async (): Promise<{ name: string; nameMy: string | null; all: boolean; limited: boolean } | null> => {
+  const user = await currentUser();
+  if (!user) return null;
+  const branches = (await sql`select id, name, name_my from location
+     where company_id = ${user.companyId} and parent_id is null and is_active order by code`) as unknown as { id: string; name: string; name_my: string | null }[];
+  if (branches.length === 0) return null;
+  const seen = await seenLocations();
+  if (!seen && branches.length > 1) return { name: "", nameMy: null, all: true, limited: false };
+  const id = seen ? await visibleBranchForUser(user) : branches[0].id;
+  const b = branches.find((x) => x.id === id);
+  return b ? { name: b.name, nameMy: b.name_my, all: false, limited: Boolean(seen) } : null;
+});
