@@ -1,7 +1,7 @@
 // The asset register paste: read, reviewed, ready to import (lib/fa-import.ts). Pure: no database.
 //   npx tsx scripts/test-fa-import.mjs
 
-const { readRegister, parseRegister, reviewRows, unknownSubcategories, subKey, parseMonth, parseDate, num, suggestName, registerHeaders, FA_COLUMNS } =
+const { readRegister, parseRegister, reviewRows, unknownSubcategories, subKey, parseMonth, parseDate, num, suggestName, registerHeaders, FA_COLUMNS, lifeMonths, guessLifeUnit } =
   await import("../lib/fa-import.ts");
 const { parseTsv } = await import("../lib/import-purchase-invoices.ts");
 
@@ -97,6 +97,28 @@ check("numbers", num("1,250,000") === 1250000 && num("(500)") === -500 && num("-
 check("a name is suggested from a description", suggestName("Growatt Inverter ဝယ်ယူ 12/1/2026 (Ko Aung)") === "Growatt Inverter");
 check("old headers still read (Subcategory (Software))", readRegister(parseTsv(rows.replace("\tSubcategory\t", "\tSubcategory (Software)\t")), cats).wrongHeaders.length === 0);
 check("the guide lists the schedule's columns without months and NBV", JSON.stringify(FA_COLUMNS.map((c) => c.header)) === JSON.stringify(head.slice(0, 13)));
+
+// Useful life in years (Artharwaddy's register, 2026-12-19): "30" for a building is 30 years, not 30 months.
+check("a life in years becomes months", lifeMonths("30", "years") === 360 && lifeMonths("2.5", "years") === 30 && lifeMonths("36", "months") === 36);
+check("a cell with its own unit wins", lifeMonths("3 years", "months") === 36 && lifeMonths("36 months", "years") === 36 && lifeMonths("5 yrs", "months") === 60);
+check("blank or nonsense is no life", lifeMonths("", "years") === null && lifeMonths("abc", "years") === null);
+check("a life under 12 means the column is years", guessLifeUnit("Useful Life", ["30", "12", "3", "", "7"]) === "years");
+check("lives all 12 and over stay months", guessLifeUnit("Useful life (months)", ["24", "36", "60"]) === "months");
+check("a heading that says years is years", guessLifeUnit("Useful life (years)", ["30", "15"]) === "years");
+{
+  const yrs = [head, ...[["72", "ခဲဂေါက်", "8.2.2018", "3", "200,000.00"], ["1", "Building cost", "1.1.2026", "30", "580,000,000.00"], ["12", "7' 6\" Stand counter", "8.3.2023", "10", "4,000,000.00"]]
+    .map(([no, name, date, life, cost]) => { const r = Array(head.length).fill(""); r[0] = no; r[1] = name; r[3] = "PPE"; r[4] = "Table , Chair & Locker"; r[5] = life; r[7] = date; r[10] = cost; return r; })];
+  const got = parseRegister(yrs);
+  check("Artharwaddy's lives read as years", got.lifeUnit === "years" && JSON.stringify(got.drafts.map((d) => d.life)) === "[36,360,120]", JSON.stringify(got.drafts.map((d) => d.life)));
+}
+
+{
+  // Their own headings, pasted as is: Assets Item, Amounts, Useful Life in years.
+  const theirs = parseRegister(parseTsv(["No \tPurchase Date\tAssets Item \tSubcategory\tQty\tUseful Life\tAmounts",
+    "1\t1.1.2026\tBuilding cost\tBuilding\t\t30\t580000000.00", "72\t2.8.2018\tခဲဂေါက် \tService Tools\t1\t3\t200000.00"].join("\n")));
+  check("their headings are read", theirs && theirs.wrongHeaders.length === 0 && theirs.drafts.length === 2 && theirs.drafts[0].cost === 580000000 && theirs.drafts[1].name.trim() === "ခဲဂေါက်", JSON.stringify(theirs?.wrongHeaders));
+  check("  and their lives are years", theirs?.lifeUnit === "years" && theirs.drafts[0].life === 360 && theirs.drafts[1].life === 36);
+}
 
 console.log(bad ? `\n${bad} FAILED` : "\nfa-import: all good");
 process.exit(bad ? 1 : 0);

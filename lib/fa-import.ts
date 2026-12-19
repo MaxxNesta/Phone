@@ -56,7 +56,7 @@ export function suggestName(description: string): string {
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 const FIELDS = {
   no: ["no", "no.", "sr", "sr no"],
-  name: ["name", "asset name"],
+  name: ["name", "asset name", "asset item", "assets item", "item"],
   description: ["description", "notes", "notes / original description", "original description"],
   types: ["types", "type", "category"],
   software: ["software", "subcategory", "sub category", "sub-category"],
@@ -66,7 +66,7 @@ const FIELDS = {
   inService: ["in-service date", "in service date", "in service", "in-service", "in service from"],
   qty: ["qty", "quantity"],
   price: ["price", "unit price"],
-  cost: ["cost", "total cost"],
+  cost: ["cost", "total cost", "amount", "amounts"],
   residual: ["residual", "residual value", "salvage value"],
   method: ["method", "depreciation method"],
   disposal: ["disopsal", "disposal"],
@@ -76,7 +76,8 @@ const FIELDS = {
   nbv: ["nbv", "net book value"],
 } as const;
 type Field = keyof typeof FIELDS;
-const NEEDED: Field[] = ["types", "software", "life", "cost", "date"];
+// Category (Types) is optional: the subcategory brings its heading from the chart; when given it is only cross-checked.
+const NEEDED: Field[] = ["software", "life", "cost", "date"];
 const LABEL: Record<Field, string> = { no: "No", name: "Asset name", description: "Notes / original description", types: "Category (Types)",
   software: "Subcategory", life: "Useful life (months)", start: "Depreciation start", date: "Asset date", inService: "In-service date",
   qty: "Quantity", price: "Unit price", cost: "Total cost", residual: "Residual value", method: "Depreciation method", disposal: "Disposal",
@@ -147,6 +148,25 @@ const fmt = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 0 
 const monthName = (m: Month) => `${MONTHS[Number(m.slice(5)) - 1][0].toUpperCase()}${MONTHS[Number(m.slice(5)) - 1].slice(1)} ${m.slice(0, 4)}`;
 export const showMonth = monthName;
 
+export type LifeUnit = "months" | "years";
+/** A useful life in months: "36", "3 years", "3 yrs", "36 months"; a bare number counts in `unit`. */
+export function lifeMonths(text: string, unit: LifeUnit): number | null {
+  const m = /^\s*([\d.,]+)\s*(y|yrs?|years?|m|mos?|months?)?\.?\s*$/i.exec(text ?? "");
+  const n = m ? num(m[1]) : null;
+  if (n === null) return null;
+  const v = (m![2] ? /^y/i.test(m![2]) : unit === "years") ? n * 12 : n;
+  return Number.isInteger(v) && v > 0 && v <= 1200 ? v : null;
+}
+/**
+ * The unit of a life column: what its heading says, else years when any life is under 12 — a
+ * fixed asset serves more than a year, so "3" cannot be months. The heading is checked second
+ * because a matched sheet arrives headed "Useful life (months)" whatever it said.
+ */
+export function guessLifeUnit(heading: string, lives: string[]): LifeUnit {
+  if (/\b(years?|yrs?)\b/i.test(heading)) return "years";
+  const bare = lives.map((t) => (/^\s*[\d.,]+\s*$/.test(t) ? num(t) : null)).filter((n): n is number => n !== null && n > 0);
+  return bare.some((n) => n < 12) ? "years" : "months";
+}
 /** Where the header row is, which column holds each field, the year of any month columns, and what is missing. */
 export function findHeader(rows: string[][]) {
   const fieldOf = (cell: string) => {
@@ -212,8 +232,9 @@ export function parseRegister(rows: string[][]) {
   const body = rows.slice(h.at + 1).map((r, i) => ({ r, line: h.at + 2 + i }))
     .filter(({ r }) => at(r, "description") || at(r, "name") || num(at(r, "cost")) !== null)
     .filter(({ r }) => !/^(grand\s*)?total/i.test(at(r, "no") || at(r, "name") || at(r, "description")));
+  const lifeUnit = h.col.life === undefined ? "months" : guessLifeUnit(rows[h.at][h.col.life] ?? "", body.map(({ r }) => at(r, "life")));
   const drafts: DraftRow[] = body.map(({ r, line }) => {
-    const notes = at(r, "description"), d = parseDate(at(r, "date")), lifeText = at(r, "life"), lifeRaw = num(lifeText);
+    const notes = at(r, "description"), d = parseDate(at(r, "date")), lifeText = at(r, "life");
     const start = parseMonth(at(r, "start"));
     const svc = parseDate(at(r, "inService"));
     // Day/month unclear: the start month settles it when one reading agrees.
@@ -229,7 +250,7 @@ export function parseRegister(rows: string[][]) {
       acquired: d.date, acquiredText: at(r, "date"), acquiredUnsure: d.unsure, acquiredBuddhist: d.buddhist,
       inService: svc.date, start, startText: at(r, "start"),
       qty: num(at(r, "qty")), price: num(at(r, "price")), cost: num(at(r, "cost")), residual: num(at(r, "residual")) ?? 0,
-      life: lifeRaw !== null && Number.isInteger(lifeRaw) && lifeRaw > 0 && lifeRaw <= 1200 ? lifeRaw : null, lifeText,
+      life: lifeMonths(lifeText, lifeUnit), lifeText,
       method: at(r, "method") || "Straight line",
       opening: num(at(r, "opening")), openingBlank: !at(r, "opening"), openingThrough: parseMonth(at(r, "openingAsOf")),
       disposal: num(at(r, "disposal")),
@@ -246,7 +267,7 @@ export function parseRegister(rows: string[][]) {
   const best = votes.indexOf(Math.max(...votes));
   const starts = drafts.map((d) => d.start).filter(Boolean) as Month[];
   const year = h.year ?? (starts.length ? Number(starts.sort()[Math.floor(starts.length / 2)].slice(0, 4)) : new Date().getFullYear());
-  return { headerLine: h.at + 1, wrongHeaders: h.wrong, year, hasMonths: h.months.some((i) => i >= 0),
+  return { headerLine: h.at + 1, wrongHeaders: h.wrong, year, hasMonths: h.months.some((i) => i >= 0), lifeUnit,
     inferred: votes[best] > 0 ? { month: best, matches: votes[best] } : null, drafts };
 }
 
@@ -285,7 +306,7 @@ export function reviewRows(drafts: DraftRow[], ctx: ReviewContext): ReviewedRow[
     if (!branchId || !ctx.branches.some((b) => b.id === branchId)) {
       attention(d.branchText?.trim() && !d.branchId ? `Branch “${d.branchText.trim()}” is not one of yours: choose the branch it is used at.` : "Choose the branch it is used at.");
     }
-    if (d.life === null) attention(!d.lifeText ? "No useful life." : `Useful life “${d.lifeText}” is not a whole number of months.`);
+    if (d.life === null) attention(!d.lifeText ? "No useful life." : `Useful life “${d.lifeText}” is not a whole number of months (or years).`);
     if (d.cost === null || d.cost <= 0) attention("No total cost.");
     if (!d.acquired) attention(d.acquiredText ? `Asset date “${d.acquiredText}” is not a date.` : "No asset date.");
     else if (d.acquiredUnsure) review(`Asset date ${d.acquiredText} could be day/month or month/day; read as ${d.acquired}.`);

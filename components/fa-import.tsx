@@ -8,7 +8,7 @@ import { parseTsv } from "@/lib/import-purchase-invoices";
 import { HelpHint } from "@/components/help-hint";
 import { importAssets, type FaImportResult } from "@/lib/fa-actions";
 import {
-  FA_COLUMNS, FA_OPTIONAL, parseRegister, reviewRows, unknownSubcategories, showMonth,
+  FA_COLUMNS, FA_OPTIONAL, parseRegister, reviewRows, unknownSubcategories, showMonth, lifeMonths, type LifeUnit,
   type Branch, type Category, type DraftRow, type ExistingAsset, type ReviewedRow,
 } from "@/lib/fa-import";
 import type { Convention } from "@/lib/fa-engine";
@@ -60,6 +60,9 @@ export function FaImport({ categories, branches, existing, convention, defaultBr
   /** Where each register column came from, when the model matched them. */
   const [found, setFound] = useState<{ sources: (string | null)[]; unused: string[] } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  /** The sheet's lives counted in months or years, as read; switching re-reads every row's own text. */
+  const [lifeUnit, setLifeUnit] = useState<LifeUnit>("months");
+  const readLivesIn = (u: LifeUnit) => { setLifeUnit(u); setDrafts((ds) => ds.map((d) => ({ ...d, life: lifeMonths(d.lifeText, u) }))); };
   const p = parsed && parsed !== "none" ? parsed : null;
   const ctx = { categories, branches, existing, subMap, branchId, convention, year: p?.year ?? new Date().getFullYear(), nbvMonth: nbvMonth ?? p?.inferred?.month ?? null };
   const rows = useMemo(() => reviewRows(drafts, ctx), [drafts, subMap, branchId, nbvMonth, p]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -92,7 +95,7 @@ export function FaImport({ categories, branches, existing, convention, defaultBr
     // A possible duplicate starts left out; ticking it back in is a choice.
     const first = reviewRows(got.drafts, { ...ctx, year: got.year, nbvMonth: got.inferred?.month ?? null });
     setDrafts(got.drafts.map((d, i) => ({ ...d, include: !first[i].duplicateOf })));
-    setParsed(got); setOpen(null); setEditing(null); setResult(null); setNbvMonth(null);
+    setParsed(got); setLifeUnit(got.lifeUnit); setOpen(null); setEditing(null); setResult(null); setNbvMonth(null);
   }
   const edit = (line: number, patch: Partial<DraftRow>) => setDrafts((ds) => ds.map((d) => (d.line === line ? { ...d, ...patch } : d)));
   function restart() { setParsed(null); setDrafts([]); setSubMap({}); setResult(null); setFound(null); setReadError(null); }
@@ -171,6 +174,12 @@ export function FaImport({ categories, branches, existing, convention, defaultBr
           </div>
 
           {p.wrongHeaders.length > 0 && <div className="alert">The header row (line {p.headerLine}) has {p.wrongHeaders.join("; ")}.</div>}
+          <div className="ie-note">
+            Useful life read in <b>{lifeUnit}</b>{lifeUnit === "years" ? " (a life under 12 cannot be months), so 3 is 36 months" : ""}.{" "}
+            <button type="button" className="btn ghost tiny" onClick={() => readLivesIn(lifeUnit === "years" ? "months" : "years")}>
+              Read as {lifeUnit === "years" ? "months" : "years"}
+            </button>
+          </div>
           {found && (
             <div className="ie-note fai-found">
               Columns matched from the sheet: {[...FA_COLUMNS.map((c) => c.header), ...FA_OPTIONAL]
@@ -312,7 +321,7 @@ function RowEditor({ row, categories, headings, branches, onChange, onDone }: {
       <label className="ie-field"><span>Quantity</span><input inputMode="decimal" value={row.qty ?? ""} onChange={(e) => onChange({ qty: n(e.target.value) })} /></label>
       <label className="ie-field"><span>Total cost</span><input inputMode="decimal" value={row.cost ?? ""} onChange={(e) => onChange({ cost: n(e.target.value) })} /></label>
       <label className="ie-field"><span>Residual value</span><input inputMode="decimal" value={row.residual} onChange={(e) => onChange({ residual: n(e.target.value) ?? 0 })} /></label>
-      <label className="ie-field"><span>Useful life (months)</span><input inputMode="numeric" value={row.life ?? ""} onChange={(e) => { const v = n(e.target.value); onChange({ life: v && Number.isInteger(v) && v > 0 && v <= 1200 ? v : null, lifeText: e.target.value }); }} /></label>
+      <label className="ie-field"><span>Useful life (months)</span><input inputMode="numeric" value={row.life ?? ""} onChange={(e) => { const v = n(e.target.value); onChange({ life: v && Number.isInteger(v) && v > 0 && v <= 1200 ? v : null, lifeText: v ? `${v} months` : e.target.value }); }} /></label>
       <label className="ie-field"><span>Opening accumulated</span><input inputMode="decimal" value={row.opening ?? ""} onChange={(e) => onChange({ opening: n(e.target.value), openingBlank: e.target.value.trim() === "" })} /></label>
       <label className="ie-field"><span>Opening through</span><input type="month" value={row.openingThrough ?? ""} onChange={(e) => onChange({ openingThrough: e.target.value || null })} /></label>
       <button type="button" className="ie-btn primary fai-done" onClick={onDone}>Done</button>
