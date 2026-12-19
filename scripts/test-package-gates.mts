@@ -1,7 +1,7 @@
 // The package door (lib/plans.ts pathRefusal, used by middleware.ts): which
 // addresses each package and add-on opens. No database.
 //   npx tsx scripts/test-package-gates.mts
-import { pathRefusal } from "../lib/plans.ts";
+import { pathRefusal, hasModule } from "../lib/plans.ts";
 
 let failed = 0;
 const check = (name: string, got: string | null, want: string | null) => {
@@ -39,6 +39,12 @@ check("HR open", pathRefusal("/hr", advanced, null), null);
 check("fixed assets open on Advanced without the old add-on", pathRefusal("/fixed-assets", { ...advanced, modules: advanced.modules.filter((m) => m !== "fixed_assets") }, null), null);
 check("an Essential seat in an Advanced shop: statements refused", pathRefusal("/finance/balance-sheet", advanced, "STARTER"), "package:financial_statements");
 check("an Essential seat keeps the shop's add-ons", pathRefusal("/hr", advanced, "STARTER"), null);
+
+// A shop can switch off a module its package includes (features.<module> = false).
+check("Advanced has Logistics by default", hasModule({ plan: "ENTERPRISE", modules: [] }, "logistics"), true);
+check("a shop can switch Logistics off", hasModule({ plan: "ENTERPRISE", modules: [], features: { logistics: false } }, "logistics"), false);
+check("switching Logistics off leaves Equity", hasModule({ plan: "ENTERPRISE", modules: [], features: { logistics: false } }, "equity"), true);
+check("switched off, Fixed Assets pages are refused", pathRefusal("/fixed-assets", { plan: "ENTERPRISE", modules: [], features: { fixed_assets: false } }, null), "package:fixed_assets");
 
 console.log(failed ? `\n${failed} FAILED` : "\nAll passed.");
 process.exit(failed ? 1 : 0);

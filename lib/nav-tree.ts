@@ -37,7 +37,7 @@ export function opensPath(href: string, user: SessionUser | null, company: Compa
   const path = href.split("?")[0];
   const need = permissionForPath(path);
   if (need && !can(user, need)) return false;
-  if (company && pathRefusal(path, { plan: company.plan as Plan, modules: company.modules ?? null }, user?.seatPlan ?? null)) return false;
+  if (company && pathRefusal(path, { plan: company.plan as Plan, modules: company.modules ?? null, features: company.features ?? null }, user?.seatPlan ?? null)) return false;
   if (company && switchRefusal(path, company)) return false;
   return true;
 }

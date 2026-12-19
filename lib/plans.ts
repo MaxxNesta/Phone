@@ -219,7 +219,7 @@ export const MODULES: { key: Module; name: string; covers: string }[] = [
  * add-on only when bought. A company read without the column (older code
  * paths) has them all.
  */
-export function hasModule(company: { modules?: string[] | null; plan?: Plan; seat?: string | null } | null | undefined, m: Module): boolean {
+export function hasModule(company: { modules?: string[] | null; plan?: Plan; seat?: string | null; features?: Record<string, unknown> | null } | null | undefined, m: Module): boolean {
   // A module seat sees its own module only (2026-11-14).
   const seat = company?.seat;
   if (seat && seat !== "package") {
@@ -228,7 +228,8 @@ export function hasModule(company: { modules?: string[] | null; plan?: Plan; sea
   }
   if (isCore(m)) return true;
   // Equity, Logistics, Fixed Assets and Landed cost come with Standard and Advanced (PACKAGE_MODULES), not as add-ons.
-  if (isPackageModule(m)) return !company?.plan || company.plan !== "STARTER";
+  // A shop may switch one off (features.<module> = false; owner 2026-12-19: Artharwaddy has no Logistics).
+  if (isPackageModule(m)) return (!company?.plan || company.plan !== "STARTER") && company?.features?.[m] !== false;
   if (company?.plan && !addonAllowed(company.plan, m)) return false;
   return !company?.modules || company.modules.includes(m);
 }
@@ -320,11 +321,11 @@ const PATH_GATES: Array<[string, { feature: Feature } | { module: Module }]> = [
  * level (a lower package seat sees less); an add-on follows what the company
  * bought, as requireAddon does.
  */
-export function pathRefusal(path: string, company: { plan: Plan; modules: string[] | null }, seatPlan: string | null): string | null {
+export function pathRefusal(path: string, company: { plan: Plan; modules: string[] | null; features?: Record<string, unknown> | null }, seatPlan: string | null): string | null {
   const gate = PATH_GATES.find(([p]) => path === p || path.startsWith(p + "/"))?.[1];
   if (!gate) return null;
   if ("feature" in gate) return planIncludes(capPlan(seatPlan as Plan | null, company.plan), gate.feature) ? null : `package:${gate.feature}`;
-  if (hasModule({ modules: company.modules, plan: company.plan }, gate.module)) return null;
+  if (hasModule({ modules: company.modules, plan: company.plan, features: company.features }, gate.module)) return null;
   // Equity is not bought on its own: it comes with Standard and Advanced (hasModule).
   return isPackageModule(gate.module) ? `package:${gate.module}` : `addon:${gate.module}`;
 }
