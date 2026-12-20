@@ -1173,7 +1173,7 @@ export async function createItem(_prev: unknown, fd: FormData): Promise<ActionRe
  * rarer operation than this quick edit is for.
  */
 export async function updateItem(_prev: unknown, fd: FormData): Promise<ActionResult> {
-  await requirePermission("items.manage");
+  const user = await requirePermission("items.manage");
   const toastMsg = await m("itemUpdated");
 
   try {
@@ -1269,7 +1269,11 @@ export async function updateItem(_prev: unknown, fd: FormData): Promise<ActionRe
             insert into item_uom (company_id, item_id, uom_id, factor, barcode)
             values (${co}, ${id}, ${p.uomId}, ${p.factor}, ${p.barcode})`;
           // "Sells at": the pack's price at the default level, dated; last month's stays.
-          if (p.price != null) await priceFromToday(tx, co, id, null, p.uomId, p.price);
+          // A changed price needs the right to that list, as on Price levels (0286); an unchanged one writes nothing.
+          if (p.price != null && await priceFromToday(tx, co, id, null, p.uomId, p.price)
+              && await notMyPriceLists(user, [(await tx`select fn_default_price_level(${co}) as id`)[0].id as string])) {
+            throw new Error(await m("priceListNotYours"));
+          }
         }
       }
       // The unit purchases start in (0214): the stock unit, a pack, or a unit of its family.
@@ -1710,8 +1714,8 @@ export async function setItemPrice(_prev: unknown, fd: FormData): Promise<Action
  * from today (0237): one more dated row, the history before it untouched.
  */
 async function priceFromToday(db: typeof sql | import("postgres").TransactionSql, co: string, itemId: string,
-                              levelId: string | null, uomId: string | null, price: number | null) {
-  await db`
+                              levelId: string | null, uomId: string | null, price: number | null): Promise<number> {
+  const r = await db`
     insert into item_price (company_id, item_id, price_level_id, uom_id, currency, price, valid_from)
     select ${co}, i.id, lv.id, coalesce(${uomId}::uuid, i.base_uom_id), 'MMK', ${price}, fn_shop_today()
       from item i
@@ -1725,6 +1729,7 @@ async function priceFromToday(db: typeof sql | import("postgres").TransactionSql
               order by ip.valid_from desc limit 1)
     on conflict (company_id, item_id, price_level_id, uom_id, currency, valid_from)
     do update set price = excluded.price`;
+  return r.count;
 }
 
 /** Back to "no price": every price this item had at this level goes, so the cell reads Set again. */
