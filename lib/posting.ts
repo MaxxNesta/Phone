@@ -12509,7 +12509,116 @@ export type OpeningBatchInput = {
    * company's, as before.
    */
   branchId?: string | null;
+  /**
+   * Which part of the branch's opening this is (0287, owner 2026-12-20):
+   * STOCK alone, BALANCES (everything but stock) alone, or ALL at once.
+   * Each part posts once; the second takes the first's start date.
+   */
+  part?: OpeningPart;
 };
+
+export type OpeningPart = "ALL" | "STOCK" | "BALANCES";
+
+/**
+ * What an opening posts into its batch: a document dated the day before the
+ * start, and customers' and suppliers' open items. Shared by the opening and
+ * by balances added to a posted one later (addToOpeningBatch), so both write
+ * exactly the same documents and journals.
+ */
+function openingPoster(tx: TransactionSql, companyId: string, batchId: string, docDate: string, fiscalYear: string,
+                       equity: string, documents: { id: string; docNo: string; kind: string }[]) {
+  const newDoc = async (
+    docType: string, partnerId: string | null, locationId: string | null,
+    total: number, memo: string, reference: string | null, dueDate: string | null,
+  ) => {
+    const [{ no }] = await tx`
+      select fn_next_document_no(${companyId}, ${docType}, ${docDate}::date, null) as no`;
+    const [d] = await tx`
+      insert into document
+        (company_id, doc_type, doc_no, fiscal_year_id, doc_date, posting_date,
+         due_date, partner_id, location_id, currency, exchange_rate, status,
+         net_total, tax_total, gross_total, memo, reference, opening_batch_id, posted_at)
+      values
+        (${companyId}, ${docType}, ${no}, ${fiscalYear}, ${docDate}::date, ${docDate}::date,
+         ${dueDate}, ${partnerId}, ${locationId}, 'MMK', 1, 'POSTED',
+         ${total}, 0, ${total}, ${memo}, ${reference}, ${batchId}, now())
+      returning id`;
+    return { id: d.id as string, docNo: no as string };
+  };
+
+  // ---- what customers owe, and what is owed to suppliers ----------------
+  // Posted as invoices because that is what an open item is here: it ages,
+  // it settles against an ordinary receipt or payment, and every screen
+  // that reads receivables already understands it. What makes it an
+  // opening balance rather than a sale is the journal — equity, not
+  // revenue — and the batch id it carries.
+  const openItems = async (
+    lines: OpeningPartnerLine[], docType: "SALES_INVOICE" | "PURCHASE_INVOICE",
+    role: "AR_CONTROL" | "AP_CONTROL", sign: 1 | -1, label: string,
+  ) => {
+    for (const l of lines) {
+      if (!l.locationId) {
+        throw new Error(`${label} must say which branch it belongs to`);
+      }
+      const amount = round4(Math.abs(l.amount));
+      const reference = l.reference?.trim() || null;
+
+      if (l.advance) {
+        // A deposit, not a debt: an open receipt (customer) or payment
+        // (supplier) on the advances account, carrying the partner, which
+        // is exactly what a deposit taken on day one would be.
+        const isCustomer = docType === "SALES_INVOICE";
+        const what = isCustomer ? "Opening customer advance" : "Opening supplier advance";
+        const doc = await newDoc(isCustomer ? "CUSTOMER_RECEIPT" : "SUPPLIER_PAYMENT",
+          l.partnerId, l.locationId, amount,
+          reference ? `${what} — ${reference}` : what, reference, null);
+        const [hold] = await tx`
+          select fn_system_account(${companyId},
+            ${isCustomer ? "CUSTOMER_ADVANCE" : "SUPPLIER_ADVANCE"}) as a`;
+        if (!hold?.a) throw new Error(`No ${isCustomer ? "customer" : "supplier"} advances account is set. Set it under Settings.`);
+        const entryId = await writeJournal(tx, companyId, docDate, isCustomer ? "CUSTOMER_RECEIPT" : "SUPPLIER_PAYMENT",
+          doc.id, `${doc.docNo} ${what}`, [
+            { accountId: hold.a, amount: -sign * amount, partnerId: l.partnerId, locationId: l.locationId },
+            { accountId: equity, amount: sign * amount, locationId: l.locationId },
+          ], l.locationId);
+        await tx`update document set journal_entry_id = ${entryId} where id = ${doc.id}`;
+        documents.push({ ...doc, kind: what });
+        continue;
+      }
+
+      if (l.invoiceDate && !(/^\d{4}-\d{2}-\d{2}$/.test(l.invoiceDate) && l.invoiceDate <= docDate)) {
+        throw new Error(`${label} ${reference ?? ""}: invoice date ${l.invoiceDate} must be on or before ${docDate}.`);
+      }
+      // No due date given: their invoice date plus the partner's credit days.
+      let due = l.dueDate || null;
+      if (!due && l.invoiceDate) {
+        const [t] = await tx`
+          select (${l.invoiceDate}::date + coalesce(payment_terms_days, 0))::text as d
+            from business_partner where id = ${l.partnerId}`;
+        due = (t?.d as string) ?? l.invoiceDate;
+      }
+      const memo = `${label} — ${reference ?? "no reference"}`
+        + (l.invoiceDate ? ` (invoiced ${l.invoiceDate})` : "");
+      const doc = await newDoc(docType, l.partnerId, l.locationId, amount,
+        memo, reference, due);
+      const [ctrl] = await tx`
+        select fn_resolve_control_account(${companyId}, ${role}, ${l.partnerId}) as a`;
+      // Both legs, not just the control one. The equity counter-leg is the
+      // same line that went unstamped in the accounts section above, and it
+      // is half of every opening debt.
+      const entryId = await writeJournal(tx, companyId, docDate, docType, doc.id,
+        `${doc.docNo} ${label}`, [
+          { accountId: ctrl.a, amount: sign * amount, partnerId: l.partnerId,
+            locationId: l.locationId },
+          { accountId: equity, amount: -sign * amount, locationId: l.locationId },
+        ], l.locationId);
+      await tx`update document set journal_entry_id = ${entryId} where id = ${doc.id}`;
+      documents.push({ ...doc, kind: label });
+    }
+  };
+
+  return { newDoc, openItems };
+}
 
 /**
  * The cutover, posted once.
@@ -12547,6 +12656,11 @@ export async function postOpeningBatch(input: OpeningBatchInput, outer?: Transac
   const branch = input.branchId ?? null;
   const hundi = (input.hundi ?? []).filter((l) => l.agentId && l.amount !== 0);
   const profit = input.profitToDate && Number(input.profitToDate.amount) !== 0 ? input.profitToDate : null;
+  const part: OpeningPart = input.part ?? "ALL";
+  if (part === "STOCK" && receivables.length + payables.length + accounts.length + hundi.length + (profit ? 1 : 0) + (input.fixedAssets ? 1 : 0) > 0) {
+    throw new Error("The stock opening holds stock only. Customers, suppliers, money and assets go in the balances opening.");
+  }
+  if (part === "BALANCES" && stock.length) throw new Error("Stock goes in the stock opening, not the balances opening.");
 
   if (stock.length + receivables.length + payables.length + accounts.length + hundi.length + (profit ? 1 : 0) + (input.fixedAssets ? 1 : 0) === 0) {
     throw new Error("An opening batch needs at least one balance");
@@ -12585,16 +12699,26 @@ export async function postOpeningBatch(input: OpeningBatchInput, outer?: Transac
     // The unique index is the real guard; this turns its message into one
     // that says what happened and what to do about it.
     // Per branch (0285): a company-wide opening, or this branch's own, already stands.
-    const existing = await tx`
-      select cutover_date, location_id from opening_batch
+    // Two parts of one branch (0287): the same part twice, or anything beside an ALL, would double it.
+    await tx`select pg_advisory_xact_lock(hashtext(${`opening:${companyId}`}))`;
+    const standing = await tx`
+      select to_char(cutover_date, 'YYYY-MM-DD') as cutover_date, location_id, part from opening_batch
        where company_id = ${companyId} and status = 'POSTED'
          and (location_id is null or ${branch}::uuid is null or location_id = ${branch}::uuid)`;
+    const existing = standing.filter((b) => part === "ALL" || b.part === "ALL" || b.part === part
+      || (b.location_id ?? null) !== branch);
     if (existing.length > 0) {
+      const what = existing[0].part === "STOCK" ? "A stock opening was" : existing[0].part === "BALANCES" ? "A balances opening was" : "Opening balances were";
       throw new Error(
-        `Opening balances were already posted for ${existing[0].location_id ? "this branch" : "this company"}, as at `
-        + `${String(existing[0].cutover_date).slice(0, 10)}. A second set would `
+        `${what} already posted for ${existing[0].location_id ? "this branch" : "this company"}, as at `
+        + `${existing[0].cutover_date}. A second set would `
         + `double the stock and the debts. Void the first batch to replace it.`
       );
+    }
+    // The other part already stands: both sit on the same day before trading.
+    const sibling = standing.find((b) => (b.location_id ?? null) === branch);
+    if (sibling && sibling.cutover_date !== input.cutoverDate) {
+      throw new Error(`The ${sibling.part === "STOCK" ? "stock" : "balances"} opening starts ${sibling.cutover_date}. Both parts of an opening start on the same date.`);
     }
     // Every line inside the branch: another branch's stock or debt would open twice, or in the wrong books.
     if (branch) {
@@ -12637,32 +12761,15 @@ export async function postOpeningBatch(input: OpeningBatchInput, outer?: Transac
     }
 
     const [batch] = await tx`
-      insert into opening_batch (company_id, cutover_date, status, memo, posted_at, draft, location_id)
+      insert into opening_batch (company_id, cutover_date, status, memo, posted_at, draft, location_id, part)
       values (${companyId}, ${input.cutoverDate}::date, 'POSTED', ${input.memo ?? null}, now(),
-              ${input.draft == null ? null : tx.json(input.draft as never)}, ${branch})
+              ${input.draft == null ? null : tx.json(input.draft as never)}, ${branch}, ${part})
       returning id`;
-    if (branch) await tx`delete from opening_draft where company_id = ${companyId} and location_id = ${branch}`;
+    if (branch) await tx`delete from opening_draft where company_id = ${companyId} and location_id = ${branch} and (${part} = 'ALL' or part = ${part})`;
 
     const documents: { id: string; docNo: string; kind: string }[] = [];
 
-    const newDoc = async (
-      docType: string, partnerId: string | null, locationId: string | null,
-      total: number, memo: string, reference: string | null, dueDate: string | null,
-    ) => {
-      const [{ no }] = await tx`
-        select fn_next_document_no(${companyId}, ${docType}, ${docDate}::date, null) as no`;
-      const [d] = await tx`
-        insert into document
-          (company_id, doc_type, doc_no, fiscal_year_id, doc_date, posting_date,
-           due_date, partner_id, location_id, currency, exchange_rate, status,
-           net_total, tax_total, gross_total, memo, reference, opening_batch_id, posted_at)
-        values
-          (${companyId}, ${docType}, ${no}, ${fiscalYear}, ${docDate}::date, ${docDate}::date,
-           ${dueDate}, ${partnerId}, ${locationId}, 'MMK', 1, 'POSTED',
-           ${total}, 0, ${total}, ${memo}, ${reference}, ${batch.id}, now())
-        returning id`;
-      return { id: d.id as string, docNo: no as string };
-    };
+    const { newDoc, openItems } = openingPoster(tx, companyId, batch.id as string, docDate, fiscalYear as string, equity, documents);
 
     // ---- stock ------------------------------------------------------------
     // One document per warehouse: a stock document belongs to the place its
@@ -12792,76 +12899,7 @@ export async function postOpeningBatch(input: OpeningBatchInput, outer?: Transac
       documents.push({ ...doc, kind: "stock" });
     }
 
-    // ---- what customers owe, and what is owed to suppliers ----------------
-    // Posted as invoices because that is what an open item is here: it ages,
-    // it settles against an ordinary receipt or payment, and every screen
-    // that reads receivables already understands it. What makes it an
-    // opening balance rather than a sale is the journal — equity, not
-    // revenue — and the batch id it carries.
-    const openItems = async (
-      lines: OpeningPartnerLine[], docType: "SALES_INVOICE" | "PURCHASE_INVOICE",
-      role: "AR_CONTROL" | "AP_CONTROL", sign: 1 | -1, label: string,
-    ) => {
-      for (const l of lines) {
-        if (!l.locationId) {
-          throw new Error(`${label} must say which branch it belongs to`);
-        }
-        const amount = round4(Math.abs(l.amount));
-        const reference = l.reference?.trim() || null;
-
-        if (l.advance) {
-          // A deposit, not a debt: an open receipt (customer) or payment
-          // (supplier) on the advances account, carrying the partner, which
-          // is exactly what a deposit taken on day one would be.
-          const isCustomer = docType === "SALES_INVOICE";
-          const what = isCustomer ? "Opening customer advance" : "Opening supplier advance";
-          const doc = await newDoc(isCustomer ? "CUSTOMER_RECEIPT" : "SUPPLIER_PAYMENT",
-            l.partnerId, l.locationId, amount,
-            reference ? `${what} — ${reference}` : what, reference, null);
-          const [hold] = await tx`
-            select fn_system_account(${companyId},
-              ${isCustomer ? "CUSTOMER_ADVANCE" : "SUPPLIER_ADVANCE"}) as a`;
-          if (!hold?.a) throw new Error(`No ${isCustomer ? "customer" : "supplier"} advances account is set. Set it under Settings.`);
-          const entryId = await writeJournal(tx, companyId, docDate, isCustomer ? "CUSTOMER_RECEIPT" : "SUPPLIER_PAYMENT",
-            doc.id, `${doc.docNo} ${what}`, [
-              { accountId: hold.a, amount: -sign * amount, partnerId: l.partnerId, locationId: l.locationId },
-              { accountId: equity, amount: sign * amount, locationId: l.locationId },
-            ], l.locationId);
-          await tx`update document set journal_entry_id = ${entryId} where id = ${doc.id}`;
-          documents.push({ ...doc, kind: what });
-          continue;
-        }
-
-        if (l.invoiceDate && !(/^\d{4}-\d{2}-\d{2}$/.test(l.invoiceDate) && l.invoiceDate <= docDate)) {
-          throw new Error(`${label} ${reference ?? ""}: invoice date ${l.invoiceDate} must be on or before ${docDate}.`);
-        }
-        // No due date given: their invoice date plus the partner's credit days.
-        let due = l.dueDate || null;
-        if (!due && l.invoiceDate) {
-          const [t] = await tx`
-            select (${l.invoiceDate}::date + coalesce(payment_terms_days, 0))::text as d
-              from business_partner where id = ${l.partnerId}`;
-          due = (t?.d as string) ?? l.invoiceDate;
-        }
-        const memo = `${label} — ${reference ?? "no reference"}`
-          + (l.invoiceDate ? ` (invoiced ${l.invoiceDate})` : "");
-        const doc = await newDoc(docType, l.partnerId, l.locationId, amount,
-          memo, reference, due);
-        const [ctrl] = await tx`
-          select fn_resolve_control_account(${companyId}, ${role}, ${l.partnerId}) as a`;
-        // Both legs, not just the control one. The equity counter-leg is the
-        // same line that went unstamped in the accounts section above, and it
-        // is half of every opening debt.
-        const entryId = await writeJournal(tx, companyId, docDate, docType, doc.id,
-          `${doc.docNo} ${label}`, [
-            { accountId: ctrl.a, amount: sign * amount, partnerId: l.partnerId,
-              locationId: l.locationId },
-            { accountId: equity, amount: -sign * amount, locationId: l.locationId },
-          ], l.locationId);
-        await tx`update document set journal_entry_id = ${entryId} where id = ${doc.id}`;
-        documents.push({ ...doc, kind: label });
-      }
-    };
+    // ---- what customers owe, and what is owed to suppliers (openingPoster) --
 
     await openItems(receivables, "SALES_INVOICE", "AR_CONTROL", 1, "Opening receivable");
     await openItems(payables, "PURCHASE_INVOICE", "AP_CONTROL", -1, "Opening payable");
@@ -13031,7 +13069,94 @@ export async function postOpeningBatch(input: OpeningBatchInput, outer?: Transac
  * shortcut: plans and voids document by document (a few dozen queries each);
  * fine for hundreds of opening lines, batch it if an opening ever has thousands.
  */
-export async function undoOpeningBatch(input: { companyId: string; reason: string; branchId?: string | null }, outer?: TransactionSql) {
+/**
+ * Customer and supplier balances added to a posted opening (owner, 2026-12-20:
+ * a shop starts trading on its posted stock and brings its debts in later).
+ *
+ * The same open items the opening itself posts, dated its own day before the
+ * start and carrying its batch id, so they age, settle, show on the opening's
+ * page and go with Undo opening exactly as if they had been posted with it.
+ * Only debts and deposits: stock, money and assets added later are ordinary
+ * adjustments and journals, which the page already points to.
+ */
+export async function addToOpeningBatch(input: {
+  companyId: string; branchId: string | null;
+  receivables?: OpeningPartnerLine[]; payables?: OpeningPartnerLine[];
+  /** The rows as the screen holds them, kept on the batch so an undone opening comes back with them. */
+  draftRows?: { receivables?: unknown[]; payables?: unknown[] };
+}, outer?: TransactionSql) {
+  const receivables = (input.receivables ?? []).filter((l) => l.partnerId && l.amount !== 0);
+  const payables = (input.payables ?? []).filter((l) => l.partnerId && l.amount !== 0);
+  if (receivables.length + payables.length === 0) throw new Error("Nothing to add: enter a customer or supplier balance");
+  receivables.forEach((l, i) => assertAmount(l.amount, `Customer line ${i + 1}: amount`));
+  payables.forEach((l, i) => assertAmount(l.amount, `Supplier line ${i + 1}: amount`));
+  const branch = input.branchId ?? null;
+
+  return inTransaction(outer, async (tx) => {
+    const { companyId } = input;
+    const [batch] = await tx`
+      select id, to_char(cutover_date, 'YYYY-MM-DD') as cutover, to_char(cutover_date - 1, 'YYYY-MM-DD') as as_at, draft
+        from opening_batch
+       where company_id = ${companyId} and status = 'POSTED' and location_id is not distinct from ${branch}::uuid
+         and part in ('BALANCES', 'ALL')
+       for update`;
+    if (!batch) throw new Error(`There is no posted balances opening for ${branch ? "this branch" : "this company"} to add to`);
+    const docDate = batch.as_at as string;
+
+    const [{ fy }] = await tx`select fn_fiscal_year_for(${companyId}, ${docDate}::date) as fy`;
+    if (!fy) throw new Error(`No fiscal year covers ${docDate}, the day the opening figures sit on.`);
+    const [{ a: equity }] = await tx`select fn_system_account(${companyId}, 'OPENING_BALANCE_EQUITY') as a`;
+    if (!equity) throw new Error("No Opening Balance Equity account is set");
+
+    if (branch) {
+      const locs = [...new Set([...receivables, ...payables].map((l) => l.locationId).filter(Boolean))] as string[];
+      const [out] = await tx`
+        select count(*)::int as n from unnest(${locs}::uuid[]) as x(id)
+         where fn_location_branch(x.id) is distinct from ${branch}::uuid`;
+      if (out.n > 0) throw new Error(`${out.n} line${out.n === 1 ? " belongs" : "s belong"} to another branch. A branch's opening holds only its own debts.`);
+    }
+
+    // One invoice once, counting the ones the opening already holds: a sheet added twice would open the debt twice.
+    const held = await tx`
+      select partner_id, lower(trim(reference)) as ref, doc_no from document
+       where opening_batch_id = ${batch.id} and status = 'POSTED' and reference is not null
+         and doc_type in ('SALES_INVOICE', 'PURCHASE_INVOICE')`;
+    const seen = new Map(held.map((h) => [`${h.partner_id}|${h.ref}`, h.doc_no as string]));
+    for (const [list, who] of [[receivables, "Customer"], [payables, "Supplier"]] as const) {
+      for (const l of list) {
+        if (l.advance || !l.reference?.trim()) continue;
+        const k = `${l.partnerId}|${l.reference.trim().toLowerCase()}`;
+        if (seen.has(k)) {
+          const was = seen.get(k);
+          throw new Error(`${who} invoice ${l.reference} is ${was ? `already in the opening as ${was}` : `entered twice for the same ${who.toLowerCase()}`}.`);
+        }
+        seen.set(k, "");
+      }
+    }
+
+    const documents: { id: string; docNo: string; kind: string }[] = [];
+    const { openItems } = openingPoster(tx, companyId, batch.id as string, docDate, fy as string, equity as string, documents);
+    await openItems(receivables, "SALES_INVOICE", "AR_CONTROL", 1, "Opening receivable");
+    await openItems(payables, "PURCHASE_INVOICE", "AP_CONTROL", -1, "Opening payable");
+
+    // The screen's rows join the batch's own, renumbered, so Undo opening brings them back too.
+    const draft = batch.draft as { receivables?: { key: number }[]; payables?: { key: number }[] } | null;
+    if (draft && input.draftRows) {
+      for (const side of ["receivables", "payables"] as const) {
+        const add = (input.draftRows[side] ?? []).filter((r) => r && typeof r === "object") as { key?: number }[];
+        if (!add.length) continue;
+        const had = (draft[side] ?? []).filter((r) => (r as { partnerId?: string }).partnerId);
+        let k = Math.max(0, ...had.map((r) => Number(r.key) || 0));
+        draft[side] = [...had, ...add.map((r) => ({ ...r, key: ++k }))];
+      }
+      await tx`update opening_batch set draft = ${tx.json(draft as never)} where id = ${batch.id}`;
+    }
+
+    return { batchId: batch.id as string, docDate, documents };
+  });
+}
+
+export async function undoOpeningBatch(input: { companyId: string; reason: string; branchId?: string | null; part?: OpeningPart | null }, outer?: TransactionSql) {
   const reason = input.reason.trim();
   if (!reason) throw new Error("Say why the opening is being undone");
   return inTransaction(outer, async (tx) => {
@@ -13040,6 +13165,7 @@ export async function undoOpeningBatch(input: { companyId: string; reason: strin
       select id, to_char(cutover_date - 1, 'YYYY-MM-DD') as as_at from opening_batch
        where company_id = ${companyId} and status = 'POSTED'
          and (${input.branchId ?? null}::uuid is null or location_id = ${input.branchId ?? null}::uuid)
+         and (${input.part ?? null}::text is null or part = ${input.part ?? null})
        order by posted_at desc limit 1 for update`;
     if (!batch) throw new Error("There is no posted opening to undo");
     const docs = await tx`

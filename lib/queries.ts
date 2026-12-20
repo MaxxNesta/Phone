@@ -7202,26 +7202,35 @@ export async function getLedgerDetails(
 // -------------------------------------------------------------- cutover --
 
 /** The posted cutover, if this company has had one. */
-export async function getOpeningBatch(companyId: string, branchId?: string | null) {
-  // A branch's own opening, or the company-wide one that stands for every branch (0285).
+export async function getOpeningBatch(companyId: string, branchId?: string | null, part?: "STOCK" | "BALANCES" | null) {
+  // A branch's own opening, or the company-wide one that stands for every branch (0285);
+  // with a part (0287), that part's batch, or an ALL batch, which stands for both.
   const [batch] = await sql`
-    select id, to_char(cutover_date, 'YYYY-MM-DD') as cutover_date, to_char(cutover_date - 1, 'YYYY-MM-DD') as as_at, memo, posted_at, location_id
+    select id, to_char(cutover_date, 'YYYY-MM-DD') as cutover_date, to_char(cutover_date - 1, 'YYYY-MM-DD') as as_at, memo, posted_at, location_id, part
       from opening_batch
      where company_id = ${companyId} and status = 'POSTED'
        and (${branchId ?? null}::uuid is null or location_id is null or location_id = ${branchId ?? null}::uuid)
-     order by location_id nulls last
+       and (${part ?? null}::text is null or part in (${part ?? null}, 'ALL'))
+     order by location_id nulls last, (part = 'ALL') desc
      limit 1`;
   if (!batch) return null;
   const documents = await sql`
     select d.id, d.doc_no, d.doc_type, d.gross_total, d.reference, d.status,
            to_char(d.doc_date, 'YYYY-MM-DD') as doc_date, p.name as partner_name,
-           r.id as reversal_id, r.doc_no as reversal_no
+           r.id as reversal_id, r.doc_no as reversal_no,
+           -- Added to the posted opening later (0287): the opening's own documents share its posting moment.
+           case when d.posted_at > ${batch.posted_at}::timestamptz + interval '1 minute' then to_char(d.posted_at, 'YYYY-MM-DD') end as added_on
       from document d
       left join business_partner p on p.id = d.partner_id
       left join document r on r.id = d.reversed_by_document_id
      where d.opening_batch_id = ${batch.id}
      order by d.doc_type, d.doc_no`;
-  return { batch, documents };
+  // What the stock part holds, for its summary.
+  const [stock] = await sql`
+    select count(*)::int as lines, coalesce(sum(m.qty), 0) as units, coalesce(sum(m.total_cost), 0) as value
+      from stock_movement m join document d on d.id = m.document_id
+     where d.opening_batch_id = ${batch.id} and d.status = 'POSTED'`;
+  return { batch, documents, stock };
 }
 
 /**
@@ -7229,20 +7238,28 @@ export async function getOpeningBatch(companyId: string, branchId?: string | nul
  * draft), or not started. A company-wide opening counts as every branch's.
  */
 export async function getOpeningBranches(companyId: string) {
+  // Per part (0287): an ALL batch, the branch's or the company-wide one, counts as both parts posted.
   return (await sql`
     select l.id, l.code, l.name,
-           coalesce(b.cutover_date, w.cutover_date)::text as posted_start,
-           to_char(d.saved_at, 'DD Mon') as draft_saved
+           (select to_char(b.cutover_date, 'YYYY-MM-DD') from opening_batch b
+             where b.company_id = l.company_id and b.status = 'POSTED' and (b.location_id = l.id or b.location_id is null)
+               and b.part in ('STOCK', 'ALL') order by b.location_id nulls last limit 1) as stock_start,
+           (select to_char(b.cutover_date, 'YYYY-MM-DD') from opening_batch b
+             where b.company_id = l.company_id and b.status = 'POSTED' and (b.location_id = l.id or b.location_id is null)
+               and b.part in ('BALANCES', 'ALL') order by b.location_id nulls last limit 1) as balances_start,
+           (select to_char(d.saved_at, 'DD Mon') from opening_draft d where d.company_id = l.company_id and d.location_id = l.id and d.part = 'STOCK') as stock_draft,
+           (select to_char(d.saved_at, 'DD Mon') from opening_draft d where d.company_id = l.company_id and d.location_id = l.id and d.part = 'BALANCES') as balances_draft,
+           (select d.draft->>'cutover' from opening_draft d where d.company_id = l.company_id and d.location_id = l.id
+             order by d.saved_at desc limit 1) as draft_start
       from location l
-      left join opening_batch b on b.company_id = l.company_id and b.status = 'POSTED' and b.location_id = l.id
-      left join opening_batch w on w.company_id = l.company_id and w.status = 'POSTED' and w.location_id is null
-      left join opening_draft d on d.company_id = l.company_id and d.location_id = l.id
      where l.company_id = ${companyId} and l.parent_id is null and l.is_active
-     order by l.code`) as unknown as { id: string; code: string; name: string; posted_start: string | null; draft_saved: string | null }[];
+     order by l.code`) as unknown as { id: string; code: string; name: string; stock_start: string | null; balances_start: string | null;
+       stock_draft: string | null; balances_draft: string | null; draft_start: string | null }[];
 }
 
-export async function getOpeningDraft(companyId: string, branchId: string) {
-  const [d] = await sql`select draft, to_char(saved_at, 'DD Mon HH24:MI') as saved_at from opening_draft where company_id = ${companyId} and location_id = ${branchId}`;
+export async function getOpeningDraft(companyId: string, branchId: string, part: "STOCK" | "BALANCES") {
+  const [d] = await sql`select draft, to_char(saved_at, 'DD Mon HH24:MI') as saved_at from opening_draft
+                         where company_id = ${companyId} and location_id = ${branchId} and part = ${part}`;
   return d ? { draft: d.draft as unknown, savedAt: d.saved_at as string } : null;
 }
 

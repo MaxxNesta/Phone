@@ -44,12 +44,12 @@ import {
   amendOrder, planOrderAmendment, amendInvoice, planInvoiceAmendment,
   amendmentFingerprint, StalePlan, applyAdvance,
   type AmendmentPlan,
-  postCashTransfer, postAccountOpening, postOpeningBatch, undoOpeningBatch, resettleConsignmentSale,
+  postCashTransfer, postAccountOpening, postOpeningBatch, undoOpeningBatch, addToOpeningBatch, resettleConsignmentSale,
   amendVoucher, amendSettlement,
   postStockAdjustment, postStockTransfer,
   importItems, importVouchers, voidDocument, reconcileNegativeStock,
   postSalesReturn, postPurchaseReturn, postConsignmentReceipt,
-  type InvoiceLine, type UnitDetail, type OpeningStockLine, type OrderLine, type FulfillmentLine, type Allocation, type VoucherLine,
+  type InvoiceLine, type UnitDetail, type OpeningStockLine, type OpeningPartnerLine, type OrderLine, type FulfillmentLine, type Allocation, type VoucherLine,
   type AdjustmentLine, type ReturnLine, type TransferLine, type ConsignmentReceiptLine,
   postYearEndClose,
   saveDocumentDraft, deleteDocumentDraft,
@@ -8996,6 +8996,7 @@ export async function createOpeningBatch(_prev: unknown, fd: FormData): Promise<
   // A branch admin prepares their branch's opening; the owner or a company-wide admin posts it (owner 2026-12-19).
   if (me.branchId) return { error: "The owner posts a branch's opening. Save your draft; they review and post it." };
   let id: string;
+  let part: "STOCK" | "BALANCES" | null = null, back = "";
   try {
     const co = await companyId();
     const raw = str(fd, "payload");
@@ -9012,6 +9013,7 @@ export async function createOpeningBatch(_prev: unknown, fd: FormData): Promise<
       fixedAssets?: boolean;
       draft?: unknown;
       branchId?: string | null;
+      part?: string;
     };
     try {
       parsed = JSON.parse(raw);
@@ -9057,14 +9059,57 @@ export async function createOpeningBatch(_prev: unknown, fd: FormData): Promise<
       fixedAssets: parsed.fixedAssets === true,
       draft: parsed.draft ?? null,
       branchId: parsed.branchId || null,
+      part: openingPart(parsed.part) ?? "ALL",
     });
     id = r.documents[0]?.id ?? "";
+    part = openingPart(parsed.part);
+    back = parsed.branchId || "";
   } catch (e) {
     return { error: e instanceof Error ? e.message : String(e) };
   }
   financeRevalidate();
   revalidatePath("/", "layout");
+  // One part posted: back to the branch's opening, where the other part waits (0287).
+  if (part) redirectWithToast(`/finance/opening${back ? `?branch=${back}` : ""}`, part === "STOCK" ? "Stock opening posted" : "Balances opening posted");
   redirectWithToast(id ? `/documents/${id}` : "/finance/opening", "Opening balances posted");
+}
+
+/** STOCK or BALANCES, as the screen sends it (0287); anything else is an opening of both. */
+const openingPart = (v: unknown): "STOCK" | "BALANCES" | null => (v === "STOCK" || v === "BALANCES" ? v : null);
+
+/**
+ * Customer and supplier balances added to a branch's posted balances opening
+ * (owner, 2026-12-20): debts left out when it was posted, brought in later
+ * on the opening's own date. Posted by the owner or a company-wide admin, as
+ * the opening is.
+ */
+export async function addOpeningBalances(_prev: unknown, fd: FormData): Promise<ActionResult> {
+  const me = await requirePermission("accounting.post");
+  if (me.branchId) return { error: "The owner adds to a branch's opening." };
+  let back = "";
+  try {
+    const co = await companyId();
+    let parsed: { receivables?: OpeningPartnerLine[]; payables?: OpeningPartnerLine[]; branchId?: string | null;
+      draft?: { receivables?: unknown[]; payables?: unknown[] } };
+    try { parsed = JSON.parse(str(fd, "payload") || "null") ?? {}; } catch { return { error: "The balances could not be read" }; }
+    const branchId = parsed.branchId && isUuid(parsed.branchId) ? parsed.branchId : null;
+    const rows = [...(parsed.receivables ?? []), ...(parsed.payables ?? [])];
+    // One branch only: a row with none belongs to it, as on the opening.
+    if (rows.some((r) => !r.locationId)) {
+      const branches = await sql`select id from location where company_id = ${co} and parent_id is null and is_active order by code`;
+      const only = branchId ?? (branches.length === 1 ? branches[0].id as string : null);
+      if (!only) return { error: "Choose the branch each balance belongs to" };
+      for (const r of rows) r.locationId ??= only;
+    }
+    await addToOpeningBatch({ companyId: co, branchId, receivables: parsed.receivables ?? [], payables: parsed.payables ?? [],
+      draftRows: parsed.draft ? { receivables: parsed.draft.receivables, payables: parsed.draft.payables } : undefined });
+    back = branchId ?? "";
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : String(e) };
+  }
+  financeRevalidate();
+  revalidatePath("/", "layout");
+  redirectWithToast(`/finance/opening?${back ? `branch=${back}&` : ""}part=balances`, "Balances added to the opening");
 }
 
 /**
@@ -9101,20 +9146,27 @@ export async function trackBySerialNumber(ids: unknown): Promise<{ error: string
   }
 }
 
-export async function saveOpeningDraft(branchId: string, draft: unknown): Promise<{ ok: true; savedAt: string } | { ok: false; error: string }> {
+export async function saveOpeningDraft(branchId: string, draft: unknown, part: "STOCK" | "BALANCES"): Promise<{ ok: true; savedAt: string } | { ok: false; error: string }> {
   const me = await requirePermission("accounting.post");
   try {
     const co = await companyId();
     if (me.branchId && me.branchId !== branchId) return { ok: false, error: "You can prepare only your own branch's opening." };
     const [b] = await sql`select 1 from location where id = ${branchId} and company_id = ${co} and parent_id is null`;
     if (!b) return { ok: false, error: "Choose a branch" };
+    if (!openingPart(part)) return { ok: false, error: "Say which part of the opening this draft is" };
     const json = JSON.stringify(draft ?? null);
     if (json.length > 8_000_000) return { ok: false, error: "This draft is too large to save" };
     const [r] = await sql`
-      insert into opening_draft (company_id, location_id, draft, saved_by)
-      values (${co}, ${branchId}, ${sql.json(draft as never)}, ${me.id})
-      on conflict (company_id, location_id) do update set draft = excluded.draft, saved_by = excluded.saved_by, saved_at = now()
+      insert into opening_draft (company_id, location_id, part, draft, saved_by)
+      values (${co}, ${branchId}, ${part}, ${sql.json(draft as never)}, ${me.id})
+      on conflict (company_id, location_id, part) do update set draft = excluded.draft, saved_by = excluded.saved_by, saved_at = now()
       returning to_char(saved_at, 'DD Mon HH24:MI') as at`;
+    // One start date per branch (owner, 2026-12-20): the other part's draft moves with this one.
+    const cutover = (draft as { cutover?: unknown } | null)?.cutover;
+    if (typeof cutover === "string" && /^\d{4}-\d{2}-\d{2}$/.test(cutover)) {
+      await sql`update opening_draft set draft = jsonb_set(draft, '{cutover}', to_jsonb(${cutover}::text))
+                 where company_id = ${co} and location_id = ${branchId} and part <> ${part} and jsonb_typeof(draft) = 'object'`;
+    }
     return { ok: true, savedAt: r.at as string };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) };
@@ -9132,13 +9184,16 @@ async function undoOpeningInner(_prev: unknown, fd: FormData): Promise<ActionRes
   await requirePermission("documents.void");
   if (me.branchId) return { error: "Only the owner can undo an opening." };
   try {
-    await undoOpeningBatch({ companyId: await companyId(), reason: str(fd, "reason"), branchId: str(fd, "branch_id") || null });
+    await undoOpeningBatch({ companyId: await companyId(), reason: str(fd, "reason"), branchId: str(fd, "branch_id") || null,
+      part: openingPart(str(fd, "part")) });
   } catch (e) {
     return { error: e instanceof Error ? e.message : String(e) };
   }
   financeRevalidate();
   revalidatePath("/", "layout");
-  redirectWithToast("/finance/opening", "Opening undone. Correct the entries and post again.");
+  const branch = str(fd, "branch_id"), part = openingPart(str(fd, "part"));
+  redirectWithToast(branch && isUuid(branch) ? `/finance/opening?branch=${branch}${part ? `&part=${part.toLowerCase()}` : ""}` : "/finance/opening",
+    "Opening undone. Correct the entries and post again.");
 }
 
 /**

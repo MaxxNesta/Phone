@@ -6225,6 +6225,7 @@ button.danger-solid:hover { opacity: 0.9; }
   color: color-mix(in srgb, var(--ink) 62%, transparent); }
 .ob-line { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; font-variant-numeric: tabular-nums; }
 .ob-line span:first-child { color: color-mix(in srgb, var(--ink) 66%, transparent); }
+.ob-line.ob-muted span { color: var(--muted); }
 .ob-eq { border-top: 1px solid var(--line-soft); margin-top: 10px; padding-top: 12px; display: grid; gap: 2px; }
 .ob-big { font-size: 28px; font-weight: 300; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; line-height: 1.2; }
 .ob-checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 9px; font-size: 13px; }
@@ -16690,6 +16691,31 @@ a.ob-fix-card:focus-visible { outline: 2px solid var(--focus); outline-offset: 2
 @media (min-width: 760px) { .ob-fix-card.lead { grid-column: span 2; } }
 .ob-stat-note { font-size: var(--t-sm); font-weight: 400; color: var(--muted); }
 tr.ob-voided td { color: var(--muted); }
+
+/* ---- An opening in two parts (0287): stock and balances, one card each, posted and undone on their own. */
+.ob-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+.ob-parts { display: grid; grid-template-columns: 1fr; gap: var(--s4); margin-bottom: var(--s4); }
+@media (min-width: 900px) { .ob-parts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.ob-part { display: flex; flex-direction: column; gap: var(--s3); background: var(--surface); border: 1px solid var(--line-soft);
+  border-radius: var(--r-lg); padding: var(--s4) var(--s5); box-shadow: 0 1px 2px rgb(0 0 0 / 0.04); }
+.ob-part-head { display: flex; align-items: center; gap: var(--s2); }
+.ob-part-head h3 { margin: 0; font-size: var(--t-lg); font-weight: 600; }
+.ob-part-head .pill { margin-left: auto; gap: 0.3rem; }
+.ob-part > p { margin: 0; color: var(--muted); }
+.ob-part .ob-stats { flex-wrap: wrap; }
+.ob-part-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-variant-numeric: tabular-nums; }
+.ob-part-list li { display: flex; justify-content: space-between; gap: 12px; }
+.ob-part-list li.none { color: var(--muted); }
+.ob-part-go { margin-top: auto; display: flex; gap: var(--s2); flex-wrap: wrap; }
+.ob-how { background: var(--surface); border: 1px solid var(--line-soft); border-radius: var(--r-lg); padding: var(--s3) var(--s4);
+  display: grid; gap: 4px; margin-bottom: var(--s4); }
+.ob-how span { color: var(--muted); }
+/* One start date per branch: once the other part is posted, the date is shown, not chosen. */
+.ob input[type="date"][readonly] { color: var(--muted); background: color-mix(in srgb, var(--ink) 4%, transparent); cursor: not-allowed; }
+.ob-back { display: inline-flex; align-items: center; gap: 0.25rem; font-size: var(--t-sm); color: var(--link); margin-bottom: var(--s3); }
+.ob-fix-card.add { border-color: color-mix(in srgb, var(--blue) 30%, var(--line-soft)); }
+.ob-fix-card.add .btn { align-self: flex-start; }
+@media (min-width: 760px) { .ob-fix-card.add { grid-column: span 2; } }
 
 /* Till line status (till-net.tsx): the middle of the top bar, green while the server answers, red when not. */
 .till-net { display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 14px 0 11px; border-radius: 99px; font: 600 13px var(--sans); white-space: nowrap; background: color-mix(in srgb, currentColor 11%, transparent); border: 1px solid color-mix(in srgb, currentColor 22%, transparent); }

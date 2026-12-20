@@ -18,6 +18,7 @@ import { matchPasteColumns } from "@/lib/column-match-actions";
 import { assetAtCutover, monthLabel, openingThrough, type OpeningAsset } from "@/lib/opening-assets";
 import { ImportResult, topReasons, type ImportOutcome } from "@/components/import-result";
 import { trackBySerialNumber } from "@/lib/actions";
+import { openingDraftKey, type OpeningFormPart } from "@/components/opening-draft-clear";
 
 /** What one paste did: refused rows, and those skipped because they are on the list already. */
 type PasteResult = PasteError[] | { errors: PasteError[]; added: number; existed?: number;
@@ -328,7 +329,13 @@ function FaCard({ href, label, tone, children }: { href: string; label: string; 
     </div>
   );
 }
-const DRAFT = "opening-draft-v1";
+/** The steps each part of an opening shows (0287): stock alone, everything else, or debts added later. */
+const PART_STEPS: Record<OpeningFormPart, readonly (typeof STEPS)[number][]> = {
+  ALL: STEPS,
+  STOCK: ["Start date", "Stock", "Review & post"],
+  BALANCES: STEPS.filter((t) => t !== "Stock"),
+  ADD: ["Customers", "Suppliers", "Review & post"],
+};
 
 /**
  * The cutover, as guided steps (2026-12-11, owner chose proposal A).
@@ -342,8 +349,16 @@ const DRAFT = "opening-draft-v1";
  */
 export function OpeningSetup({
   action, items, categories, locations, branches, customers, suppliers, accounts, today, consignmentHref, fa, early = [], restore = null, agents = [], variants, fiscalYears, accountRoles,
-  branchId = null, canPost = true, serverDraft = null,
+  branchId = null, canPost = true, serverDraft = null, part = "ALL", fixedCutover = null, sharedCutover = null, postedStock = null,
 }: {
+  /** Which part of the opening this screen posts (0287); ADD adds debts to a posted balances opening. */
+  part?: OpeningFormPart;
+  /** The start date already set by the other part, or by the posted opening being added to. */
+  fixedCutover?: string | null;
+  /** The start date in the other part's saved draft: both parts of a branch keep one date. */
+  sharedCutover?: string | null;
+  /** The stock already posted in the stock opening, shown beside the balances. */
+  postedStock?: number | null;
   /** The branch this opening is for (0285); null for a shop with one branch. */
   branchId?: string | null;
   /** A branch admin prepares and saves; the owner or a company-wide admin posts. */
@@ -386,7 +401,11 @@ export function OpeningSetup({
   // Real warehouses: quarantine and transit bins are not where opening stock is counted.
   const shelves = locations.filter((l) => !(l as { is_quarantine?: boolean }).is_quarantine && !(l as { is_transit?: boolean }).is_transit);
   const firstLoc = shelves[0]?.id ?? locations[0]?.id ?? "";
-  const draftKey = branchId ? `${DRAFT}:${branchId}` : DRAFT;
+  const draftKey = openingDraftKey(branchId, part);
+  const inPart = (t: (typeof STEPS)[number]) => PART_STEPS[part].includes(t);
+  // What this part posts: stock; customers and suppliers; the rest (hundi, assets, money, profit).
+  const wantStock = inPart("Stock"), wantDebts = inPart("Customers"), wantRest = inPart("Cash, bank & others");
+  const firstStep = STEPS.indexOf(PART_STEPS[part][0]);
   /** Where a pasted stock list goes when its rows name no warehouse: one branch's sheet at a time. */
   const [pasteLoc, setPasteLoc] = useState("");
   const blankStock = (key: number): StockRow => ({ key, itemId: "", locationId: firstLoc, qty: "", unitCost: "" });
@@ -395,13 +414,13 @@ export function OpeningSetup({
   const blankAccount = (key: number): AccountRow => ({ key, accountId: "", debit: "", credit: "", locationId: firstBranch });
   const blankHundi = (key: number): HundiRow => ({ key, partnerId: "", amount: "", owe: false, locationId: firstBranch });
 
-  const [step, setStep] = useState(0);
+  const [step, setStep] = useState(firstStep);
   const [mode, setMode] = useState<"rows" | "paste">("rows");
   const [confirming, setConfirming] = useState(false);
   /** Invoice no. and dates per row (for ageing): off by default, a balance per customer is the usual opening (owner, 2026-12-16). */
   const [invoiceDetail, setInvoiceDetail] = useState(false);
   // The usual cutover is the first of a month: its own trading then follows in full.
-  const [cutover, setCutover] = useState(today.slice(0, 8) + "01");
+  const [cutover, setCutover] = useState(fixedCutover ?? sharedCutover ?? today.slice(0, 8) + "01");
   const [stock, setStock] = useState<StockRow[]>([blankStock(1)]);
   const [receivables, setReceivables] = useState<PartnerRow[]>([blankPartner(1)]);
   const [payables, setPayables] = useState<PartnerRow[]>([blankPartner(1)]);
@@ -421,7 +440,7 @@ export function OpeningSetup({
     try {
       const d = JSON.parse(localStorage.getItem(draftKey) ?? "null") ?? serverDraft?.draft ?? restore;
       if (d && typeof d === "object") {
-        if (d.cutover) setCutover(d.cutover);
+        if (d.cutover && !fixedCutover && !sharedCutover) setCutover(d.cutover);
         if (d.stock?.length) setStock((d.stock as StockRow[]).map((r) => (r.units && !r.phones ? { ...r, phones: toPhones(r.units), units: undefined } : r)));
         if (d.receivables?.length) setReceivables(d.receivables);
         if (d.payables?.length) setPayables(d.payables);
@@ -446,8 +465,8 @@ export function OpeningSetup({
     loaded.current = false;
     setStock([blankStock(1)]); setReceivables([blankPartner(1)]); setPayables([blankPartner(1)]);
     setOthers([blankAccount(1)]); setHundi([blankHundi(1)]); setProfit({ kind: "profit", amount: "", locationId: firstBranch });
-    setCutover(today.slice(0, 8) + "01");
-    setRestored(false); setStep(0);
+    setCutover(fixedCutover ?? sharedCutover ?? today.slice(0, 8) + "01");
+    setRestored(false); setStep(firstStep);
     setTimeout(() => { loaded.current = true; }, 0);
   };
 
@@ -540,7 +559,9 @@ export function OpeningSetup({
   const faNbv = faCost - faAcc;
   const faDrafts = fa?.drafts ?? [];
 
-  const unexplained = stockValue + arTotal - apTotal + faNbv + othersNet + hundiNet - profitNet;
+  // The stock part stands alone; the balances count the stock already posted beside them.
+  const stockHere = wantStock ? stockValue : part === "BALANCES" ? postedStock ?? 0 : 0;
+  const unexplained = stockHere + (wantDebts ? arTotal - apTotal : 0) + (wantRest ? faNbv + othersNet + hundiNet - profitNet : 0);
 
   const asAt = addDays(cutover, -1);
   const lateCut = addDays(cutover, -30);
@@ -577,44 +598,49 @@ export function OpeningSetup({
     </>
   );
 
-  const lineCount = stockRows.length + live(receivables).length + live(payables).length
-    + faIn.length + otherRows.length + hundiRows.length + (profitNet ? 1 : 0);
+  const lineCount = (wantStock ? stockRows.length : 0) + (wantDebts ? live(receivables).length + live(payables).length : 0)
+    + (wantRest ? faIn.length + otherRows.length + hundiRows.length + (profitNet ? 1 : 0) : 0);
 
+  // Each part sends only its own lines and keeps only its own draft (0287).
   const payload = {
+    part: part === "ADD" ? undefined : part,
     cutoverDate: cutover,
-    stock: stockRows.map((r) => ({
+    stock: (wantStock ? stockRows : []).map((r) => ({
       itemId: r.itemId, locationId: r.locationId, qty: n(r.qty), unitCost: n(r.unitCost),
       units: isPhone(r.itemId)
         ? phonesOf(r).filter((p) => p.serial.trim()).map((p) => ({ serial: p.serial.trim(), imei2: p.imei2.trim() || null, unitCost: p.cost.trim() ? n(p.cost) : null }))
         : undefined,
     })),
-    receivables: live(receivables).map((r) => ({
+    receivables: (wantDebts ? live(receivables) : []).map((r) => ({
       partnerId: r.partnerId, reference: r.reference, amount: n(r.amount),
       dueDate: r.advance ? null : r.dueDate || null, invoiceDate: r.advance ? null : r.invoiceDate || null,
       advance: r.advance, locationId: r.locationId || null,
     })),
-    payables: live(payables).map((r) => ({
+    payables: (wantDebts ? live(payables) : []).map((r) => ({
       partnerId: r.partnerId, reference: r.reference, amount: n(r.amount),
       dueDate: r.advance ? null : r.dueDate || null, invoiceDate: r.advance ? null : r.invoiceDate || null,
       advance: r.advance, locationId: r.locationId || null,
     })),
-    accounts: otherRows.map((r) => ({
+    accounts: (wantRest ? otherRows : []).map((r) => ({
       accountId: r.accountId, amount: n(r.debit) - n(r.credit),
       fcAmount: accountOf(r.accountId)?.currency ? n(r.fc) : null,
       locationId: r.locationId || null,
     })),
-    hundi: hundiRows.map((r) => ({ agentId: r.partnerId, amount: (r.owe ? -1 : 1) * n(r.amount), locationId: r.locationId || firstBranch })),
-    profitToDate: profitNet ? { amount: profitNet, locationId: profit.locationId || firstBranch } : null,
-    fixedAssets: faIn.length > 0,
+    hundi: (wantRest ? hundiRows : []).map((r) => ({ agentId: r.partnerId, amount: (r.owe ? -1 : 1) * n(r.amount), locationId: r.locationId || firstBranch })),
+    profitToDate: wantRest && profitNet ? { amount: profitNet, locationId: profit.locationId || firstBranch } : null,
+    fixedAssets: wantRest && faIn.length > 0,
     // Kept on the batch, so an undone opening comes back as it was typed.
-    draft: { cutover, stock, receivables, payables, others, hundi, profit },
+    draft: part === "STOCK" ? { cutover, stock }
+      : part === "BALANCES" ? { cutover, receivables, payables, others, hundi, profit }
+      : part === "ADD" ? { receivables: live(receivables), payables: live(payables) }
+      : { cutover, stock, receivables, payables, others, hundi, profit },
     branchId,
   };
   // Saved for the owner (0285): the branch admin's entries, seen from any computer.
   const [saving, startSave] = useTransition();
   const [savedNote, setSavedNote] = useState(serverDraft?.savedAt ? `Draft saved ${serverDraft.savedAt}` : "");
-  const saveDraft = () => branchId && startSave(async () => {
-    const r = await saveOpeningDraft(branchId, payload.draft);
+  const saveDraft = () => branchId && (part === "STOCK" || part === "BALANCES") && startSave(async () => {
+    const r = await saveOpeningDraft(branchId, payload.draft, part);
     setSavedNote(r.ok ? `Draft saved ${r.savedAt}${canPost ? "" : ". The owner can review and post it."}` : r.error);
   });
 
@@ -658,7 +684,8 @@ export function OpeningSetup({
   };
 
   // Hundi agents only where the shop has some (owner, 2026-12-16): a shop without them never sees the step.
-  const shown = STEPS.map((_, i) => i).filter((i) => STEPS[i] !== "Hundi agents" || agents.length > 0 || hundiRows.length > 0);
+  const shown = STEPS.map((_, i) => i).filter((i) => inPart(STEPS[i]) && (STEPS[i] !== "Hundi agents" || agents.length > 0 || hundiRows.length > 0));
+  const stepName = (i: number) => (i === REVIEW && part === "ADD" ? "Review & add" : STEPS[i]);
   const prev = shown[shown.indexOf(step) - 1], next = shown[shown.indexOf(step) + 1];
   const go = (i: number) => { setStep(i); setMode("rows"); setConfirming(false); };
   const many = branches.length > 1;
@@ -680,7 +707,7 @@ export function OpeningSetup({
     agents.length ? rowsNote(hundiRows.length, hundiNet) : "No agents",
     !fa ? "Module off" : faIn.length ? `${faIn.length} asset${faIn.length === 1 ? "" : "s"} · ${money(faNbv)}` : "None registered",
     rowsNote(otherRows.length + (profitNet ? 1 : 0), othersNet - profitNet, "line"),
-    "Posted once",
+    part === "ADD" ? `Dated ${nice(asAt)}` : "Posted once",
   ];
   const stepDone = [true, stockRows.length > 0, live(receivables).length > 0, live(payables).length > 0, hundiRows.length > 0,
     faIn.length > 0 && faProblems.length === 0, otherRows.length > 0 || profitNet !== 0, false];
@@ -729,15 +756,15 @@ export function OpeningSetup({
     faProblems.length ? { tone: "bad", step: S("Fixed assets"), text: `${faProblems.length} fixed asset${faProblems.length === 1 ? " has" : "s have"} depreciation past ${monthLabel(faThrough)}` } : null,
     faDrafts.length ? { tone: "warn", step: S("Fixed assets"), text: `${faDrafts.length} draft asset${faDrafts.length === 1 ? " is" : "s are"} left out until activated` } : null,
     late ? { tone: "warn", step: S("Customers"), text: `${late} customer debt${late === 1 ? " is" : "s are"} over 30 days late on ${nice(asAt)}` } : null,
-    !live(payables).length ? { tone: "todo", text: "No supplier balances yet" } : null,
-    !otherRows.length ? { tone: "todo", text: "No cash or bank balances yet" } : null,
+    !live(payables).length && part !== "ADD" ? { tone: "todo", step: S("Suppliers"), text: "No supplier balances yet" } : null,
+    !otherRows.length ? { tone: "todo", step: S("Cash, bank & others"), text: "No cash or bank balances yet" } : null,
     Math.abs(unexplained) >= 1 && (otherRows.length || profitNet)
-      ? { tone: "warn", text: <>{money(Math.abs(unexplained))} of net worth is not explained. Add capital and this year&rsquo;s profit.</> }
+      ? { tone: "warn", step: S("Cash, bank & others"), text: <>{money(Math.abs(unexplained))} of net worth is not explained. Add capital and this year&rsquo;s profit.</> }
       : null,
-    { tone: "todo", text: <>Count stock as at {nice(asAt)}. Add back items sold since, leave out items bought since.</> },
-    { tone: "todo", text: "Include phones away from the shop: at a supplier for warranty, with a courier, and trade-ins." },
-    consignmentHref ? { tone: "todo", text: <>Other people&rsquo;s goods are not your stock. Record them as a <Link href={consignmentHref}>consignment receipt</Link> dated {nice(cutover)}.</> } : null,
-  ].filter(Boolean) as Check[];
+    { tone: "todo", step: S("Stock"), text: <>Count stock as at {nice(asAt)}. Add back items sold since, leave out items bought since.</> },
+    { tone: "todo", step: S("Stock"), text: "Include phones away from the shop: at a supplier for warranty, with a courier, and trade-ins." },
+    consignmentHref ? { tone: "todo", step: S("Stock"), text: <>Other people&rsquo;s goods are not your stock. Record them as a <Link href={consignmentHref}>consignment receipt</Link> dated {nice(cutover)}.</> } : null,
+  ].filter((c): c is Check => Boolean(c) && (c!.step == null || shown.includes(c!.step)));
   const blocking = checks.some((c) => c.tone === "bad");
   const badAt = STEPS.map((_, i) => checks.filter((c) => c.step === i && c.tone === "bad").length);
   const here = checks.filter((c) => c.step === step && (c.tone === "bad" || c.tone === "warn"));
@@ -1060,19 +1087,26 @@ export function OpeningSetup({
         <div className="ob-pad">
           <div className="field" style={{ maxWidth: 320 }}>
             <label htmlFor="cutover">Start trading in this system on</label>
-            <input id="cutover" type="date" value={cutover} required onChange={(e) => setCutover(e.target.value)} />
+            <input id="cutover" type="date" value={cutover} required readOnly={Boolean(fixedCutover)} aria-readonly={Boolean(fixedCutover)}
+                   onChange={(e) => !fixedCutover && setCutover(e.target.value)} />
             <span className="hint">
-              Usually the 1st of the month. Opening figures are as at {nice(asAt)}.
+              {fixedCutover
+                ? <>Set by the {part === "BALANCES" ? "stock" : "balances"} opening, already posted: both parts start on the same day.</>
+                : sharedCutover && branchId && part !== "ALL"
+                ? <>The same date as the {part === "STOCK" ? "balances" : "stock"} draft: one start date per branch. Changing it here moves both when you save the draft.</>
+                : <>Usually the 1st of the month. Opening figures are as at {nice(asAt)}.</>}{" "}
               Enter sales and purchases from {nice(cutover)} as usual.
             </span>
           </div>
           <ul className="ob-list">
-            <li><strong>Stock:</strong> items on hand on {nice(asAt)} at cost, each phone with its IMEI.</li>
-            <li><strong>Customers:</strong> what each owes you, or paid you in advance. Invoice by invoice if you want ageing.</li>
-            <li><strong>Suppliers:</strong> what you owe each, or paid in advance. Bill by bill if you want ageing.</li>
+            {wantStock && <li><strong>Stock:</strong> items on hand on {nice(asAt)} at cost, each phone with its IMEI.</li>}
+            {wantDebts && <li><strong>Customers:</strong> what each owes you, or paid you in advance. Invoice by invoice if you want ageing.</li>}
+            {wantDebts && <li><strong>Suppliers:</strong> what you owe each, or paid in advance. Bill by bill if you want ageing.</li>}
             {shown.includes(STEPS.indexOf("Hundi agents")) && <li><strong>Hundi agents:</strong> money an agent holds for you, or what you owe one.</li>}
-            <li><strong>Cash, bank & others:</strong> cash, bank and wallet balances, loans, capital, fixed assets and this year&rsquo;s profit so far.</li>
+            {wantRest && <li><strong>Cash, bank & others:</strong> cash, bank and wallet balances, loans, capital, fixed assets and this year&rsquo;s profit so far.</li>}
           </ul>
+          {part === "STOCK" && <p className="hint">Customers, suppliers, money and fixed assets go in the balances opening, posted on its own.</p>}
+          {part === "BALANCES" && <p className="hint">Stock goes in the stock opening, posted on its own.</p>}
         </div>
       );
       case "Stock":
@@ -1405,27 +1439,30 @@ export function OpeningSetup({
         <div className="ob-pad">
           {beforeNote && <div className="alert" role="status" style={{ marginBottom: "0.75rem" }}><TriangleAlert size={15} aria-hidden="true" /><div>{beforeNote}</div></div>}
           <dl className="ob-review">
-            <dt>Stock</dt><dd>{stockRows.length} lines{phoneQty ? ` · ${phoneQty} phones` : ""}</dd><dd className="m">{money(stockValue)}</dd>
-            <dt>Customers owe you, less deposits</dt><dd>{live(receivables).length} rows</dd><dd className="m">{money(arTotal)}</dd>
-            <dt>You owe suppliers, less prepayments</dt><dd>{live(payables).length} rows</dd><dd className="m">{apTotal ? `(${money(apTotal)})` : money(0)}</dd>
-            {faIn.length > 0 && <><dt>Fixed assets, cost less depreciation</dt><dd>{faIn.length} asset{faIn.length === 1 ? "" : "s"}, linked</dd><dd className="m">{money(faNbv)}</dd></>}
-            {hundiRows.length > 0 && <><dt>Hundi agents, held less owed</dt><dd>{hundiRows.length} agent{hundiRows.length === 1 ? "" : "s"}</dd><dd className="m">{money(hundiNet)}</dd></>}
-            <dt>Cash, bank & others, net</dt><dd>{otherRows.length} lines</dd><dd className="m">{money(othersNet)}</dd>
-            {profitNet !== 0 && <><dt>This year&rsquo;s {profitNet > 0 ? "profit" : "loss"} so far</dt><dd>retained earnings</dd><dd className="m">({money(profitNet)})</dd></>}
-            <dt className="ob-total">Unexplained net worth (Opening Balance Equity)</dt><dd className="ob-total" /><dd className="m ob-total">{money(unexplained)}</dd>
+            {wantStock && <><dt>Stock</dt><dd>{stockRows.length} lines{phoneQty ? ` · ${phoneQty} phones` : ""}</dd><dd className="m">{money(stockValue)}</dd></>}
+            {part === "BALANCES" && postedStock != null && <><dt>Stock, posted in the stock opening</dt><dd>already in</dd><dd className="m">{money(postedStock)}</dd></>}
+            {wantDebts && <><dt>Customers owe you, less deposits</dt><dd>{live(receivables).length} rows</dd><dd className="m">{money(arTotal)}</dd>
+            <dt>You owe suppliers, less prepayments</dt><dd>{live(payables).length} rows</dd><dd className="m">{apTotal ? `(${money(apTotal)})` : money(0)}</dd></>}
+            {wantRest && faIn.length > 0 && <><dt>Fixed assets, cost less depreciation</dt><dd>{faIn.length} asset{faIn.length === 1 ? "" : "s"}, linked</dd><dd className="m">{money(faNbv)}</dd></>}
+            {wantRest && hundiRows.length > 0 && <><dt>Hundi agents, held less owed</dt><dd>{hundiRows.length} agent{hundiRows.length === 1 ? "" : "s"}</dd><dd className="m">{money(hundiNet)}</dd></>}
+            {wantRest && <><dt>Cash, bank & others, net</dt><dd>{otherRows.length} lines</dd><dd className="m">{money(othersNet)}</dd></>}
+            {wantRest && profitNet !== 0 && <><dt>This year&rsquo;s {profitNet > 0 ? "profit" : "loss"} so far</dt><dd>retained earnings</dd><dd className="m">({money(profitNet)})</dd></>}
+            <dt className="ob-total">{part === "ADD" ? "Added to Opening Balance Equity" : "Unexplained net worth (Opening Balance Equity)"}</dt><dd className="ob-total" /><dd className="m ob-total">{money(unexplained)}</dd>
           </dl>
           <p className="hint">
-            Posted on {nice(asAt)}. It is not counted as sales or purchases.
-            After posting, no document can be dated before {nice(cutover)}.
+            {part === "ADD"
+              ? <>Added to the posted opening, dated {nice(asAt)} like the rest of it. Customer and supplier balances change at once.</>
+              : <>Posted on {nice(asAt)}. It is not counted as sales or purchases.
+                After posting, no document can be dated before {nice(cutover)}.</>}
           </p>
           {confirming && (
             <div className="alert" style={{ marginTop: "0.75rem" }}>
               <TriangleAlert size={15} aria-hidden="true" />
               <div>
-                <strong>You can post opening balances only once.</strong>
+                <strong>{part === "ADD" ? "Added balances join the posted opening." : `You can post ${partName} only once.`}</strong>
                 <div className="hint" style={{ marginTop: "0.25rem" }}>
                   {lineCount} line{lineCount === 1 ? "" : "s"} will be posted on {nice(asAt)}. To correct a figure later,
-                  reverse the document it created.
+                  {part === "ADD" ? " void the document it created, or undo the whole balances opening." : " reverse the document it created."}
                 </div>
               </div>
             </div>
@@ -1443,8 +1480,9 @@ export function OpeningSetup({
     ["Hundi agents", `Kyat each agent held for you, or you owed it, as at ${nice(asAt)}. One row per agent.`],
     ["Fixed assets", `From the asset register: cost and depreciation to the end of ${monthLabel(faThrough)}.`],
     ["Cash, bank & others", `Cash, bank, wallets, loans and capital${fa ? ". Fixed assets come from the asset register, in their own step" : ", and fixed assets"}, as at ${nice(asAt)}.`],
-    ["Review & post", "Check these totals against your old books, then post."],
+    [stepName(REVIEW), part === "ADD" ? "Check the balances being added, then add them." : "Check these totals against your old books, then post."],
   ];
+  const partName = part === "STOCK" ? "the stock opening" : part === "BALANCES" ? "the balances opening" : "opening balances";
   const canPaste = (["Stock", "Customers", "Suppliers", "Cash, bank & others"] as string[]).includes(STEPS[step])
     || (STEPS[step] === "Hundi agents" && agents.length > 0);
 
@@ -1458,7 +1496,7 @@ export function OpeningSetup({
       <input type="hidden" name="payload" value={JSON.stringify(payload)} />
 
       <nav className="ob-steps" aria-label="Opening steps">
-        {shown.map((i, n) => { const t = STEPS[i]; return (
+        {shown.map((i, n) => { const t = stepName(i); return (
           <button key={t} type="button" className={`ob-step${i === step ? " on" : ""}${badAt[i] && i !== step ? " bad" : stepDone[i] && i !== step ? " done" : ""}`}
                   aria-current={i === step ? "step" : undefined} onClick={() => go(i)}>
             <span className="ob-n">{badAt[i] && i !== step ? "!" : stepDone[i] && i !== step ? <Check size={13} aria-hidden="true" /> : n + 1}</span>
@@ -1493,34 +1531,35 @@ export function OpeningSetup({
         <div className="ob-foot">
           {prev != null && (
             <button type="button" className="ghost" onClick={() => go(prev)}>
-              <ChevronLeft size={15} aria-hidden="true" /> {STEPS[prev]}
+              <ChevronLeft size={15} aria-hidden="true" /> {stepName(prev)}
             </button>
           )}
           {(STEPS[step] === "Customers" || STEPS[step] === "Suppliers") && detail && <span className="page-sub">No due date: invoice date plus their credit days.</span>}
           <span style={{ flex: 1 }} />
-          {branchId && (
+          {branchId && part !== "ADD" && (
             <>
               {savedNote && <span className="page-sub" role="status">{savedNote}</span>}
               <button type="button" className="ghost" disabled={saving} onClick={saveDraft}>{saving ? "Saving…" : canPost ? "Save draft" : "Save draft for the owner"}</button>
             </>
           )}
           {step === REVIEW && !canPost ? (
-            <span className="page-sub">The owner posts this branch&rsquo;s opening.</span>
+            <span className="page-sub">The owner posts {part === "ADD" ? "added balances" : "this branch&rsquo;s opening"}.</span>
           ) : step < REVIEW ? (
             <button type="button" onClick={() => go(next ?? REVIEW)}>
-              Next: {STEPS[next ?? REVIEW]} <ChevronRight size={15} aria-hidden="true" />
+              Next: {stepName(next ?? REVIEW)} <ChevronRight size={15} aria-hidden="true" />
             </button>
           ) : confirming ? (
             <>
               <button type="button" className="ghost" disabled={pending} onClick={() => setConfirming(false)}>Go back and check</button>
               <button type="submit" disabled={pending || lineCount === 0 || blocking}>
-                {pending ? "Posting…" : "Confirm and post"}
+                {pending ? "Posting…" : part === "ADD" ? "Confirm and add" : "Confirm and post"}
               </button>
             </>
           ) : (
             <button type="button" disabled={lineCount === 0 || blocking} onClick={() => setConfirming(true)}
                     title={blocking ? "Fix the red items in Before you post first" : undefined}>
-              Post opening balances ({lineCount} line{lineCount === 1 ? "" : "s"})
+              {part === "ADD" ? `Add ${lineCount} balance${lineCount === 1 ? "" : "s"}`
+                : `Post ${part === "STOCK" ? "stock opening" : part === "BALANCES" ? "balances opening" : "opening balances"} (${lineCount} line${lineCount === 1 ? "" : "s"})`}
             </button>
           )}
         </div>
@@ -1528,19 +1567,24 @@ export function OpeningSetup({
 
       <aside className="ob-rail">
         <div className="ob-card">
-          <h3>Opening position</h3>
-          <div className="ob-line"><span>Stock</span><span>{money(stockValue)}</span></div>
-          <div className="ob-line"><span>Customers owe</span><span>{money(arTotal)}</span></div>
-          <div className="ob-line"><span>You owe suppliers</span><span>{apTotal ? `(${money(apTotal)})` : money(0)}</span></div>
-          {fa && <div className="ob-line"><span>Fixed assets</span><span>{money(faNbv)}</span></div>}
-          {(agents.length > 0 || hundiRows.length > 0) && <div className="ob-line"><span>Hundi agents</span><span>{hundiNet < 0 ? `(${money(-hundiNet)})` : money(hundiNet)}</span></div>}
-          <div className="ob-line"><span>Cash, bank & others</span><span>{money(othersNet)}</span></div>
-          {profitNet !== 0 && <div className="ob-line"><span>Profit so far</span><span>({money(profitNet)})</span></div>}
+          <h3>{part === "ADD" ? "Being added" : "Opening position"}</h3>
+          {wantStock && <div className="ob-line"><span>Stock</span><span>{money(stockValue)}</span></div>}
+          {part === "BALANCES" && (
+            <div className="ob-line ob-muted"><span>Stock{postedStock != null ? " (posted already)" : " (its own opening)"}</span><span>{postedStock != null ? money(postedStock) : "—"}</span></div>
+          )}
+          {wantDebts && <div className="ob-line"><span>Customers owe</span><span>{money(arTotal)}</span></div>}
+          {wantDebts && <div className="ob-line"><span>You owe suppliers</span><span>{apTotal ? `(${money(apTotal)})` : money(0)}</span></div>}
+          {wantRest && fa && <div className="ob-line"><span>Fixed assets</span><span>{money(faNbv)}</span></div>}
+          {wantRest && (agents.length > 0 || hundiRows.length > 0) && <div className="ob-line"><span>Hundi agents</span><span>{hundiNet < 0 ? `(${money(-hundiNet)})` : money(hundiNet)}</span></div>}
+          {wantRest && <div className="ob-line"><span>Cash, bank & others</span><span>{money(othersNet)}</span></div>}
+          {wantRest && profitNet !== 0 && <div className="ob-line"><span>Profit so far</span><span>({money(profitNet)})</span></div>}
           <div className="ob-eq">
-            <span className="page-sub">Unexplained net worth</span>
+            <span className="page-sub">{part === "ADD" ? "To Opening Balance Equity" : "Unexplained net worth"}</span>
             <div className="ob-big">{money(unexplained)}</div>
             <span className="page-sub">
-              Posted to Opening Balance Equity. Add capital and this year&rsquo;s profit until this is 0.
+              {part === "STOCK" ? "Posted to Opening Balance Equity. The balances opening explains it with capital and this year’s profit."
+                : part === "ADD" ? "Each balance is posted against Opening Balance Equity, as the opening was."
+                : "Posted to Opening Balance Equity. Add capital and this year’s profit until this is 0."}
             </span>
           </div>
         </div>
