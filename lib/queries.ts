@@ -4125,14 +4125,14 @@ export async function getStockMovements(
  * column true.
  */
 export async function getStockOpeningBalance(
-  companyId: string, itemId: string, before: string,
+  companyId: string, itemId: string, before: string, locs: string[] | null = null,
 ) {
   const [row] = await sql`
     select coalesce(sum(qty), 0) as qty
       from stock_movement
      where company_id = ${companyId}
        and item_id in (select ${itemId}::uuid union all select id from item where parent_item_id = ${itemId})
-       and movement_date < ${before}`;
+       and movement_date < ${before} ${locs ? sql`and location_id = any(${locs})` : sql``}`;
   return Number(row?.qty ?? 0);
 }
 

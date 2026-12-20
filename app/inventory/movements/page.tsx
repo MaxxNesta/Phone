@@ -1,5 +1,7 @@
 import { BranchScope } from "@/components/branch-scope";
-import { seenLocations } from "@/lib/branch-scope";
+import { branchLocations, reportBranches } from "@/lib/branch-scope";
+import { BranchFilter } from "@/components/branch-filter";
+import { isUuid } from "@/lib/input";
 import Link from "next/link";
 import { DetailsCloser } from "@/components/details-closer";
 import { money, qty, sql } from "@/lib/db";
@@ -22,7 +24,7 @@ import { SearchSelect } from "@/components/search-select";
 
 type Search = {
   item?: string; category?: string; from?: string; to?: string; kind?: string; day?: string;
-  q?: string; cond?: string; page?: string; period?: string;
+  q?: string; cond?: string; page?: string; period?: string; branch?: string;
 };
 const asDate = (v: string | undefined) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
 const PAGE = 100;
@@ -44,7 +46,9 @@ export default async function StockMovements({ searchParams }: { searchParams: P
   const company = await getCompany();
   const seeCost = can(await requireUser(), "cost.view");
   if (!company) return <div className="empty">{c("noCompany")}</div>;
-  const locs = await seenLocations();
+  // ?branch= narrows to that branch's places; a person kept to one branch never widens it.
+  const branchId = isUuid(sp.branch) ? sp.branch! : null;
+  const [locs, branches] = await Promise.all([branchLocations(branchId), reportBranches()]);
 
   const [allItems, categories, months] = await Promise.all([
     getItems(company.id) as unknown as Promise<Array<{ id: string; code: string; name: string; is_stocked: boolean; variant_count: number }>>,
@@ -74,7 +78,7 @@ export default async function StockMovements({ searchParams }: { searchParams: P
 
   const href = (over: Partial<Record<keyof Search, string | null>>) => {
     const p = new URLSearchParams();
-    const cur: Record<string, string | null | undefined> = { item: selected?.id, category: category?.id, from: sp.from, to: sp.to, period: sp.period, kind, day, q, cond };
+    const cur: Record<string, string | null | undefined> = { branch: branchId, item: selected?.id, category: category?.id, from: sp.from, to: sp.to, period: sp.period, kind, day, q, cond };
     for (const [k, v] of Object.entries({ ...cur, ...over })) if (v) p.set(k, v);
     const s = p.toString();
     return `/inventory/movements${s ? `?${s}` : ""}`;
@@ -86,7 +90,7 @@ export default async function StockMovements({ searchParams }: { searchParams: P
   const [flow, rows, opening] = await Promise.all([
     movementFlow(company.id, f, bucket),
     movementList(company.id, f, { kind, day, newestFirst: !selected, limit: PAGE, offset: (page - 1) * PAGE }),
-    selected ? getStockOpeningBalance(company.id, selected.id, from) : Promise.resolve(0),
+    selected ? getStockOpeningBalance(company.id, selected.id, from, locs) : Promise.resolve(0),
   ]);
   const total = rows[0]?.total ?? 0;
 
@@ -144,6 +148,7 @@ export default async function StockMovements({ searchParams }: { searchParams: P
                   className={wholeMonth && from.startsWith(m.m) ? "on" : ""}>{monthName(m.m)}</Link>
               ))}
               <form method="get" action="/inventory/movements" className="mv-range">
+                {branchId && <input type="hidden" name="branch" value={branchId} />}
                 {selected && <input type="hidden" name="item" value={selected.id} />}
                 {category && <input type="hidden" name="category" value={category.id} />}
                 <label><span>{tx("from")}</span><input type="date" name="from" defaultValue={from} /></label>
@@ -203,7 +208,7 @@ export default async function StockMovements({ searchParams }: { searchParams: P
             {KINDS.map((k) => <Link key={k} href={href({ kind: k, page: null })} className={kind === k ? "on" : ""} scroll={false}>{KIND_LABEL[k]}</Link>)}
           </nav>
           <form method="get" action="/inventory/movements" className="mv-search">
-            {Object.entries({ item: selected?.id, category: category?.id, from: sp.from, to: sp.to, period: sp.period, kind, day, cond })
+            {Object.entries({ branch: branchId, item: selected?.id, category: category?.id, from: sp.from, to: sp.to, period: sp.period, kind, day, cond })
               .filter(([, v]) => v).map(([k, v]) => <input key={k} type="hidden" name={k} value={v!} />)}
             <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="6" /><path d="M14 14l4 4" /></svg>
             <input name="q" type="search" defaultValue={q ?? ""} placeholder={tx("searchPh")} aria-label={tx("searchAria")} />
@@ -216,9 +221,9 @@ export default async function StockMovements({ searchParams }: { searchParams: P
         <div className="mv-bar">
           <AccountPicker accounts={[{ id: "all", code: "—", name: c("allItems") }, ...items]} selectedId={selected?.id ?? "all"}
             basePath="/inventory/movements" paramName="item" label={t("item")}
-            keep={{ from: sp.from, to: sp.to, period: sp.period, category: category?.id, cond: cond ?? undefined }} />
+            keep={{ branch: branchId ?? undefined, from: sp.from, to: sp.to, period: sp.period, category: category?.id, cond: cond ?? undefined }} />
           <form method="get" action="/inventory/movements" className="mv-cat">
-            {Object.entries({ item: selected?.id, from: sp.from, to: sp.to, period: sp.period, cond })
+            {Object.entries({ branch: branchId, item: selected?.id, from: sp.from, to: sp.to, period: sp.period, cond })
               .filter(([, v]) => v).map(([k, v]) => <input key={k} type="hidden" name={k} value={v!} />)}
             <AutoApply />
             <SearchSelect name="category" defaultValue={category?.id ?? ""} aria-label={c("category")}>
@@ -226,7 +231,8 @@ export default async function StockMovements({ searchParams }: { searchParams: P
               {categories.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
             </SearchSelect>
           </form>
-          {(filtered || selected) && <Link href={`/inventory/movements${sp.from || sp.to || sp.period ? `?${new URLSearchParams(Object.entries({ from: sp.from, to: sp.to, period: sp.period }).filter(([, v]) => v) as [string, string][])}` : ""}`} className="mv-clear">{c("clearFilters")}</Link>}
+          <BranchFilter branches={branches} value={branchId} className="mv-branch" />
+          {(filtered || selected) && <Link href={`/inventory/movements${branchId || sp.from || sp.to || sp.period ? `?${new URLSearchParams(Object.entries({ branch: branchId, from: sp.from, to: sp.to, period: sp.period }).filter(([, v]) => v) as [string, string][])}` : ""}`} className="mv-clear">{c("clearFilters")}</Link>}
           <span className="mv-count">{total === 1 ? tx("countOne") : tx("count", { shown: total.toLocaleString("en-US") })}</span>
         </div>
 
