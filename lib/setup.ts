@@ -170,6 +170,8 @@ export async function scaffoldCompany(input: SetupInput) {
     await tx`select fn_seed_payment_channels(${co.id})`;
     // Member, Silver and Gold, and the points setting (0271).
     await tx`select fn_seed_member_tiers(${co.id})`;
+    // Carriage Inward on, the import types off (0289).
+    await tx`select fn_seed_landed_cost_types(${co.id})`;
 
     // ---- locations, units, price levels, tax -----------------------------
     const [office] = await tx`
