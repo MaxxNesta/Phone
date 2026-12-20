@@ -2,7 +2,7 @@
 // Local test DB only; everything runs in one transaction that is rolled back.
 //   npx tsx --env-file=.env.test scripts/test-opening-parts.mts
 import postgres from "postgres";
-import { addToOpeningBatch, postCreditNote, postDebitNote, postOpeningBatch, undoOpeningBatch } from "../lib/posting.ts";
+import { addToOpeningBatch, postCreditNote, postDebitNote, postOpeningBatch, postStockAdjustment, undoOpeningBatch } from "../lib/posting.ts";
 
 const url = process.env.DATABASE_URL ?? "";
 if (!/@(localhost|127\.0\.0\.1):55433\//.test(url)) { console.error("Refused: local test DB only"); process.exit(2); }
@@ -135,6 +135,22 @@ try {
     check("an opening of both blocks a second part", /already posted/.test(partAfterAll), partAfterAll.slice(0, 70));
     const toAll = await addToOpeningBatch({ companyId, branchId: c.id, receivables: owes("INV-E", 700, c.id as string) }, tx as never);
     check("balances can be added to an opening of both", toAll.documents.length === 1);
+
+    // A wrong opening count, put right later: against Opening Balance Equity, not profit.
+    const adjust = (loc: string, qty: number, extra = {}) => postStockAdjustment({ companyId, locationId: loc, docDate: "2026-12-02",
+      openingCount: true, lines: [{ itemId: item.id as string, qty, unitCost: 1000 }], ...extra }, tx as never) as Promise<{ id: string }>;
+    const lessLines = await lines((await adjust(cw.id as string, -1)).id);
+    check("an opening miscount (one fewer) is charged to Opening Balance Equity",
+      lessLines.some((l) => l.role === "OPENING_BALANCE_EQUITY" && l.v === 1000) && !lessLines.some((l) => l.role === "STOCK_ADJUSTMENT"), JSON.stringify(lessLines));
+    const moreLines = await lines((await adjust(cw.id as string, 1)).id);
+    check("  and one more found credits it back",
+      moreLines.some((l) => l.role === "OPENING_BALANCE_EQUITY" && l.v === -1000) && !moreLines.some((l) => l.role === "STOCK_ADJUSTMENT"), JSON.stringify(moreLines));
+    const [d] = await tx`insert into location (company_id, code, name, is_stock_location) values (${companyId}, 'PD', 'Parts D', false) returning id`;
+    const [dw] = await tx`insert into location (company_id, parent_id, code, name, is_stock_location) values (${companyId}, ${d.id}, 'PD-WH', 'Parts D WH', true) returning id`;
+    const noOpening = await refused(() => adjust(dw.id as string, 1));
+    check("  refused where the branch has no stock opening", /no posted stock opening/.test(noOpening), noOpening.slice(0, 70));
+    const both = await refused(() => adjust(cw.id as string, -1, { writeOff: true }));
+    check("  and never together with a write-off", /Opening Balance Equity only/.test(both), both.slice(0, 70));
 
     // Drafts are kept per part.
     await tx`insert into opening_draft (company_id, location_id, part, draft) values (${companyId}, ${b.id}, 'BALANCES', '{}'::jsonb)`;

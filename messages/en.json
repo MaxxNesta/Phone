@@ -1481,7 +1481,8 @@
       "reason": "Reason",
       "reasonCount": "Count difference",
       "reasonDamage": "Damaged or scrapped (write-off)",
-      "reasonHint": "A count difference posts against Stock Adjustment. A write-off posts against Inventory Damage and only takes stock away.",
+      "reasonOpening": "Opening count was wrong",
+      "reasonHint": "A count difference posts against Stock Adjustment. A write-off posts against Inventory Damage and only takes stock away. Opening count was wrong posts against Opening Balance Equity.",
       "writeOffTitle": "Write off defective stock",
       "filledFrom": "Filled in from {doc}.",
       "addProduct": "Add a product",
@@ -1494,6 +1495,7 @@
       "chargedTo": "Charged to",
       "writeOffOnlyLoss": "A write-off only takes stock away. Enter lost quantities as negative, or choose Count difference.",
       "postWriteOff": "Post write-off",
+      "postNoteOpening": "Corrects the opening stock: Dr/Cr Inventory against Opening Balance Equity, not profit. Only where the branch's stock opening is posted.",
       "postNoteDamage": "Takes the units out of stock and charges their cost to Inventory Damage.",
       "blocked": "blocked"
     },

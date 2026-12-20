@@ -7700,6 +7700,9 @@ export async function createStockAdjustment(_prev: unknown, fd: FormData): Promi
     if (!str(fd, "location_id")) return { error: await m("chooseWarehouse") };
     await assertMyBranch(str(fd, "location_id"));
     const writeOff = str(fd, "reason") === "DAMAGE";
+    const openingCount = str(fd, "reason") === "OPENING";
+    // It moves equity, so it is the books' call as well as the stockroom's.
+    if (openingCount) await requirePermission("accounting.post");
     // A line may name the receipt line its stock arrived on; only a goods
     // receipt line of this company, for the same item, is kept.
     const linked = lines.filter((l) => l.sourceLineId);
@@ -7718,11 +7721,12 @@ export async function createStockAdjustment(_prev: unknown, fd: FormData): Promi
     const result = await postOnce(co, attemptKey(fd), async (tx) => {
       const r = await postStockAdjustment({
         writeOff,
+        openingCount,
         companyId: co,
         locationId: str(fd, "location_id"),
         docDate: str(fd, "doc_date"),
         receivedAt: dateTime(fd, "doc_date", "received_time"),
-        memo: str(fd, "memo") || null,
+        memo: str(fd, "memo") || (openingCount ? "Opening count was wrong" : null),
         reference: str(fd, "reference") || null,
         lines,
       }, tx);

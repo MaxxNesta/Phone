@@ -1481,7 +1481,8 @@
       "reason": "အကြောင်းရင်း",
       "reasonCount": "ရေတွက်မှု ကွာခြားချက်",
       "reasonDamage": "ပျက်စီး / စွန့်ပစ် (Write-off)",
-      "reasonHint": "ရေတွက်မှု ကွာခြားချက်ကို Stock Adjustment Account သို့ တင်သည်။ Write-off ကို Inventory Damage Account သို့ တင်ပြီး လက်ကျန်ကို လျှော့ရုံသာ လုပ်သည်။",
+      "reasonOpening": "Opening ရေတွက်မှု မှားခဲ့သည်",
+      "reasonHint": "ရေတွက်မှု ကွာခြားချက်ကို Stock Adjustment Account သို့ တင်သည်။ Write-off ကို Inventory Damage Account သို့ တင်ပြီး လက်ကျန်ကို လျှော့ရုံသာ လုပ်သည်။ Opening ရေတွက်မှု မှားခဲ့လျှင် Opening Balance Equity သို့ တင်သည်။",
       "writeOffTitle": "ချို့ယွင်းပစ္စည်း Write-off",
       "filledFrom": "{doc} မှ ဖြည့်ထားသည်။",
       "addProduct": "ပစ္စည်း ထည့်ရန်",
@@ -1494,6 +1495,7 @@
       "chargedTo": "တင်မည့် Account",
       "writeOffOnlyLoss": "Write-off သည် လက်ကျန်ကို လျှော့ရုံသာ ဖြစ်သည်။ ပျောက်သော အရေအတွက်ကို အနုတ်ဖြင့် ထည့်ပါ၊ သို့မဟုတ် ရေတွက်မှု ကွာခြားချက်ကို ရွေးပါ။",
       "postWriteOff": "Write-off တင်ရန်",
+      "postNoteOpening": "Opening လက်ကျန်ကို ပြင်သည် — Inventory ကို Opening Balance Equity နှင့် Dr/Cr လုပ်သည်၊ အမြတ်ကို မထိပါ။ ဘဏ်ခွဲ၏ stock opening တင်ပြီးမှသာ ရသည်။",
       "postNoteDamage": "Unit များကို လက်ကျန်မှ ထုတ်ပြီး ၎င်းတို့၏ ကုန်ကျစရိတ်ကို Inventory Damage သို့ တင်သည်။",
       "blocked": "ပိတ်ထား"
     },

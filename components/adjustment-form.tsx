@@ -93,7 +93,7 @@ export function AdjustmentForm({
   const [locationId, setLocationId] = useState(prefill?.locationId ?? locations[0]?.id ?? "");
   const [docDate, setDocDate] = useState(today);
   const [receivedTime, setReceivedTime] = useState("");
-  const [reason, setReason] = useState<"COUNT" | "DAMAGE">(prefill ? (prefill.reason ?? "DAMAGE") : "COUNT");
+  const [reason, setReason] = useState<"COUNT" | "DAMAGE" | "OPENING">(prefill ? (prefill.reason ?? "DAMAGE") : "COUNT");
   const [adding, setAdding] = useState(!prefill);
   const [imeiOpen, setImeiOpen] = useState<number[]>([]);
   const toggleImei = (key: number) => setImeiOpen((ks) => (ks.includes(key) ? ks.filter((k) => k !== key) : [...ks, key]));
@@ -216,9 +216,10 @@ export function AdjustmentForm({
               <label htmlFor="adj_reason"><Tag size={13} aria-hidden="true" />{t("adj.reason")}
                 <HelpHint label={t("adj.reason")}>{t("adj.reasonHint")}</HelpHint>
               </label>
-              <select id="adj_reason" value={reason} onChange={(e) => setReason(e.target.value as "COUNT" | "DAMAGE")}>
+              <select id="adj_reason" value={reason} onChange={(e) => setReason(e.target.value as "COUNT" | "DAMAGE" | "OPENING")}>
                 <option value="COUNT">{t("adj.reasonCount")}</option>
                 <option value="DAMAGE">{t("adj.reasonDamage")}</option>
+                <option value="OPENING">{t("adj.reasonOpening")}</option>
               </select>
             </div>
 
@@ -436,7 +437,7 @@ export function AdjustmentForm({
             <dt>{c("warehouse")}</dt><dd>{here?.name ?? "—"}</dd>
             <dt>{t("adj.found")}</dt><dd>{found.length ? `${fmt(sumQty(found))} · ${fmt(sumVal(found))}` : "—"}</dd>
             <dt>{t("adj.lost")}</dt><dd>{lost.length ? `${fmt(sumQty(lost))} · ${fmt(sumVal(lost))}` : "—"}</dd>
-            <dt>{t("adj.chargedTo")}</dt><dd>{reason === "DAMAGE" ? "Inventory Damage" : "Stock Adjustment"}</dd>
+            <dt>{t("adj.chargedTo")}</dt><dd>{reason === "DAMAGE" ? "Inventory Damage" : reason === "OPENING" ? "Opening Balance Equity" : "Stock Adjustment"}</dd>
           </dl>
           {shortages.length > 0 && (
             <div className="alert">
@@ -449,7 +450,7 @@ export function AdjustmentForm({
             disabled={pending || lines.every((l) => !l.itemId || Number(l.qty) === 0) || shortages.length > 0 || serialShort || foundOnWriteOff}>
             {pending ? t("posting") : reason === "DAMAGE" ? t("adj.postWriteOff") : t("adj.post")}
           </button>
-          <span className="page-sub">{reason === "DAMAGE" ? t("adj.postNoteDamage") : t("adj.postNote")}</span>
+          <span className="page-sub">{reason === "DAMAGE" ? t("adj.postNoteDamage") : reason === "OPENING" ? t("adj.postNoteOpening") : t("adj.postNote")}</span>
         </section>
       </aside>
       </div>

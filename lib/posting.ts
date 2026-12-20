@@ -7011,6 +7011,12 @@ export type AdjustmentInput = {
    */
   writeOff?: boolean;
   /**
+   * The opening stock count was wrong: the difference corrects the opening,
+   * so it goes against Opening Balance Equity, not the profit a count
+   * difference reaches. Only where the branch has a posted stock opening.
+   */
+  openingCount?: boolean;
+  /**
    * Lost in transit (0235): who bears it, in place of Inventory Damage: the
    * driver (Cash with Drivers under them) or the courier (COD Receivable
    * under it). With the invoice it belongs to and the warehouse the ledger
@@ -7064,6 +7070,20 @@ async function _postStockAdjustment(
     const fyRows = await tx`select fn_fiscal_year_for(${companyId}, ${docDate}::date) as fy`;
     const fiscalYear = fyRows[0]?.fy ?? null;
     if (!fiscalYear) throw new Error(`No fiscal year covers ${docDate}`);
+
+    let openingAcct: string | null = null;
+    if (input.openingCount) {
+      if (input.writeOff || input.chargeAccountId) throw new Error("An opening count correction is charged to Opening Balance Equity only");
+      const [ob] = await tx`
+        select 1 from opening_batch
+         where company_id = ${companyId} and status = 'POSTED' and part in ('STOCK', 'ALL')
+           and (location_id is null or location_id = fn_location_branch(${locationId}::uuid))
+         limit 1`;
+      if (!ob) throw new Error("This branch has no posted stock opening to correct. Use Count difference instead.");
+      const [{ a }] = await tx`select fn_system_account(${companyId}, 'OPENING_BALANCE_EQUITY') as a`;
+      if (!a) throw new Error("No Opening Balance Equity account is set");
+      openingAcct = a as string;
+    }
 
     const noRows = await tx`
       select fn_next_document_no(${companyId}, 'STOCK_ADJUSTMENT', ${docDate}::date) as no`;
@@ -7170,7 +7190,7 @@ async function _postStockAdjustment(
           const adjAcct = await tx`
             select fn_system_account(${companyId}, ${offsetRole}) as a`;
           const ids = await recordFifoConsumption(
-            tx, companyId, movement.id, plan, adjAcct[0].a as string);
+            tx, companyId, movement.id, plan, openingAcct ?? adjAcct[0].a as string);
           if (units) {
             await recordSerialIssues(tx, companyId, movement.id, units, ids,
               { kind: "WRITTEN_OFF", documentId: doc.id, locationId });
@@ -7188,7 +7208,7 @@ async function _postStockAdjustment(
 
     netValue = round4(netValue);
     const adj = await tx`select fn_system_account(${companyId}, ${offsetRole}) as a`;
-    journal.push({ accountId: input.chargeAccountId ?? adj[0].a, amount: -netValue, locationId,
+    journal.push({ accountId: input.chargeAccountId ?? openingAcct ?? adj[0].a, amount: -netValue, locationId,
                    ...(input.chargePartnerId ? { partnerId: input.chargePartnerId } : {}) });
     // Stock that left a bin is booked at its warehouse, for the branch reports.
     if (input.journalLocationId) for (const j of journal) if (j.locationId === locationId) j.locationId = input.journalLocationId;
