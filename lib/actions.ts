@@ -2449,6 +2449,20 @@ function feeMode(fd: FormData): "DEDUCTED" | "BILLED" | null {
   return v === "BILLED" ? "BILLED" : v === "DEDUCTED" ? "DEDUCTED" : null;
 }
 
+/**
+ * A balance left owing needs a due date: v_open_item reads a null one as
+ * CURRENT for ever, so it could never turn overdue. Checked after posting,
+ * against the engine's total (discounts, offers, member tier, voucher, tax),
+ * not the list prices — a discounted Cash invoice was refused for a "balance".
+ */
+async function needsDueDate(tx: any, invoiceId: string, dueDate: string | null) {
+  if (dueDate) return;
+  const [o] = await tx`
+    select d.gross_total::float - coalesce((select sum(base_amount) from payment_allocation where invoice_id = d.id), 0)::float as owing
+      from document d where d.id = ${invoiceId}`;
+  if (Number(o?.owing ?? 0) > 0.004) throw new Error("This invoice leaves a balance owing — add a due date");
+}
+
 export async function createSalesInvoice(_prev: unknown, fd: FormData): Promise<ActionResult> {
   const seller = await requirePermission("sales.post");
   let docId: string;
@@ -2489,16 +2503,6 @@ export async function createSalesInvoice(_prev: unknown, fd: FormData): Promise<
     const toDeliver = fd.get("to_deliver") !== null;
     const deliveryId = str(fd, "delivery_id") || null;
     const deliveryFee = num(fd, "delivery_fee");
-    // Counted toward what the customer owes, so an invoice that is only a
-    // carriage charge still gets the due date it needs to age.
-    const roughTotal = lines.reduce((s, l) => s + l.qty * l.unitPrice, 0) + deliveryFee;
-
-    // An invoice left with no due date can never be flagged overdue no
-    // matter how large or how old its balance gets — v_open_item buckets a
-    // null due_date as permanently CURRENT. Going on the actual remaining
-    // balance rather than the payment-type label, since "Cash" doesn't
-    // guarantee cash_in covers the total — the field stays freely editable.
-    if (cashIn < roughTotal && !dueDate) return { error: "This invoice leaves a balance owing — add a due date" };
 
     // Money taken now, by payment channel: its account at this location's
     // branch is where the receipt posts; the receipt is labelled after.
@@ -2627,6 +2631,7 @@ export async function createSalesInvoice(_prev: unknown, fd: FormData): Promise<
         docDate: input.docDate, locationId: input.locationId, base: pd.total });
       // Answered yes on the form's popup: what the invoice still owes comes out of the customer's advance.
       if (str(fd, "use_advance") === "1") await useAdvanceOnAccount(tx, co, posted.id, input.partnerId, "receive", input.docDate);
+      await needsDueDate(tx, posted.id, dueDate);
       // The customer took it at the counter: its delivery was a handover, so it says delivered (0233).
       if (fulfil === "counter" && !retail && !deliveryId && !toDeliver) {
         await tx`
@@ -2677,13 +2682,6 @@ export async function createPurchaseInvoice(_prev: unknown, fd: FormData): Promi
     const goodsReceiptId = str(fd, "goods_receipt_id") || null;
     const cashOut = num(fd, "cash_out");
     const dueDate = str(fd, "due_date") || null;
-    const roughTotal = lines.reduce((s, l) => s + l.qty * l.unitPrice, 0);
-
-    // Same reasoning as createSalesInvoice: a null due_date reads as
-    // permanently CURRENT in v_partner_balance/v_open_item, so an invoice
-    // left with a balance owing and no due date could never surface as
-    // overdue on the Payables page no matter how old it got.
-    if (cashOut < roughTotal && !dueDate) return { error: "This invoice leaves a balance owing — add a due date" };
 
     // Paid now, by payment channel (in kyat): the channel's account at this
     // branch pays it, and the payment is labelled after posting.
@@ -2759,6 +2757,7 @@ export async function createPurchaseInvoice(_prev: unknown, fd: FormData): Promi
       }
       // Answered yes on the form's popup: what the bill still owes comes out of the advance paid this supplier.
       if (str(fd, "use_advance") === "1") await useAdvanceOnAccount(tx, co, posted.id, input.partnerId, "pay", input.docDate);
+      await needsDueDate(tx, posted.id, dueDate);
       return posted;
     });
 
