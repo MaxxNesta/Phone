@@ -4,6 +4,7 @@ import { AddLocationForm } from "@/components/location-form";
 import { LocationTree, type TreeLocation } from "@/components/location-tree";
 import { HelpHint } from "@/components/help-hint";
 import { getTranslations } from "next-intl/server";
+import { sql } from "@/lib/db";
 
 /**
  * Branches and the warehouses inside them, drawn as a connected tree: one
@@ -17,7 +18,12 @@ export default async function Warehouses() {
   const c = await getTranslations("common");
   if (!company) return <div className="empty">{c("noCompany")}</div>;
 
-  const locations = (await getLocations(company.id)) as unknown as TreeLocation[];
+  const [locations, levels] = await Promise.all([
+    getLocations(company.id) as unknown as Promise<TreeLocation[]>,
+    // The price lists a branch can sell from (0286), the sale price first (the POS's order, lib/phone.ts RETAIL_PRICE).
+    sql`select id, name from price_level where company_id = ${company.id}
+         order by (code = 'RETAIL') desc, sort_order, code` as unknown as Promise<{ id: string; name: string }[]>,
+  ]);
   const offices = locations.filter((x) => !x.is_stock_location).map((x) => ({ ...x, depth: 0 }));
 
   return (
@@ -36,7 +42,7 @@ export default async function Warehouses() {
 
       <AddLocationForm action={createLocation} locations={offices} initialKind="office" />
 
-      <LocationTree locations={locations}
+      <LocationTree locations={locations} levels={levels}
         actions={{ create: createLocation, update: updateLocation, remove: deleteLocation, deactivate: deactivateLocation, activate: activateLocation }} />
     </>
   );

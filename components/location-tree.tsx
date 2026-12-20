@@ -1,7 +1,7 @@
 "use client";
 
-import { useActionState, useState } from "react";
-import { Building2, Warehouse, ShieldAlert, Plus, MapPin, Phone } from "lucide-react";
+import { createContext, useActionState, useContext, useState } from "react";
+import { Building2, Warehouse, ShieldAlert, Plus, MapPin, Phone, Tag } from "lucide-react";
 import type { ActionResult } from "@/lib/actions";
 import { useTranslations } from "next-intl";
 import { useNotice } from "@/components/toast";
@@ -14,7 +14,12 @@ export type TreeLocation = {
   parent_id: string | null; is_stock_location: boolean; is_active: boolean; is_quarantine?: boolean;
   /** A branch's, printed on its receipts. */
   address?: string | null; phone?: string | null;
+  /** A branch's own price list (0286); null sells at the sale price. */
+  price_level_id?: string | null;
 };
+type Level = { id: string; name: string };
+// The price lists a branch can sell from (0286), for its card and edit panel.
+const Levels = createContext<Level[]>([]);
 type Act = (prev: unknown, fd: FormData) => Promise<ActionResult>;
 type Actions = { create: Act; update: Act; remove: Act; deactivate: Act; activate: Act };
 type Kind = "branch" | "warehouse" | "quarantine";
@@ -27,7 +32,7 @@ const byCode = (a: TreeLocation, b: TreeLocation) => a.code.localeCompare(b.code
  * and its warehouses hanging from it by drawn links, each warehouse's
  * quarantine bin one level further. Actions sit behind each card's dot menu.
  */
-export function LocationTree({ locations, actions }: { locations: TreeLocation[]; actions: Actions }) {
+export function LocationTree({ locations, actions, levels = [] }: { locations: TreeLocation[]; actions: Actions; levels?: Level[] }) {
   const l = useTranslations("locations");
   const kids = new Map<string, TreeLocation[]>();
   for (const x of locations) if (x.parent_id) kids.set(x.parent_id, [...(kids.get(x.parent_id) ?? []), x]);
@@ -41,6 +46,7 @@ export function LocationTree({ locations, actions }: { locations: TreeLocation[]
   if (locations.length === 0) return <div className="empty">{l("none")}</div>;
 
   return (
+    <Levels.Provider value={levels}>
     <div className="lt-lanes">
       {branches.map((b) => (
         <Lane key={b.id} root={b} kids={kids} offices={offices} actions={actions}
@@ -55,6 +61,7 @@ export function LocationTree({ locations, actions }: { locations: TreeLocation[]
         </section>
       )}
     </div>
+    </Levels.Provider>
   );
 }
 
@@ -116,6 +123,7 @@ function NodeCard({ loc, kind, offices, actions }: {
   const [delState, del, delPending] = useActionState<ActionResult | null, FormData>(actions.remove as never, null);
   useNotice(delState, { ok: c("noticeDeleted"), errors: false });
   const Icon = kind === "branch" ? Building2 : kind === "warehouse" ? Warehouse : ShieldAlert;
+  const levelName = useContext(Levels).find((x) => x.id === loc.price_level_id)?.name;
 
   return (
     <>
@@ -124,10 +132,11 @@ function NodeCard({ loc, kind, offices, actions }: {
         <span className="lt-txt">
           <b>{loc.name}</b>
           <small><code>{loc.code}</code>{loc.name_my ? ` · ${loc.name_my}` : ""}</small>
-          {kind === "branch" && (loc.address || loc.phone) && (
+          {kind === "branch" && (loc.address || loc.phone || levelName) && (
             <small className="lt-meta">
               {loc.address && <span><MapPin size={12} aria-hidden="true" /> {loc.address}</span>}
               {loc.phone && <span><Phone size={12} aria-hidden="true" /> {loc.phone}</span>}
+              {levelName && <span><Tag size={12} aria-hidden="true" /> {levelName}</span>}
             </small>
           )}
         </span>
@@ -165,6 +174,7 @@ function EditPanel({ loc, offices, update, onClose }: {
   const [kind, setKind] = useState<"office" | "warehouse">(loc.is_stock_location ? "warehouse" : "office");
   const [parentId, setParentId] = useState(loc.parent_id ?? "");
   const others = offices.filter((o) => o.id !== loc.id);
+  const levels = useContext(Levels);
   return (
     <form action={formAction} className="form lt-edit">
       {state && "error" in state && <div className="alert">{state.error}</div>}
@@ -187,6 +197,16 @@ function EditPanel({ loc, offices, update, onClose }: {
             <div className="field"><label>{l("address")} <span className="opt">{l("printedOnReceipts")}</span></label>
               <input name="address" type="text" maxLength={300} defaultValue={loc.address ?? ""} /></div>
             <div className="field"><label>{pt("phone")}</label><input name="phone" type="tel" maxLength={60} defaultValue={loc.phone ?? ""} /></div>
+            {/* Only worth asking when there is a second list to choose. */}
+            {levels.length > 1 && (
+              <div className="field"><label>{l("priceList")} <span className="opt">{l("priceListHint")}</span></label>
+                <select name="price_level_id" defaultValue={loc.price_level_id ?? ""}>
+                  <option value="">{l("salePriceList")}</option>
+                  {/* The first is the sale price itself, which the empty choice already means. */}
+                  {levels.slice(1).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                </select>
+              </div>
+            )}
           </>
         ) : (
           <div className="field"><label>{l("branch")}</label>

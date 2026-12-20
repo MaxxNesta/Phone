@@ -5,6 +5,8 @@ import { setItemPrice, clearItemPrice, changePrices, createPriceLevel, updatePri
 import { AddPriceLevelForm, PriceLevelRow } from "@/components/price-level-form";
 import { PriceList, type PriceProduct } from "@/components/price-list";
 import { getTranslations } from "next-intl/server";
+import { requireUser } from "@/lib/auth";
+import { managesPriceLists, priceListsFor } from "@/lib/price-rights";
 
 /**
  * The price list (2026-11-24 layout, after the Astryx preview): products down,
@@ -18,8 +20,9 @@ export default async function Prices({ searchParams }: { searchParams: Promise<R
   const c = await getTranslations("common");
   const t = await getTranslations("prices");
   if (!company) return <div className="empty">{c("noCompany")}</div>;
+  const user = await requireUser();
 
-  const [list, levelUse] = await Promise.all([
+  const [list, levelUse, mine] = await Promise.all([
     getPriceList(company.id) as unknown as Promise<Array<{
       item_id: string; code: string; name: string; parent_item_id: string | null; model_name: string | null;
       uom_id: string; uom_code: string; factor: number; is_base: boolean; base_code: string;
@@ -35,6 +38,8 @@ export default async function Prices({ searchParams }: { searchParams: Promise<R
          order by pl.sort_order, pl.code` as unknown as Promise<Array<{
       id: string; code: string; name: string; sort_order: number; prices: number; partners: number;
     }>>,
+    // Which lists this person may change (0286 rule): the others show, view only.
+    priceListsFor(user),
   ]);
 
   // Rows come one per product, unit and level; the list wants a product with its units, each with a cell per level.
@@ -55,7 +60,8 @@ export default async function Prices({ searchParams }: { searchParams: Promise<R
   return (
     <PriceList
       products={[...products.values()]}
-      levels={levelUse.map((l, i) => ({ id: l.id, name: l.name, isDefault: i === 0 }))}
+      levels={levelUse.map((l, i) => ({ id: l.id, name: l.name, isDefault: i === 0, editable: mine === null || mine.includes(l.id) }))}
+      canManage={managesPriceLists(user)}
       today={todayLocal()}
       openLevels={sp.levels === "1"}
       initialQ={sp.q ?? ""}

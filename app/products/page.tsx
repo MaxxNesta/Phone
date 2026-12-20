@@ -33,7 +33,7 @@ export default async function Products({ searchParams }: { searchParams: Promise
   const company = await getCompany();
   const photosOn = hasModule(company, "product_photos");
   const [cat, levelRows, drafts] = await Promise.all([
-    productCatalogue(user.companyId, sp, photosOn),
+    productCatalogue(user.companyId, sp, photosOn, user.branchId),
     sql<{ id: string; name: string }[]>`
       select id, name from price_level where company_id = ${user.companyId}
        order by (code = 'RETAIL' and (select retail_mode from company where id = ${user.companyId})) desc, sort_order, code`,

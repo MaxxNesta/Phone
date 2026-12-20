@@ -24,6 +24,8 @@ const priceHref = (code: string) => `/items/prices?q=${encodeURIComponent(code)}
 
 type Props = {
   models: CatalogueModel[]; levels: string[]; matched: number; page: number; pages: number;
+  /** The user's branch price list, an index into levels (0286); null sells at the sale price. */
+  own?: number | null;
   totals: { products: number; models: number; tracked: number; byQty: number; needSetup: number; hidden: number; bought: number };
   categories: { id: string; name: string; n: number }[]; brands: { name: string; n: number }[];
   sp: Record<string, string | undefined>; photosOn: boolean;
@@ -33,7 +35,7 @@ type Props = {
   tools: React.ReactNode;
 };
 
-export function ProductCatalogue({ models, levels, matched, page, pages, totals, categories, brands, sp, photosOn, tools, index }: Props) {
+export function ProductCatalogue({ models, levels, own = null, matched, page, pages, totals, categories, brands, sp, photosOn, tools, index }: Props) {
   const t = useTranslations("productCatalogue");
   const trackName = (k: string) => (k === "SERIAL" ? t("trackSerial") : k === "Serial" ? t("trackSerial") : k === "Optional serial" ? t("trackOptionalSerial") : k === "Quantity" ? t("trackQty") : k);
   const gapName = (g: string) => (g === "price" ? t("priceGap") : g === "barcode" ? t("gapBarcode") : g === "photo" ? t("gapPhoto") : g);
@@ -92,8 +94,12 @@ export function ProductCatalogue({ models, levels, matched, page, pages, totals,
   }, [text]);
 
   const m = models.find((x) => x.id === pick) ?? null;
+  // What the user's branch sells it at (0286): its own list where priced, else the sale price.
+  const priceOf = (v: CatalogueModel["variants"][number]) => (own != null ? v.prices[own] ?? v.prices[0] : v.prices[0]);
+  const atSale = (v: CatalogueModel["variants"][number]) => own != null && v.prices[own] == null && v.prices[0] != null;
+  const allAtSale = (x: CatalogueModel) => { const live = x.variants.filter((v) => v.active); return live.length > 0 && live.every(atSale); };
   const range = (x: CatalogueModel) => {
-    const p = x.variants.filter((v) => v.active).map((v) => v.prices[0]).filter((v): v is number => v != null);
+    const p = x.variants.filter((v) => v.active).map(priceOf).filter((v): v is number => v != null);
     if (!p.length) return null;
     const lo = Math.min(...p), hi = Math.max(...p);
     return lo === hi ? (x.isModel ? short(lo) : full(lo)) : `${short(lo)} – ${short(hi)}`;
@@ -186,7 +192,7 @@ export function ProductCatalogue({ models, levels, matched, page, pages, totals,
 
           {view === "list" ? (
             <div className="pc-list">
-              <div className="pc-cols"><span>{t("colModel")}</span><span>{t("colTracking")}</span><span className="r">{t("colPrice", { level: levels[0] ?? "—" })}</span><span>{t("colSetup")}</span></div>
+              <div className="pc-cols"><span>{t("colModel")}</span><span>{t("colTracking")}</span><span className="r">{t("colPrice", { level: levels[own ?? 0] ?? "—" })}</span><span>{t("colSetup")}</span></div>
               {models.map((x) => {
                 const many = x.isModel && x.variants.length > 0;
                 const isOpen = !!open[x.id];
@@ -206,7 +212,8 @@ export function ProductCatalogue({ models, levels, matched, page, pages, totals,
                         <span className="pc-nm"><b>{x.name}</b><small>{[x.brand, x.category, many ? t("variantsN", { n: x.variants.length }) : x.code].filter(Boolean).join(" · ")}</small></span>
                       </span>
                       <span><span className={`pc-trk ${tc}`}>{tl}</span></span>
-                      <span className="r num">{x.bought ? <span className="pc-only">{t("notSold")}</span> : range(x) ?? <Link className="pc-miss" href={priceHref(firstCode)} onClick={(e) => e.stopPropagation()}>{t("setPrice")}</Link>}</span>
+                      <span className="r num">{x.bought ? <span className="pc-only">{t("notSold")}</span> : range(x) ?? <Link className="pc-miss" href={priceHref(firstCode)} onClick={(e) => e.stopPropagation()}>{t("setPrice")}</Link>}
+                        {!x.bought && allAtSale(x) && <small className="pc-atsale">{t("atSalePrice")}</small>}</span>
                       <span className="pc-gaps">{x.gaps.length ? x.gaps.map((g) => g === "price"
                         ? <Link key={g} className="pc-gap" href={priceHref(firstCode)} onClick={(e) => e.stopPropagation()}>{t("priceGap")}</Link>
                         : <span key={g} className="pc-gap">{gapName(g)}</span>) : <span className="pc-ok">{t("ready")}</span>}</span>
@@ -219,7 +226,8 @@ export function ProductCatalogue({ models, levels, matched, page, pages, totals,
                           {v.options.map((o) => <span key={o} className="pc-tag">{o}</span>)}
                           {!v.active && <span className="pc-hidden">{t("hidden")}</span>}
                         </span>
-                        <span className="r num">{x.bought ? null : v.prices[0] != null ? full(v.prices[0]) : <Link className="pc-miss" href={priceHref(v.code)}>{t("setPrice")}</Link>}</span>
+                        <span className="r num">{x.bought ? null : priceOf(v) != null ? full(priceOf(v)!) : <Link className="pc-miss" href={priceHref(v.code)}>{t("setPrice")}</Link>}
+                          {!x.bought && atSale(v) && !allAtSale(x) && <small className="pc-atsale">{t("atSalePrice")}</small>}</span>
                         <span className="pc-gaps">{!v.barcode && v.active && <span className="pc-gap">{t("gapBarcode")}</span>}</span>
                       </div>
                     ))}
@@ -270,12 +278,12 @@ export function ProductCatalogue({ models, levels, matched, page, pages, totals,
               <div className="pc-ph"><b>{t("pricesToday")}</b><Link href={priceHref(m.isModel ? m.name : m.variants[0]?.code ?? m.code)}>{m.isModel ? t("setAllInLevels") : t("setInLevels")}</Link></div>
               <table className="pc-tbl">
                 <colgroup><col />{levels.map((l) => <col key={l} className="pc-tbl-p" />)}</colgroup>
-                <thead><tr><th>{m.isModel ? t("thVariant") : t("thUnit")}</th>{levels.map((l) => <th key={l} className="r" title={l}>{l}</th>)}</tr></thead>
+                <thead><tr><th>{m.isModel ? t("thVariant") : t("thUnit")}</th>{levels.map((l, i) => <th key={l} className={`r${i === own ? " own" : ""}`} title={l}>{l}</th>)}</tr></thead>
                 <tbody>{m.variants.filter((v) => v.active).slice(0, 8).map((v) => (
                   <tr key={v.id}><td>{m.isModel
                     ? <Link className="pc-tbl-v" href={priceHref(v.code)} title={t("setVariantPrice")}><code>{v.code}</code><b>{m.name}</b><small>{v.options.join(" · ")}</small></Link>
                     : t("baseUnit")}</td>
-                    {v.prices.map((p, i) => <td key={i} className="r num">{p != null ? short(p) : <em className="pc-miss">—</em>}</td>)}</tr>
+                    {v.prices.map((p, i) => <td key={i} className={`r num${i === own ? " own" : ""}`}>{p != null ? short(p) : i === own ? <span className="pc-atsale" title={t("atSalePrice")}>—</span> : <em className="pc-miss">—</em>}</td>)}</tr>
                 ))}</tbody>
               </table>
               {m.isModel && m.variants.filter((v) => v.active).length > 8 && <p className="pc-only">{t("firstN", { n: m.variants.filter((v) => v.active).length })}</p>}

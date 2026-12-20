@@ -2,7 +2,7 @@ import { sql } from "@/lib/db";
 import { requirePermission } from "@/lib/auth";
 import { can } from "@/lib/auth-core";
 import { allCategories } from "@/lib/tree";
-import { RETAIL_PRICE } from "@/lib/phone";
+import { salePriceAt } from "@/lib/phone";
 import { sanitizeLabel } from "@/lib/label-config";
 import { LabelPrinter, type LabelItem } from "@/components/label-printer";
 
@@ -23,7 +23,7 @@ export default async function LabelsPage({ searchParams }: { searchParams: Promi
     sql`
       select i.id, i.code, i.name, i.name_my, i.is_stocked, i.item_group_id, i.barcode,
              (select array_agg(xb.barcode) from item_barcode xb where xb.item_id = i.id) as barcodes,
-             coalesce(h.qty, 0)::text as on_hand, coalesce(${RETAIL_PRICE}, 0)::text as sale_price, '0' as next_cost,
+             coalesce(h.qty, 0)::text as on_hand, coalesce(${salePriceAt(user.branchId)}, 0)::text as sale_price, '0' as next_cost,
              (select u.code from uom u where u.id = i.base_uom_id) as uom_code,
              p.name as model,
              (select json_agg(json_build_object('a', a.name, 'o', o.name) order by a.sort_order, a.name)

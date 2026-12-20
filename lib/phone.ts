@@ -51,6 +51,13 @@ export const RETAIL_PRICE = sql`
                     order by (l.code = 'RETAIL') desc, l.sort_order, l.code limit 1)
     order by ip.valid_from desc limit 1)`;
 
+/** The price at a branch (0286): its own price list where the product has a price there, else RETAIL_PRICE. */
+export const salePriceAt = (locationId: string | null) => sql`
+  coalesce((select ip.price from item_price ip
+             where ip.item_id = i.id and ip.uom_id = i.base_uom_id and ip.valid_from <= fn_shop_today()
+               and ip.price_level_id = (select fn_branch_price_level(${locationId}::uuid))
+             order by ip.valid_from desc limit 1), ${RETAIL_PRICE})`;
+
 // ----------------------------------------------------------------- POS ----
 
 export type SellableItem = {
@@ -105,7 +112,7 @@ async function sellable(companyId: string, locationId: string, term: string | nu
            coalesce(p.name, i.name) as model, i.item_group_id,
            b.name as brand, ${VARIANT_LABEL} as variant, i.tracks_serial, i.is_stocked,
            fn_qty_on_hand(${companyId}, i.id, ${locationId})::float as on_hand,
-           ${RETAIL_PRICE}::float as price, i.warranty_months,
+           ${salePriceAt(locationId)}::float as price, i.warranty_months,
            (select t.name from item_group g join item_group t on t.id = coalesce(g.parent_id, g.id)
              where g.id = i.item_group_id) as type,
            (select json_object_agg(a.name, o.name order by a.sort_order)

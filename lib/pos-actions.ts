@@ -9,7 +9,7 @@ import { sanitizeConfig, defaultConfig } from "./receipt-config";
 import type { InvoiceLine } from "./posting";
 import { posSearch, unitsOnShelf, unitsHere, stripCost } from "./phone";
 import { serverT } from "./i18n-server";
-import { priceProblem, withVoucher } from "./price-guard";
+import { priceFacts, priceProblem, withVoucher } from "./price-guard";
 import { postTillSale, tillAttemptKey, noteOfflineSale } from "./pos-sale";
 import { asActor } from "./actor";
 import { redirect } from "next/navigation";
@@ -201,7 +201,8 @@ async function postSale(user: Awaited<ReturnType<typeof requirePermission>>, tr:
     }
     // Discount, typed price, free goods and the voucher, checked together
     // against the price list on the server: what the customer finally pays.
-    const problem = await priceProblem(user, co, withVoucher(lines, { pct: vPct, amount: vAmt }), sale.partnerId);
+    const problem = await priceProblem(user, co, withVoucher(lines, { pct: vPct, amount: vAmt }), sale.partnerId,
+      (ids) => priceFacts(co, ids, sale.partnerId, sale.locationId));
     // Refused offline too: "sold offline" is the POS's own word, so a low price
     // is kept on the manager's list rather than posted, and a manager (whose
     // discount has no ceiling) posts it from there.

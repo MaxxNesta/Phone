@@ -23,9 +23,9 @@ export type CatalogueModel = {
 
 const PAGE = 40;
 
-export async function productCatalogue(co: string, sp: Record<string, string | undefined>, photosOn: boolean) {
+export async function productCatalogue(co: string, sp: Record<string, string | undefined>, photosOn: boolean, branchId: string | null = null) {
   const show = sp.show === "hidden" ? "hidden" : sp.show === "all" ? "all" : "active";
-  const [rows, levels, prices, cats, brands] = await Promise.all([
+  const [rows, levels, prices, cats, brands, [branch]] = await Promise.all([
     sql`
       select i.id, i.code, i.name, i.short_name, i.parent_item_id, coalesce(p.id, i.id) as model_id, coalesce(p.code, i.code) as model_code,
              coalesce(p.name, i.name) as model_name, coalesce(gp.id, g.id) as cat_id, coalesce(gp.name, g.name) as category,
@@ -56,6 +56,8 @@ export async function productCatalogue(co: string, sp: Record<string, string | u
          order by ip.item_id, ip.price_level_id, ip.valid_from desc`,
     sql<{ id: string; name: string }[]>`select id, name from item_group where company_id = ${co} and parent_id is null order by name`,
     sql<{ name: string }[]>`select name from brand where company_id = ${co} order by name`,
+    // The signed-in user's branch price list (0286), if their branch has one.
+    sql<{ level: string | null }[]>`select fn_branch_price_level(${branchId}::uuid) as level`,
   ]);
   const priceAt = new Map<string, number>();
   for (const p of prices as any[]) priceAt.set(`${p.item_id}|${p.price_level_id}`, p.price);
@@ -103,6 +105,8 @@ export async function productCatalogue(co: string, sp: Record<string, string | u
     && (!sp.tracking || m.tracking === sp.tracking)
     && (sp.setup !== "1" || m.gaps.length > 0)
     && (!needle || `${m.name} ${m.code} ${m.brand ?? ""} ${m.hay}`.toLowerCase().includes(needle)));
+  // The branch's list at index 0 is the sale price itself: nothing to tell apart.
+  const ownAt = branch?.level ? levels.findIndex((l) => l.id === branch.level) : -1;
   const page = Math.max(1, Math.floor(Number(sp.page)) || 1);
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE));
   return {
@@ -113,6 +117,8 @@ export async function productCatalogue(co: string, sp: Record<string, string | u
     shown: filtered.flatMap((m) => m.variants.map((v) => ({ id: v.id, name: v.name }))),
     page: Math.min(page, pages), pages,
     levels: levels.map((l) => l.name),
+    /** Which of levels the user's branch sells at (0286), null for the sale price. */
+    own: ownAt > 0 ? ownAt : null,
     totals: {
       products: countIn(() => true), models: activeModels.length,
       tracked: countIn((m) => m.tracking !== "NONE"), byQty: countIn((m) => m.tracking === "NONE"),

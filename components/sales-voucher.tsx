@@ -39,7 +39,8 @@ type Customer = {
 };
 type ItemPrice = { item_id: string; price_level_id: string; uom_id?: string | null; price: string };
 type PriceLevel = { id: string; code: string; name: string; sort_order: number };
-type Location = { id: string; code: string; name: string };
+/** price_level_id: the price list of the warehouse's branch (0286), if it has one. */
+type Location = { id: string; code: string; name: string; price_level_id?: string | null };
 type StockRow = { item_id: string; location_id: string; qty_on_hand: string };
 type Salesman = { id: string; code: string; name: string; name_my: string | null; commission_pct: string };
 type CashAccount = { id: string; code: string; name: string };
@@ -343,8 +344,14 @@ export function SalesVoucher({
   const customer = customers.find((c) => c.id === customerId);
   // A walk-in at a retail counter pays the retail price, which is the one the
   // POS charges too; otherwise the first level, as before.
-  const defaultLevelId = (retail ? priceLevels.find((l) => l.code === "RETAIL") : undefined)?.id
+  // The warehouse's branch may sell from its own list (0286), as its POS does.
+  const branchLevelId = (id: string) => locations.find((l) => l.id === id)?.price_level_id ?? null;
+  const defaultLevelFor = (loc: string) => branchLevelId(loc)
+    ?? (retail ? priceLevels.find((l) => l.code === "RETAIL") : undefined)?.id
     ?? priceLevels[0]?.id ?? null;
+  const defaultLevelId = defaultLevelFor(locationId);
+  // The sale price the POS and the price guard fall back to: RETAIL, else the first level.
+  const retailLevelId = (priceLevels.find((l) => l.code === "RETAIL") ?? priceLevels[0])?.id ?? null;
   // The customer's level unless this one invoice says otherwise. The override
   // is for the occasion — a retail customer buying at wholesale today — and
   // goes back to the customer's own level when the customer changes.
@@ -359,8 +366,11 @@ export function SalesVoucher({
    * which is why the price is copied onto the line rather than looked up.
    */
   /** The list price of one unit (a piece, or a box) at a level: the customer's, unless another is given (0236). */
-  function priceFor(itemId: string, uomId?: string | null, levelId: string | null = activeLevelId): number {
-    return listPrice(itemPrices, items.find((i) => i.id === itemId) as never, levelId, uomId);
+  function priceFor(itemId: string, uomId?: string | null, levelId: string | null = activeLevelId, loc: string = locationId): number {
+    // No price on that level: the branch's list, then the sale price, as the price guard finds it (0286).
+    const priced = (lvl: string | null) => !!lvl && itemPrices.some((p) => p.item_id === itemId && p.price_level_id === lvl);
+    const level = [levelId, branchLevelId(loc), retailLevelId].find(priced) ?? levelId;
+    return listPrice(itemPrices, items.find((i) => i.id === itemId) as never, level, uomId);
   }
 
   /** The order these prices were agreed on, when one is behind them. */
@@ -397,6 +407,22 @@ export function SalesVoucher({
         const wasSuggested = Number(l.unitPrice) === priceFor(l.itemId, l.uomId) || !l.unitPrice;
         if (!wasSuggested) return l;
         const p = priceFor(l.itemId, l.uomId, level);
+        return { ...l, unitPrice: p > 0 ? String(p) : l.unitPrice };
+      })
+    );
+  }
+
+  /** Another warehouse: when its branch prices differently, suggested prices follow, typed ones stay. */
+  function changeLocation(id: string) {
+    setLocationId(id);
+    if (levelOverride || customer?.price_level_id || branchLevelId(id) === branchLevelId(locationId)) return;
+    const level = defaultLevelFor(id);
+    setLines((ls) =>
+      ls.map((l) => {
+        if (!l.itemId) return l;
+        const wasSuggested = Number(l.unitPrice) === priceFor(l.itemId, l.uomId) || !l.unitPrice;
+        if (!wasSuggested) return l;
+        const p = priceFor(l.itemId, l.uomId, level, id);
         return { ...l, unitPrice: p > 0 ? String(p) : l.unitPrice };
       })
     );
@@ -1135,7 +1161,7 @@ export function SalesVoucher({
             <div className="field">
               <label htmlFor="location_id"><Warehouse size={13} aria-hidden="true" />Warehouse</label>
               <WarehouseSelect locations={locations} id="location_id" name="location_id" value={locationId}
-                onChange={(e) => setLocationId(e.target.value)} required />
+                onChange={(e) => changeLocation(e.target.value)} required />
             </div>
             <div className="field">
               <label htmlFor="payment_select"><Wallet size={13} aria-hidden="true" />Payment</label>

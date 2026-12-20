@@ -12,7 +12,8 @@ type Cell = { price: number | null; validFrom: string | null; history: Saved[] }
 export type PriceUnit = { uomId: string; code: string; isBase: boolean; per: string | null; cells: Record<string, Cell> };
 /** A variant carries its model (T-shirt) so a price can be set for all its colours and sizes at once. */
 export type PriceProduct = { itemId: string; code: string; name: string; modelId?: string | null; modelName?: string | null; units: PriceUnit[] };
-type Level = { id: string; name: string; isDefault: boolean };
+/** editable: this person may change this list (a company-wide admin every one, a branch admin their branch's). */
+type Level = { id: string; name: string; isDefault: boolean; editable: boolean };
 type Act = (prev: unknown, fd: FormData) => Promise<ActionResult>;
 type Pick = { itemId: string; uomId: string; levelId: string };
 
@@ -26,10 +27,11 @@ const PAGE = 40;
  * with their units beneath, a column per level; a price opens the Set price
  * panel over the right of the list; the levels are managed in a dialog.
  */
-export function PriceList({ products, levels, today, openLevels, initialQ = "", setAction, clearAction, changeAction, manage }: {
+export function PriceList({ products, levels, today, openLevels, initialQ = "", setAction, clearAction, changeAction, manage, canManage }: {
   products: PriceProduct[]; levels: Level[]; today: string; openLevels: boolean; initialQ?: string;
-  setAction: Act; clearAction: Act; changeAction: Act; manage: ReactNode;
+  setAction: Act; clearAction: Act; changeAction: Act; manage: ReactNode; canManage: boolean;
 }) {
+  const mine = levels.filter((l) => l.editable);
   const t = useTranslations("priceList");
   const [q, setQ] = useState(initialQ);
   const [only, setOnly] = useState("all");
@@ -57,15 +59,15 @@ export function PriceList({ products, levels, today, openLevels, initialQ = "", 
           <h1>{t("title")}</h1>
           <p>{t("sub")}</p>
         </div>
-        <button type="button" className="pl3-btn" onClick={() => dialog.current?.showModal()}>{t("manage")}</button>
-        <button type="button" className="pl3-btn primary" onClick={() => { setPick(null); setBulk(true); }}><span aria-hidden="true">⇅</span> {t("changePrices")}</button>
+        {canManage && <button type="button" className="pl3-btn" onClick={() => dialog.current?.showModal()}>{t("manage")}</button>}
+        {mine.length > 0 && <button type="button" className="pl3-btn primary" onClick={() => { setPick(null); setBulk(true); }}><span aria-hidden="true">⇅</span> {t("changePrices")}</button>}
       </div>
 
       <div className="pl3-bar">
         {sel.size > 0 ? (
           <span className="pl3-count cp-selbar">
             <span className="pl3-badge info">{t("selected", { n: sel.size })}</span>
-            <button type="button" className="pl3-btn" onClick={() => { setPick(null); setBulk(true); }}><span aria-hidden="true">⇅</span> {t("changeSelected")}</button>
+            {mine.length > 0 && <button type="button" className="pl3-btn" onClick={() => { setPick(null); setBulk(true); }}><span aria-hidden="true">⇅</span> {t("changeSelected")}</button>}
             <button type="button" className="pl3-btn ghost" onClick={() => setSel(new Set())}>{t("clear")}</button>
           </span>
         ) : <span className="pl3-count">{t("countLine", { levels: levels.length, priced, total: products.length })}</span>}
@@ -91,7 +93,7 @@ export function PriceList({ products, levels, today, openLevels, initialQ = "", 
                   onChange={(e) => setSel((s) => { const n = new Set(s); for (const p of list) if (e.target.checked) n.add(p.itemId); else n.delete(p.itemId); return n; })} />
               </th>
               <th>{t("colProduct")}</th><th>{t("colUnit")}</th>
-              {levels.map((l) => <th key={l.id} className="r">{l.name} <small>MMK</small></th>)}
+              {levels.map((l) => <th key={l.id} className={`r${l.editable ? "" : " pl3-ro"}`}>{l.name} <small>{l.editable ? "MMK" : t("viewOnly")}</small></th>)}
             </tr>
           </thead>
           <tbody>
@@ -117,12 +119,13 @@ export function PriceList({ products, levels, today, openLevels, initialQ = "", 
                   const c = u.cells[l.id];
                   const on = pick?.itemId === p.itemId && pick.uomId === u.uomId && pick.levelId === l.id;
                   return (
-                    <td key={l.id} className="r">
+                    <td key={l.id} className={`r${l.editable ? "" : " pl3-ro"}`}>
+                      {!l.editable ? <span className="pl3-cell">{c?.price != null ? mmk(c.price) : <span className="pl3-none">—</span>}</span> :
                       <button type="button" className={`pl3-cell${on ? " on" : ""}`}
                         aria-label={`${p.name}, ${u.code}, ${l.name}: ${c?.price != null ? mmk(c.price) : t("noPrice")}`}
                         onClick={() => setPick({ itemId: p.itemId, uomId: u.uomId, levelId: l.id })}>
                         {c?.price != null ? mmk(c.price) : <span className="pl3-none">—</span>}
-                      </button>
+                      </button>}
                     </td>
                   );
                 })}
@@ -147,7 +150,7 @@ export function PriceList({ products, levels, today, openLevels, initialQ = "", 
       )}
 
       <ChangePrices open={bulk} onClose={() => setBulk(false)} products={products} selected={sel} matching={list} q={q}
-        levels={levels} today={today} action={async (prev, fd) => { const r = await changeAction(prev, fd); if ("ok" in r) setSel(new Set()); return r; }} />
+        levels={mine} today={today} action={async (prev, fd) => { const r = await changeAction(prev, fd); if ("ok" in r) setSel(new Set()); return r; }} />
 
       <dialog ref={dialog} className="pl3-dialog" aria-labelledby="pl3-dialog-title"
         onClick={(e) => { if (e.target === e.currentTarget) e.currentTarget.close(); }}>
@@ -220,7 +223,7 @@ function SetPrice({ product, pick, levels, today, siblings, setAction, clearActi
         </label>
         <label className="pl3-field">{t("priceLevel")}
           <select value={pick.levelId} onChange={(e) => onPick({ ...pick, levelId: e.target.value })}>
-            {levels.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+            {levels.filter((l) => l.editable).map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
           </select>
         </label>
         <label className="pl3-field">{t("priceMmk")}

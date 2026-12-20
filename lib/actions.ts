@@ -57,7 +57,8 @@ import {
 } from "./posting";
 import { postOnce, alreadyPosted } from "./idempotency";
 import { serverT } from "./i18n-server";
-import { priceProblem, withVoucher } from "./price-guard";
+import { priceFacts, priceProblem, withVoucher } from "./price-guard";
+import { managesPriceLists, notMyPriceLists } from "./price-rights";
 import { earnPoints } from "./members";
 import { resolveTenders, stampReceipt } from "./payment-channels";
 import { postReturnWithRefund, refundReturn, dryRun, type RefundSpec, type MoneyPreview } from "./refund";
@@ -1655,7 +1656,7 @@ export async function addTaxRate(_prev: unknown, fd: FormData): Promise<ActionRe
 // to move on without dragging history with it.
 
 export async function setItemPrice(_prev: unknown, fd: FormData): Promise<ActionResult> {
-  await requirePermission("items.manage");
+  const user = await requirePermission("items.manage");
   try {
     const co = await companyId();
     const itemId = str(fd, "item_id");
@@ -1666,6 +1667,7 @@ export async function setItemPrice(_prev: unknown, fd: FormData): Promise<Action
 
     if (!itemId) return { error: await m("chooseItem") };
     if (!levelId) return { error: await m("choosePriceLevel") };
+    if (await notMyPriceLists(user, [levelId])) return { error: await m("priceListNotYours") };
     if (!uomId) return { error: await m("choosePriceUnit") };
     if (!(price >= 0)) return { error: await m("priceNegative") };
 
@@ -1727,12 +1729,13 @@ async function priceFromToday(db: typeof sql | import("postgres").TransactionSql
 
 /** Back to "no price": every price this item had at this level goes, so the cell reads Set again. */
 export async function clearItemPrice(_prev: unknown, fd: FormData): Promise<ActionResult> {
-  await requirePermission("items.manage");
+  const user = await requirePermission("items.manage");
   try {
     const co = await companyId();
     const itemId = str(fd, "item_id"), levelId = str(fd, "price_level_id");
     if (!itemId) return { error: await m("chooseItem") };
     if (!levelId) return { error: await m("choosePriceLevel") };
+    if (await notMyPriceLists(user, [levelId])) return { error: await m("priceListNotYours") };
     // No price from today; every price before stays in the history (0237).
     await priceFromToday(sql, co, itemId, levelId, str(fd, "uom_id") || null, null);
   } catch (e) {
@@ -1755,7 +1758,7 @@ export async function clearItemPrice(_prev: unknown, fd: FormData): Promise<Acti
  * would fall to zero or below.
  */
 export async function changePrices(_prev: unknown, fd: FormData): Promise<ActionResult> {
-  await requirePermission("items.manage");
+  const user = await requirePermission("items.manage");
   let changed = 0;
   try {
     const co = await companyId();
@@ -1771,6 +1774,7 @@ export async function changePrices(_prev: unknown, fd: FormData): Promise<Action
 
     if (!itemIds.length) return { error: "Choose the products to change." };
     if (!levelIds.length) return { error: "Choose at least one price level." };
+    if (await notMyPriceLists(user, levelIds)) return { error: await m("priceListNotYours") };
     if (!uomIds.length) return { error: "Choose at least one unit." };
     if (!(value > 0)) return { error: percent ? "Enter a percentage above 0." : "Enter an amount above 0." };
     if (percent && !up && value >= 100) return { error: "A decrease must be less than 100%." };
@@ -2452,7 +2456,9 @@ export async function createSalesInvoice(_prev: unknown, fd: FormData): Promise<
     if (lines.length === 0) return { error: "Add at least one line with a quantity" };
     // The till's rule: discount, typed price, free goods and the voucher, against the price list.
     const voucher = str(fd, "voucher_discount_kind") === "pct" ? { pct: num(fd, "voucher_discount") } : { amount: num(fd, "voucher_discount") };
-    const problem = await priceProblem(seller, co, withVoucher(lines, voucher), str(fd, "partner_id") || null);
+    const buyer = str(fd, "partner_id") || null, at = str(fd, "location_id") || null;
+    const problem = await priceProblem(seller, co, withVoucher(lines, voucher), buyer,
+      (ids) => priceFacts(co, ids, buyer, at && isUuid(at) ? at : null));
     if (problem) return { error: (await serverT("pos"))(problem.key, problem.values) };
     if (!str(fd, "partner_id")) return { error: "Choose a customer" };
     if (!str(fd, "location_id")) return { error: await m("chooseWarehouse") };
@@ -4875,7 +4881,7 @@ export async function getFormData() {
             -- voucher before being told the first line was never possible.
             and not exists (select 1 from item c where c.parent_item_id = i.id)
           order by i.code`,
-    sql`select id, code, name, is_quarantine, is_transit from location
+    sql`select id, code, name, is_quarantine, is_transit, fn_branch_price_level(id) as price_level_id from location
          where company_id = ${co} and is_stock_location and is_active order by code`,
     // Volume bands in force today, so the voucher previews the same discounts
     // the engine will apply.
@@ -5182,9 +5188,17 @@ export async function updateLocation(_prev: unknown, fd: FormData): Promise<Acti
       }, id);
     }
 
+    // A branch's price list (0286): only a branch has one, and only one of this company's lists.
+    const levelId = str(fd, "price_level_id");
+    if (levelId && !(isUuid(levelId) && (await sql`select 1 from price_level where id = ${levelId} and company_id = ${co}`).length)) {
+      return { error: await m("choosePriceLevel") };
+    }
+    const keepLevel = !parentId && !fd.has("price_level_id");
+
     await sql`
       update location set
         code = ${code}, name = ${name}, name_my = ${str(fd, "name_my") || null},
+        price_level_id = ${parentId ? null : keepLevel ? sql`price_level_id` : levelId || null},
         parent_id = ${parentId}, is_stock_location = ${fd.get("is_stock_location") === "on"},
         is_active = ${fd.get("is_active") === "on"},
         -- A branch's address and phone, for its receipts; a warehouse has none.
@@ -9347,7 +9361,7 @@ export async function deleteRadarPreset(
  * real decision, not decoration.
  */
 export async function createPriceLevel(_prev: unknown, fd: FormData): Promise<ActionResult> {
-  await requirePermission("items.manage");
+  if (!managesPriceLists(await requirePermission("items.manage"))) return { error: await m("priceListsCompanyAdmin") };
   const code = str(fd, "code").toUpperCase();
 
   try {
@@ -9381,7 +9395,7 @@ export async function createPriceLevel(_prev: unknown, fd: FormData): Promise<Ac
 }
 
 export async function updatePriceLevel(_prev: unknown, fd: FormData): Promise<ActionResult> {
-  await requirePermission("items.manage");
+  if (!managesPriceLists(await requirePermission("items.manage"))) return { error: await m("priceListsCompanyAdmin") };
   const code = str(fd, "code").toUpperCase();
 
   try {
@@ -9411,7 +9425,7 @@ export async function updatePriceLevel(_prev: unknown, fd: FormData): Promise<Ac
 }
 
 export async function deletePriceLevel(_prev: unknown, fd: FormData): Promise<ActionResult> {
-  await requirePermission("items.manage");
+  if (!managesPriceLists(await requirePermission("items.manage"))) return { error: await m("priceListsCompanyAdmin") };
   try {
     const co = await companyId();
     const id = str(fd, "id");
@@ -9430,7 +9444,7 @@ export async function deletePriceLevel(_prev: unknown, fd: FormData): Promise<Ac
       // actually has to happen rather than offering a retire that does not
       // exist.
       return {
-        error: "This level is in use by a price, a customer or a posted document. " +
+        error: "This level is in use by a price, a customer, a branch or a posted document. " +
                "Clear those first — a document keeps the level it was priced at.",
       };
     }
