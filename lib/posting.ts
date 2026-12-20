@@ -7640,6 +7640,14 @@ async function _postNote(
     expect: [against],
     role: isCredit ? "invoice this credit note reduces" : "bill this debit note reduces",
   });
+  /* A note on an opening balance (owner, 2026-12-20) corrects a figure brought
+     in from the old books, not this period's trading: its other side is
+     Opening Balance Equity, where that figure's other side went, never Sales
+     or Purchase Returns. The opening carried no tax, so the note carries none. */
+  const [fromOpening] = await tx`
+    select fn_system_account(${companyId}, 'OPENING_BALANCE_EQUITY') as obe from document
+     where id = ${input.sourceDocumentId} and opening_batch_id is not null`;
+  if (fromOpening && input.taxCodeId) throw new Error("An opening balance carried no tax, so a note on it takes none off. Choose no tax.");
 
   const fyRows = await tx`select fn_fiscal_year_for(${companyId}, ${docDate}::date) as fy`;
   const fiscalYear = fyRows[0]?.fy ?? null;
@@ -7755,7 +7763,8 @@ async function _postNote(
     // discount agreed after the sale is a discount, shown with the invoice's
     // own (Sales Discounts, Option B: sales stay gross); every other note is
     // a return of revenue.
-    const ret = input.category === "DISCOUNT"
+    const ret = fromOpening ? [{ a: fromOpening.obe }]
+      : input.category === "DISCOUNT"
       ? await tx`select fn_system_account(${companyId}, 'SALES_DISCOUNT_ALLOWED') as a`
       : await tx`select fn_resolve_account_for_item(${companyId}, 'SALES_RETURN', null) as a`;
     if (round4(amount - fromHeld) !== 0) journal.push({ accountId: ret[0].a, amount: round4(amount - fromHeld) });
@@ -7773,7 +7782,9 @@ async function _postNote(
     journal.push({ accountId: ap[0].a, amount: gross, partnerId,
                    ...(fx ? { currency: fx.currency, fcAmount: toFc(gross, fx) } : {}) });
     const [pol] = await tx`select purchase_discount_policy as p from company where id = ${companyId}`;
-    if (input.category === "DISCOUNT" && pol?.p !== "GROSS") {
+    if (fromOpening) {
+      journal.push({ accountId: fromOpening.obe as string, amount: -amount });
+    } else if (input.category === "DISCOUNT" && pol?.p !== "GROSS") {
       // NET: a discount after billing is still a lower cost for those goods.
       for (const jl of await discountOffBill(tx, {
         companyId, billId: input.sourceDocumentId, noteId: doc.id as string, docDate,

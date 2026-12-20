@@ -2,7 +2,7 @@
 // Local test DB only; everything runs in one transaction that is rolled back.
 //   npx tsx --env-file=.env.test scripts/test-opening-parts.mts
 import postgres from "postgres";
-import { addToOpeningBatch, postOpeningBatch, undoOpeningBatch } from "../lib/posting.ts";
+import { addToOpeningBatch, postCreditNote, postDebitNote, postOpeningBatch, undoOpeningBatch } from "../lib/posting.ts";
 
 const url = process.env.DATABASE_URL ?? "";
 if (!/@(localhost|127\.0\.0\.1):55433\//.test(url)) { console.error("Refused: local test DB only"); process.exit(2); }
@@ -110,6 +110,24 @@ try {
     const [cw] = await tx`insert into location (company_id, parent_id, code, name, is_stock_location) values (${companyId}, ${c.id}, 'PC-WH', 'Parts C WH', true) returning id`;
     await postOpeningBatch({ companyId, cutoverDate, branchId: c.id, stock: stock(cw.id), receivables: owes("INV-C", 500, c.id as string),
       payables: owed("BILL-C", 400, c.id as string) }, tx as never);
+    // A wrong opening figure corrected by a note: against Opening Balance Equity, not this period's returns.
+    const opened = async (t: string) => (await tx`select d.id from document d join opening_batch b on b.id = d.opening_batch_id
+      where b.location_id = ${c.id} and d.doc_type = ${t} and d.status = 'POSTED'`)[0].id as string;
+    const lines = async (docId: string) => tx`select coalesce(s.role, d.role, 'other') as role, sum(jl.base_amount)::float as v
+      from journal_line jl join journal_entry je on je.id = jl.journal_entry_id
+      left join system_account s on s.account_id = jl.account_id and s.company_id = jl.company_id
+      left join account_determination d on d.account_id = jl.account_id and d.company_id = jl.company_id and d.item_group_id is null
+      where je.source_id = ${docId} group by 1 order by 1`;
+    const cn = await postCreditNote({ companyId, partnerId: cust.id, docDate: "2026-12-02", sourceDocumentId: await opened("SALES_INVOICE"),
+      amount: 100, category: "BILLING_ERROR", reason: "opening was 400" }, tx as never) as { id?: string; documentId?: string };
+    const cnLines = await lines((cn.id ?? cn.documentId) as string);
+    check("a credit note on an opening receivable goes against Opening Balance Equity",
+      cnLines.some((l) => l.role === "OPENING_BALANCE_EQUITY" && l.v === 100) && !cnLines.some((l) => l.role === "SALES_RETURN"), JSON.stringify(cnLines));
+    const dn = await postDebitNote({ companyId, partnerId: supp.id, docDate: "2026-12-02", sourceDocumentId: await opened("PURCHASE_INVOICE"),
+      amount: 150, category: "BILLING_ERROR", reason: "opening was 250" }, tx as never) as { id?: string; documentId?: string };
+    const dnLines = await lines((dn.id ?? dn.documentId) as string);
+    check("a debit note on an opening payable goes against Opening Balance Equity",
+      dnLines.some((l) => l.role === "OPENING_BALANCE_EQUITY" && l.v === -150) && !dnLines.some((l) => l.role === "PURCHASE_RETURN"), JSON.stringify(dnLines));
     const partAfterAll = await refused(() => postOpeningBatch({ companyId, cutoverDate, branchId: c.id, part: "BALANCES", receivables: owes("INV-D", 5, c.id as string) }, tx as never));
     check("an opening of both blocks a second part", /already posted/.test(partAfterAll), partAfterAll.slice(0, 70));
     const toAll = await addToOpeningBatch({ companyId, branchId: c.id, receivables: owes("INV-E", 700, c.id as string) }, tx as never);
