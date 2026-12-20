@@ -79,6 +79,9 @@ try {
     check("an invoice already in the opening is refused", /already in the opening/.test(dupe), dupe.slice(0, 70));
     const elsewhere = await refused(() => addToOpeningBatch({ companyId, branchId: a.id, receivables: owes("INV-9", 1, b.id as string) }, tx as never));
     check("a balance of another branch is refused", /another branch/.test(elsewhere), elsewhere.slice(0, 70));
+    const stranger = await refused(() => addToOpeningBatch({ companyId, branchId: a.id,
+      receivables: owes("INV-9", 1).map((l) => ({ ...l, partnerId: crypto.randomUUID() })) }, tx as never));
+    check("a customer from outside the company is refused", /not in this company/.test(stranger), stranger.slice(0, 70));
     const none = await refused(() => addToOpeningBatch({ companyId, branchId: b.id, receivables: owes("INV-9", 1, b.id as string) }, tx as never));
     check("nothing is added where no balances opening is posted", /no posted balances opening/.test(none), none.slice(0, 70));
 

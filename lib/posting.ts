@@ -12567,6 +12567,16 @@ function openingPoster(tx: TransactionSql, companyId: string, batchId: string, d
     lines: OpeningPartnerLine[], docType: "SALES_INVOICE" | "PURCHASE_INVOICE",
     role: "AR_CONTROL" | "AP_CONTROL", sign: 1 | -1, label: string,
   ) => {
+    // Ids come from the browser: each must be this company's own customer or supplier and branch.
+    const partners = [...new Set(lines.map((l) => l.partnerId).filter(Boolean))] as string[];
+    const places = [...new Set(lines.map((l) => l.locationId).filter(Boolean))] as string[];
+    const [own] = await tx`
+      select (select count(*) from unnest(${partners}::uuid[]) x(id)
+               where not exists (select 1 from business_partner p where p.id = x.id and p.company_id = ${companyId}))::int as p,
+             (select count(*) from unnest(${places}::uuid[]) x(id)
+               where not exists (select 1 from location o where o.id = x.id and o.company_id = ${companyId}))::int as l`;
+    if (own.p > 0) throw new Error(`${label}: ${own.p} ${docType === "SALES_INVOICE" ? "customer" : "supplier"}${own.p === 1 ? " is" : "s are"} not in this company`);
+    if (own.l > 0) throw new Error(`${label}: ${own.l} branch${own.l === 1 ? " is" : "es are"} not in this company`);
     for (const l of lines) {
       if (!l.locationId) {
         throw new Error(`${label} must say which branch it belongs to`);
@@ -12605,7 +12615,7 @@ function openingPoster(tx: TransactionSql, companyId: string, batchId: string, d
       if (!due && l.invoiceDate) {
         const [t] = await tx`
           select (${l.invoiceDate}::date + coalesce(payment_terms_days, 0))::text as d
-            from business_partner where id = ${l.partnerId}`;
+            from business_partner where id = ${l.partnerId} and company_id = ${companyId}`;
         due = (t?.d as string) ?? l.invoiceDate;
       }
       const memo = `${label} — ${reference ?? "no reference"}`
