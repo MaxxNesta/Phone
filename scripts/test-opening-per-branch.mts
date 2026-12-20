@@ -22,7 +22,8 @@ try {
     const [aw] = await tx`insert into location (company_id, parent_id, code, name, is_stock_location) values (${companyId}, ${a.id}, 'TA-WH', 'Test A WH', true) returning id`;
     const [b] = await tx`insert into location (company_id, code, name, is_stock_location) values (${companyId}, 'TB', 'Test B', false) returning id`;
     const [bw] = await tx`insert into location (company_id, parent_id, code, name, is_stock_location) values (${companyId}, ${b.id}, 'TB-WH', 'Test B WH', true) returning id`;
-    const [item] = await tx`select id from item where company_id = ${companyId} and is_stocked and not tracks_serial and is_active limit 1`;
+    const [item] = await tx`select id from item i where company_id = ${companyId} and is_stocked and not tracks_serial and is_active
+                              and not exists (select 1 from item c where c.parent_item_id = i.id) order by code limit 1`;
     const line = (loc: string) => [{ itemId: item.id as string, locationId: loc, qty: 2, unitCost: 1000 }];
     const cutoverDate = "2026-12-01";
 
@@ -34,6 +35,15 @@ try {
     check("another branch's stock is refused", /belongs? to another branch/.test(wrong), wrong.slice(0, 80));
     await postOpeningBatch({ companyId, cutoverDate: "2026-12-10", branchId: b.id, stock: line(bw.id) }, tx as never);
     check("the second branch opens later, on its own date", true);
+    // Each branch's documents are held to its own start (0288), not to whichever branch opened first.
+    const [cur] = await tx`select currency from document where company_id = ${companyId} and currency is not null limit 1`;
+    const at = (loc: string, date: string) => refused(() => tx.savepoint((sp) => sp`
+      insert into document (company_id, doc_type, doc_no, doc_date, posting_date, currency, status, location_id)
+      values (${companyId}, 'JOURNAL_VOUCHER', ${`T0288-${date}-${loc.slice(0, 4)}`}, ${date}, ${date}, ${cur.currency}, 'POSTED', ${loc}) returning id`));
+    const earlyA = await at(aw.id, "2026-12-05");
+    check("a branch that opened earlier posts before the other's start", earlyA === "", earlyA.slice(0, 80));
+    const earlyB = await at(bw.id, "2026-12-05");
+    check("a branch posts nothing before its own start", /Opening balances start on 10 Dec 2026/.test(earlyB), earlyB.slice(0, 80));
     await undoOpeningBatch({ companyId, reason: "test", branchId: b.id }, tx as never);
     const [left] = await tx`select count(*)::int as n from opening_batch where company_id = ${companyId} and status = 'POSTED' and location_id = ${a.id}`;
     const [gone] = await tx`select count(*)::int as n from opening_batch where company_id = ${companyId} and status = 'POSTED' and location_id = ${b.id}`;
