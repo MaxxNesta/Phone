@@ -1,6 +1,5 @@
 "use server";
 import { str } from "./input";
-import { todayLocal } from "@/lib/format";
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -10,8 +9,8 @@ import { requireFaPoster, assertFaBranch, isCompanyLevel } from "./fa-access";
 import type { ActionResult } from "./actions";
 import { heavy } from "./heavy";
 import { syncUnits } from "./fa-units-db";
-import { reviewRows, type DraftRow } from "./fa-import";
-import type { Convention } from "./fa-engine";
+import { type DraftRow } from "./fa-import";
+import { reviewAssetImport, saveAssetImport } from "./fa-import-save";
 
 const MONEY = /^\d{1,14}(\.\d{1,4})?$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -698,51 +697,10 @@ export async function importAssets(input: { drafts: DraftRow[]; subMap: Record<s
   const co = user.companyId;
   try {
     return await heavy("import.assets", { id: user.id, companyId: co }, async () => {
-      const [cats, branches, existing, [setting]] = await Promise.all([
-        sql`select c.id, c.name, (select h.name from account a join account h on h.id = a.parent_id where a.id = c.asset_account_id) as "group"
-               from fa_category c where c.company_id = ${co} and c.is_active`,
-        sql`select id, name from location where company_id = ${co} and parent_id is null and is_active`,
-        sql`select code, name, acquisition_cost::float as cost, to_char(acquisition_date, 'YYYY-MM-DD') as acquired from fixed_asset where company_id = ${co}`,
-        sql`select start_convention from fa_setting where company_id = ${co}`,
-      ]);
-      const drafts = (input.drafts ?? []).slice(0, 2000);
-      const rows = reviewRows(drafts, { categories: cats as never, branches: branches as never, existing: existing as never, subMap: input.subMap ?? {},
-        branchId: input.branchId, convention: (setting?.start_convention ?? "SAME_MONTH") as Convention, year: input.year, nbvMonth: null });
-      const skipped = rows.filter((r) => !r.include || r.status === "attention")
-        .map((r) => ({ line: r.line, name: r.name, reason: !r.include ? "Left out" : r.issues.filter((i) => i.level === "attention").map((i) => i.text).join(" ") }));
-      const take = rows.filter((r) => r.include && r.status !== "attention");
+      const { take, skipped } = await reviewAssetImport(co, input);
       // One permission check for every branch the batch touches, not one per row.
       await assertFaBranch(user, ...new Set(take.map((r) => r.branchId)));
-      const today = todayLocal();
-      const imported: { line: number; code: string; id: string; name: string }[] = [];
-      if (take.length) await sql.begin(async (tx) => {
-        // The next codes, read once under the transaction; then every asset and every event in one statement each.
-        const [mx] = await tx`select coalesce(max(substring(code from '^FA-(\\d+)$')::int), 0) as n from fixed_asset where company_id = ${co}`;
-        const first = Number(mx.n);
-        const assets = take.map((r, i) => ({
-          company_id: co, code: `FA-${String(first + i + 1).padStart(4, "0")}`, name: r.name.slice(0, 200), category_id: r.category!.id,
-          branch_id: r.branchId, notes: r.notes || null, acquisition_date: r.acquired, in_service_date: r.inService ?? r.acquired,
-          acquisition_cost: r.cost!.toFixed(4), residual_value: r.residual.toFixed(4), useful_life_months: r.life, status: "ACTIVE",
-          created_by: user.id, quantity: (r.qty ?? 1).toFixed(4), depreciation_start: r.start ? r.start + "-01" : null,
-          opening_accumulated: r.opening ? r.opening.toFixed(4) : null,
-          opening_through: r.opening && r.openingThrough ? r.openingThrough + "-01" : null,
-          source_ref: `Import ${today} · row ${r.no || r.line}`,
-        }));
-        const made = await tx`insert into fixed_asset ${tx(assets)} returning id, code`;
-        const idOf = new Map((made as any[]).map((m) => [m.code as string, m.id as string]));
-        const events = take.flatMap((r, i) => {
-          const id = idOf.get(assets[i].code)!;
-          return [
-            { company_id: co, asset_id: id, event_type: "CREATED", event_date: r.acquired, to_branch_id: r.branchId, created_by: user.id,
-              detail: tx.json({ cost: r.cost, life: r.life, imported: true, row: r.no || r.line }) },
-            { company_id: co, asset_id: id, event_type: "ACTIVATED", event_date: assets[i].in_service_date, to_branch_id: null, created_by: user.id,
-              detail: tx.json({ imported: true }) },
-          ];
-        });
-        await tx`insert into fa_event ${tx(events)}`;
-        await syncUnits(tx, co, [...idOf.values()]);
-        take.forEach((r, i) => imported.push({ line: r.line, code: assets[i].code, id: idOf.get(assets[i].code)!, name: r.name }));
-      });
+      const imported = await saveAssetImport(co, user.id, take);
       revalidatePath("/fixed-assets", "layout");
       return { ok: true as const, imported, skipped };
     });
