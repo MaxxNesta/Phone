@@ -90,7 +90,7 @@ export const HOWTO: GuideSection[] = [
   ]),
   sec("h9", "End of month checklist", "Month end: stock count, depreciation, payroll, bank reconciliation, books health, trial balance, reports", [
     "1. Count stock (Inventory > Stock counts) and post the differences.",
-    "2. Fixed Assets: post the month's depreciation when the Overview offers it.",
+    "2. Fixed Assets: post the month's depreciation when the Overview offers it (with Settings > Automatic it posts itself early on the 1st; only a month it could not post is offered).",
     "3. HR & Payroll: run and post the month's payroll, then pay salaries.",
     "4. Accounting > Bank reconciliation for each bank account (see the bank reconciliation steps).",
     "5. Accounting > Books health: every check should be green.",
@@ -124,6 +124,7 @@ export const HOWTO: GuideSection[] = [
     "- Assets the shop already owns: Fixed Assets > Asset Register > Import (paste from Excel) or Add asset. Give cost, month it went into use, life in months and depreciation already taken. Opening balances take them from the register.",
     "- A new asset: post the payment or purchase invoice, open it and press Register as fixed asset; cost and date come with it. Depreciation starts in the month it goes into use, for the whole month.",
     "- Every month: Fixed Assets > Overview. When a month is ready a popup offers it: check the amounts and press Post depreciation. Depreciation Calendar shows each month, posted and coming.",
+    "- Automatic (Fixed Assets > Settings > Automatic): each finished month posts by itself at 01:30 Myanmar time the next morning, with the same checks as the button; its voucher memo ends 'posted automatically'. A month it cannot post (a manual journal to link, an inactive account, a closed period) stays in the popup for a person, and it tries again each day.",
     "- Depreciation posts only for an asset whose cost is on the books: a linked purchase or its opening balance. An asset only in the register is left out of the popup, shows Not on the books yet in the Depreciation Calendar, and posting it alone is refused. Fix: post its opening balance (Accounting > Opening balances > Fixed assets) if the shop owned it before the start date, or link its purchase in Fixed Assets > Journal Reconciliation.",
     "- Moving an asset to another branch, selling or scrapping it: Fixed Assets > Disposals & Transfers (part of a group can move alone).",
     "- Journal Reconciliation checks the register against the books; Reports lists cost, depreciation and book value.",
