@@ -18,6 +18,7 @@ export type StockItemRow = {
   uom_code: string; qty_on_hand: string; value_on_hand: string; is_stocked: boolean;
   tracks_batch: boolean; tracks_expiry: boolean; tracks_serial: boolean; identity: string;
   last_purchase_price: string | null;
+  sale_price: string | null;
   last_purchase_document_id: string | null;
   last_purchase_doc_no: string | null;
   last_purchase_date: string | null;
