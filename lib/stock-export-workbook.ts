@@ -28,6 +28,8 @@ function myanmar(cell: { value: unknown; font?: Record<string, unknown> }) {
 export async function stockWorkbook(o: {
   company: string; currency: string; scope: string; search: string | null;
   rows: StockSheetRow[]; seeCost: boolean; anyConsigned: boolean; opening: OpeningRow[] | null;
+  /** Set when every row sits in this one warehouse: its column then says nothing and is left out. */
+  onlyWarehouse?: string | null;
 }): Promise<ArrayBuffer> {
   const ExcelJS = (await import("exceljs")).default;
   const wb = new ExcelJS.Workbook();
@@ -44,7 +46,7 @@ export async function stockWorkbook(o: {
     { h: "Category", w: 22, v: (r) => r.category },
     { h: "Brand", w: 12, v: (r) => r.brand },
     { h: "Unit", w: 7, v: (r) => r.unit },
-    { h: "Warehouses", w: 20, v: (r) => r.warehouses },
+    ...(o.onlyWarehouse ? [] : [{ h: "Warehouses", w: 20, v: (r: StockSheetRow) => r.warehouses }]),
     { h: "On hand", w: 11, v: (r) => r.onHand, num: true, sum: true },
     ...(o.anyConsigned ? [{ h: "Consigned", w: 12, v: (r: StockSheetRow) => r.consigned, num: true, sum: true }] : []),
     { h: "Reserved", w: 12, v: (r) => r.reserved, num: true, sum: true },
@@ -65,7 +67,8 @@ export async function stockWorkbook(o: {
   // The title block, as on the invoice report.
   const t = ws.addRow([o.company]); t.font = { bold: true, size: 15 };
   const t2 = ws.addRow(["Stock position"]); t2.font = { bold: true, size: 12 };
-  const sub = ws.addRow([`${o.scope}${o.search ? ` · search “${o.search}”` : ""} · ${o.rows.length.toLocaleString("en-US")} products · figures in ${cur} · exported ${fmtDate(todayLocal())}`]);
+  const whereNote = o.onlyWarehouse && !o.scope.startsWith(o.onlyWarehouse) ? ` · all in ${o.onlyWarehouse}` : "";
+  const sub = ws.addRow([`${o.scope}${whereNote}${o.search ? ` · search “${o.search}”` : ""} · ${o.rows.length.toLocaleString("en-US")} products · figures in ${cur} · exported ${fmtDate(todayLocal())}`]);
   sub.font = { color: { argb: MUTED } };
   ws.addRow([]);
 
@@ -114,10 +117,12 @@ export async function stockWorkbook(o: {
     // Exactly the opening paste's columns, no title block: select all, copy, paste into Opening → Stock.
     const op = wb.addWorksheet("Opening format");
     op.columns = [{ width: 16 }, { width: 10 }, { width: 14 }, { width: 18 }, { width: 18 }, { width: 18 }, { width: 16 }];
-    const h = op.addRow(OPENING_HEAD);
+    // One warehouse only: leave its column out; the paste puts such rows in the branch being opened.
+    const width = new Set(o.opening.map((r) => r[6])).size > 1 ? 7 : 6;
+    const h = op.addRow(OPENING_HEAD.slice(0, width));
     h.eachCell((c) => { c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: DARK } }; c.font = { bold: true, color: { argb: "FFFFFFFF" } }; });
     for (const r of o.opening) {
-      const row = op.addRow(r);
+      const row = op.addRow(r.slice(0, width));
       // Whole numbers without a trailing dot; a fraction to two places.
       [2, 3].forEach((i) => { row.getCell(i).numFmt = Number.isInteger(row.getCell(i).value) ? "#,##0" : "#,##0.00"; });
       // IMEIs as text, or Excel turns 15 digits into 3.5E+14.

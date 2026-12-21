@@ -45,11 +45,14 @@ export async function GET(req: Request) {
     opening = await openingStockRows(company.id, ids, at, mine);
   }
 
+  const codes = new Set(matched.flatMap(({ i }) => warehousesOf(i.id).map((w) => w.code)));
+  const onlyWarehouse = codes.size === 1 ? [...codes][0] : null;
+
   const where = selectedLocationId === "all" ? "All warehouses"
     : (() => { const l = reorderableLocations.find((x) => x.id === selectedLocationId); return l ? `${l.code} · ${l.name}` : "One warehouse"; })();
   const body = await stockWorkbook({
     company: company.name, currency: company.base_currency, scope: where, search: sp.q?.trim() || null,
-    rows, seeCost, anyConsigned, opening,
+    rows, seeCost, anyConsigned, opening, onlyWarehouse,
   });
   return new Response(body, {
     headers: {
