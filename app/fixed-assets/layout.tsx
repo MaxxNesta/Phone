@@ -12,8 +12,11 @@ export default async function FixedAssetsLayout({ children }: { children: React.
   let popup: React.ReactNode = null;
   if (user && canPostFa(user)) {
     const [s] = await sql`select posting_mode from fa_setting where company_id = ${user.companyId}`;
-    if ((s?.posting_mode ?? "REVIEW") === "REVIEW") {
-      const ready = await readyToPost(user.companyId, await seenLocations(), currentMonth());
+    const mode = s?.posting_mode ?? "REVIEW";
+    if (mode === "REVIEW" || mode === "AUTO") {
+      const now = currentMonth();
+      // Automatic posts finished months itself: one still here is one it could not post.
+      const ready = (await readyToPost(user.companyId, await seenLocations(), now)).filter((r) => mode === "REVIEW" || r.month < now);
       const first = ready[0]?.month;
       if (first) {
         const of = ready.filter((r) => r.month === first);

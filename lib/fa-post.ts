@@ -117,7 +117,8 @@ async function checks(tx: TransactionSql, co: string, branchId: string, month: M
   }
 }
 
-export async function draftRun(co: string, branchId: string, month: Month, userId: string, mode: "REVIEW" | "MANUAL", now: Month) {
+/** userId null: the scheduled job (lib/fa-auto.ts), which acts for nobody. */
+export async function draftRun(co: string, branchId: string, month: Month, userId: string | null, mode: "REVIEW" | "MANUAL" | "AUTO", now: Month) {
   return sql.begin(async (tx) => {
     await lock(tx, co, branchId, month);
     const [live] = await tx`select id, status from fa_run where company_id = ${co} and branch_id = ${branchId}
@@ -148,13 +149,13 @@ export async function cancelRun(co: string, runId: string) {
   });
 }
 
-export async function postRun(co: string, runId: string, userId: string, now: Month) {
+export async function postRun(co: string, runId: string, userId: string | null, now: Month) {
   return sql.begin(async (tx) => {
     const [head] = await tx`select branch_id, to_char(period_month, 'YYYY-MM') as month from fa_run where id = ${runId} and company_id = ${co}`;
     if (!head) throw new Error("That run is not in this company.");
     await lock(tx, co, head.branch_id, head.month);
     const [run] = await tx`
-      select r.id, r.status, r.total::text as total, d.doc_no, b.name as branch
+      select r.id, r.status, r.mode, r.total::text as total, d.doc_no, b.name as branch
         from fa_run r join location b on b.id = r.branch_id left join document d on d.id = r.document_id
        where r.id = ${runId} for update of r`;
     // Someone else posted it while this request waited on the lock.
@@ -183,7 +184,7 @@ export async function postRun(co: string, runId: string, userId: string, now: Mo
     const monthName = new Date(`${head.month}-01T00:00:00Z`).toLocaleString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
     const doc = await postJournalVoucher({
       companyId: co, docDate: lastDay(head.month), locationId: head.branch_id,
-      memo: `Depreciation ${monthName}, ${run.branch} (${rows.length} asset${rows.length === 1 ? "" : "s"})`,
+      memo: `Depreciation ${monthName}, ${run.branch} (${rows.length} asset${rows.length === 1 ? "" : "s"})${run.mode === "AUTO" ? " · posted automatically" : ""}`,
       reference: `FA-DEP ${head.month}`,
       lines: [
         ...[...debit.entries()].map(([accountId, u]) => ({ accountId, amount: asNumber(u) })),

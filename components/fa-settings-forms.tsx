@@ -11,7 +11,7 @@ const Result = ({ s, ok }: { s: ActionResult | null; ok: string }) =>
 const MODES = [
   ["REVIEW", "Review & post", "Each month is prepared as a draft; someone allowed to post checks the journal and posts it. A popup says when a month is ready."],
   ["MANUAL", "Manual", "Calculate and show only. Post depreciation journals yourself and link them in Journal Reconciliation."],
-  ["AUTO", "Automatic", "Posts each month by itself. Needs a scheduled job, which is not set up yet."],
+  ["AUTO", "Automatic", "Each finished month posts by itself early the next morning (01:30 Myanmar time), with the same checks as the Post button. A month it cannot post, such as one with a manual journal to link, waits in the popup for you."],
 ] as const;
 
 export function FaSettingsForm({ action, value, revenue, expense }: {
@@ -28,8 +28,8 @@ export function FaSettingsForm({ action, value, revenue, expense }: {
       <fieldset className="fas-modes">
         <legend>Posting</legend>
         {MODES.map(([k, l, d]) => (
-          <label key={k} className={`fas-mode${mode === k ? " on" : ""}${k === "AUTO" ? " off" : ""}`}>
-            <input type="radio" name="posting_mode" value={k} checked={mode === k} disabled={k === "AUTO"} onChange={() => setMode(k)} />
+          <label key={k} className={`fas-mode${mode === k ? " on" : ""}`}>
+            <input type="radio" name="posting_mode" value={k} checked={mode === k} onChange={() => setMode(k)} />
             <strong>{l}</strong><span>{d}</span>
           </label>
         ))}

@@ -474,7 +474,7 @@ export async function saveFaSettings(_prev: unknown, fd: FormData): Promise<Acti
   const co = user.companyId;
   try {
     const mode = str(fd, "posting_mode"), conv = str(fd, "start_convention");
-    if (!["MANUAL", "REVIEW"].includes(mode)) return { error: "Choose Manual or Review & post. Automatic posting needs a scheduled job and is not available yet." };
+    if (!["MANUAL", "REVIEW", "AUTO"].includes(mode)) return { error: "Choose Manual, Review & post or Automatic." };
     if (!["NEXT_MONTH", "SAME_MONTH", "DAILY"].includes(conv)) return { error: "Choose when depreciation starts." };
     const gain = str(fd, "gain_account_id") || null, loss = str(fd, "loss_account_id") || null;
     for (const [id, type, what] of [[gain, "REVENUE", "gain"], [loss, "EXPENSE", "loss"]] as const) {

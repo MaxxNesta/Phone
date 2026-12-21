@@ -7,8 +7,9 @@ import { Clock, X } from "lucide-react";
 
 /**
  * "October's depreciation is ready to post", with the button that opens it.
- * Stands in for automatic posting until a scheduled job exists: someone
- * allowed to post is told, and decides. Dismissed for the session per month.
+ * Review & post: someone allowed to post is told, and decides. Automatic:
+ * shown only for a finished month the job could not post. Dismissed for the
+ * session per month.
  */
 export function FaReadyPopup({ month, label, branches, amount }: { month: string; label: string; branches: number; amount: string }) {
   const key = `fa-ready:${month}`;

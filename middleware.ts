@@ -15,7 +15,8 @@ import { pathRefusal, type Plan } from "@/lib/plans";
 // /driver and /api/driver are the driver phone's, signed the same way (lib/driver-api.ts).
 // /api/health answers an outside uptime monitor: up or down, nothing else.
 // /crm/pair signs a phone in by QR (lib/crm-phone.ts): the code, or the phone's own key, is its credential.
-const PUBLIC = ["/login", "/setup", "/api/staff", "/driver", "/api/driver", "/api/health", "/crm/pair"];
+// /api/cron is Vercel's scheduler, which proves itself with CRON_SECRET (the route checks it).
+const PUBLIC = ["/login", "/setup", "/api/staff", "/driver", "/api/driver", "/api/health", "/crm/pair", "/api/cron"];
 
 /**
  * The page may run only the scripts this response vouches for: Next's own,

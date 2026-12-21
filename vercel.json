@@ -1,0 +1,10 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "schedules": {
+    "fa-auto-depreciation": {
+      "schedule": "30 1 * * *",
+      "timezone": "Asia/Yangon",
+      "path": "/api/cron/fa-depreciation"
+    }
+  }
+}
