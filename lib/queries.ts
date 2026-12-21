@@ -1719,7 +1719,7 @@ export async function getVoucherLines(journalEntryId: string | null) {
   if (!journalEntryId) return [];
   return sql`
     select jl.account_id, a.code as account_code, a.name as account_name,
-           jl.base_amount as amount, jl.memo
+           jl.base_amount as amount, jl.memo, jl.partner_id
       from journal_line jl
       join account a on a.id = jl.account_id
      where jl.journal_entry_id = ${journalEntryId}
@@ -1740,10 +1740,10 @@ export async function voucherToCopy(companyId: string, docId: string) {
        and d.doc_type in ('CASH_VOUCHER', 'BANK_VOUCHER', 'JOURNAL_VOUCHER')`;
   if (!d || d.hr) return null;
   const lines = (await sql`
-    select jl.account_id, jl.base_amount::float8 as amount, jl.memo, a.is_cash_account, a.is_bank_account
+    select jl.account_id, jl.base_amount::float8 as amount, jl.memo, jl.partner_id, a.is_cash_account, a.is_bank_account
       from journal_line jl join account a on a.id = jl.account_id
      where jl.journal_entry_id = ${d.journal_entry_id}
-     order by jl.line_no`) as unknown as { account_id: string; amount: number; memo: string | null; is_cash_account: boolean; is_bank_account: boolean }[];
+     order by jl.line_no`) as unknown as { account_id: string; amount: number; memo: string | null; partner_id: string | null; is_cash_account: boolean; is_bank_account: boolean }[];
   const kind = d.doc_type === "CASH_VOUCHER" ? "cash" : d.doc_type === "BANK_VOUCHER" ? "bank" : "journal";
   const money = kind === "journal" ? undefined
     : lines.find((l) => (kind === "cash" ? l.is_cash_account && !l.is_bank_account : l.is_bank_account));
@@ -1754,9 +1754,21 @@ export async function voucherToCopy(companyId: string, docId: string) {
       memo: (d.memo as string | null) ?? "",
       locationId: (d.location_id as string | null) ?? undefined,
       moneyId: money?.account_id,
-      lines: lines.filter((l) => l !== money).map((l) => ({ accountId: l.account_id, amount: l.amount, memo: l.memo ?? "" })),
+      lines: lines.filter((l) => l !== money).map((l) => ({ accountId: l.account_id, amount: l.amount, memo: l.memo ?? "", ...(l.partner_id ? { partnerId: l.partner_id } : {}) })),
     },
   };
+}
+
+/**
+ * A voucher started from Other receivables or Other payables (0290): a line
+ * on that account, for the person if one was chosen; a journal (no cash) also
+ * gets a blank line for the other side.
+ */
+export function otherVoucherStart(other: string | undefined, person: string | undefined, nonTrade: { receivable: string | null; payable: string | null }, journal = false): VoucherCopy | undefined {
+  const accountId = other === "receivable" ? nonTrade.receivable : other === "payable" ? nonTrade.payable : null;
+  if (!accountId) return undefined;
+  const line = { accountId, amount: 0, memo: "", ...(person ? { partnerId: person } : {}) };
+  return { memo: "", lines: journal ? [line, { accountId: "", amount: 0, memo: "" }] : [line] } as VoucherCopy;
 }
 export type VoucherCopy = NonNullable<Awaited<ReturnType<typeof voucherToCopy>>>["initial"];
 

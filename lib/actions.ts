@@ -38,7 +38,7 @@ import {
   postSalesInvoice, postPurchaseInvoice, postSaleWithDelivery, postRetailSale, postPurchaseWithReceipt,
   postCreditNote, postDebitNote, postSupplierRefund,
   postSalesOrder, postPurchaseOrder, postDelivery, postGoodsReceipt,
-  postSupplierPayment, postCustomerReceipt, hundiAccounts,
+  postSupplierPayment, postCustomerReceipt, hundiAccounts, nonTradeAccounts,
   postCashVoucher, postBankVoucher, postJournalVoucher,
   linkFulfilmentToOrder, closeOrderRemaining, reopenOrder,
   amendOrder, planOrderAmendment, amendInvoice, planInvoiceAmendment,
@@ -3737,6 +3737,7 @@ function parseVoucherLines(fd: FormData): VoucherLine[] {
       accountId: String(l.accountId ?? ""),
       amount: Number(l.amount),
       memo: l.memo ? String(l.memo) : null,
+      partnerId: /^[0-9a-f-]{36}$/i.test(String(l.partnerId ?? "")) ? String(l.partnerId) : null,
     }))
     .filter((l) => l.accountId && Number.isFinite(l.amount) && l.amount !== 0);
 }
@@ -3789,6 +3790,11 @@ async function postVoucherFrom(
   if (typeof locationId !== "string") return locationId;
   await assertMyBranch(locationId);
 
+  // A person only on Other Receivables or Other Payables (0290); the posting
+  // checks they are Non-trade. One person on the voucher is the voucher's partner.
+  const nt = await nonTradeAccounts(sql, co);
+  for (const l of lines) if (l.accountId !== nt.receivable && l.accountId !== nt.payable) l.partnerId = null;
+  const persons = [...new Set(lines.map((l) => l.partnerId).filter(Boolean))];
   const input = {
     companyId: co,
     docDate: str(fd, "doc_date"),
@@ -3796,6 +3802,7 @@ async function postVoucherFrom(
     reference: str(fd, "reference") || null,
     locationId,
     lines,
+    partnerId: persons.length === 1 ? persons[0] : null,
   };
 
   // A journal voucher may be a period-end adjustment (accrual, deferral,
@@ -4267,6 +4274,9 @@ async function correctVoucherInner(
     if (Math.abs(net) > 0.0001) {
       return { error: `Debits and credits differ by ${Math.abs(net).toLocaleString()}` };
     }
+    // The person stays only on a line still on Other Receivables or Other Payables (0290).
+    const nt = await nonTradeAccounts(sql, co);
+    for (const l of lines) if (l.accountId !== nt.receivable && l.accountId !== nt.payable) l.partnerId = null;
 
     const [orig] = await sql`
       select to_char(doc_date, 'YYYY-MM-DD') as doc_date, location_id, reference
@@ -4697,10 +4707,15 @@ export async function getFinanceData() {
          where company_id = ${co} and is_active order by code`,
   ]);
 
+  // Non-trade people and their two accounts (0290): a voucher line on either names the person.
+  const [nonTrade, people] = await Promise.all([nonTradeAccounts(sql, co),
+    sql`select id, code, name from business_partner where company_id = ${co} and is_non_trade and is_active order by name`]);
   // A voucher is written at the person's own branch; money may be sent to any.
   return { accounts, accountTree, cashAccounts, bankAccounts,
            branches: await onlyMyLocations(branches as unknown as { id: string }[]),
-           allBranches: branches, costCenters };
+           allBranches: branches, costCenters,
+           nonTrade, people: people as unknown as { id: string; code: string; name: string }[],
+           personAccounts: [nonTrade.receivable, nonTrade.payable].filter(Boolean) as string[] };
 }
 
 /** Lines at these locations only (a branch's book); the view names its location by code, unique in a company. */

@@ -2984,7 +2984,7 @@ export async function writeJournal(
   const [hundi, nonTrade] = await Promise.all([hundiAccounts(tx, companyId), nonTradeAccounts(tx, companyId)]);
   for (const [ids, flag, message] of [
     [[hundi.advance, hundi.payable], "is_hundi", "Every line on Hundi Advance or Hundi Payable must name the hundi agent. Use the Hundi agents page."],
-    [[nonTrade.receivable, nonTrade.payable], "is_non_trade", "Every line on Other Receivables or Other Payables must name the person, a partner marked Non-trade. Use Receivables or Payables > Other."],
+    [[nonTrade.receivable, nonTrade.payable], "is_non_trade", "Every line on Other Receivables or Other Payables must name the person, a partner marked Non-trade. Choose them on the voucher line."],
   ] as const) {
     const on = consolidated.filter((l) => (ids as readonly (string | null)[]).includes(l.accountId));
     if (!on.length) continue;

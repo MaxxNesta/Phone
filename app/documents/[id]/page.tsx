@@ -932,6 +932,7 @@ export default async function DocumentPage({
           accountId: String(l.account_id),
           amount: Number(l.amount),
           memo: (l.memo as string) ?? null,
+          partnerId: (l.partner_id as string) ?? null,
         }))}
     />
   ) : null;

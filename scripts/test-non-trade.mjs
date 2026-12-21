@@ -1,4 +1,6 @@
-// Other receivables and payables, per person (0290).
+// Other receivables and payables, per person (0290), through the ordinary
+// Cash payment / Cash receipt / Journal vouchers: a line on Other Receivables
+// or Other Payables names the person.
 //
 //   npx tsx scripts/test-non-trade.mjs
 //
@@ -19,7 +21,6 @@ if (!process.env.DATABASE_URL && existsSync(join(root, ".env"))) {
 const { sql } = await import("../lib/db.ts");
 await takeTestLock(sql, "test-non-trade.mjs");
 const P = await import("../lib/posting.ts");
-const N = await import("../lib/non-trade.ts");
 const L = await import("../lib/partner-ledger.ts");
 
 let failures = 0;
@@ -48,38 +49,44 @@ try {
   const customer = await party("NC", { is_customer: true });
   const acc = await P.nonTradeAccounts(sql, co.id);
   const [otherPayable] = await sql`select account_id from system_account where company_id = ${co.id} and role = 'OTHER_PAYABLE'`;
-  const base = { companyId: co.id, personId: person.id, docDate: day, locationId: branch.id };
+  const v = { companyId: co.id, docDate: day, locationId: branch.id, memo: "test", partnerId: person.id };
+  // Cash out / cash in on one of the person's accounts, as the Other tabs open them.
+  const cashOut = (account, amount) => P.postCashVoucher({ ...v, lines: [
+    { accountId: account, amount, partnerId: person.id }, { accountId: cash.id, amount: -amount }] });
+  const cashIn = (account, amount) => P.postCashVoucher({ ...v, lines: [
+    { accountId: cash.id, amount }, { accountId: account, amount: -amount, partnerId: person.id }] });
   const pos = async () => {
-    const p = (await N.nonTradePeople(co.id, null)).find((x) => x.id === person.id);
-    return { owes: Math.round(p.receivable), owed: Math.round(p.payable) };
+    const [b] = await sql`select
+        coalesce(sum(base_amount) filter (where account_id = ${acc.receivable}), 0)::float as owes,
+        -coalesce(sum(base_amount) filter (where account_id = ${acc.payable}), 0)::float as owed
+       from journal_line where company_id = ${co.id} and partner_id = ${person.id}`;
+    return { owes: Math.round(b.owes), owed: Math.round(b.owed) };
   };
   const same = (a, b) => a.owes === b.owes && a.owed === b.owed;
 
   check("Other Receivables and Other Payables are set", Boolean(acc.receivable && acc.payable));
   check("neither is Payable (Other), which couriers and landed costs keep", ![acc.receivable, acc.payable].includes(otherPayable?.account_id));
 
-  const pay1 = await N.payNonTrade({ ...base, amount: 100_000, fromAccountId: cash.id });
-  check("lend 100,000: they owe 100,000", same(await pos(), { owes: 100_000, owed: 0 }), JSON.stringify(await pos()));
-  await N.receiveNonTrade({ ...base, amount: 30_000, toAccountId: cash.id });
-  check("receive 30,000: they owe 70,000", same(await pos(), { owes: 70_000, owed: 0 }));
-  await N.receiveNonTrade({ ...base, amount: 100_000, toAccountId: cash.id });
-  check("receive 100,000: owed cleared, 30,000 borrowed", same(await pos(), { owes: 0, owed: 30_000 }), JSON.stringify(await pos()));
-  await N.payNonTrade({ ...base, amount: 50_000, fromAccountId: cash.id });
-  check("pay 50,000: the 30,000 owed cleared first, then they owe 20,000", same(await pos(), { owes: 20_000, owed: 0 }), JSON.stringify(await pos()));
-  await N.recordNonTrade({ ...base, amount: 5_000, direction: "THEY_OWE", accountId: income.id });
-  check("record 5,000 owed to us, no money: they owe 25,000", same(await pos(), { owes: 25_000, owed: 0 }));
-  await N.recordNonTrade({ ...base, amount: 40_000, direction: "WE_OWE", accountId: expense.id });
-  check("record 40,000 we owe (a bill they paid): we owe 15,000", same(await pos(), { owes: 0, owed: 15_000 }), JSON.stringify(await pos()));
+  const pay1 = await cashOut(acc.receivable, 100_000);
+  check("cash out 100,000 on Other Receivables (a loan): they owe 100,000", same(await pos(), { owes: 100_000, owed: 0 }), JSON.stringify(await pos()));
+  const [doc1] = await sql`select partner_id from document where id = ${pay1.id}`;
+  check("the voucher carries the person", doc1.partner_id === person.id);
+  await cashIn(acc.receivable, 30_000);
+  check("cash in 30,000 on Other Receivables: they owe 70,000", same(await pos(), { owes: 70_000, owed: 0 }));
+  await cashIn(acc.payable, 50_000);
+  check("cash in 50,000 on Other Payables (borrowed): we owe 50,000 as well", same(await pos(), { owes: 70_000, owed: 50_000 }));
+  await P.postJournalVoucher({ ...v, lines: [{ accountId: expense.id, amount: 40_000 }, { accountId: acc.payable, amount: -40_000, partnerId: person.id }] });
+  check("journal: a 40,000 bill they paid for us: we owe 90,000", same(await pos(), { owes: 70_000, owed: 90_000 }), JSON.stringify(await pos()));
+  await P.postJournalVoucher({ ...v, lines: [{ accountId: acc.receivable, amount: 5_000, partnerId: person.id }, { accountId: income.id, amount: -5_000 }] });
+  check("journal: 5,000 owed to us with no money: they owe 75,000", same(await pos(), { owes: 75_000, owed: 90_000 }));
 
   await P.voidDocument({ documentId: pay1.id, reason: "test" });
   const afterVoid = await pos();
   check("voiding the first loan takes 100,000 back", afterVoid.owes - afterVoid.owed === -115_000, JSON.stringify(afterVoid));
 
-  await refuses("a recorded amount cannot be set against Payable (Other)",
-    () => N.recordNonTrade({ ...base, amount: 1_000, direction: "WE_OWE", accountId: otherPayable.account_id }), /other side/);
-  await refuses("nor against cash", () => N.recordNonTrade({ ...base, amount: 1_000, direction: "WE_OWE", accountId: cash.id }), /other side/);
   await refuses("a customer is not a Non-trade person",
-    () => N.payNonTrade({ ...base, personId: customer.id, amount: 1_000, fromAccountId: cash.id }), /Non-trade/);
+    () => P.postCashVoucher({ ...v, partnerId: customer.id, lines: [
+      { accountId: acc.receivable, amount: 1_000, partnerId: customer.id }, { accountId: cash.id, amount: -1_000 }] }), /must name the person/);
   await refuses("a journal line on Other Receivables without a person is refused",
     () => P.postJournalVoucher({ companyId: co.id, docDate: day, locationId: branch.id, memo: "test",
       lines: [{ accountId: acc.receivable, amount: 1_000 }, { accountId: income.id, amount: -1_000 }] }), /must name the person/);
@@ -101,8 +108,9 @@ try {
     () => P.postJournalVoucher({ companyId: co.id, docDate: day, locationId: branch.id, memo: "test",
       lines: [{ accountId: custAdv.account_id, amount: -1_000, partnerId: person.id }, { accountId: expense.id, amount: 1_000 }] }), /trade and non-trade/);
   const [ar] = await sql`select fn_resolve_control_account(${co.id}, 'AR_CONTROL', ${customer.id}) as account_id`;
-  await refuses("a recorded amount cannot be set against Accounts Receivable",
-    () => N.recordNonTrade({ ...base, amount: 1_000, direction: "THEY_OWE", accountId: ar.account_id }), /other side/);
+  await refuses("nor on Accounts Receivable",
+    () => P.postJournalVoucher({ companyId: co.id, docDate: day, locationId: branch.id, memo: "test",
+      lines: [{ accountId: ar.account_id, amount: 1_000, partnerId: person.id }, { accountId: income.id, amount: -1_000 }] }), /trade and non-trade|subledger|control/i);
   const custLedger = await L.getPartnerLedger(co.id, "CUSTOMER", {});
   check("the customer ledger has no Non-trade person", !custLedger.some((g) => g.partnerId === person.id));
   const other = (await L.getPartnerLedger(co.id, "OTHER_PAYABLE", { partnerIds: [person.id] }))[0];
@@ -120,8 +128,10 @@ try {
   const [t] = await sql`
     select (select coalesce(sum(base_amount), 0) from journal_line where account_id = ${acc.receivable})::float
          - (select coalesce(sum(-base_amount), 0) from journal_line where account_id = ${acc.payable})::float as accounts`;
-  const people = await N.nonTradePeople(co.id, null);
-  const sumPeople = people.reduce((s, p) => s + p.receivable - p.payable, 0);
+  const [{ sum_people: sumPeople }] = await sql`
+    select coalesce(sum(jl.base_amount), 0)::float as sum_people from journal_line jl
+      join business_partner p on p.id = jl.partner_id and p.is_non_trade
+     where jl.account_id in (${acc.receivable}, ${acc.payable})`;
   check("the people add up to the two accounts", Math.abs(sumPeople - t.accounts) < 0.01, `${sumPeople} vs ${t.accounts}`);
 } finally {
   await releaseTestLock(sql);

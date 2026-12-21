@@ -19,9 +19,10 @@ type TreeNode = {
 };
 type Branch = { id: string; code: string; name: string };
 
-type Row = { key: number; accountId: string; debit: string; credit: string; memo: string };
+type Row = { key: number; accountId: string; debit: string; credit: string; memo: string; partnerId?: string };
 /** A cash or bank voucher's other side: one or more accounts, each its own amount. */
-type SRow = { key: number; accountId: string; amount: string; memo: string };
+type SRow = { key: number; accountId: string; amount: string; memo: string; partnerId?: string };
+type Person = { id: string; code: string; name: string };
 
 const fmt = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 0 });
 
@@ -43,6 +44,8 @@ export function VoucherForm({
   companyName,
   initial,
   fromStatement,
+  people = [],
+  personAccounts = [],
 }: {
   kind: "cash" | "bank" | "journal";
   action: (prev: unknown, fd: FormData) => Promise<ActionResult>;
@@ -60,6 +63,10 @@ export function VoucherForm({
   initial?: VoucherCopy;
   /** Raised from a bank statement line: its date and reference, and the line to match once posted. */
   fromStatement?: { lineId: string; date: string; reference: string };
+  /** Non-trade partners (0290): the person a line on Other Receivables or Other Payables is with. */
+  people?: Person[];
+  /** Those two accounts: a line on either asks for the person. */
+  personAccounts?: string[];
 }) {
   // One key per form: a double click or a retried request posts once.
   const [attemptKey] = useState(() => crypto.randomUUID());
@@ -78,7 +85,8 @@ export function VoucherForm({
   // Several things paid from one till in one voucher (electricity, tea,
   // transport): one money line for the total, one line per account.
   const [sRows, setSRows] = useState<SRow[]>(() => {
-    const from = simple ? (initial?.lines ?? []).map((l, i) => ({ key: i + 1, accountId: l.accountId, amount: String(Math.abs(l.amount)), memo: l.memo })) : [];
+    const from = simple ? (initial?.lines ?? []).map((l, i) => ({ key: i + 1, accountId: l.accountId,
+      amount: l.amount ? String(Math.abs(l.amount)) : "", memo: l.memo, partnerId: l.partnerId ?? "" })) : [];
     return from.length ? from : [{ key: 1, accountId: "", amount: "", memo: "" }];
   });
 
@@ -91,7 +99,7 @@ export function VoucherForm({
   const [narration, setNarration] = useState(initial?.memo ?? "");
   const [rows, setRows] = useState<Row[]>(() => {
     const from = !simple ? (initial?.lines ?? []).map((l, i) => ({ key: i + 1, accountId: l.accountId,
-      debit: l.amount > 0 ? String(l.amount) : "", credit: l.amount < 0 ? String(-l.amount) : "", memo: l.memo })) : [];
+      debit: l.amount > 0 ? String(l.amount) : "", credit: l.amount < 0 ? String(-l.amount) : "", memo: l.memo, partnerId: l.partnerId ?? "" })) : [];
     return from.length >= 2 ? from : [
       { key: 1, accountId: "", debit: "", credit: "", memo: "" },
       { key: 2, accountId: "", debit: "", credit: "", memo: "" },
@@ -130,10 +138,21 @@ export function VoucherForm({
       : rs.filter((r) => r.key !== key)));
   const blankSRow = (r: SRow) => !r.accountId && !r.amount && !r.memo;
 
+  // A line on Other Receivables or Other Payables is with one person (0290).
+  const asksPerson = (accountId: string) => personAccounts.includes(accountId);
+  const personOf = (r: { accountId: string; partnerId?: string }) => (asksPerson(r.accountId) && r.partnerId ? r.partnerId : null);
+  const personPick = (r: { key: number; accountId: string; partnerId?: string }, set: (key: number, patch: { partnerId: string }) => void) =>
+    asksPerson(r.accountId) && (people.length ? (
+      <select className="vperson" value={r.partnerId ?? ""} aria-label="Person" required onChange={(e) => set(r.key, { partnerId: e.target.value })}>
+        <option value="" disabled>Whose? Choose the person…</option>
+        {people.map((p) => <option key={p.id} value={p.id}>{p.name} · {p.code}</option>)}
+      </select>
+    ) : <span className="hint">No Non-trade person yet: add one under Partners first.</span>);
+
   // The other side, line by line; the money account takes the total.
   const sLines = sRows
     .filter((r) => r.accountId && r.accountId !== moneyId && (Number(r.amount) || 0) > 0)
-    .map((r) => ({ accountId: r.accountId, amount: (direction === "in" ? -1 : 1) * Number(r.amount), memo: r.memo || null }));
+    .map((r) => ({ accountId: r.accountId, amount: (direction === "in" ? -1 : 1) * Number(r.amount), memo: r.memo || null, partnerId: personOf(r) }));
   const sTotal = sLines.reduce((t, l) => t + Math.abs(l.amount), 0);
 
   const lines = simple
@@ -148,6 +167,7 @@ export function VoucherForm({
           accountId: r.accountId,
           amount: (Number(r.debit) || 0) - (Number(r.credit) || 0),
           memo: r.memo || null,
+          partnerId: personOf(r),
         }));
 
   const totalDr = lines.filter((l) => l.amount > 0).reduce((s, l) => s + l.amount, 0);
@@ -158,7 +178,8 @@ export function VoucherForm({
     return a ? `${a.code} · ${a.name}` : "—";
   };
 
-  const ready = lines.length >= 2 && Math.abs(diff) < 0.0001;
+  const noPerson = lines.some((l) => asksPerson(l.accountId) && !("partnerId" in l && l.partnerId));
+  const ready = lines.length >= 2 && Math.abs(diff) < 0.0001 && !noPerson;
 
   const moneyLabel = kind === "cash" ? "Cash account" : "Bank account";
 
@@ -172,7 +193,7 @@ export function VoucherForm({
       <div className="card doc-meta">
         <div className="card-head">
           <span className="m" style={{ color: "var(--muted)" }}>
-            No. {nextNo}{initial && <span className="pill" style={{ marginLeft: 8 }}>{fromStatement ? "From the bank statement" : "Copied"}</span>}
+            No. {nextNo}{(fromStatement || initial?.lines.some((l) => l.amount)) && <span className="pill" style={{ marginLeft: 8 }}>{fromStatement ? "From the bank statement" : "Copied"}</span>}
           </span>
           <span className="pill draft">Unposted</span>
         </div>
@@ -289,6 +310,7 @@ export function VoucherForm({
                       <AccountCombo accounts={postable} tree={tree} value={r.accountId} exclude={moneyId}
                         id={i === 0 ? "other" : undefined} ariaLabel="Account" required={i === 0}
                         onPick={(id) => setSRow(r.key, { accountId: id })} />
+                      {personPick(r, setSRow)}
                     </td>
                     <td>
                       <input type="text" value={r.memo} aria-label="Description"
@@ -340,6 +362,7 @@ export function VoucherForm({
                     <td style={{ minWidth: 240 }}>
                       <AccountCombo accounts={postable} tree={tree} value={r.accountId} ariaLabel="Account"
                         onPick={(id) => setRow(r.key, { accountId: id })} />
+                      {personPick(r, setRow)}
                     </td>
                     <td>
                       <input type="text" value={r.memo}
@@ -408,7 +431,7 @@ export function VoucherForm({
               reference: reference || null,
               memo: narration || null,
               entries: lines.map((l) => ({
-                account: accountName(l.accountId),
+                account: accountName(l.accountId) + ("partnerId" in l && l.partnerId ? ` · ${people.find((p) => p.id === l.partnerId)?.name ?? ""}` : ""),
                 description: ("memo" in l ? l.memo : null) ?? null,
                 debit: l.amount > 0 ? l.amount : 0,
                 credit: l.amount < 0 ? -l.amount : 0,
@@ -428,6 +451,7 @@ export function VoucherForm({
                  : <CircleAlert size={17} aria-hidden="true" />}
           <strong>
             {ready ? "Balanced · ready to post"
+                   : noPerson ? "Choose the person on each Other Receivables or Other Payables line"
                    : simple ? "Fill in the account and amount"
                             : "The two sides do not agree yet"}
           </strong>

@@ -671,7 +671,8 @@ export async function disposeAssetAction(_prev: unknown, fd: FormData): Promise<
     const units = fd.getAll("unit").map(String).filter(Boolean);
     ({ docNo } = await sql.begin(async (tx) => {
       const target = units.length ? await splitUnits(tx, user.companyId, user.id, assetId, units) : assetId;
-      return disposeAsset(user.companyId, user.id, { assetId: target, date, reason, proceeds, proceedsAccountId: str(fd, "proceeds_account_id") || null }, tx);
+      return disposeAsset(user.companyId, user.id, { assetId: target, date, reason, proceeds, proceedsAccountId: str(fd, "proceeds_account_id") || null,
+        proceedsPartnerId: /^[0-9a-f-]{36}$/i.test(str(fd, "proceeds_partner_id")) ? str(fd, "proceeds_partner_id") : null }, tx);
     }));
   } catch (e) {
     return { error: e instanceof Error ? e.message : String(e) };

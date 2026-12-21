@@ -16,9 +16,11 @@ export type CorrectableVoucherLine = {
   /** Positive debit, negative credit — the engine's own convention. */
   amount: number;
   memo: string | null;
+  /** The person on an Other Receivables or Other Payables line (0290), kept through the correction. */
+  partnerId?: string | null;
 };
 
-type Row = { key: number; accountId: string; debit: string; credit: string; memo: string };
+type Row = { key: number; accountId: string; debit: string; credit: string; memo: string; partnerId?: string | null };
 
 const n = (v: string) => {
   const x = Number(String(v).replace(/,/g, ""));
@@ -64,6 +66,7 @@ export function CorrectVoucher({
       debit: l.amount > 0 ? String(l.amount) : "",
       credit: l.amount < 0 ? String(-l.amount) : "",
       memo: l.memo ?? "",
+      partnerId: l.partnerId ?? null,
     }))
   );
   const [narration, setNarration] = useState(memo ?? "");
@@ -79,6 +82,7 @@ export function CorrectVoucher({
     accountId: r.accountId,
     amount: n(r.debit) - n(r.credit),
     memo: r.memo || null,
+    partnerId: r.partnerId ?? null,
   }));
 
   const set = (key: number, patch: Partial<Row>) =>

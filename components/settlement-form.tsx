@@ -43,7 +43,7 @@ const val = (v: string | undefined) => Number(v) || 0;
  * A money box wide enough for a nine-digit kyat figure, with thousands
  * separators while it is not being typed in. Stores the plain number.
  */
-export function Amount({ value, onChange, label, invalid, placeholder, id, prefix }: {
+function Amount({ value, onChange, label, invalid, placeholder, id, prefix }: {
   value: string; onChange: (v: string) => void; label: string; invalid?: boolean; placeholder?: string; id?: string;
   /** The currency sign, for an amount not in kyat: ¥10,000 (0249). Typing strips it. */
   prefix?: string;

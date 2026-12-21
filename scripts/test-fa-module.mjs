@@ -218,10 +218,15 @@ try {
       assert.equal(p.accumulated, "541665.0000");                  // May–Sep: 108,333 × 5
       assert.equal(p.nbv, "3358335.0000");
       assert.equal(p.gain, "141665.0000");
-      const { docNo } = await M.disposeAsset(co.id, admin.id, { assetId: pc, date: "2025-10-15", reason: "ZZT sold", proceeds: "3500000", proceedsAccountId: cash });
-      const lines = await sql`select a.code, jl.base_amount::float as v from document d join journal_line jl on jl.journal_entry_id = d.journal_entry_id
+      // Sold on credit (0290): the proceeds wait on Other Receivables, owed by the buyer.
+      const owed = (await P.nonTradeAccounts(sql, co.id)).receivable;
+      const [buyer] = await sql`insert into business_partner ${sql({ company_id: co.id, code: `ZZT-BUY${Date.now() % 1e6}`, name: "ZZT buyer", is_non_trade: true })} returning id`;
+      assert.match((await M.disposalPreview(co.id, { assetId: pc, date: "2025-10-15", proceeds: "3500000", proceedsAccountId: owed })).blockers.join(" "), /Choose the buyer/);
+      const { docNo } = await M.disposeAsset(co.id, admin.id, { assetId: pc, date: "2025-10-15", reason: "ZZT sold", proceeds: "3500000", proceedsAccountId: owed, proceedsPartnerId: buyer.id });
+      const lines = await sql`select a.code, jl.base_amount::float as v, jl.partner_id from document d join journal_line jl on jl.journal_entry_id = d.journal_entry_id
                                 join account a on a.id = jl.account_id where d.doc_no = ${docNo} order by a.code`;
-      assert.deepEqual(Object.fromEntries(lines.map((l) => [l.code, l.v])), { "1622": -3_900_000, "1722": 541_665, "1110": 3_500_000, "4210": -141_665 });
+      assert.deepEqual(Object.fromEntries(lines.map((l) => [l.code, l.v])), { "1622": -3_900_000, "1722": 541_665, "1240": 3_500_000, "4210": -141_665 });
+      assert.equal(lines.find((l) => l.code === "1240").partner_id, buyer.id);
       // October: no depreciation for a disposed asset.
       const ho = await voucher(await post(HO, "2025-10"));
       assert.equal(ho["6422"], undefined);

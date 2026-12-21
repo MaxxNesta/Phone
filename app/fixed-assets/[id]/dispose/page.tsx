@@ -7,6 +7,7 @@ import { assetList } from "@/lib/fixed-assets";
 import { disposalPreview } from "@/lib/fa-move";
 import { disposeAssetAction } from "@/lib/fa-actions";
 import { trySplit } from "@/lib/fa-split";
+import { nonTradeAccounts } from "@/lib/posting";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { FaActionForm } from "@/components/fa-move-forms";
 import { UnitPicker } from "@/components/fa-unit-picker";
@@ -39,12 +40,16 @@ export default async function DisposeAsset({ params, searchParams }: { params: P
   const partial = chosen.length > 0 && chosen.length < allUnits.length;
   const today = todayLocal();
   const spDate = one(sp.date), spProceeds = one(sp.proceeds), spAccount = one(sp.account);
+  // Sold on credit: proceeds on Other Receivables name the buyer, a Non-trade person (0290).
+  const onCredit = Boolean(spAccount) && spAccount === (await nonTradeAccounts(sql, co)).receivable;
+  const buyers = onCredit ? await sql`select id, code, name from business_partner where company_id = ${co} and is_non_trade and is_active order by name` : [];
+  const spBuyer = onCredit ? (buyers as any[]).find((b) => b.id === one(sp.buyer))?.id as string | undefined : undefined;
   const date = spDate && /^\d{4}-\d{2}-\d{2}$/.test(spDate) ? spDate : today;
   const proceeds = spProceeds && /^\d+(\.\d{1,4})?$/.test(spProceeds.replace(/,/g, "")) ? spProceeds.replace(/,/g, "") : "0";
   const [p, accounts] = await Promise.all([
     partial
-      ? trySplit(co, user.id, id, chosen, (tx, cid) => disposalPreview(co, { assetId: cid, date, proceeds, proceedsAccountId: spAccount || null }, tx))
-      : disposalPreview(co, { assetId: id, date, proceeds, proceedsAccountId: spAccount || null }),
+      ? trySplit(co, user.id, id, chosen, (tx, cid) => disposalPreview(co, { assetId: cid, date, proceeds, proceedsAccountId: spAccount || null, proceedsPartnerId: spBuyer ?? null }, tx))
+      : disposalPreview(co, { assetId: id, date, proceeds, proceedsAccountId: spAccount || null, proceedsPartnerId: spBuyer ?? null }),
     sql`select id, code, name from account where company_id = ${co} and is_postable and is_active and not is_control
           and account_type = 'ASSET' order by is_cash_account desc, is_bank_account desc, code`,
   ]);
@@ -68,6 +73,12 @@ export default async function DisposeAsset({ params, searchParams }: { params: P
                 <option value="">No proceeds</option>
                 {(accounts as any[]).map((x) => <option key={x.id} value={x.id}>{x.code} · {x.name}</option>)}
               </select></label>
+            {onCredit && <label className="ie-field"><span>Owed by (the buyer)</span>
+              <select name="buyer" defaultValue={spBuyer ?? ""}>
+                <option value="">Choose the buyer…</option>
+                {(buyers as any[]).map((b) => <option key={b.id} value={b.id}>{b.name} · {b.code}</option>)}
+              </select>
+              {!buyers.length && <small>Add the buyer under Partners with Non-trade ticked first.</small>}</label>}
             <div className="ie-field"><span>&nbsp;</span><button className="ie-btn">Work it out</button></div>
           </form>
           {partial && <p className="fam-units">{codes.join(", ")}: {codes.length} of {units.length} units. They become an asset of their own and are disposed of; the rest of {a.code} carries on.</p>}
@@ -90,14 +101,14 @@ export default async function DisposeAsset({ params, searchParams }: { params: P
             </tbody>
           </table>
           <p className="ie-note">The {partial ? "units'" : "asset's"} cost and accumulated depreciation leave the balance sheet; {gain === 0 ? "no gain or loss arises" : `the ${gain > 0 ? "gain" : "loss"} goes to profit and loss`}.
-            {Number(p.proceeds) > 0 ? " The proceeds are received into the account chosen." : " No money changes hands."}</p>
+            {Number(p.proceeds) > 0 ? (onCredit ? " Sold on credit: the buyer owes the proceeds under Other receivables until a Cash receipt clears it." : " The proceeds are received into the account chosen.") : " No money changes hands."}</p>
           {p.blockers.length > 0 ? (
             <div className="fam-block">{p.blockers.map((b) => <p key={b}>{b}</p>)}</div>
           ) : (
             <FaActionForm action={disposeAssetAction} submit={partial ? `Post disposal of ${chosen.length} unit${chosen.length === 1 ? "" : "s"}` : "Post disposal"} disabled={units.length > 1 && chosen.length === 0}>
               <input type="hidden" name="id" value={a.id} /><input type="hidden" name="date" value={date} />
               {partial && chosen.map((u) => <input key={u} type="hidden" name="unit" value={u} />)}
-              <input type="hidden" name="proceeds" value={proceeds} /><input type="hidden" name="proceeds_account_id" value={spAccount ?? ""} />
+              <input type="hidden" name="proceeds" value={proceeds} /><input type="hidden" name="proceeds_account_id" value={spAccount ?? ""} /><input type="hidden" name="proceeds_partner_id" value={spBuyer ?? ""} />
               <label className="ie-field"><span>Reason</span><input name="reason" required placeholder="e.g. sold, scrapped, stolen" /></label>
             </FaActionForm>
           )}

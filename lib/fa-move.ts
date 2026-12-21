@@ -1,6 +1,6 @@
 import type { TransactionSql } from "postgres";
 import { sql } from "./db";
-import { postJournalVoucher } from "./posting";
+import { postJournalVoucher, nonTradeAccounts } from "./posting";
 import { schedule, toUnits, fromUnits, sum, monthOf, disposalCutoff, type Convention, type Month } from "./fa-engine";
 
 
@@ -102,12 +102,12 @@ export async function transferAsset(co: string, userId: string, input: { assetId
 
 export type DisposalPreview = {
   cutoff: Month | null; cost: string; accumulated: string; nbv: string; proceeds: string; gain: string;
-  lines: { accountId: string; code: string; name: string; debit: string; credit: string }[];
+  lines: { accountId: string; code: string; name: string; debit: string; credit: string; partnerId?: string | null }[];
   blockers: string[];
 };
 
 /** What a disposal on a date would post, and what stops it, before anyone posts it. */
-export async function disposalPreview(co: string, input: { assetId: string; date: string; proceeds: string; proceedsAccountId: string | null }, outer?: TransactionSql): Promise<DisposalPreview> {
+export async function disposalPreview(co: string, input: { assetId: string; date: string; proceeds: string; proceedsAccountId: string | null; proceedsPartnerId?: string | null }, outer?: TransactionSql): Promise<DisposalPreview> {
   const run = async (tx: TransactionSql) => {
     const { a, engine, rows, accumulated, lastPosted } = await loadOne(tx, co, input.assetId, input.date);
     const blockers: string[] = [];
@@ -120,14 +120,17 @@ export async function disposalPreview(co: string, input: { assetId: string; date
     if (draft) blockers.push("A depreciation draft is waiting for this asset; post or discard it first.");
     const proceeds = toUnits(input.proceeds || "0");
     if (proceeds > 0n && !input.proceedsAccountId) blockers.push("Choose the account the proceeds go to.");
+    // Sold on credit (0290): proceeds on Other Receivables are owed by a Non-trade person, the buyer.
+    const owedBy = proceeds > 0n && input.proceedsAccountId && input.proceedsAccountId === (await nonTradeAccounts(tx, co)).receivable;
+    if (owedBy && !input.proceedsPartnerId) blockers.push("Choose the buyer who owes the proceeds.");
     const cost = toUnits(a.cost), nbv = cost - accumulated, gain = proceeds - nbv;
     const [s] = await tx`select gain_account_id, loss_account_id from fa_setting where company_id = ${co}`;
     const glAccount = gain > 0n ? s?.gain_account_id : gain < 0n ? s?.loss_account_id : null;
     if (gain !== 0n && !glAccount) blockers.push(`Set the ${gain > 0n ? "gain" : "loss"} on disposal account in Fixed Asset Settings.`);
 
-    const raw: { accountId: string; amount: bigint }[] = [
+    const raw: { accountId: string; amount: bigint; partnerId?: string | null }[] = [
       ...(accumulated > 0n ? [{ accountId: a.accum_account_id, amount: accumulated }] : []),
-      ...(proceeds > 0n && input.proceedsAccountId ? [{ accountId: input.proceedsAccountId, amount: proceeds }] : []),
+      ...(proceeds > 0n && input.proceedsAccountId ? [{ accountId: input.proceedsAccountId, amount: proceeds, partnerId: owedBy ? input.proceedsPartnerId ?? null : null }] : []),
       { accountId: a.asset_account_id, amount: -cost },
       ...(gain !== 0n && glAccount ? [{ accountId: glAccount, amount: -gain }] : []),
     ].filter((l) => l.amount !== 0n);
@@ -136,7 +139,7 @@ export async function disposalPreview(co: string, input: { assetId: string; date
     return {
       cutoff: cut, cost: fromUnits(cost), accumulated: fromUnits(accumulated), nbv: fromUnits(nbv), proceeds: fromUnits(proceeds), gain: fromUnits(gain),
       lines: raw.map((l) => ({ accountId: l.accountId, code: names.get(l.accountId)?.code ?? "?", name: names.get(l.accountId)?.name ?? "?",
-        debit: l.amount > 0n ? fromUnits(l.amount) : "0", credit: l.amount < 0n ? fromUnits(-l.amount) : "0" })),
+        debit: l.amount > 0n ? fromUnits(l.amount) : "0", credit: l.amount < 0n ? fromUnits(-l.amount) : "0", partnerId: l.partnerId ?? null })),
       blockers,
     };
   };
@@ -145,7 +148,7 @@ export async function disposalPreview(co: string, input: { assetId: string; date
   return sql.begin(run);
 }
 
-export async function disposeAsset(co: string, userId: string, input: { assetId: string; date: string; reason: string; proceeds: string; proceedsAccountId: string | null }, outer?: TransactionSql) {
+export async function disposeAsset(co: string, userId: string, input: { assetId: string; date: string; reason: string; proceeds: string; proceedsAccountId: string | null; proceedsPartnerId?: string | null }, outer?: TransactionSql) {
   const run = async (tx: TransactionSql) => {
     const p = await disposalPreview(co, input, tx);
     if (p.blockers.length) throw new Error(p.blockers[0]);
@@ -155,9 +158,10 @@ export async function disposeAsset(co: string, userId: string, input: { assetId:
       if (!acc || !acc.is_postable || !acc.is_active || acc.is_control) throw new Error("The proceeds account must be an active, postable account that is not a control account.");
     }
     const [a] = await tx`select code, name, coalesce(posting_branch_id, branch_id) as branch_id from fixed_asset where id = ${input.assetId}`;
-    const lines = p.lines.map((l) => ({ accountId: l.accountId, amount: l.debit !== "0" ? Number(l.debit) : -Number(l.credit) }));
+    const lines = p.lines.map((l) => ({ accountId: l.accountId, amount: l.debit !== "0" ? Number(l.debit) : -Number(l.credit), partnerId: l.partnerId ?? null }));
+    const buyer = lines.find((l) => l.partnerId)?.partnerId ?? null;
     const voucher = await postJournalVoucher({
-      companyId: co, docDate: input.date, locationId: a.branch_id, lines,
+      companyId: co, docDate: input.date, locationId: a.branch_id, lines, partnerId: buyer,
       memo: `Disposal of ${a.code} ${a.name}: ${input.reason}`, reference: `FA-DSP ${a.code}`,
     }, tx);
     const jl = await tx`select jl.id, jl.account_id, jl.base_amount::text as amount from journal_line jl

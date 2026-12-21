@@ -14,7 +14,6 @@ const sql = postgres(url, { ssl: local ? false : "require", prepare: !url.includ
 await takeTestLock(sql, "test-opening-hundi.mjs");
 const P = await import("../lib/posting.ts");
 const H = await import("../lib/hundi.ts");
-const NT = await import("../lib/non-trade.ts");
 const A = await import("../lib/ai-columns.ts");
 const O = await import("../lib/opening-paste.ts");
 let bad = 0;
@@ -86,8 +85,12 @@ try {
   const eq = await one(sql`select coalesce(sum(jl.base_amount), 0)::float as v from journal_line jl
      where jl.company_id = ${co.id} and jl.account_id = fn_system_account(${co.id}, 'OPENING_BALANCE_EQUITY')`);
   check("Opening Balance Equity takes the rest: cash + held - owed + other", eq.v === -1_340_000, String(eq.v));
-  const people = await NT.nonTradePeople(co.id, null);
-  const p1 = people.find((x) => x.id === owesUs.id), p2 = people.find((x) => x.id === weOwe.id);
+  // Each person's two balances, straight off Other Receivables and Other Payables.
+  const ntOf = async (id) => one(sql`select ${id}::uuid as id,
+      coalesce(sum(base_amount) filter (where account_id = ${nt.receivable}), 0)::float as receivable,
+      -coalesce(sum(base_amount) filter (where account_id = ${nt.payable}), 0)::float as payable
+     from journal_line where company_id = ${co.id} and partner_id = ${id}`);
+  const p1 = await ntOf(owesUs.id), p2 = await ntOf(weOwe.id);
   check("Non-trade: one owes 70,000 on Other Receivables, we owe the other 30,000 on Other Payables",
     p1?.receivable === 70000 && p1?.payable === 0 && p2?.payable === 30000 && p2?.receivable === 0, JSON.stringify([p1, p2]));
   const moves = await H.hundiMovements(co.id, agentA.id, null);
@@ -97,7 +100,7 @@ try {
   await P.undoOpeningBatch({ companyId: co.id, reason: "test" });
   const after = (await H.hundiAgents(co.id, null)).filter((x) => x.id === agentA.id || x.id === agentB.id);
   check("undo clears both agents", after.every((x) => x.held === 0 && x.owed === 0), JSON.stringify(after));
-  const ntAfter = (await NT.nonTradePeople(co.id, null)).filter((x) => x.id === owesUs.id || x.id === weOwe.id);
+  const ntAfter = [await ntOf(owesUs.id), await ntOf(weOwe.id)];
   check("undo clears the Non-trade people", ntAfter.every((x) => x.receivable === 0 && x.payable === 0), JSON.stringify(ntAfter));
 } catch (e) {
   bad++; console.log("  FAIL  crashed:", e);
