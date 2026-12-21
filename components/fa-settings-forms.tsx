@@ -11,7 +11,7 @@ const Result = ({ s, ok }: { s: ActionResult | null; ok: string }) =>
 const MODES = [
   ["REVIEW", "Review & post", "Each month is prepared as a draft; someone allowed to post checks the journal and posts it. A popup says when a month is ready."],
   ["MANUAL", "Manual", "Calculate and show only. Post depreciation journals yourself and link them in Journal Reconciliation."],
-  ["AUTO", "Automatic", "Each finished month posts by itself early the next morning (01:30 Myanmar time), with the same checks as the Post button. A month it cannot post, such as one with a manual journal to link, waits in the popup for you."],
+  ["AUTO", "Automatic", "Each finished month posts by itself early the next morning (01:30 Myanmar time), with the same checks as the Post button. The first month after a branch's opening waits for you to post it, so the opening is checked first. A month it cannot post, such as one with a manual journal to link, waits in the popup too."],
 ] as const;
 
 export function FaSettingsForm({ action, value, revenue, expense }: {

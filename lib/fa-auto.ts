@@ -12,15 +12,22 @@ import type { Month } from "./fa-engine";
  * posted. A month it cannot post (a manual journal to link, a closed period)
  * is left for a person: the popup shows it, and the job tries again the next
  * day. A branch stops at its first failure, since months post in order.
+ *
+ * The first month after a branch's opening is held for a person (owner,
+ * 2026-12-21): posting it makes the opening impossible to undo, so someone
+ * checks the opening and posts that month with the button. From the next
+ * month on the job carries on. A branch with no opening is not held.
  */
 export type AutoResult = {
   skipped?: string;
   posted: { branch: string; month: Month; docNo: string }[];
   failed: { branch: string; month: Month; error: string }[];
+  /** First month after the branch's opening: waits for a person to post it. */
+  held: { branch: string; month: Month }[];
 };
 
 export async function runAutoDepreciation(now: Month = currentMonth()): Promise<AutoResult> {
-  const out: AutoResult = { posted: [], failed: [] };
+  const out: AutoResult = { posted: [], failed: [], held: [] };
   // One company per database, the same one getCompany() reads.
   const [co] = await sql`
     select c.id, c.modules, c.plan, c.features, c.access_status, s.posting_mode
@@ -30,9 +37,27 @@ export async function runAutoDepreciation(now: Month = currentMonth()): Promise<
   if (co.access_status === "read_only" || co.access_status === "suspended") return { ...out, skipped: `shop is ${co.access_status}` };
   if (!hasModule({ modules: co.modules, plan: co.plan as Plan, features: co.features }, "fixed_assets")) return { ...out, skipped: "no Fixed Assets in the package" };
 
+  // Per branch: its opening's start month (own or company-wide, as 0288 reads
+  // it) and whether a month from then on has been posted by anyone yet.
+  const openings = new Map((await sql`
+    select l.id, to_char(o.start, 'YYYY-MM') as start,
+           exists (select 1 from fa_run r where r.branch_id = l.id and r.status = 'POSTED'
+                     and r.period_month >= date_trunc('month', o.start)) as started
+      from location l
+      cross join lateral (select max(b.cutover_date) as start from opening_batch b
+                           where b.company_id = ${co.id} and b.status = 'POSTED'
+                             and (b.location_id is null or b.location_id = l.id)) o
+     where l.company_id = ${co.id} and l.parent_id is null and o.start is not null`).map((b: any) => [b.id as string, b]));
+
   const stopped = new Set<string>();
   for (const r of (await readyToPost(co.id, null, now)).filter((x) => x.month < now)) {
     if (stopped.has(r.branchId)) continue;
+    const o = openings.get(r.branchId);
+    if (o && !o.started && r.month >= o.start) {
+      out.held.push({ branch: r.branch, month: r.month });
+      stopped.add(r.branchId);
+      continue;
+    }
     let runId: string | null = null, ours = false;
     try {
       const d = await draftRun(co.id, r.branchId, r.month, null, "AUTO", now);
