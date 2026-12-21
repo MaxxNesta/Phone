@@ -20,7 +20,12 @@ import { branchFilterOn } from "./queries";
  * receivable, so narrowed to one branch the application shows as "Advance
  * applied" — the half that branch carries.
  */
-export type Side = "SUPPLIER" | "CUSTOMER";
+/**
+ * OTHER_RECEIVABLE and OTHER_PAYABLE (0290): Non-trade people, read on Other
+ * Receivables and Other Payables together, one netted balance a person; the
+ * receivable side counts what they owe us, the payable side what we owe them.
+ */
+export type Side = "SUPPLIER" | "CUSTOMER" | "OTHER_RECEIVABLE" | "OTHER_PAYABLE";
 
 export type LedgerRow = {
   partnerId: string;
@@ -40,7 +45,10 @@ export type PartnerLedger = {
 const ROLE = {
   SUPPLIER: { control: "AP_CONTROL", advance: "SUPPLIER_ADVANCE", payment: "SUPPLIER_PAYMENT", advanceLabel: "Supplier advance", paid: "Payment" },
   CUSTOMER: { control: "AR_CONTROL", advance: "CUSTOMER_ADVANCE", payment: "CUSTOMER_RECEIPT", advanceLabel: "Customer advance", paid: "Payment" },
+  OTHER_RECEIVABLE: { control: "NON_TRADE_RECEIVABLE", advance: "NON_TRADE_PAYABLE", payment: "", advanceLabel: "", paid: "" },
+  OTHER_PAYABLE: { control: "NON_TRADE_RECEIVABLE", advance: "NON_TRADE_PAYABLE", payment: "", advanceLabel: "", paid: "" },
 } as const;
+const isOther = (side: Side) => side === "OTHER_RECEIVABLE" || side === "OTHER_PAYABLE";
 
 const KIND: Record<string, string> = {
   PURCHASE_INVOICE: "Purchase", DEBIT_NOTE: "Debit note", PURCHASE_RETURN: "Return",
@@ -67,6 +75,7 @@ export async function getPartnerLedger(companyId: string, side: Side, f: {
   showVoided?: boolean;
 }): Promise<PartnerLedger> {
   const r0 = ROLE[side];
+  const other = isOther(side);
   // Every partner line on its control account or the advances account, summed per entry.
   // Entries that sum to nothing for the partner (an advance applied) drop out.
   const rows = await sql`
@@ -77,7 +86,7 @@ export async function getPartnerLedger(companyId: string, side: Side, f: {
         from journal_line jl
         join journal_entry je on je.id = jl.journal_entry_id
         join business_partner p on p.id = jl.partner_id
-             and ${side === "SUPPLIER" ? sql`p.is_supplier` : sql`p.is_customer`}
+             and ${side === "SUPPLIER" ? sql`p.is_supplier` : side === "CUSTOMER" ? sql`p.is_customer` : sql`p.is_non_trade`}
        where jl.company_id = ${companyId}
          ${f.partnerIds?.length ? sql`and jl.partner_id = any(${f.partnerIds}::uuid[])` : sql``}
          ${f.township ? (f.township === "-" ? sql`and coalesce(p.city, p.township) is null` : sql`and coalesce(p.city, p.township) = ${f.township}`) : sql``}
@@ -90,15 +99,16 @@ export async function getPartnerLedger(companyId: string, side: Side, f: {
                          where v.id = vd.reversed_by_document_id and v.reverses_document_id = vd.id
                            ${f.to ? sql`and ve.entry_date <= ${f.to}::date` : sql``})))`}
          and (jl.account_id = (select id from adv)
-              or jl.account_id = fn_resolve_control_account(${companyId}, ${r0.control}, jl.partner_id))
+              or jl.account_id = ${other ? sql`fn_system_account(${companyId}, ${r0.control})`
+                                         : sql`fn_resolve_control_account(${companyId}, ${r0.control}, jl.partner_id)`})
     ),
     entries as (
       select entry_id, entry_no, entry_date, source_type, source_id, partner_id,
-             sum(base_amount)::float as amt, bool_or(on_adv) as on_adv
+             sum(base_amount)::float as amt, bool_or(on_adv) as on_adv, bool_or(not on_adv) as on_ctrl
         from lines group by entry_id, entry_no, entry_date, source_type, source_id, partner_id
       having round(sum(base_amount), 2) <> 0
     )
-    select e.entry_id, e.entry_no, e.entry_date::text as date, e.source_type, e.partner_id, e.amt, e.on_adv,
+    select e.entry_id, e.entry_no, e.entry_date::text as date, e.source_type, e.partner_id, e.amt, e.on_adv, e.on_ctrl,
            p.code, p.name,
            -- Grouped as the old report did: a city of several townships is one heading (0239).
            coalesce(p.city, p.township) as township, d.id as doc_id, d.doc_type, d.doc_no, d.memo, d.reference, d.source_ref,
@@ -111,14 +121,20 @@ export async function getPartnerLedger(companyId: string, side: Side, f: {
      order by coalesce(p.city, p.township) nulls last, p.code, e.entry_date, e.entry_no`;
 
   const out = new Map<string, PartnerLedger[number]>();
+  // Non-trade: which of the two accounts each person was ever on, to place a settled person.
+  const usedReceivable = new Set<string>(), usedPayable = new Set<string>();
   for (const r of rows) {
     const id = r.partner_id as string;
+    if (r.on_ctrl) usedReceivable.add(id);
+    if (r.on_adv) usedPayable.add(id);
     if (!out.has(id)) out.set(id, { partnerId: id, code: r.code, name: r.name, township: r.township ?? null, opening: 0, rows: [], charges: 0, settles: 0, closing: 0 });
     const g = out.get(id)!;
     // What the partner balance moves by: owed to a supplier is a credit, owed by a customer a debit.
-    const owed = side === "SUPPLIER" ? -Number(r.amt) : Number(r.amt);
+    const owed = side === "SUPPLIER" || side === "OTHER_PAYABLE" ? -Number(r.amt) : Number(r.amt);
     if (f.from && r.date < f.from) { g.opening += owed; continue; }
-    const kind = r.doc_type === r0.payment
+    // A Non-trade person: money out to them adds to what they owe us, money from them takes from it.
+    const kind = other ? (r.paid_from ? (Number(r.amt) > 0 ? "Paid to them" : "Received from them") : KIND[r.doc_type as string] ?? "Journal")
+      : r.doc_type === r0.payment
       ? (r.on_adv && owed < 0 ? r0.advanceLabel : r0.paid)
       : KIND[r.doc_type as string] ?? (r.doc_type ? String(r.doc_type).replace(/_/g, " ").toLowerCase() : String(r.source_type).toLowerCase());
     // A bill or invoice keeps its old id as source_ref; a payment keeps it as its reference.
@@ -152,7 +168,13 @@ export async function getPartnerLedger(companyId: string, side: Side, f: {
     g.settles = g.rows.reduce((s, r) => s + r.settle, 0);
     g.closing = Math.round(bal * 100) / 100;
   }
-  return [...out.values()].filter((g) => g.rows.length || Math.abs(g.opening) >= 0.005);
+  const kept = [...out.values()].filter((g) => g.rows.length || Math.abs(g.opening) >= 0.005);
+  if (!other) return kept;
+  // Each tab holds its own side only (owner, 2026-12-21: never mixed): a person
+  // is on Other receivables while they owe us, on Other payables while we owe
+  // them; settled, on the tab of the account they used.
+  const used = side === "OTHER_RECEIVABLE" ? usedReceivable : usedPayable;
+  return kept.filter((g) => g.closing > 0.005 || (Math.abs(g.closing) < 0.005 && used.has(g.partnerId)));
 }
 
 /** Each partner's unapplied advance: paid or taken ahead, not yet set against a bill (positive either side). */

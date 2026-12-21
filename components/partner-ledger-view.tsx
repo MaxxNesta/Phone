@@ -1,7 +1,7 @@
 "use client";
 
 import { HUE, initials } from "@/lib/initials";
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { ArrowDownLeft, ArrowUpRight, ChevronRight, Download, Scale } from "lucide-react";
 import { money, shortDate, todayLocal } from "@/lib/format";
@@ -39,7 +39,20 @@ const cmpOf = (k: SortKey) => ({
   recent: (a: Entry, b: Entry) => lastOf(b).localeCompare(lastOf(a)),
 }[k]);
 
-export function PartnerLedgerView({ side, ledger, partners, townships, branches = [], sp, base }: {
+/** What a line is called and what the money did, by side (Other receivables and payables since 0290). */
+const TEXT: Record<Side, { one: string; many: string; title: string; who: string; sub: string; settled: string; dark: string;
+  owe: string; nudge: string; link: [string, string] | null; ahead: string | null }> = {
+  CUSTOMER: { one: "customer", many: "customers", title: "Customers", who: "Customer", sub: "Sales and payments", settled: "Collected", dark: "Owed to us",
+    owe: "owe", nudge: " A call to each moves most of the balance.", link: ["/receivables", "Open receivables"], ahead: "Paid ahead" },
+  SUPPLIER: { one: "supplier", many: "suppliers", title: "Suppliers", who: "Supplier", sub: "Purchases and payments", settled: "Paid", dark: "We owe",
+    owe: "are owed", nudge: " Paying them first settles most of the balance.", link: ["/payables", "Open payables"], ahead: "Paid ahead" },
+  OTHER_RECEIVABLE: { one: "person", many: "people", title: "People", who: "Person", sub: "Money lent, received back and amounts owed", settled: "Received back",
+    dark: "Owed to us", owe: "owe", nudge: " Asking each for it back clears most of the balance.", link: null, ahead: null },
+  OTHER_PAYABLE: { one: "person", many: "people", title: "People", who: "Person", sub: "Money borrowed, paid back and amounts owed", settled: "Paid back",
+    dark: "We owe", owe: "are owed", nudge: " Paying them back first clears most of the balance.", link: null, ahead: null },
+};
+
+export function PartnerLedgerView({ side, ledger, partners, townships, branches = [], sp, base, actions, empty }: {
   side: Side; ledger: PartnerLedger;
   partners: { id: string; code: string; name: string }[];
   townships?: string[];
@@ -47,9 +60,14 @@ export function PartnerLedgerView({ side, ledger, partners, townships, branches 
   branches?: { id: string; code: string; name: string }[];
   sp: { partner?: string; township?: string; from?: string; to?: string; branch?: string; voided?: string };
   base: string;
+  /** Links to post from here, at the end of the filter row; the first is the main one. */
+  actions?: ReactNode;
+  /** Shown instead of "Nothing in this period" when there is no line at all. */
+  empty?: ReactNode;
 }) {
   const cust = side === "CUSTOMER";
-  const noun = (n: number) => (cust ? (n === 1 ? "customer" : "customers") : (n === 1 ? "supplier" : "suppliers"));
+  const T = TEXT[side];
+  const noun = (n: number) => (n === 1 ? T.one : T.many);
   const neg = (n: number) => (n < 0 ? "neg" : "");
   const [group, setGroup] = useState<"town" | "flat">(cust ? "town" : "flat");
   const [sort, setSort] = useState<SortKey>("most");
@@ -94,7 +112,7 @@ export function PartnerLedgerView({ side, ledger, partners, townships, branches 
   const quietCut = (() => { const d = new Date(`${todayLocal()}T00:00:00Z`); d.setUTCDate(d.getUTCDate() - 90); return d.toISOString().slice(0, 10); })();
   const quiet = owing.filter((g) => (lastOf(g) || "0000") < quietCut);
   const dots = 60, done = all.s + Math.max(0, all.b) > 0 ? Math.round((all.s / (all.s + Math.max(0, all.b))) * dots) : 0;
-  const settled = cust ? "Collected" : "Paid";
+  const settled = T.settled;
 
   return (
     <>
@@ -112,9 +130,9 @@ export function PartnerLedgerView({ side, ledger, partners, townships, branches 
           </label>
         )}
         <div className="pl-seg grow">
-          <small>{cust ? "Customers" : "Suppliers"}</small>
+          <small>{T.title}</small>
           <PartnerPick name="partner" value={sp.partner ?? ""} partners={partners}
-            allLabel={cust ? "All customers" : "All suppliers"} label={cust ? "Customers" : "Suppliers"} />
+            allLabel={`All ${T.many}`} label={T.title} />
         </div>
         {cust && townships && (
           <label className="pl-seg">
@@ -138,8 +156,9 @@ export function PartnerLedgerView({ side, ledger, partners, townships, branches 
           <input type="checkbox" name="voided" value="1" defaultChecked={sp.voided === "1"} />
           <span className="pl-track" aria-hidden="true" />Show voided
         </label>
-        <span className="pl-seg pl-exp">
-          <button type="button" className="pl-export" disabled={busy || ledger.length === 0}
+        <span className={`pl-seg pl-exp${actions ? " pl-acts" : ""}`}>
+          {actions}
+          <button type="button" className={actions ? "pl-ghost" : "pl-export"} disabled={busy || ledger.length === 0}
             onClick={async () => { setBusy(true); try { await exportLedger(side, ledger, periodText(sp.from, sp.to)); } finally { setBusy(false); } }}>
             <Download size={15} aria-hidden="true" /> {busy ? "Exporting…" : "Export"}
           </button>
@@ -147,14 +166,14 @@ export function PartnerLedgerView({ side, ledger, partners, townships, branches 
       </form>
 
       {ledger.length === 0 ? (
-        <div className="card"><div className="empty">Nothing in this period.</div></div>
+        <div className="card"><div className="empty">{empty && !sp.partner && !sp.from && !sp.to ? empty : "Nothing in this period."}</div></div>
       ) : (
         <div className="pl-grid">
-          <section className="pl-main" aria-label={cust ? "Customers" : "Suppliers"}>
+          <section className="pl-main" aria-label={T.title}>
             <div className="pl-head">
               <div>
-                <h2>{cust ? "Customers" : "Suppliers"}</h2>
-                <p>{cust ? "Sales and payments" : "Purchases and payments"} with the running balance{cust && group === "town" ? ", township by township" : ""}.</p>
+                <h2>{T.title}</h2>
+                <p>{T.sub} with the running balance{cust && group === "town" ? ", township by township" : ""}.</p>
               </div>
               <div className="pl-tools">
                 {cust && (
@@ -183,13 +202,13 @@ export function PartnerLedgerView({ side, ledger, partners, townships, branches 
 
             <div className="pl-fold" role="group" aria-label="Fold">
               <button type="button" onClick={() => { setShutTowns(new Set()); setOpen(new Set(ledger.map((g) => g.partnerId))); }}>Open all</button>
-              <button type="button" onClick={() => { setShutTowns(new Set()); setOpen(new Set()); }}>{cust ? "Customers only" : "Suppliers only"}</button>
+              <button type="button" onClick={() => { setShutTowns(new Set()); setOpen(new Set()); }}>{T.title} only</button>
               {cust && group === "town" && <button type="button" onClick={() => setShutTowns(new Set(groups.map((g) => g.township ?? "")))}>Townships only</button>}
             </div>
 
             <div className="tablewrap">
               <table className="pl-table">
-                <thead><tr><th>{cust ? "Customer" : "Supplier"}</th><th className="r">Increase</th><th className="r">Decrease</th><th className="r">Balance</th><th className="pl-barcol"><span className="sr-only">Share</span></th></tr></thead>
+                <thead><tr><th>{T.who}</th><th className="r">Increase</th><th className="r">Decrease</th><th className="r">Balance</th><th className="pl-barcol"><span className="sr-only">Share</span></th></tr></thead>
                 {groups.map((grp) => {
                   const key = grp.township ?? "";
                   const townShut = shutTowns.has(key);
@@ -260,7 +279,7 @@ export function PartnerLedgerView({ side, ledger, partners, townships, branches 
 
           <aside className="pl-side">
             <section className="pl-dark">
-              <span className="pl-dark-k">{cust ? "Owed to us" : "We owe"}</span>
+              <span className="pl-dark-k">{T.dark}</span>
               <span className="pl-bignum">{money(all.b)}<small>MMK</small></span>
               <span className="pl-dark-s">{owing.length.toLocaleString("en-US")} {noun(owing.length)} with a balance</span>
               {months.length > 0 && (
@@ -280,19 +299,19 @@ export function PartnerLedgerView({ side, ledger, partners, townships, branches 
               <section className="pl-suggest">
                 <span className="pl-sug-k"><span className="pl-sug-ic" aria-hidden="true">M</span>Suggestion</span>
                 <b>{big.length === 3 ? "Three" : "Two"} {noun(big.length)} hold {bigShare}%</b>
-                <p>{big.map((g) => g.name).join(", ")} {cust ? "owe" : "are owed"} {short(big.reduce((t, g) => t + g.closing, 0))} between them.
-                  {cust ? " A call to each moves most of the balance." : " Paying them first settles most of the balance."}</p>
+                <p>{big.map((g) => g.name).join(", ")} {T.owe} {short(big.reduce((t, g) => t + g.closing, 0))} between them.
+                  {T.nudge}</p>
                 <div className="pl-sug-row">
                   <span className="pl-avs" aria-hidden="true">{big.map((g, i) => <span key={g.partnerId} className="pl-av" style={{ background: HUE[i] }}>{initials(g.name)}</span>)}</span>
                   <span>
                     <button type="button" className="pl-ghost" onClick={() => setHideTip(true)}>Not now</button>
-                    <Link className="pl-black" href={cust ? "/receivables" : "/payables"}>{cust ? "Open receivables" : "Open payables"}</Link>
+                    {T.link && <Link className="pl-black" href={T.link[0]}>{T.link[1]}</Link>}
                   </span>
                 </div>
               </section>
             )}
             <section className="pl-mini">
-              <div><small>Paid ahead</small><b>{money(ahead.reduce((t, g) => t - g.closing, 0))}</b><small>{ahead.length} {noun(ahead.length)}</small></div>
+              {T.ahead && <div><small>{T.ahead}</small><b>{money(ahead.reduce((t, g) => t - g.closing, 0))}</b><small>{ahead.length} {noun(ahead.length)}</small></div>}
               <div><small>Quiet 90+ days</small><b className={quiet.length ? "pl-warn" : undefined}>{short(quiet.reduce((t, g) => t + g.closing, 0))}</b>
                 <small>{quiet.length} {noun(quiet.length)} with nothing booked</small></div>
             </section>

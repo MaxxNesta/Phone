@@ -157,7 +157,7 @@ export function CustomerDetails({ partner: p, levels, groups, canEdit, updateAct
         )}
         {!p.is_courier && <input type="hidden" name="cod_fee_mode" value={p.cod_fee_mode ?? "DEDUCTED"} />}
         {showHundi && flag("Hundi agent", "is_hundi", !!p.is_hundi, "Holds kyat for you and pays your suppliers")}
-        {flag("Non-trade", "is_non_trade", !!p.is_non_trade, "Owes you or is owed money outside buying and selling: a loan, a deposit, a bill they paid for you")}
+        {flag("Non-trade", "is_non_trade", !!p.is_non_trade, "Owes you or is owed money outside buying and selling: a loan, a deposit, a bill they paid for you. Not with the trade roles above")}
         {flag("Active", "is_active", p.is_active, "Off hides them from search and the till; history is kept")}
       </>)}
     </div>

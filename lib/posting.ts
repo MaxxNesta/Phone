@@ -2994,6 +2994,22 @@ export async function writeJournal(
       : [{ n: 0 }];
     if (on.some((l) => !l.partnerId) || n !== named.length) throw new Error(message);
   }
+  // And the other way (2026-12-21, owner: trade and non-trade never mixed): a
+  // Non-trade person is never on a customer or supplier account, their
+  // advances, or Payable (Other), which couriers and landed costs keep.
+  const pairs = consolidated.filter((l) => l.partnerId);
+  if (pairs.length) {
+    const [mixed] = await tx`
+      select bp.name, ac.code, ac.name as account
+        from unnest(${pairs.map((l) => l.partnerId as string)}::uuid[], ${pairs.map((l) => l.accountId)}::uuid[]) as l(p, a)
+        join business_partner bp on bp.id = l.p and bp.is_non_trade
+        join account ac on ac.id = l.a
+       where ac.subledger in ('CUSTOMER', 'SUPPLIER')
+          or exists (select 1 from system_account s where s.account_id = ac.id and s.company_id = ${companyId}
+                       and s.role in ('AR_CONTROL', 'AP_CONTROL', 'CUSTOMER_ADVANCE', 'SUPPLIER_ADVANCE', 'OTHER_PAYABLE'))
+       limit 1`;
+    if (mixed) throw new Error(`${mixed.name} is a Non-trade partner and cannot go on ${mixed.code} ${mixed.account}: trade and non-trade balances stay apart. Use Other receivables or Other payables.`);
+  }
 
   const fyRows = await tx`select fn_fiscal_year_for(${companyId}, ${entryDate}::date) as fy`;
   const fiscalYear = fyRows[0]?.fy ?? null;

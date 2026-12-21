@@ -157,27 +157,3 @@ export async function recordNonTrade(input: Common & { direction: "THEY_OWE" | "
     }, tx);
   });
 }
-
-export type NonTradeMovement = {
-  id: string; docId: string | null; docNo: string | null; docType: string | null; status: string | null;
-  reversal: boolean; date: string; reference: string | null; memo: string | null;
-  /** + they owe more (or the shop owes less), − the other way. */
-  amount: number;
-};
-
-/** One person's movements on the two accounts, oldest first, one row per entry. */
-export async function nonTradeMovements(companyId: string, personId: string, seen: string[] | null): Promise<NonTradeMovement[]> {
-  const acc = await nonTradeAccounts(sql, companyId);
-  const ids = [acc.receivable, acc.payable].filter(Boolean) as string[];
-  const rows = await sql`
-    select je.id, d.id as "docId", d.doc_no as "docNo", d.doc_type as "docType", d.status,
-           d.reverses_document_id is not null as reversal, je.entry_date::text as date,
-           d.reference, coalesce(d.memo, je.memo) as memo, sum(jl.base_amount)::float as amount
-      from journal_line jl
-      join journal_entry je on je.id = jl.journal_entry_id
-      left join document d on d.journal_entry_id = je.id
-     where jl.company_id = ${companyId} and jl.partner_id = ${personId} and jl.account_id = any(${ids}::uuid[]) ${onBranches(seen)}
-     group by je.id, d.id
-     order by je.entry_date, je.created_at, je.id`;
-  return rows as unknown as NonTradeMovement[];
-}

@@ -19,14 +19,10 @@ const short = (n: number) => {
   return a >= 1e9 ? `${(n / 1e9).toFixed(2)}B` : a >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : a >= 1e3 ? `${Math.round(n / 1e3)}K` : String(Math.round(n));
 };
 
-export function BalanceHero({ label, total, bars, cards, noun, nouns = `${noun}s`, counted = true }: {
+export function BalanceHero({ label, total, bars, cards, noun }: {
   label: string; total: number; bars: HeroBar[]; cards: HeroCard[];
   /** "customer" or "supplier". */
   noun: string;
-  /** The plural, where adding "s" is wrong ("people"). */
-  nouns?: string;
-  /** False where a bar has no open invoices to count (other receivables and payables). */
-  counted?: boolean;
 }) {
   const [hover, setHover] = useState<number | null>(null);
   const list = bars.filter((b) => b.v > 0.005).sort((a, b) => b.v - a.v);
@@ -40,7 +36,7 @@ export function BalanceHero({ label, total, bars, cards, noun, nouns = `${noun}s
         <div className="bh-top">
           <div><span className="bh-k">{label}</span><span className="bh-big">{money(total)}<small>MMK</small></span></div>
           <div className="bh-hint" aria-live="polite">
-            {hb ? <><b>{hb.name}</b>{hb.code ? ` · ${hb.code}` : ""}<br />{money(hb.v)}{counted ? ` · ${hb.n} open ${hb.n === 1 ? "invoice" : "invoices"}` : ""}</>
+            {hb ? <><b>{hb.name}</b>{hb.code ? ` · ${hb.code}` : ""}<br />{money(hb.v)} · {hb.n} open {hb.n === 1 ? "invoice" : "invoices"}</>
               : <>Each bar is a {noun}, by what is owed: largest on the left.</>}
           </div>
         </div>
@@ -53,7 +49,7 @@ export function BalanceHero({ label, total, bars, cards, noun, nouns = `${noun}s
           </div>
         )}
         <div className="bh-foot">
-          <span><b>{list.length.toLocaleString("en-US")}</b> {list.length === 1 ? noun : nouns} with money owed{list.length > 60 ? ` · the largest 60 drawn` : ""}</span>
+          <span><b>{list.length.toLocaleString("en-US")}</b> {list.length === 1 ? noun : `${noun}s`} with money owed{list.length > 60 ? ` · the largest 60 drawn` : ""}</span>
           {list.length >= 3 && <span>Top three hold <b>{Math.round((top3 / Math.max(1, owing)) * 100)}%</b> · {short(top3)}</span>}
         </div>
       </div>

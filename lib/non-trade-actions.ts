@@ -7,6 +7,8 @@ import { requirePermission } from "./auth";
 import { assertMyBranch } from "./branch-scope";
 import { postOnce } from "./idempotency";
 import { payNonTrade, receiveNonTrade, recordNonTrade } from "./non-trade";
+import { resolveTenders } from "./payment-channels";
+import { serverT } from "./i18n-server";
 
 type Result = { error?: string } | null;
 
@@ -25,7 +27,15 @@ export async function nonTradeAction(_prev: Result, fd: FormData): Promise<Resul
       companyId: u.companyId, personId, amount: Number(str(fd, "amount")), docDate: str(fd, "doc_date") || todayLocal(),
       locationId, memo: str(fd, "memo") || null, reference: str(fd, "reference") || null,
     };
-    const accountId = str(fd, "account_id");
+    let accountId = str(fd, "account_id");
+    // Money that moves names its channel (Cash, a bank, a wallet), as on Receive payment; the server finds the account.
+    if (kind === "pay" || kind === "receive") {
+      const r = await resolveTenders(u.companyId, locationId, [{ channelId: str(fd, "payment_channel_id"), amount: common.amount,
+        reference: str(fd, "payment_reference"), accountId: str(fd, "payment_account_id") || null }], null);
+      if (!r.ok) return { error: (await serverT("pos"))(`tender.${r.problem.key}` as never, r.problem.values as never) };
+      accountId = r.tenders[0].channel.accountId as string;
+      common.reference ??= r.tenders[0].reference;
+    }
     const done = await postOnce(u.companyId, str(fd, "idempotency_key") || null, (tx) =>
       kind === "pay" ? payNonTrade({ ...common, fromAccountId: accountId }, tx)
       : kind === "receive" ? receiveNonTrade({ ...common, toAccountId: accountId }, tx)

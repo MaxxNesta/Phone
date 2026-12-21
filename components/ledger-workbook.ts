@@ -50,17 +50,24 @@ async function save(wb: { xlsx: { writeBuffer: () => Promise<ArrayBuffer> } }, n
 }
 
 /** The customer or supplier ledger: township, then each partner's opening, entries, running balance and total. */
+/** The sheet's title, its file name and what one line is, by side. */
+const LEDGER_NAME: Record<Side, [string, string, string]> = {
+  CUSTOMER: ["Customer ledger", "customer-ledger", "customers"], SUPPLIER: ["Supplier ledger", "supplier-ledger", "suppliers"],
+  OTHER_RECEIVABLE: ["Other receivables", "other-receivables", "people"], OTHER_PAYABLE: ["Other payables", "other-payables", "people"],
+};
+
 export async function exportLedger(side: Side, ledger: PartnerLedger, period: string) {
   const cust = side === "CUSTOMER";
+  const [title, file, many] = LEDGER_NAME[side];
   const COLS = 8;
-  const { wb, ws } = await book(cust ? "Customer ledger" : "Supplier ledger", `${period} · ${ledger.length} ${cust ? "customers" : "suppliers"} · exported ${nice(todayLocal())}`,
+  const { wb, ws } = await book(title, `${period} · ${ledger.length} ${many} · exported ${nice(todayLocal())}`,
     [13, 12, 17, 14, 34, 17, 17, 17]);
   const head = ws.addRow(["Date", "Type", "Document", "Old ref", "Description", "Increase", "Decrease", "Balance"]) as unknown as Row;
   paint(head, COLS, null, { bold: true, color: { argb: "FF3A3A3C" } });
   line(head, 1, COLS, "medium", DARK, "bottom");
   [6, 7, 8].forEach((n) => { head.getCell(n).alignment = { horizontal: "right" }; });
   // The whole first as well as last, so it is seen before scrolling.
-  const top = ws.addRow(["", "", "", "", `Grand total · ${ledger.length} ${cust ? "customers" : "suppliers"}`,
+  const top = ws.addRow(["", "", "", "", `Grand total · ${ledger.length} ${many}`,
     ledger.reduce((t, g) => t + g.charges, 0), ledger.reduce((t, g) => t + g.settles, 0), ledger.reduce((t, g) => t + g.closing, 0)]) as unknown as Row;
   top.getCell(5).font = { bold: true }; top.getCell(5).alignment = { horizontal: "right" };
   nums(top, 6, 8, true); line(top, 5, 8, "medium", DARK, "bottom");
@@ -102,7 +109,7 @@ export async function exportLedger(side: Side, ledger: PartnerLedger, period: st
   g.getCell(5).font = { bold: true, size: 12 }; g.getCell(5).alignment = { horizontal: "right" };
   nums(g, 6, 8, true); line(g, 5, 8, "double", DARK, "bottom");
   (ws as unknown as { views: unknown[] }).views = [{ state: "frozen", ySplit: 5 }];
-  await save(wb as never, cust ? "customer-ledger" : "supplier-ledger");
+  await save(wb as never, file);
 }
 
 /** The outstanding summary: a line a partner, by township with its total, then the whole. */

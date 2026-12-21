@@ -20,6 +20,7 @@ const { sql } = await import("../lib/db.ts");
 await takeTestLock(sql, "test-non-trade.mjs");
 const P = await import("../lib/posting.ts");
 const N = await import("../lib/non-trade.ts");
+const L = await import("../lib/partner-ledger.ts");
 
 let failures = 0;
 const check = (label, ok, detail = "") => {
@@ -85,6 +86,29 @@ try {
   await refuses("nor naming a customer",
     () => P.postJournalVoucher({ companyId: co.id, docDate: day, locationId: branch.id, memo: "test",
       lines: [{ accountId: acc.payable, amount: -1_000, partnerId: customer.id }, { accountId: expense.id, amount: 1_000 }] }), /must name the person/);
+
+  // Trade and non-trade never mixed (owner, 2026-12-21).
+  await refuses("a partner cannot be customer and Non-trade at once",
+    () => sql`insert into business_partner ${sql({ company_id: co.id, code: `NX${stamp}`, name: "Both", is_customer: true, is_non_trade: true })}`,
+    /non_trade_alone/);
+  await refuses("nor become a customer later",
+    () => sql`update business_partner set is_customer = true where id = ${person.id}`, /non_trade_alone/);
+  await refuses("a Non-trade person cannot be put on Payable (Other)",
+    () => P.postJournalVoucher({ companyId: co.id, docDate: day, locationId: branch.id, memo: "test",
+      lines: [{ accountId: otherPayable.account_id, amount: -1_000, partnerId: person.id }, { accountId: expense.id, amount: 1_000 }] }), /trade and non-trade/);
+  const [custAdv] = await sql`select account_id from system_account where company_id = ${co.id} and role = 'CUSTOMER_ADVANCE'`;
+  await refuses("nor on Customer advances",
+    () => P.postJournalVoucher({ companyId: co.id, docDate: day, locationId: branch.id, memo: "test",
+      lines: [{ accountId: custAdv.account_id, amount: -1_000, partnerId: person.id }, { accountId: expense.id, amount: 1_000 }] }), /trade and non-trade/);
+  const [ar] = await sql`select fn_resolve_control_account(${co.id}, 'AR_CONTROL', ${customer.id}) as account_id`;
+  await refuses("a recorded amount cannot be set against Accounts Receivable",
+    () => N.recordNonTrade({ ...base, amount: 1_000, direction: "THEY_OWE", accountId: ar.account_id }), /other side/);
+  const custLedger = await L.getPartnerLedger(co.id, "CUSTOMER", {});
+  check("the customer ledger has no Non-trade person", !custLedger.some((g) => g.partnerId === person.id));
+  const other = (await L.getPartnerLedger(co.id, "OTHER_PAYABLE", { partnerIds: [person.id] }))[0];
+  check("the Other payables ledger shows the person, what we owe them as the balance", Math.round(other?.closing ?? 0) === 115_000, String(other?.closing));
+  check("and Other receivables leaves them out: each tab holds its own side",
+    !(await L.getPartnerLedger(co.id, "OTHER_RECEIVABLE", { partnerIds: [person.id] })).length);
 
   // Payable (Other) keeps working exactly as before: a line there needs no Non-trade person.
   const courierLike = await P.postJournalVoucher({ companyId: co.id, docDate: day, locationId: branch.id, memo: "test Payable (Other)",

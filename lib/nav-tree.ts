@@ -66,7 +66,7 @@ export function buildNav({ company, user, linked, t, en }: {
 
     may("sales.view") && mod("sales") ? {
       key: "sales", label: t("salesHistory"), en: en("salesHistory"), icon: "sales", match: ["/sales", "/receivables"],
-      except: ["/sales/discounts-given", "/sales/reports", "/sales/deliver", "/receivables/drivers", "/receivables/couriers"],
+      except: ["/sales/discounts-given", "/sales/reports", "/sales/deliver", "/receivables/drivers", "/receivables/couriers", "/receivables/other"],
       groups: [
         group(null, [it("salesOverview", "/sales", true), it("salesInvoices", "/sales/invoices", true),
           when(deliveries, it("salesOrders", "/sales/orders", true)), when(wholesale, it("consignmentSale", "/sales/consignment")),
@@ -102,7 +102,7 @@ export function buildNav({ company, user, linked, t, en }: {
 
     may("purchase.view") && mod("purchases") ? {
       key: "purchases", label: t("purchases"), en: en("purchases"), icon: "purchases", match: ["/purchases", "/payables"],
-      except: ["/purchases/discounts-received", "/purchases/supplier-performance"],
+      except: ["/purchases/discounts-received", "/purchases/supplier-performance", "/payables/other"],
       groups: [
         group(null, [it("purchasesOverview", "/purchases", true), it("purchaseInvoices", "/purchases/invoices", true), it("purchaseOrders", "/purchases/orders", true),
           it("goodsReceipts", "/purchases/receive", true), it("receivedNotInvoiced", "/purchases/received-not-invoiced"),
@@ -120,10 +120,12 @@ export function buildNav({ company, user, linked, t, en }: {
     },
 
     may("accounting.view") && mod("accounting") ? {
-      key: "accounting", label: t("accounting"), en: en("accounting"), icon: "accounting", match: ["/finance", "/ledger"], except: ["/finance/aging"],
+      key: "accounting", label: t("accounting"), en: en("accounting"), icon: "accounting", match: ["/finance", "/ledger", "/receivables/other", "/payables/other"], except: ["/finance/aging"],
       groups: [
         group("cashBank", [it("cashBook", "/finance/cash-detail", true), it("bankBook", "/finance/bank-detail", true),
           it("bankReconciliation", "/finance/bank-reconciliation", true), it("interbranchTransfer", "/finance/transfer", true)]),
+        // Loans, deposits, bills someone paid for the shop (0290): not sales or purchases, so here; also a tab of Receivables and Payables.
+        group("nonTrade", [it("otherReceivables", "/receivables/other"), it("otherPayables", "/payables/other")]),
         group("ledgers", [it("generalLedger", "/finance/general-ledger", true), it("trialBalance", "/ledger", true), it("journalVoucher", "/finance/journal", true), it("booksHealth", "/finance/health"),
           when(deliveries, it("shippedNotInvoiced", "/finance/shipped-not-invoiced"))]),
         group("financialReports", plan("financial_statements") ? [it("incomeStatement", "/finance/income-statement", true), it("balanceSheet", "/finance/balance-sheet", true),

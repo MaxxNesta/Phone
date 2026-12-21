@@ -258,6 +258,8 @@ export async function createPartner(_prev: unknown, fd: FormData): Promise<Actio
     if (!code) return { error: await m("codeRequired") };
     if (!name) return { error: await m("nameRequired") };
     if (!isCustomer && !isSupplier && !isCourier && !isHundi && !isNonTrade) return { error: await m("chooseRole") };
+    // Trade and non-trade stay apart (owner, 2026-12-21; 0291 refuses it too).
+    if (isNonTrade && (isCustomer || isSupplier || isCourier || isHundi)) return { error: await m("nonTradeAlone") };
     // Where a customer is, from the township list (0239). An answer is
     // required, and "Not sure yet" is one.
     const place = await placeFields(str(fd, "place_code"));
@@ -335,6 +337,8 @@ export async function updatePartner(_prev: unknown, fd: FormData): Promise<Actio
     if (!code) return { error: await m("codeRequired") };
     if (!name) return { error: await m("nameRequired") };
     if (!isCustomer && !isSupplier && !isCourier && !isHundi && !isNonTrade) return { error: await m("chooseRole") };
+    // Trade and non-trade stay apart (owner, 2026-12-21; 0291 refuses it too).
+    if (isNonTrade && (isCustomer || isSupplier || isCourier || isHundi)) return { error: await m("nonTradeAlone") };
 
     const dup = await sql`
       select 1 from business_partner where company_id = ${co} and code = ${code} and id <> ${id}`;
