@@ -687,6 +687,8 @@
     "isCourier": "Courier — delivers for us and collects cash on delivery",
     "hundi": "Hundi agent",
     "isHundi": "Hundi agent — holds kyat for us and pays our suppliers",
+    "nonTrade": "Non-trade",
+    "isNonTrade": "Non-trade — owes us or is owed money outside buying and selling (a loan, a deposit, a bill they paid for us)",
     "codFeeMode": "Courier fee on cash on delivery",
     "codFeeDeducted": "Kept back from the pay-in",
     "codFeeBilled": "Billed separately later"

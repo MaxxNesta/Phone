@@ -164,12 +164,20 @@ export const HOWTO: GuideSection[] = [
     "3. All variants in Price levels opens every variant of the model. When setting one, tick Same price for all N variants of the model to give them all that price.",
     "Prices change only in Price levels, so every price keeps its date and history.",
   ]),
-  sec("h18", "Hundi agents", "Pay suppliers through a hundi agent (ငွေလွှဲ): hand kyat to the agent, record the agent paying a supplier, money back, what each agent holds or is owed", [
+  sec("h18", "Hundi agents", "Hundi agents are switched on per shop (off unless the provider turns them on; when off, use Other receivables and payables). Pay suppliers through a hundi agent (ငွေလွှဲ): hand kyat to the agent, record the agent paying a supplier, money back, what each agent holds or is owed", [
     "1. Add the agent once: Partners > new partner with Hundi agent ticked (or Purchases > Payables > Hundi agents > Add agent). No account per agent: all agents share Hundi Advance and Hundi Payable, each line under the agent's name.",
     "2. Hand money over: Hundi agents > Hand money to an agent: the agent, the cash or bank account, the amount, and the part that is the agent's fee if any (Bank Charges). The supplier is not paid yet: the money is the shop's, held by the agent.",
     "3. When the agent confirms paying the supplier: Pay supplier, tick the bills, Paid by: Hundi agent, choose the agent, type the agent's slip number, post. The bill is paid out of what the agent holds; if the agent paid more than it held, the rest is owed to the agent (Hundi Payable) and the next hand-over clears it first.",
     "4. Money the agent gives back: Hundi agents > Money back from an agent (no more than it holds).",
     "5. Hundi agents lists each agent: Holds ... K for you, or You owe ... K. Void or correct any of these documents on its page as usual; a correction stays with the same agent. Kyat bills only.",
+  ]),
+  sec("h25", "Other receivables and payables", "Money a person owes the shop, or the shop owes a person, outside buying and selling: staff loans, deposits, a bill someone paid for the shop; per person, under Receivables > Other receivables and Payables > Other payables", [
+    "1. Add the person once: Partners > new partner with Non-trade ticked (or the Add a person link on the Other receivables or Other payables tab). A person can be a customer or supplier too; the Non-trade box is what puts them on these tabs.",
+    "2. Money moves: Receivables > Other receivables > Receive money (they pay you, or you borrow), Lend or pay out (you hand them money). Payables > Other payables has the same: Pay, Borrow or receive. The cash or bank account, the amount, the date and branch; the form shows where the person stands before and after.",
+    "3. No money moves: Record owed to you (for example a fine or a charge) or Record you owe (a bill they paid for you): choose the income or expense account on the other side.",
+    "4. One balance per person: paying someone you owe clears what you owe first, and only the rest becomes owed to you; receiving works the other way. Open a person for the statement. Void any of these documents on its page as usual.",
+    "5. Accounts: Other Receivables (1240) and Other Payables (2180); every line on them names the person. Payable (Other) is a different account: courier, carriage and landed-cost charges stay there, under Payables > Carriage inward.",
+    "6. Opening balances: the Other receivables & payables step, one row per person (negative or in brackets when you owe them).",
   ]),
   sec("h19", "Import products from Excel", "Import many products at once: paste from Excel, one category at a time (up to 1,500), even the old system's item report; category and sub category from its heading rows; AI fills blank category, sub category and brand", [
     "Settings > Import products. Copy the rows in Excel and paste them into the box; the pasted sheet shows first, then Read N rows. Paste one category at a time, or a few small ones together: up to 1,500 products a paste. Take the heading row (Code, Description…) the first time; after that one category's rows alone are enough, read with the columns of the last paste on this computer.",

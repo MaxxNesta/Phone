@@ -2,7 +2,7 @@ import Link from "next/link";
 import { getCompany } from "@/lib/queries";
 import { costSection } from "@/lib/courier-payables";
 
-type Tab = "list" | "couriers" | "drivers" | "ledger" | "summary";
+type Tab = "list" | "couriers" | "drivers" | "ledger" | "summary" | "other";
 
 /**
  * The pages about who owes what, one set of tabs on each of them: the same
@@ -20,11 +20,14 @@ export async function PartnerTabs({ side, active, section }: {
     ? [
         ["list", "/payables", "Suppliers"],
         ["couriers", "/payables?view=couriers", section ?? await costSectionOf()],
+        // Per person, outside trade (0290); couriers keep the tab before it.
+        ["other", "/payables/other", "Other payables"],
         ["ledger", "/payables/ledger", "Supplier ledger"],
         ["summary", "/payables/summary", "Outstanding summary"],
       ]
     : [
         ["list", "/receivables", "Customers"],
+        ["other", "/receivables/other", "Other receivables"],
         ["ledger", "/receivables/ledger", "Customer ledger"],
         ["summary", "/receivables/summary", "Outstanding summary"],
       ];

@@ -29,7 +29,7 @@ const OWN: Record<Key, string[]> = {
   selling: ["price_level_id", "category_id", "currency"],
   credit: ["payment_terms_days", "credit_limit"],
   notes: ["notes"],
-  roles: ["is_customer", "is_supplier", "is_courier", "is_hundi", "cod_fee_mode", "is_active"],
+  roles: ["is_customer", "is_supplier", "is_courier", "is_hundi", "is_non_trade", "cod_fee_mode", "is_active"],
 };
 
 function Carry({ p, skip }: { p: Partner; skip: string[] }) {
@@ -41,7 +41,7 @@ function Carry({ p, skip }: { p: Partner; skip: string[] }) {
     price_level_id: p.price_level_id, category_id: p.category_id, supplier_category_id: p.supplier_category_id,
     currency: p.currency, cod_fee_mode: p.cod_fee_mode ?? "DEDUCTED",
   };
-  const flags: [string, boolean][] = [["is_customer", p.is_customer], ["is_supplier", p.is_supplier], ["is_courier", !!p.is_courier], ["is_hundi", !!p.is_hundi], ["is_active", p.is_active]];
+  const flags: [string, boolean][] = [["is_customer", p.is_customer], ["is_supplier", p.is_supplier], ["is_courier", !!p.is_courier], ["is_hundi", !!p.is_hundi], ["is_non_trade", !!p.is_non_trade], ["is_active", p.is_active]];
   return (
     <>
       {Object.entries(v).filter(([k]) => !skip.includes(k)).map(([k, x]) => <input key={k} type="hidden" name={k} value={x ?? ""} />)}
@@ -50,14 +50,17 @@ function Carry({ p, skip }: { p: Partner; skip: string[] }) {
   );
 }
 
-export function CustomerDetails({ partner: p, levels, groups, canEdit, updateAction }: {
+export function CustomerDetails({ partner: p, levels, groups, canEdit, updateAction, hundi = false }: {
   partner: Partner;
+  /** The shop's Hundi switch; a partner already marked an agent still shows it. */
+  hundi?: boolean;
   levels: Opt[];
   groups: Opt[];
   canEdit: boolean;
   updateAction: (prev: unknown, fd: FormData) => Promise<ActionResult>;
 }) {
   const [editing, setEditing] = useState<Key | null>(null);
+  const showHundi = hundi || !!p.is_hundi;
   const [state, formAction, pending] = useActionState<ActionResult | null, FormData>(updateAction as never, null);
   useNotice(state);
   const terms = Number(p.payment_terms_days);
@@ -141,7 +144,7 @@ export function CustomerDetails({ partner: p, levels, groups, canEdit, updateAct
       </>)}
 
       {Card("roles", "Roles & status", dl([["Customer", p.is_customer ? "Yes" : "No"], ["Supplier", p.is_supplier ? "Yes" : "No"],
-        ["Courier", p.is_courier ? "Yes" : "No"], ["Hundi agent", p.is_hundi ? "Yes" : "No"], ["Active", p.is_active ? "Yes" : "No"]]), <>
+        ["Courier", p.is_courier ? "Yes" : "No"], ...(showHundi ? [["Hundi agent", p.is_hundi ? "Yes" : "No"] as [string, string]] : []), ["Non-trade", p.is_non_trade ? "Yes" : "No"], ["Active", p.is_active ? "Yes" : "No"]]), <>
         {flag("Customer", "is_customer", p.is_customer, "Buys from you")}
         {flag("Supplier", "is_supplier", p.is_supplier, "You buy from them")}
         {flag("Courier", "is_courier", !!p.is_courier, "Delivers and collects cash on delivery")}
@@ -153,7 +156,8 @@ export function CustomerDetails({ partner: p, levels, groups, canEdit, updateAct
             </select></label>
         )}
         {!p.is_courier && <input type="hidden" name="cod_fee_mode" value={p.cod_fee_mode ?? "DEDUCTED"} />}
-        {flag("Hundi agent", "is_hundi", !!p.is_hundi, "Holds kyat for you and pays your suppliers")}
+        {showHundi && flag("Hundi agent", "is_hundi", !!p.is_hundi, "Holds kyat for you and pays your suppliers")}
+        {flag("Non-trade", "is_non_trade", !!p.is_non_trade, "Owes you or is owed money outside buying and selling: a loan, a deposit, a bill they paid for you")}
         {flag("Active", "is_active", p.is_active, "Off hides them from search and the till; history is kept")}
       </>)}
     </div>

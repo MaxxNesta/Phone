@@ -6,10 +6,14 @@ import { HelpHint } from "@/components/help-hint";
 import { PlacePicker } from "@/components/place-picker";
 import { sql } from "@/lib/db";
 import { getTranslations } from "next-intl/server";
+import { hundiOn } from "@/lib/features";
 
 export default async function NewPartner({ searchParams }: { searchParams: Promise<{ role?: string }> }) {
   // From the Hundi agents page: the new partner is an agent, not a customer.
-  const hundi = (await searchParams).role === "hundi";
+  const role = (await searchParams).role;
+  const hundi = role === "hundi";
+  // From Receivables or Payables > Other: someone owed money either way outside trade.
+  const nonTrade = role === "non-trade";
   // The layout already read the company; this is that same cached read.
   const co = await getCompany();
   const t = await getTranslations("partners");
@@ -71,7 +75,7 @@ export default async function NewPartner({ searchParams }: { searchParams: Promi
           <div className="card-body">
             <div className="row">
               <label className="check" htmlFor="is_customer">
-                <input id="is_customer" name="is_customer" type="checkbox" defaultChecked={!hundi} />
+                <input id="is_customer" name="is_customer" type="checkbox" defaultChecked={!hundi && !nonTrade} />
                 {t("isCustomer")}
               </label>
               <label className="check" htmlFor="is_supplier">
@@ -82,9 +86,15 @@ export default async function NewPartner({ searchParams }: { searchParams: Promi
                 <input id="is_courier" name="is_courier" type="checkbox" />
                 {t("isCourier")}
               </label>
-              <label className="check" htmlFor="is_hundi">
-                <input id="is_hundi" name="is_hundi" type="checkbox" defaultChecked={hundi} />
-                {t("isHundi")}
+              {hundiOn(co) && (
+                <label className="check" htmlFor="is_hundi">
+                  <input id="is_hundi" name="is_hundi" type="checkbox" defaultChecked={hundi} />
+                  {t("isHundi")}
+                </label>
+              )}
+              <label className="check" htmlFor="is_non_trade">
+                <input id="is_non_trade" name="is_non_trade" type="checkbox" defaultChecked={nonTrade} />
+                {t("isNonTrade")}
               </label>
         <div className="field cod-fee">
           <label htmlFor="cod_fee_mode">{t("codFeeMode")}</label>

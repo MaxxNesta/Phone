@@ -1,6 +1,6 @@
 import { TrailEnd } from "@/components/top-crumb";
 import { seenLocations } from "@/lib/branch-scope";
-import { serialTrackingOn } from "@/lib/features";
+import { hundiOn, serialTrackingOn } from "@/lib/features";
 import { getCompany, getPartners } from "@/lib/queries";
 import { payHabits, lastBought } from "@/lib/pay-rhythm";
 import { updatePartner, deletePartner } from "@/lib/actions";
@@ -123,7 +123,7 @@ export default async function Partner({ params, searchParams }: {
         </div>
 
         <h2 className="cd-h">Details</h2>
-        <CustomerDetails key={JSON.stringify(full)} partner={full} levels={levels} groups={cats} canEdit={canEdit} updateAction={updatePartner} />
+        <CustomerDetails key={JSON.stringify(full)} partner={full} levels={levels} groups={cats} canEdit={canEdit} updateAction={updatePartner} hundi={hundiOn(await getCompany())} />
         <RecordHistory tables={["business_partner"]} id={id} />
       </div>
     );

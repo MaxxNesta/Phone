@@ -253,10 +253,11 @@ export async function createPartner(_prev: unknown, fd: FormData): Promise<Actio
     const isSupplier = fd.get("is_supplier") === "on";
     const isCourier = fd.get("is_courier") === "on";
     const isHundi = fd.get("is_hundi") === "on";
+    const isNonTrade = fd.get("is_non_trade") === "on";
 
     if (!code) return { error: await m("codeRequired") };
     if (!name) return { error: await m("nameRequired") };
-    if (!isCustomer && !isSupplier && !isCourier && !isHundi) return { error: await m("chooseRole") };
+    if (!isCustomer && !isSupplier && !isCourier && !isHundi && !isNonTrade) return { error: await m("chooseRole") };
     // Where a customer is, from the township list (0239). An answer is
     // required, and "Not sure yet" is one.
     const place = await placeFields(str(fd, "place_code"));
@@ -268,13 +269,13 @@ export async function createPartner(_prev: unknown, fd: FormData): Promise<Actio
 
     await sql`
       insert into business_partner
-        (company_id, code, name, name_my, company_name, is_customer, is_supplier, is_courier, is_hundi, cod_fee_mode,
+        (company_id, code, name, name_my, company_name, is_customer, is_supplier, is_courier, is_hundi, is_non_trade, cod_fee_mode,
          place_code, city, region, township, address, phone, payment_terms_days, credit_limit, price_level_id,
          category_id, supplier_category_id, currency, member_card_id,
          contact_person, email, notes)
       values
         (${co}, ${code}, ${name}, ${str(fd, "name_my") || null},
-         ${str(fd, "company_name") || null}, ${isCustomer}, ${isSupplier}, ${isCourier}, ${isHundi}, ${feeMode(fd) ?? "DEDUCTED"},
+         ${str(fd, "company_name") || null}, ${isCustomer}, ${isSupplier}, ${isCourier}, ${isHundi}, ${isNonTrade}, ${feeMode(fd) ?? "DEDUCTED"},
          ${place?.place_code ?? null}, ${place?.city ?? null}, ${place?.region ?? null}, ${place?.township ?? null},
          ${str(fd, "address") || null},
          ${str(fd, "phone") || null}, ${num(fd, "payment_terms_days")},
@@ -328,11 +329,12 @@ export async function updatePartner(_prev: unknown, fd: FormData): Promise<Actio
     const isSupplier = fd.get("is_supplier") === "on";
     const isCourier = fd.get("is_courier") === "on";
     const isHundi = fd.get("is_hundi") === "on";
+    const isNonTrade = fd.get("is_non_trade") === "on";
 
     if (!id) return { error: await m("choosePartner") };
     if (!code) return { error: await m("codeRequired") };
     if (!name) return { error: await m("nameRequired") };
-    if (!isCustomer && !isSupplier && !isCourier && !isHundi) return { error: await m("chooseRole") };
+    if (!isCustomer && !isSupplier && !isCourier && !isHundi && !isNonTrade) return { error: await m("chooseRole") };
 
     const dup = await sql`
       select 1 from business_partner where company_id = ${co} and code = ${code} and id <> ${id}`;
@@ -347,7 +349,7 @@ export async function updatePartner(_prev: unknown, fd: FormData): Promise<Actio
         member_card_id = ${str(fd, "member_card_id") || null},
         contact_person = ${str(fd, "contact_person") || null}, email = ${str(fd, "email") || null},
         notes = ${str(fd, "notes") || null},
-        is_customer = ${isCustomer}, is_supplier = ${isSupplier}, is_courier = ${isCourier}, is_hundi = ${isHundi},
+        is_customer = ${isCustomer}, is_supplier = ${isSupplier}, is_courier = ${isCourier}, is_hundi = ${isHundi}, is_non_trade = ${isNonTrade},
         -- How a courier charges for COD (0234); kept when the form does not ask.
         cod_fee_mode = coalesce(${feeMode(fd)}, cod_fee_mode),
         ${place ? sql`place_code = ${place.place_code}, city = ${place.city}, region = ${place.region}, township = ${place.township},` : sql``}
@@ -9012,6 +9014,7 @@ export async function createOpeningBatch(_prev: unknown, fd: FormData): Promise<
       payables?: { partnerId: string; reference: string; amount: number; dueDate: string | null; invoiceDate?: string | null; advance?: boolean; locationId?: string | null }[];
       accounts?: { accountId: string; amount: number; fcAmount?: number | null; locationId?: string | null }[];
       hundi?: { agentId: string; amount: number; locationId: string }[];
+      nonTrade?: { partnerId: string; amount: number; locationId: string }[];
       profitToDate?: { amount: number; locationId: string } | null;
       fixedAssets?: boolean;
       draft?: unknown;
@@ -9058,6 +9061,7 @@ export async function createOpeningBatch(_prev: unknown, fd: FormData): Promise<
       payables: (parsed.payables ?? []) as never,
       accounts: parsed.accounts ?? [],
       hundi: parsed.hundi ?? [],
+      nonTrade: parsed.nonTrade ?? [],
       profitToDate: parsed.profitToDate ?? null,
       fixedAssets: parsed.fixedAssets === true,
       draft: parsed.draft ?? null,

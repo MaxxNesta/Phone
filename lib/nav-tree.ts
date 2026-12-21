@@ -1,6 +1,6 @@
 import { can, permissionForPath, seesMainDashboard, type Permission, type SessionUser } from "./auth-core";
 import { hasModule, pathRefusal, planIncludes, type Plan } from "./plans";
-import { consignmentOn, ordersAndDeliveriesOn, serialTrackingOn, switchRefusal } from "./features";
+import { consignmentOn, hundiOn, ordersAndDeliveriesOn, serialTrackingOn, switchRefusal } from "./features";
 import type { getCompany } from "./queries";
 
 /**
@@ -110,7 +110,7 @@ export function buildNav({ company, user, linked, t, en }: {
         group("landedCosts", [when(may("cost.view") && mod("landed_cost"), it("landedCosts", "/purchases/landed-costs")),
           when(may("cost.view") && mod("landed_cost"), it("landedCostClearing", "/purchases/landed-cost-clearing"))]),
         group("payables", [when(may("accounting.view"), it("payables", "/payables", true)), when(may("accounting.view"), it("supplierAdvances", "/payables/advances")),
-          when(may("accounting.view"), it("hundiAgents", "/payables/hundi"))]),
+          when(may("accounting.view") && hundiOn(company), it("hundiAgents", "/payables/hundi"))]),
       ],
     } : null,
 

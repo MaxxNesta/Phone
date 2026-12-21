@@ -65,6 +65,8 @@ export const CHART = [
   ["1210", "Accounts Receivable",                      "ASSET",     true,  { from: "13501", control: true }],
   ["1220", "Advance (Other Department)",               "ASSET",     true,  { from: "13801" }],
   ["1230", "COD Receivable (Courier)",                 "ASSET",     true],
+  // Owed to us outside trade, per person marked Non-trade (0290).
+  ["1240", "Other Receivables",                        "ASSET",     true],
   ["13",   "Inventory",                                "ASSET",     false, { under: "1-CA", from: ["141", "142"] }],
   // The one inventory account: every receipt, sale and adjustment moves it.
   // It was "Inventory (Opening)" in the legacy chart, which it never was.
@@ -139,6 +141,9 @@ export const CHART = [
   ["2160", "Foreign Payables Revaluation",             "LIABILITY", true,  { added: true }],
   // What a hundi agent paid for us before we gave it the money, per agent (0282).
   ["2170", "Hundi Payable",                            "LIABILITY", true],
+  // Owed by us outside trade, per person marked Non-trade (0290). Not
+  // Payable (Other), which couriers and landed costs keep to themselves.
+  ["2180", "Other Payables",                           "LIABILITY", true],
   ["22",   "Advances and Deferred Revenue",            "LIABILITY", false, { under: "2-CL", from: ["213"] }],
   // Taken from a customer before we billed them. Theirs until we do.
   ["2210", "Sale Advance",                             "LIABILITY", true,  { from: "21301" }],
@@ -332,6 +337,8 @@ export const SYSTEM = {
   BANK_CHARGES: "6309",
   // Kyat a hundi agent holds for us, and what we owe one (0282).
   HUNDI_ADVANCE: "1570", HUNDI_PAYABLE: "2170",
+  // Other receivables and payables, per person (0290).
+  NON_TRADE_RECEIVABLE: "1240", NON_TRADE_PAYABLE: "2180",
 
   // Money that moved before the invoice did. Deliberately not the control
   // accounts: an advance has no open item.

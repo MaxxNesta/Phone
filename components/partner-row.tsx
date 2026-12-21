@@ -88,6 +88,7 @@ export function PartnerRow({
           {partner.is_supplier && <span className="pill warn">{t("supplier")}</span>}
           {partner.is_courier && <> <span className="pill">{t("courier")}</span></>}
           {partner.is_hundi && <> <span className="pill">{t("hundi")}</span></>}
+          {partner.is_non_trade && <> <span className="pill">{t("nonTrade")}</span></>}
         </td>
       )}
       <td>

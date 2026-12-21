@@ -13,7 +13,7 @@
  *                     Off: every invoice hands the goods over itself. Both post
  *                     correctly (0178; scripts/check-delivery-entries.mjs).
  */
-export type CompanyFeatures = { serial_tracking?: boolean; orders_deliveries?: boolean; unit_packs?: boolean; hr_only?: boolean; crm_only?: boolean; consignment?: boolean };
+export type CompanyFeatures = { serial_tracking?: boolean; orders_deliveries?: boolean; unit_packs?: boolean; hr_only?: boolean; crm_only?: boolean; consignment?: boolean; hundi?: boolean };
 type HasFeatures = { retail_mode?: boolean | null; features?: CompanyFeatures | null } | null | undefined;
 
 export function serialTrackingOn(company: HasFeatures) {
@@ -61,6 +61,17 @@ export function consignmentOn(company: HasFeatures) {
   return company?.features?.consignment ?? !company?.retail_mode;
 }
 
+/**
+ * Hundi agents (0282) are hidden unless a shop is switched on (2026-12-21,
+ * owner): Other receivables and payables cover most people a shop owes or
+ * lends to. Off hides the menu, the pages, the partner role, "Paid by: Hundi
+ * agent" and the opening step; the ledger rules stay, so a shop switched on
+ * later finds its accounts as they were.
+ */
+export function hundiOn(company: HasFeatures) {
+  return company?.features?.hundi === true;
+}
+
 export function ordersAndDeliveriesOn(company: HasFeatures) {
   return company?.features?.orders_deliveries ?? !company?.retail_mode;
 }
@@ -106,6 +117,7 @@ const SWITCHED: { prefix: string; on: (c: HasFeatures) => boolean; home: string 
   { prefix: "/finance/shipped-not-invoiced", on: ordersAndDeliveriesOn, home: "/" },
   { prefix: "/sales/consignment", on: consignmentOn, home: "/sales" },
   { prefix: "/inventory/consignment", on: consignmentOn, home: "/inventory" },
+  { prefix: "/payables/hundi", on: hundiOn, home: "/payables" },
 ];
 export function switchRefusal(path: string, company: HasFeatures): string | null {
   if (crmOnly(company) && !CRM_ONLY_OPEN.some((p) => path === p || path.startsWith(p + "/"))) return "/crm";

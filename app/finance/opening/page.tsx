@@ -87,7 +87,8 @@ function draftSummary(d: unknown) {
     customers: partner("receivables"), suppliers: partner("payables"),
     ar: partner("receivables").reduce((s, r) => s + signed(r), 0), ap: partner("payables").reduce((s, r) => s + signed(r), 0),
     accounts: rows("others").filter((r) => r.accountId && (num(r.debit) || num(r.credit))).length,
-    hundi: rows("hundi").filter((r) => r.partnerId && num(r.amount)).length,
+    hundi: rows("hundi").filter((r) => r.partnerId && num(r.amount)).length
+      + rows("nonTrade").filter((r) => r.partnerId && num(r.amount)).length,
   };
 }
 
@@ -109,7 +110,7 @@ function PartCard({ part, href, posted, draft, start }: {
           : <span className="pill">{draft ? `Draft saved ${draft.savedAt}` : "Not started"}</span>}
       </div>
       <p>
-        {isStock ? "Stock on hand at cost, each phone with its IMEI." : "Customers, suppliers, hundi agents, fixed assets, cash, bank and other accounts."}
+        {isStock ? "Stock on hand at cost, each phone with its IMEI." : "Customers, suppliers, hundi agents, other receivables and payables, fixed assets, cash, bank and other accounts."}
         {" "}{posted ? `Figures as at ${shortDate(posted.batch.as_at)}; trading started ${shortDate(posted.batch.cutover_date)}.`
           : start ? `Starts ${shortDate(start)}, the same day as the other part.` : "Either part can go first; the second takes its start date."}
       </p>
@@ -387,11 +388,11 @@ export default async function OpeningSetupPage({ searchParams }: { searchParams:
   const postedStock = part === "BALANCES" && stockPosted ? Number((stockPosted.stock as { value: string }).value) : null;
 
   const faOn = hasModule(company as never, "fixed_assets");
-  const [finance, form, held, fa, categories, early, undone, agents, attributes, years, roles] = await Promise.all([getFinanceData(), getFormData(),
+  const [finance, form, held, fa, categories, early, undone, agents, people, attributes, years, roles] = await Promise.all([getFinanceData(), getFormData(),
     // Deposits go in per customer or supplier (steps 3 and 4), so the
     // advances accounts are not offered as a nameless line in step 5.
     sql`select account_id from system_account
-         where company_id = ${company.id} and role in ('CUSTOMER_ADVANCE', 'SUPPLIER_ADVANCE', 'HUNDI_ADVANCE', 'HUNDI_PAYABLE')`,
+         where company_id = ${company.id} and role in ('CUSTOMER_ADVANCE', 'SUPPLIER_ADVANCE', 'HUNDI_ADVANCE', 'HUNDI_PAYABLE', 'NON_TRADE_RECEIVABLE', 'NON_TRADE_PAYABLE')`,
     // The asset register fills the fixed assets step; its accounts are then not typed.
     faOn ? openingAssets(company.id) : null, allCategories(company.id),
     // The posting refuses a start date after any posted document (they would
@@ -407,6 +408,8 @@ export default async function OpeningSetupPage({ searchParams }: { searchParams:
            and (${branchId}::uuid is null or location_id = ${branchId}::uuid) and part = ${part}
          order by reversed_at desc nulls last limit 1`,
     sql`select id, code, name, phone from business_partner where company_id = ${company.id} and is_hundi and is_active order by name`,
+    // Non-trade partners (0290), for other receivables and payables.
+    sql`select id, code, name, phone from business_partner where company_id = ${company.id} and is_non_trade and is_active order by name`,
     // Storage, Colour… so a pasted name finds its product by shape, spelling aside.
     getVariantAttributes(company.id),
     // What the posting needs set up, so each step can say so before Post.
@@ -463,6 +466,7 @@ export default async function OpeningSetupPage({ searchParams }: { searchParams:
         early={(part === "ADD" ? [] : early) as never}
         restore={part === "ADD" ? null : undone[0]?.draft ?? null}
         agents={agents as never}
+        people={people as never}
         variants={variants}
         fiscalYears={years as never}
         accountRoles={roles.map((r) => r.role as string)}

@@ -14,6 +14,7 @@ const sql = postgres(url, { ssl: local ? false : "require", prepare: !url.includ
 await takeTestLock(sql, "test-opening-hundi.mjs");
 const P = await import("../lib/posting.ts");
 const H = await import("../lib/hundi.ts");
+const NT = await import("../lib/non-trade.ts");
 const A = await import("../lib/ai-columns.ts");
 const O = await import("../lib/opening-paste.ts");
 let bad = 0;
@@ -44,9 +45,12 @@ try {
   const agentA = await party("OA", { is_hundi: true });
   const agentB = await party("OB", { is_hundi: true });
   const supplier = await party("OS", { is_supplier: true });
+  const owesUs = await party("ON", { is_non_trade: true });
+  const weOwe = await party("OM", { is_non_trade: true });
   const branch = await one(sql`select id, code, name from location where company_id = ${co.id} and parent_id is null and is_active order by code limit 1`);
   const cash = await one(sql`select id from account where company_id = ${co.id} and is_cash_account and is_postable and is_active and currency is null order by code limit 1`);
   const acc = await P.hundiAccounts(sql, co.id);
+  const nt = await P.nonTradeAccounts(sql, co.id);
 
   // ---- paste ---------------------------------------------------------------
   const pasted = O.parseHundiPaste(`Agent\tAmount\n${agentA.code}\t500,000\n${agentB.name}\t(200,000)\nNobody\t1`, [agentA, agentB], [branch], branch.id);
@@ -60,10 +64,16 @@ try {
   check("a supplier is not a hundi agent",
     /not a hundi agent/.test(await refusal(P.postOpeningBatch({ ...base, hundi: [{ agentId: supplier.id, amount: 1000, locationId: branch.id }] })) ?? ""));
 
+  check("Other Receivables typed under Cash, bank & others is refused",
+    /person/i.test(await refusal(P.postOpeningBatch({ ...base, accounts: [{ accountId: nt.receivable, amount: 1000, locationId: branch.id }] })) ?? ""));
+  check("a supplier is not a Non-trade person",
+    /Non-trade/.test(await refusal(P.postOpeningBatch({ ...base, nonTrade: [{ partnerId: supplier.id, amount: 1000, locationId: branch.id }] })) ?? ""));
+
   // ---- post ----------------------------------------------------------------
   await P.postOpeningBatch({ ...base,
     accounts: [{ accountId: cash.id, amount: 1_000_000, locationId: branch.id }],
     hundi: [{ agentId: agentA.id, amount: 500_000, locationId: branch.id }, { agentId: agentB.id, amount: -200_000, locationId: branch.id }],
+    nonTrade: [{ partnerId: owesUs.id, amount: 70_000, locationId: branch.id }, { partnerId: weOwe.id, amount: -30_000, locationId: branch.id }],
     draft: { cutover: "2026-09-01" } });
   const list = await H.hundiAgents(co.id, null);
   const a = list.find((x) => x.id === agentA.id), b = list.find((x) => x.id === agentB.id);
@@ -75,7 +85,11 @@ try {
   check("lines name the agents on 1570 and 2170", lines.length === 2 && lines.every((l) => l.partner_id), JSON.stringify(lines));
   const eq = await one(sql`select coalesce(sum(jl.base_amount), 0)::float as v from journal_line jl
      where jl.company_id = ${co.id} and jl.account_id = fn_system_account(${co.id}, 'OPENING_BALANCE_EQUITY')`);
-  check("Opening Balance Equity takes the rest: cash + held - owed", eq.v === -1_300_000, String(eq.v));
+  check("Opening Balance Equity takes the rest: cash + held - owed + other", eq.v === -1_340_000, String(eq.v));
+  const people = await NT.nonTradePeople(co.id, null);
+  const p1 = people.find((x) => x.id === owesUs.id), p2 = people.find((x) => x.id === weOwe.id);
+  check("Non-trade: one owes 70,000 on Other Receivables, we owe the other 30,000 on Other Payables",
+    p1?.receivable === 70000 && p1?.payable === 0 && p2?.payable === 30000 && p2?.receivable === 0, JSON.stringify([p1, p2]));
   const moves = await H.hundiMovements(co.id, agentA.id, null);
   check("the agent page lists the opening", moves.length === 1 && moves[0].amount === 500000);
 
@@ -83,6 +97,8 @@ try {
   await P.undoOpeningBatch({ companyId: co.id, reason: "test" });
   const after = (await H.hundiAgents(co.id, null)).filter((x) => x.id === agentA.id || x.id === agentB.id);
   check("undo clears both agents", after.every((x) => x.held === 0 && x.owed === 0), JSON.stringify(after));
+  const ntAfter = (await NT.nonTradePeople(co.id, null)).filter((x) => x.id === owesUs.id || x.id === weOwe.id);
+  check("undo clears the Non-trade people", ntAfter.every((x) => x.receivable === 0 && x.payable === 0), JSON.stringify(ntAfter));
 } catch (e) {
   bad++; console.log("  FAIL  crashed:", e);
 } finally {

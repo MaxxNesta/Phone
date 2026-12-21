@@ -314,7 +314,7 @@ function PasteArea({ columns, onAdd, done, also, asIs }: {
   );
 }
 
-const STEPS = ["Start date", "Stock", "Customers", "Suppliers", "Hundi agents", "Fixed assets", "Cash, bank & others", "Review & post"] as const;
+const STEPS = ["Start date", "Stock", "Customers", "Suppliers", "Hundi agents", "Other receivables & payables", "Fixed assets", "Cash, bank & others", "Review & post"] as const;
 const REVIEW = STEPS.length - 1;
 
 /** 75,972,075 → 75.97M; 480,000 → 480K (as on the Fixed Assets overview). */
@@ -348,7 +348,7 @@ const PART_STEPS: Record<OpeningFormPart, readonly (typeof STEPS)[number][]> = {
  * tab halfway through a long stock list loses nothing.
  */
 export function OpeningSetup({
-  action, items, categories, locations, branches, customers, suppliers, accounts, today, consignmentHref, fa, early = [], restore = null, agents = [], variants, fiscalYears, accountRoles,
+  action, items, categories, locations, branches, customers, suppliers, accounts, today, consignmentHref, fa, early = [], restore = null, agents = [], people = [], variants, fiscalYears, accountRoles,
   branchId = null, canPost = true, serverDraft = null, part = "ALL", fixedCutover = null, sharedCutover = null, postedStock = null,
 }: {
   /** Which part of the opening this screen posts (0287); ADD adds debts to a posted balances opening. */
@@ -387,6 +387,8 @@ export function OpeningSetup({
   restore?: unknown;
   /** Hundi agents, for their opening balances. */
   agents?: Named[];
+  /** Non-trade partners (0290), for other receivables and payables. */
+  people?: Named[];
   /** The shop's variant options, so a pasted name finds its product by shape. */
   variants?: { attributes: SplitAttribute[]; options: SplitOption[] };
   /** The fiscal years, so a start date whose day before has none is said at once, not at Post. */
@@ -426,6 +428,8 @@ export function OpeningSetup({
   const [payables, setPayables] = useState<PartnerRow[]>([blankPartner(1)]);
   const [others, setOthers] = useState<AccountRow[]>([blankAccount(1)]);
   const [hundi, setHundi] = useState<HundiRow[]>([blankHundi(1)]);
+  // Other receivables and payables (0290): the same row as a hundi agent's, a person in place of the agent.
+  const [nonTrade, setNonTrade] = useState<HundiRow[]>([blankHundi(1)]);
   const [profit, setProfit] = useState<Profit>({ kind: "profit", amount: "", locationId: firstBranch });
   const [restored, setRestored] = useState(false);
   /** The category whose assets are listed on the fixed assets step: one at a time, none to start. */
@@ -446,6 +450,7 @@ export function OpeningSetup({
         if (d.payables?.length) setPayables(d.payables);
         if (d.others?.length) setOthers(d.others);
         if (d.hundi?.length) setHundi(d.hundi);
+        if (d.nonTrade?.length) setNonTrade(d.nonTrade);
         if (d.profit) setProfit(d.profit);
         setRestored(true);
       }
@@ -456,15 +461,15 @@ export function OpeningSetup({
   useEffect(() => {
     if (!loaded.current) return;
     try {
-      localStorage.setItem(draftKey, JSON.stringify({ cutover, stock, receivables, payables, others, hundi, profit }));
+      localStorage.setItem(draftKey, JSON.stringify({ cutover, stock, receivables, payables, others, hundi, nonTrade, profit }));
       setRestored(true);
     } catch { /* storage full or off: the screen still works */ }
-  }, [cutover, stock, receivables, payables, others, hundi, profit]);
+  }, [cutover, stock, receivables, payables, others, hundi, nonTrade, profit]);
   const startOver = () => {
     localStorage.removeItem(draftKey);
     loaded.current = false;
     setStock([blankStock(1)]); setReceivables([blankPartner(1)]); setPayables([blankPartner(1)]);
-    setOthers([blankAccount(1)]); setHundi([blankHundi(1)]); setProfit({ kind: "profit", amount: "", locationId: firstBranch });
+    setOthers([blankAccount(1)]); setHundi([blankHundi(1)]); setNonTrade([blankHundi(1)]); setProfit({ kind: "profit", amount: "", locationId: firstBranch });
     setCutover(fixedCutover ?? sharedCutover ?? today.slice(0, 8) + "01");
     setRestored(false); setStep(firstStep);
     setTimeout(() => { loaded.current = true; }, 0);
@@ -544,6 +549,9 @@ export function OpeningSetup({
   // Held by an agent is the shop's money (an asset); owed to one, a debt.
   const hundiRows = hundi.filter((r) => r.partnerId && n(r.amount));
   const hundiNet = hundiRows.reduce((s, r) => s + (r.owe ? -1 : 1) * n(r.amount), 0);
+  // Owed by a person is an asset (Other Receivables); owed to one, a debt (Other Payables).
+  const ntRows = nonTrade.filter((r) => r.partnerId && n(r.amount));
+  const ntNet = ntRows.reduce((s, r) => s + (r.owe ? -1 : 1) * n(r.amount), 0);
 
   // Assets less debts less what is already explained (capital, loans, this
   // year's profit). What is left goes to Opening Balance Equity — stated, not
@@ -561,7 +569,7 @@ export function OpeningSetup({
 
   // The stock part stands alone; the balances count the stock already posted beside them.
   const stockHere = wantStock ? stockValue : part === "BALANCES" ? postedStock ?? 0 : 0;
-  const unexplained = stockHere + (wantDebts ? arTotal - apTotal : 0) + (wantRest ? faNbv + othersNet + hundiNet - profitNet : 0);
+  const unexplained = stockHere + (wantDebts ? arTotal - apTotal : 0) + (wantRest ? faNbv + othersNet + hundiNet + ntNet - profitNet : 0);
 
   const asAt = addDays(cutover, -1);
   const lateCut = addDays(cutover, -30);
@@ -599,7 +607,7 @@ export function OpeningSetup({
   );
 
   const lineCount = (wantStock ? stockRows.length : 0) + (wantDebts ? live(receivables).length + live(payables).length : 0)
-    + (wantRest ? faIn.length + otherRows.length + hundiRows.length + (profitNet ? 1 : 0) : 0);
+    + (wantRest ? faIn.length + otherRows.length + hundiRows.length + ntRows.length + (profitNet ? 1 : 0) : 0);
 
   // Each part sends only its own lines and keeps only its own draft (0287).
   const payload = {
@@ -627,13 +635,14 @@ export function OpeningSetup({
       locationId: r.locationId || null,
     })),
     hundi: (wantRest ? hundiRows : []).map((r) => ({ agentId: r.partnerId, amount: (r.owe ? -1 : 1) * n(r.amount), locationId: r.locationId || firstBranch })),
+    nonTrade: (wantRest ? ntRows : []).map((r) => ({ partnerId: r.partnerId, amount: (r.owe ? -1 : 1) * n(r.amount), locationId: r.locationId || firstBranch })),
     profitToDate: wantRest && profitNet ? { amount: profitNet, locationId: profit.locationId || firstBranch } : null,
     fixedAssets: wantRest && faIn.length > 0,
     // Kept on the batch, so an undone opening comes back as it was typed.
     draft: part === "STOCK" ? { cutover, stock }
-      : part === "BALANCES" ? { cutover, receivables, payables, others, hundi, profit }
+      : part === "BALANCES" ? { cutover, receivables, payables, others, hundi, nonTrade, profit }
       : part === "ADD" ? { receivables: live(receivables), payables: live(payables) }
-      : { cutover, stock, receivables, payables, others, hundi, profit },
+      : { cutover, stock, receivables, payables, others, hundi, nonTrade, profit },
     branchId,
   };
   // Saved for the owner (0285): the branch admin's entries, seen from any computer.
@@ -705,11 +714,12 @@ export function OpeningSetup({
     rowsNote(live(receivables).length, arTotal),
     rowsNote(live(payables).length, apTotal),
     agents.length ? rowsNote(hundiRows.length, hundiNet) : "No agents",
+    people.length ? rowsNote(ntRows.length, ntNet) : "Nobody marked Non-trade",
     !fa ? "Module off" : faIn.length ? `${faIn.length} asset${faIn.length === 1 ? "" : "s"} · ${money(faNbv)}` : "None registered",
     rowsNote(otherRows.length + (profitNet ? 1 : 0), othersNet - profitNet, "line"),
     part === "ADD" ? `Dated ${nice(asAt)}` : "Posted once",
   ];
-  const stepDone = [true, stockRows.length > 0, live(receivables).length > 0, live(payables).length > 0, hundiRows.length > 0,
+  const stepDone = [true, stockRows.length > 0, live(receivables).length > 0, live(payables).length > 0, hundiRows.length > 0, ntRows.length > 0,
     faIn.length > 0 && faProblems.length === 0, otherRows.length > 0 || profitNet !== 0, false];
 
   // Pasted by a shared name: nothing is guessed, a person picks (2026-12-13).
@@ -732,6 +742,7 @@ export function OpeningSetup({
   };
   const stockUnchosen = stock.filter((r) => r.choices?.length).length;
   const hundiUnchosen = hundi.filter((r) => r.choices?.length).length;
+  const ntUnchosen = nonTrade.filter((r) => r.choices?.length).length;
   const checks: Check[] = [
     beforeNote ? { tone: "bad", step: 0, text: beforeNote } : null,
     noYear ? { tone: "bad", step: 0, text: <>No fiscal year covers {nice(asAt)}, the day the opening figures sit on. Open one under <Link href="/finance/year-end">Year end</Link>, or choose another start date.</> } : null,
@@ -749,6 +760,9 @@ export function OpeningSetup({
     hundiUnchosen ? { tone: "bad", step: S("Hundi agents"), text: `${hundiUnchosen} pasted row${hundiUnchosen === 1 ? " needs" : "s need"} a choice: the name belongs to more than one agent` } : null,
     hundiRows.length && !(hasRole("HUNDI_ADVANCE") && hasRole("HUNDI_PAYABLE"))
       ? { tone: "bad", step: S("Hundi agents"), text: <>No Hundi Advance or Hundi Payable account is set. Set them under <Link href="/settings/accounts">Settings</Link>.</> } : null,
+    ntUnchosen ? { tone: "bad", step: S("Other receivables & payables"), text: `${ntUnchosen} pasted row${ntUnchosen === 1 ? " needs" : "s need"} a choice: the name belongs to more than one person` } : null,
+    ntRows.length && !(hasRole("NON_TRADE_RECEIVABLE") && hasRole("NON_TRADE_PAYABLE"))
+      ? { tone: "bad", step: S("Other receivables & payables"), text: <>No Other Receivables or Other Payables account is set. Set them under <Link href="/settings/accounts">Settings</Link>.</> } : null,
     faTyped ? { tone: "bad", step: S("Cash, bank & others"), text: `${faTyped} line${faTyped === 1 ? " is a" : "s are"} fixed asset account${faTyped === 1 ? "" : "s"}: the asset register brings those in (Fixed assets step). Take ${faTyped === 1 ? "it" : "them"} out here` } : null,
     fcMissing ? { tone: "bad", step: S("Cash, bank & others"), text: `${fcMissing} foreign cash line${fcMissing === 1 ? " needs" : "s need"} the foreign amount` } : null,
     profitNet && !hasRole("RETAINED_EARNINGS")
@@ -955,6 +969,74 @@ export function OpeningSetup({
     );
   };
 
+  // Other receivables and payables (0290): one row per person, owed either way.
+  const nonTradeStep = () => {
+    if (!people.length) {
+      return (
+        <div className="ob-pad">
+          <p className="hint">Nobody is marked Non-trade yet. Add each person who owes you, or whom you owe, outside buying and selling (a loan, a deposit, a bill they paid for you), then come back. None? Skip this step.</p>
+          <div className="ob-fa-acts"><Link className="btn ghost" href="/partners/new?role=non-trade">Add person</Link></div>
+        </div>
+      );
+    }
+    if (mode === "paste") {
+      return (
+        <PasteArea done={() => setMode("rows")}
+          columns={["Partner code or name", "Amount (negative if you owe them)", ...(many ? ["Branch code"] : [])]}
+          onAdd={(text) => {
+            const r = parseHundiPaste(text, people, branches, firstBranch, "Non-trade partner");
+            const m = mergeNew(setNonTrade, nonTrade, (x) => !x.partnerId && !x.choices, r.rows,
+              (x) => x.partnerId ? [x.partnerId, x.amount, x.owe, x.locationId].join("|") : "");
+            return { errors: r.errors, ...m };
+          }} />
+      );
+    }
+    return (
+      <div className="tablewrap">
+        <table className="ob-table">
+          <thead>
+            <tr><th>Person</th><th>Kind</th>{many && <th>Branch</th>}<th className="r">Amount</th><th /></tr>
+          </thead>
+          <tbody>
+            {nonTrade.map((r) => (
+              <tr key={r.key}>
+                <td className="ob-wide">
+                  {r.choices ? choose(r.choices, people, "person", (id) => update(setNonTrade, r.key, { partnerId: id, choices: undefined })) : (
+                    <select value={r.partnerId} aria-label="Person" onChange={(e) => update(setNonTrade, r.key, { partnerId: e.target.value })}>
+                      <option value="">Choose a person…</option>
+                      {people.map((a) => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}
+                    </select>
+                  )}
+                </td>
+                <td className="ob-kind">
+                  <select value={r.owe ? "1" : ""} aria-label="Kind" className={r.owe ? "ob-adv" : undefined}
+                          onChange={(e) => update(setNonTrade, r.key, { owe: e.target.value === "1" })}>
+                    <option value="">Owes you</option>
+                    <option value="1">You owe them</option>
+                  </select>
+                </td>
+                {many && <td>{branchSelect(r.locationId, (v) => update(setNonTrade, r.key, { locationId: v }))}</td>}
+                <td className="r ob-num">
+                  <Money value={r.amount} aria-label="Amount" className="r"
+                         onChange={(e) => update(setNonTrade, r.key, { amount: e.target.value })} />
+                </td>
+                <td><button type="button" className="ghost tiny" aria-label="Remove row" onClick={() => drop(setNonTrade, r.key)}>×</button></td>
+              </tr>
+            ))}
+          </tbody>
+          <tfoot>
+            <tr>
+              <td colSpan={many ? 3 : 2}>
+                <button type="button" className="ghost tiny" onClick={() => add(setNonTrade, blankHundi)}>+ Add person</button>
+              </td>
+              <td className="r m">{money(ntNet)}</td><td />
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    );
+  };
+
   const faStep = () => {
     if (!fa) {
       return <div className="ob-pad"><p className="hint">Fixed Assets is not on for this shop. Enter asset balances under Cash, bank &amp; others.</p></div>;
@@ -1103,6 +1185,7 @@ export function OpeningSetup({
             {wantDebts && <li><strong>Customers:</strong> what each owes you, or paid you in advance. Invoice by invoice if you want ageing.</li>}
             {wantDebts && <li><strong>Suppliers:</strong> what you owe each, or paid in advance. Bill by bill if you want ageing.</li>}
             {shown.includes(STEPS.indexOf("Hundi agents")) && <li><strong>Hundi agents:</strong> money an agent holds for you, or what you owe one.</li>}
+            {wantRest && <li><strong>Other receivables & payables:</strong> money a person owes you or you owe them outside buying and selling: loans, deposits, bills they paid for you.</li>}
             {wantRest && <li><strong>Cash, bank & others:</strong> cash, bank and wallet balances, loans, capital, fixed assets and this year&rsquo;s profit so far.</li>}
           </ul>
           {part === "STOCK" && <p className="hint">Customers, suppliers, money and fixed assets go in the balances opening, posted on its own.</p>}
@@ -1346,6 +1429,7 @@ export function OpeningSetup({
       case "Customers": return partnerStep("Customer");
       case "Suppliers": return partnerStep("Supplier");
       case "Hundi agents": return hundiStep();
+      case "Other receivables & payables": return nonTradeStep();
       case "Fixed assets": return faStep();
       case "Cash, bank & others":
         if (mode === "paste") {
@@ -1445,6 +1529,7 @@ export function OpeningSetup({
             <dt>You owe suppliers, less prepayments</dt><dd>{live(payables).length} rows</dd><dd className="m">{apTotal ? `(${money(apTotal)})` : money(0)}</dd></>}
             {wantRest && faIn.length > 0 && <><dt>Fixed assets, cost less depreciation</dt><dd>{faIn.length} asset{faIn.length === 1 ? "" : "s"}, linked</dd><dd className="m">{money(faNbv)}</dd></>}
             {wantRest && hundiRows.length > 0 && <><dt>Hundi agents, held less owed</dt><dd>{hundiRows.length} agent{hundiRows.length === 1 ? "" : "s"}</dd><dd className="m">{money(hundiNet)}</dd></>}
+            {wantRest && ntRows.length > 0 && <><dt>Other receivables less other payables</dt><dd>{ntRows.length} {ntRows.length === 1 ? "person" : "people"}</dd><dd className="m">{money(ntNet)}</dd></>}
             {wantRest && <><dt>Cash, bank & others, net</dt><dd>{otherRows.length} lines</dd><dd className="m">{money(othersNet)}</dd></>}
             {wantRest && profitNet !== 0 && <><dt>This year&rsquo;s {profitNet > 0 ? "profit" : "loss"} so far</dt><dd>retained earnings</dd><dd className="m">({money(profitNet)})</dd></>}
             <dt className="ob-total">{part === "ADD" ? "Added to Opening Balance Equity" : "Unexplained net worth (Opening Balance Equity)"}</dt><dd className="ob-total" /><dd className="m ob-total">{money(unexplained)}</dd>
@@ -1478,13 +1563,14 @@ export function OpeningSetup({
     ["Customers", `What each customer owes you, or paid in advance, as at ${nice(asAt)}.`],
     ["Suppliers", `What you owe each supplier, or paid in advance, as at ${nice(asAt)}.`],
     ["Hundi agents", `Kyat each agent held for you, or you owed it, as at ${nice(asAt)}. One row per agent.`],
+    ["Other receivables & payables", `What each person owed you, or you owed them, outside buying and selling, as at ${nice(asAt)}. One row per person.`],
     ["Fixed assets", `From the asset register: cost and depreciation to the end of ${monthLabel(faThrough)}.`],
     ["Cash, bank & others", `Cash, bank, wallets, loans and capital${fa ? ". Fixed assets come from the asset register, in their own step" : ", and fixed assets"}, as at ${nice(asAt)}.`],
     [stepName(REVIEW), part === "ADD" ? "Check the balances being added, then add them." : "Check these totals against your old books, then post."],
   ];
   const partName = part === "STOCK" ? "the stock opening" : part === "BALANCES" ? "the balances opening" : "opening balances";
   const canPaste = (["Stock", "Customers", "Suppliers", "Cash, bank & others"] as string[]).includes(STEPS[step])
-    || (STEPS[step] === "Hundi agents" && agents.length > 0);
+    || (STEPS[step] === "Hundi agents" && agents.length > 0) || (STEPS[step] === "Other receivables & payables" && people.length > 0);
 
   return (
     <form
@@ -1576,6 +1662,7 @@ export function OpeningSetup({
           {wantDebts && <div className="ob-line"><span>You owe suppliers</span><span>{apTotal ? `(${money(apTotal)})` : money(0)}</span></div>}
           {wantRest && fa && <div className="ob-line"><span>Fixed assets</span><span>{money(faNbv)}</span></div>}
           {wantRest && (agents.length > 0 || hundiRows.length > 0) && <div className="ob-line"><span>Hundi agents</span><span>{hundiNet < 0 ? `(${money(-hundiNet)})` : money(hundiNet)}</span></div>}
+          {wantRest && (people.length > 0 || ntRows.length > 0) && <div className="ob-line"><span>Other receivables & payables</span><span>{ntNet < 0 ? `(${money(-ntNet)})` : money(ntNet)}</span></div>}
           {wantRest && <div className="ob-line"><span>Cash, bank & others</span><span>{money(othersNet)}</span></div>}
           {wantRest && profitNet !== 0 && <div className="ob-line"><span>Profit so far</span><span>({money(profitNet)})</span></div>}
           <div className="ob-eq">

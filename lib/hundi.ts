@@ -47,7 +47,7 @@ export async function hundiAgents(companyId: string, seen: string[] | null): Pro
 }
 
 /** A kyat cash or bank account, and which voucher moves it. */
-async function kyatTill(tx: TransactionSql, companyId: string, accountId: string) {
+export async function kyatTill(tx: TransactionSql, companyId: string, accountId: string) {
   const [a] = await tx`select is_bank_account from account
     where id = ${accountId} and company_id = ${companyId} and is_cash_account and is_postable and currency is null`;
   if (!a) throw new Error("Choose a kyat cash or bank account");

@@ -2908,6 +2908,14 @@ export async function hundiAccounts(db: Sql | TransactionSql, companyId: string)
   return { advance: of("HUNDI_ADVANCE"), payable: of("HUNDI_PAYABLE") };
 }
 
+/** Other Receivables and Other Payables, kept per person (0290), or null where the chart has none. */
+export async function nonTradeAccounts(db: Sql | TransactionSql, companyId: string) {
+  const rows = await db`select role, account_id from system_account
+    where company_id = ${companyId} and role in ('NON_TRADE_RECEIVABLE', 'NON_TRADE_PAYABLE')`;
+  const of = (role: string) => ((rows as any[]).find((r) => r.role === role)?.account_id as string | undefined) ?? null;
+  return { receivable: of("NON_TRADE_RECEIVABLE"), payable: of("NON_TRADE_PAYABLE") };
+}
+
 /**
  * What one hundi agent holds for the shop and what the shop owes it. With a
  * transaction, the agent's row is locked first, so two postings spending the
@@ -2970,18 +2978,21 @@ export async function writeJournal(
     throw new Error(`Posting does not balance — debits and credits differ by ${total}`);
   }
 
-  // Hundi Advance and Payable keep a balance per agent (0282): a line on
-  // either without its agent leaves the account and the agents disagreeing.
-  const hundi = await hundiAccounts(tx, companyId);
-  const onHundi = consolidated.filter((l) => l.accountId === hundi.advance || l.accountId === hundi.payable);
-  if (onHundi.length) {
-    const named = [...new Set(onHundi.map((l) => l.partnerId).filter(Boolean))] as string[];
+  // Hundi Advance and Payable keep a balance per agent (0282), Other
+  // Receivables and Payables one per person (0290): a line on any of them
+  // without its partner leaves the account and the partners disagreeing.
+  const [hundi, nonTrade] = await Promise.all([hundiAccounts(tx, companyId), nonTradeAccounts(tx, companyId)]);
+  for (const [ids, flag, message] of [
+    [[hundi.advance, hundi.payable], "is_hundi", "Every line on Hundi Advance or Hundi Payable must name the hundi agent. Use the Hundi agents page."],
+    [[nonTrade.receivable, nonTrade.payable], "is_non_trade", "Every line on Other Receivables or Other Payables must name the person, a partner marked Non-trade. Use Receivables or Payables > Other."],
+  ] as const) {
+    const on = consolidated.filter((l) => (ids as readonly (string | null)[]).includes(l.accountId));
+    if (!on.length) continue;
+    const named = [...new Set(on.map((l) => l.partnerId).filter(Boolean))] as string[];
     const [{ n }] = named.length
-      ? await tx`select count(*)::int as n from business_partner where id = any(${named}) and company_id = ${companyId} and is_hundi`
+      ? await tx`select count(*)::int as n from business_partner where id = any(${named}) and company_id = ${companyId} and ${tx(flag)}`
       : [{ n: 0 }];
-    if (onHundi.some((l) => !l.partnerId) || n !== named.length) {
-      throw new Error("Every line on Hundi Advance or Hundi Payable must name the hundi agent. Use the Hundi agents page.");
-    }
+    if (on.some((l) => !l.partnerId) || n !== named.length) throw new Error(message);
   }
 
   const fyRows = await tx`select fn_fiscal_year_for(${companyId}, ${entryDate}::date) as fy`;
@@ -12521,6 +12532,12 @@ export type OpeningBatchInput = {
    */
   hundi?: { agentId: string; amount: number; locationId: string }[];
   /**
+   * Other receivables and payables (0290): what each Non-trade person owed
+   * the shop (positive, Other Receivables) or was owed (negative, Other
+   * Payables), under their name.
+   */
+  nonTrade?: { partnerId: string; amount: number; locationId: string }[];
+  /**
    * This year's profit before the cutover, as one figure (owner, 2026-12-11):
    * a cutover mid-year brings the year's result in retained earnings rather
    * than account by account. Positive is a profit (credit), negative a loss.
@@ -12690,20 +12707,21 @@ export async function postOpeningBatch(input: OpeningBatchInput, outer?: Transac
   const stock = (input.stock ?? []).filter((l) => l.itemId && l.qty > 0);
   const receivables = (input.receivables ?? []).filter((l) => l.partnerId && l.amount !== 0);
   const payables = (input.payables ?? []).filter((l) => l.partnerId && l.amount !== 0);
-  // Only hundi lines name a partner here, and they are added below from input.hundi.
+  // Only hundi and other receivable/payable lines name a partner here; they are added below from input.hundi and input.nonTrade.
   const accounts: { accountId: string; amount: number; fcAmount?: number | null; locationId?: string | null; partnerId?: string }[] =
     (input.accounts ?? []).filter((l) => l.accountId && l.amount !== 0)
       .map((l) => ({ accountId: l.accountId, amount: l.amount, fcAmount: l.fcAmount, locationId: l.locationId ?? input.branchId ?? null }));
   const branch = input.branchId ?? null;
   const hundi = (input.hundi ?? []).filter((l) => l.agentId && l.amount !== 0);
+  const nonTrade = (input.nonTrade ?? []).filter((l) => l.partnerId && l.amount !== 0);
   const profit = input.profitToDate && Number(input.profitToDate.amount) !== 0 ? input.profitToDate : null;
   const part: OpeningPart = input.part ?? "ALL";
-  if (part === "STOCK" && receivables.length + payables.length + accounts.length + hundi.length + (profit ? 1 : 0) + (input.fixedAssets ? 1 : 0) > 0) {
+  if (part === "STOCK" && receivables.length + payables.length + accounts.length + hundi.length + nonTrade.length + (profit ? 1 : 0) + (input.fixedAssets ? 1 : 0) > 0) {
     throw new Error("The stock opening holds stock only. Customers, suppliers, money and assets go in the balances opening.");
   }
   if (part === "BALANCES" && stock.length) throw new Error("Stock goes in the stock opening, not the balances opening.");
 
-  if (stock.length + receivables.length + payables.length + accounts.length + hundi.length + (profit ? 1 : 0) + (input.fixedAssets ? 1 : 0) === 0) {
+  if (stock.length + receivables.length + payables.length + accounts.length + hundi.length + nonTrade.length + (profit ? 1 : 0) + (input.fixedAssets ? 1 : 0) === 0) {
     throw new Error("An opening batch needs at least one balance");
   }
   // Quantity and cost together, through the same check every stock document
@@ -12713,6 +12731,7 @@ export async function postOpeningBatch(input: OpeningBatchInput, outer?: Transac
   payables.forEach((l, i) => assertAmount(l.amount, `Supplier line ${i + 1}: amount`));
   accounts.forEach((l, i) => assertAmount(l.amount, `Account line ${i + 1}: amount`, { signed: true }));
   hundi.forEach((l, i) => assertAmount(l.amount, `Hundi line ${i + 1}: amount`, { signed: true }));
+  nonTrade.forEach((l, i) => assertAmount(l.amount, `Other receivables and payables line ${i + 1}: amount`, { signed: true }));
 
   // The day before trading starts in this system.
   const asAt = new Date(input.cutoverDate);
@@ -12764,7 +12783,7 @@ export async function postOpeningBatch(input: OpeningBatchInput, outer?: Transac
     // Every line inside the branch: another branch's stock or debt would open twice, or in the wrong books.
     if (branch) {
       const locs = [...new Set([...stock.map((l) => l.locationId), ...receivables.map((l) => l.locationId), ...payables.map((l) => l.locationId),
-        ...accounts.map((l) => l.locationId), ...hundi.map((l) => l.locationId), ...(profit ? [profit.locationId] : [])].filter(Boolean))] as string[];
+        ...accounts.map((l) => l.locationId), ...hundi.map((l) => l.locationId), ...nonTrade.map((l) => l.locationId), ...(profit ? [profit.locationId] : [])].filter(Boolean))] as string[];
       const [out] = await tx`
         select count(*)::int as n from unnest(${locs}::uuid[]) as x(id)
          where fn_location_branch(x.id) is distinct from ${branch}::uuid`;
@@ -13015,6 +13034,23 @@ export async function postOpeningBatch(input: OpeningBatchInput, outer?: Transac
       for (const l of hundi) {
         if (!l.locationId) throw new Error("A hundi balance must say which branch it belongs to");
         accounts.push({ accountId: l.amount > 0 ? hAcc.advance : hAcc.payable, amount: round4(l.amount), locationId: l.locationId, partnerId: l.agentId });
+      }
+    }
+
+    // Other receivables and payables (0290): what a person owed is Other
+    // Receivables, what they were owed Other Payables, each under their name.
+    const ntAcc = await nonTradeAccounts(tx, companyId);
+    if (accounts.some((l) => !l.partnerId && (l.accountId === ntAcc.receivable || l.accountId === ntAcc.payable))) {
+      throw new Error("Other Receivables and Other Payables open per person, in the Other receivables & payables step. Take them out of Cash, bank & others.");
+    }
+    if (nonTrade.length) {
+      if (!ntAcc.receivable || !ntAcc.payable) throw new Error("No Other Receivables or Other Payables account is set.");
+      const ids = [...new Set(nonTrade.map((l) => l.partnerId))];
+      const ok = await tx`select id from business_partner where company_id = ${companyId} and is_non_trade and id = any(${ids}::uuid[])`;
+      if (ok.length !== ids.length) throw new Error("An other receivables or payables line names someone not marked Non-trade.");
+      for (const l of nonTrade) {
+        if (!l.locationId) throw new Error("An other receivable or payable must say which branch it belongs to");
+        accounts.push({ accountId: l.amount > 0 ? ntAcc.receivable : ntAcc.payable, amount: round4(l.amount), locationId: l.locationId, partnerId: l.partnerId });
       }
     }
 

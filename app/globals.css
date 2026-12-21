@@ -14561,6 +14561,9 @@ table.pl-table > tfoot > tr:nth-child(n) > td { border-bottom: 0; border-top: 1.
 .pl-tog input:focus-visible + .pl-track { outline: 2px solid var(--focus); outline-offset: 2px; }
 .pl-exp { min-width: 0; padding: 4px 4px 4px 12px; }
 .pl-exp:hover { background: none; }
+/* More than one action in the filter row (Other receivables/payables): side by side, the main one black. */
+.pl-acts { flex-direction: row; align-items: center; flex-wrap: wrap; gap: 8px; }
+.pl-acts .pl-ghost { display: inline-flex; align-items: center; height: 36px; margin-right: 0; text-decoration: none; }
 @media (max-width: 760px) { .pl-seg { flex: 1 1 100%; } .pl-seg + .pl-seg { border-left: 0; border-top: 1px solid var(--line-soft); } .pl-exp { padding: 8px 4px 2px; } }
 
 /* Outstanding summary (components/outstanding-summary-view.tsx, 2026-12-05):
