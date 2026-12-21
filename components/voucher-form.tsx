@@ -25,6 +25,8 @@ type SRow = { key: number; accountId: string; amount: string; memo: string; part
 type Person = { id: string; code: string; name: string };
 
 const fmt = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 0 });
+/** The person choice for a lump sum on Other Receivables or Other Payables: no name. */
+const LUMP = "none";
 
 /**
  * Cash book, bank book and journal are the same voucher with different
@@ -86,7 +88,7 @@ export function VoucherForm({
   // transport): one money line for the total, one line per account.
   const [sRows, setSRows] = useState<SRow[]>(() => {
     const from = simple ? (initial?.lines ?? []).map((l, i) => ({ key: i + 1, accountId: l.accountId,
-      amount: l.amount ? String(Math.abs(l.amount)) : "", memo: l.memo, partnerId: l.partnerId ?? "" })) : [];
+      amount: l.amount ? String(Math.abs(l.amount)) : "", memo: l.memo, partnerId: l.partnerId ?? (l.amount && personAccounts.includes(l.accountId) ? LUMP : "") })) : [];
     return from.length ? from : [{ key: 1, accountId: "", amount: "", memo: "" }];
   });
 
@@ -99,7 +101,7 @@ export function VoucherForm({
   const [narration, setNarration] = useState(initial?.memo ?? "");
   const [rows, setRows] = useState<Row[]>(() => {
     const from = !simple ? (initial?.lines ?? []).map((l, i) => ({ key: i + 1, accountId: l.accountId,
-      debit: l.amount > 0 ? String(l.amount) : "", credit: l.amount < 0 ? String(-l.amount) : "", memo: l.memo, partnerId: l.partnerId ?? "" })) : [];
+      debit: l.amount > 0 ? String(l.amount) : "", credit: l.amount < 0 ? String(-l.amount) : "", memo: l.memo, partnerId: l.partnerId ?? (l.amount && personAccounts.includes(l.accountId) ? LUMP : "") })) : [];
     return from.length >= 2 ? from : [
       { key: 1, accountId: "", debit: "", credit: "", memo: "" },
       { key: 2, accountId: "", debit: "", credit: "", memo: "" },
@@ -138,16 +140,19 @@ export function VoucherForm({
       : rs.filter((r) => r.key !== key)));
   const blankSRow = (r: SRow) => !r.accountId && !r.amount && !r.memo;
 
-  // A line on Other Receivables or Other Payables is with one person (0290).
+  /* A line on Other Receivables or Other Payables is with one person (0290),
+     or a lump sum with no name (2026-12-22): chosen either way, never skipped. */
   const asksPerson = (accountId: string) => personAccounts.includes(accountId);
-  const personOf = (r: { accountId: string; partnerId?: string }) => (asksPerson(r.accountId) && r.partnerId ? r.partnerId : null);
+  const personOf = (r: { accountId: string; partnerId?: string }) => (asksPerson(r.accountId) && r.partnerId && r.partnerId !== LUMP ? r.partnerId : null);
+  const unchosen = (r: { accountId: string; partnerId?: string }) => asksPerson(r.accountId) && people.length > 0 && !r.partnerId;
   const personPick = (r: { key: number; accountId: string; partnerId?: string }, set: (key: number, patch: { partnerId: string }) => void) =>
     asksPerson(r.accountId) && (people.length ? (
       <select className="vperson" value={r.partnerId ?? ""} aria-label="Person" required onChange={(e) => set(r.key, { partnerId: e.target.value })}>
         <option value="" disabled>Whose? Choose the person…</option>
+        <option value={LUMP}>No name (lump sum)</option>
         {people.map((p) => <option key={p.id} value={p.id}>{p.name} · {p.code}</option>)}
       </select>
-    ) : <span className="hint">No Non-trade person yet: add one under Partners first.</span>);
+    ) : <span className="hint">A lump sum with no name. To keep it per person, add people under Partners with Non-trade ticked.</span>);
 
   // The other side, line by line; the money account takes the total.
   const sLines = sRows
@@ -178,7 +183,9 @@ export function VoucherForm({
     return a ? `${a.code} · ${a.name}` : "—";
   };
 
-  const noPerson = lines.some((l) => asksPerson(l.accountId) && !("partnerId" in l && l.partnerId));
+  const noPerson = simple
+    ? sRows.some((r) => r.accountId && (Number(r.amount) || 0) > 0 && unchosen(r))
+    : rows.some((r) => r.accountId && ((Number(r.debit) || 0) || (Number(r.credit) || 0)) && unchosen(r));
   const ready = lines.length >= 2 && Math.abs(diff) < 0.0001 && !noPerson;
 
   const moneyLabel = kind === "cash" ? "Cash account" : "Bank account";
@@ -451,7 +458,7 @@ export function VoucherForm({
                  : <CircleAlert size={17} aria-hidden="true" />}
           <strong>
             {ready ? "Balanced · ready to post"
-                   : noPerson ? "Choose the person on each Other Receivables or Other Payables line"
+                   : noPerson ? "Choose the person, or No name, on each Other Receivables or Other Payables line"
                    : simple ? "Fill in the account and amount"
                             : "The two sides do not agree yet"}
           </strong>

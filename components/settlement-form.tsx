@@ -86,6 +86,7 @@ export function SettlementForm({
   fx,
   channels,
   hundiAgents,
+  wht = false,
 }: {
   /** The page's help, beside the title. */
   help?: React.ReactNode;
@@ -98,6 +99,8 @@ export function SettlementForm({
   channels?: Channel[];
   /** Agents who can pay a kyat bill for the shop (0282). */
   hundiAgents?: { id: string; name: string; held: number; owed: number }[];
+  /** The shop takes withholding tax on receipts (0292, switched on in Settings > Tax codes). */
+  wht?: boolean;
   /** Currencies and latest rates: a bill owed in yuan is paid in yuan. */
   fx?: { base: string; options: FxOption[] };
   kind: "pay" | "receive";
@@ -222,8 +225,17 @@ export function SettlementForm({
     setSplit({ cash: { ...split.cash, ...f.cash }, adv: { ...split.adv, ...f.adv } });
   };
   const [spread, setSpread] = useState("");
+  /* Withholding tax the customer kept back (0292): it settles the invoices
+     with the money, so the money received plus it is what is put against them. */
+  const [whtOn, setWhtOn] = useState(false);
+  const [whtAmt, setWhtAmt] = useState("");
+  const [whtRef, setWhtRef] = useState("");
+  const whtShown = wht && !isPay && currency === base && purpose === "settle";
+  const withheld = whtShown && whtOn ? val(whtAmt) : 0;
   /** The amount being paid now, put against the oldest bills first, after the advance: as it is typed. */
-  const spreadOldest = (v: string) => { setSpread(v); setSplit(fillRows(open, useAdv ? poolTotal : 0, useAdv, v === "" ? Infinity : val(v))); };
+  const spreadOldest = (v: string, kept = withheld) => { setSpread(v); setSplit(fillRows(open, useAdv ? poolTotal : 0, useAdv, v === "" ? Infinity : val(v) + kept)); };
+  /** A new tax figure re-spreads a typed amount, so the money received stays what was typed. */
+  const setWithheld = (v: string) => { setWhtAmt(v); if (spread !== "") spreadOldest(spread, val(v)); };
   // The advance documents, drawn oldest first: what each gives and keeps.
   let draw = advUsed;
   const drawn = pool.map((a) => { const use = Math.max(0, Math.min(a.available, draw)); draw -= use; return { ...a, use, after: a.available - use }; });
@@ -260,11 +272,14 @@ export function SettlementForm({
   );
   /* Money beyond what the ticked bills take (2026-11-25): kept as an advance
      for this partner in the same posting, after the popup says so. */
-  const leftover = purpose === "settle" && spread !== "" ? Math.max(0, r2(val(spread) - applied)) : 0;
+  const leftover = purpose === "settle" && spread !== "" ? Math.max(0, r2(val(spread) + withheld - applied)) : 0;
+  /** Money actually coming in: what settles the invoices, less the tax kept back, plus any advance. */
+  const received = applied - withheld + leftover;
+  const whtBad = withheld > 0 && withheld >= applied;
   const partnerName = partners.find((p) => p.id === partnerId)?.name ?? (isPay ? "this supplier" : "this customer");
   const [askLeftover, setAskLeftover] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
-  const settleOk = applied + advUsed + leftover > 0 && overApplied.length === 0 && !advOver;
+  const settleOk = applied + advUsed + leftover > 0 && overApplied.length === 0 && !advOver && !whtBad;
   const cashWord = isPay ? "Pay" : "Receive";
 
   return (
@@ -301,6 +316,8 @@ export function SettlementForm({
       <input type="hidden" name="advance_use" value={purpose === "settle" ? advPayload : "[]"} />
       <input type="hidden" name="purpose" value={purpose} />
       <input type="hidden" name="extra_advance" value={leftover > 0 ? String(leftover) : ""} />
+      <input type="hidden" name="withheld" value={withheld > 0 ? String(withheld) : ""} />
+      <input type="hidden" name="wht_reference" value={withheld > 0 ? whtRef : ""} />
 
       <div className="card doc-meta doc-info">
         <div className="card-head">
@@ -562,6 +579,40 @@ export function SettlementForm({
           </div>
         )}
       </section>
+
+      {whtShown && settling.length > 0 && (
+        <section className="card stl-adv stl-wht" aria-label="Tax withheld">
+          <div className="card-head">
+            <h2>Tax withheld <span className="stl-tag">No money moves</span></h2>
+            <span className="actions">
+              <label className="stl-switch">
+                <input type="checkbox" checked={whtOn} onChange={(e) => { setWhtOn(e.target.checked); if (spread !== "") spreadOldest(spread, e.target.checked ? val(whtAmt) : 0); }} />
+                Customer kept tax back (WHT)
+              </label>
+            </span>
+          </div>
+          {whtOn && (
+            <div className="card-body stl-wht-body">
+              <div className="field">
+                <label htmlFor="stl-wht">Tax withheld</label>
+                <div className="amountbox stl-amountbox">
+                  <Amount id="stl-wht" value={whtAmt} onChange={setWithheld} label="Tax withheld" invalid={whtBad} />
+                  <span className="amountbox-unit">{unit}</span>
+                </div>
+                <button type="button" className="ghost tiny" onClick={() => setWithheld(String(Math.round(applied * 0.02)))}>2% of {fmt(applied)}</button>
+              </div>
+              <div className="field">
+                <label htmlFor="stl-wht-ref">Certificate no.</label>
+                <input id="stl-wht-ref" type="text" value={whtRef} onChange={(e) => setWhtRef(e.target.value)} maxLength={60} placeholder="From the customer's tax receipt" />
+              </div>
+              <p className="hint">
+                {whtBad ? "The tax withheld must be less than what the invoices settle."
+                  : <>The ticked invoices are settled in full ({fmt(applied)}); {fmt(received)} comes in as money and {fmt(withheld)} goes to Withholding Tax Receivable under {partnerName}, to set against income tax later.</>}
+              </p>
+            </div>
+          )}
+        </section>
+      )}
       </>
       )}
 
@@ -600,7 +651,8 @@ export function SettlementForm({
               <div><dt>{isPay ? "Bills" : "Invoices"}</dt><dd title={settling.map((i) => i.doc_no).join(", ")}>{settling.length}</dd></div>
               {advUsed > 0 && <div><dt>From advance</dt><dd>{fmt(advUsed)}</dd></div>}
               {leftover > 0 && <div><dt>Becomes advance</dt><dd>{fmt(leftover)}</dd></div>}
-              <div className="stl-sum-cash"><dt>{isPay ? "Paid now" : "Received now"}</dt><dd>{fa(applied + leftover)} <small>{unit}</small></dd></div>
+              {withheld > 0 && <div><dt>Tax withheld</dt><dd>{fmt(withheld)}</dd></div>}
+              <div className="stl-sum-cash"><dt>{isPay ? "Paid now" : "Received now"}</dt><dd>{fa(received)} <small>{unit}</small></dd></div>
             </>
           )}
         </dl>
@@ -611,7 +663,8 @@ export function SettlementForm({
       unit={unit}
       title={<>{fmt(leftover)} {unit} becomes an advance for {partnerName}</>}
       rows={[
-        { label: isPay ? "Amount paid" : "Amount received", amount: applied + leftover },
+        { label: isPay ? "Amount paid" : "Amount received", amount: received },
+        ...(withheld > 0 ? [{ label: "Tax withheld (WHT)", amount: withheld }] : []),
         ...(settling.length ? [{ label: `Settles ${settling.length} ${isPay ? (settling.length === 1 ? "bill" : "bills") : (settling.length === 1 ? "invoice" : "invoices")}`, amount: applied }] : []),
         { label: `Advance for ${partnerName}`, amount: leftover, strong: true },
       ]}

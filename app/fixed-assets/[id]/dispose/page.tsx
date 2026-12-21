@@ -43,7 +43,7 @@ export default async function DisposeAsset({ params, searchParams }: { params: P
   // Sold on credit: proceeds on Other Receivables name the buyer, a Non-trade person (0290).
   const onCredit = Boolean(spAccount) && spAccount === (await nonTradeAccounts(sql, co)).receivable;
   const buyers = onCredit ? await sql`select id, code, name from business_partner where company_id = ${co} and is_non_trade and is_active order by name` : [];
-  const spBuyer = onCredit ? (buyers as any[]).find((b) => b.id === one(sp.buyer))?.id as string | undefined : undefined;
+  const spBuyer = !onCredit ? undefined : one(sp.buyer) === "none" ? "none" : (buyers as any[]).find((b) => b.id === one(sp.buyer))?.id as string | undefined;
   const date = spDate && /^\d{4}-\d{2}-\d{2}$/.test(spDate) ? spDate : today;
   const proceeds = spProceeds && /^\d+(\.\d{1,4})?$/.test(spProceeds.replace(/,/g, "")) ? spProceeds.replace(/,/g, "") : "0";
   const [p, accounts] = await Promise.all([
@@ -76,9 +76,9 @@ export default async function DisposeAsset({ params, searchParams }: { params: P
             {onCredit && <label className="ie-field"><span>Owed by (the buyer)</span>
               <select name="buyer" defaultValue={spBuyer ?? ""}>
                 <option value="">Choose the buyer…</option>
+                <option value="none">No name (lump sum)</option>
                 {(buyers as any[]).map((b) => <option key={b.id} value={b.id}>{b.name} · {b.code}</option>)}
-              </select>
-              {!buyers.length && <small>Add the buyer under Partners with Non-trade ticked first.</small>}</label>}
+              </select></label>}
             <div className="ie-field"><span>&nbsp;</span><button className="ie-btn">Work it out</button></div>
           </form>
           {partial && <p className="fam-units">{codes.join(", ")}: {codes.length} of {units.length} units. They become an asset of their own and are disposed of; the rest of {a.code} carries on.</p>}

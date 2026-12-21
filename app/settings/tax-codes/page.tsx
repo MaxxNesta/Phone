@@ -1,7 +1,10 @@
 import { todayLocal } from "@/lib/format";
 import { getCompany } from "@/lib/queries";
 import { sql } from "@/lib/db";
-import { createTaxCode, updateTaxCode, addTaxRate } from "@/lib/actions";
+import { createTaxCode, updateTaxCode, addTaxRate, setWht } from "@/lib/actions";
+import { whtOn } from "@/lib/features";
+import { FeatureSwitch } from "@/components/feature-switch";
+import { can, currentUser } from "@/lib/auth";
 import { TaxCodeRow } from "@/components/tax-code-row";
 import { SimpleForm } from "@/components/simple-form";
 import { HelpHint } from "@/components/help-hint";
@@ -66,6 +69,14 @@ export default async function TaxCodes() {
         </HelpHint>
         <p className="page-sub">Commercial tax rates applied to sales and purchases.</p>
       </div>
+
+      {can((await currentUser())!, "settings.manage") && (
+        <FeatureSwitch on={whtOn(co)} action={setWht} title="Withholding tax (WHT) on customer receipts">
+          For customers who pay less than the invoice and keep tax back for the IRD (often a government office or a large company):
+          Receive payment gains a Tax withheld box, the invoice is settled in full and the tax goes to Withholding Tax Receivable.
+          Most shops leave this off.
+        </FeatureSwitch>
+      )}
 
       <SimpleForm action={createTaxCode} submitLabel="Add tax code">
         <div className="row">

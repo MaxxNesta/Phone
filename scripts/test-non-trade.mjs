@@ -86,13 +86,17 @@ try {
 
   await refuses("a customer is not a Non-trade person",
     () => P.postCashVoucher({ ...v, partnerId: customer.id, lines: [
-      { accountId: acc.receivable, amount: 1_000, partnerId: customer.id }, { accountId: cash.id, amount: -1_000 }] }), /must name the person/);
-  await refuses("a journal line on Other Receivables without a person is refused",
+      { accountId: acc.receivable, amount: 1_000, partnerId: customer.id }, { accountId: cash.id, amount: -1_000 }] }), /must be a partner marked Non-trade/);
+  // A lump sum with no name (2026-12-22): allowed, and nobody's balance moves.
+  const before = await pos();
+  const lump = await P.postCashVoucher({ companyId: co.id, docDate: day, locationId: branch.id, memo: "test lump sum",
+    lines: [{ accountId: acc.receivable, amount: 7_000 }, { accountId: cash.id, amount: -7_000 }] });
+  check("a lump sum on Other Receivables with no name posts", Boolean(lump?.id));
+  check("and moves nobody's balance", same(await pos(), before));
+  await P.voidDocument({ documentId: lump.id, reason: "test" });
+  await refuses("a payable line naming a customer is refused",
     () => P.postJournalVoucher({ companyId: co.id, docDate: day, locationId: branch.id, memo: "test",
-      lines: [{ accountId: acc.receivable, amount: 1_000 }, { accountId: income.id, amount: -1_000 }] }), /must name the person/);
-  await refuses("nor naming a customer",
-    () => P.postJournalVoucher({ companyId: co.id, docDate: day, locationId: branch.id, memo: "test",
-      lines: [{ accountId: acc.payable, amount: -1_000, partnerId: customer.id }, { accountId: expense.id, amount: 1_000 }] }), /must name the person/);
+      lines: [{ accountId: acc.payable, amount: -1_000, partnerId: customer.id }, { accountId: expense.id, amount: 1_000 }] }), /must be a partner marked Non-trade/);
 
   // Trade and non-trade never mixed (owner, 2026-12-21).
   await refuses("a partner cannot be customer and Non-trade at once",

@@ -1869,10 +1869,17 @@ export async function settlementMoneySide(documentId: string) {
      order by s.role is null, jl.line_no
      limit 1`;
   if (!m) return null;
-  if (!m.role) return { accountId: m.account_id as string, agentId: null, agentName: null };
+  // Tax the customer kept back (0292), carried into a correction.
+  const [w] = await sql`
+    select sum(jl.base_amount)::float as withheld, max(jl.memo) as memo
+      from document d join journal_line jl on jl.journal_entry_id = d.journal_entry_id
+      join system_account s on s.account_id = jl.account_id and s.company_id = d.company_id and s.role = 'WHT_RECEIVABLE'
+     where d.id = ${documentId}`;
+  const wht = { withheld: Number(w?.withheld ?? 0), withheldReference: (w?.memo as string | null)?.replace(/^WHT certificate /, "").replace(/^Tax withheld$/, "") || null };
+  if (!m.role) return { accountId: m.account_id as string, agentId: null, agentName: null, ...wht };
   const [adv] = await sql`select s.account_id from system_account s join document d on d.company_id = s.company_id
                            where d.id = ${documentId} and s.role = 'HUNDI_ADVANCE'`;
-  return { accountId: adv.account_id as string, agentId: m.partner_id as string, agentName: m.agent_name as string };
+  return { accountId: adv.account_id as string, agentId: m.partner_id as string, agentName: m.agent_name as string, ...wht };
 }
 
 export async function getDownstream(documentId: string) {

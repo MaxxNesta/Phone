@@ -5,6 +5,7 @@ import { getSettlementData, createCustomerReceipt } from "@/lib/actions";
 import { getCompany, getBranches } from "@/lib/queries";
 import { SettlementForm } from "@/components/settlement-form";
 import { channelsAt } from "@/lib/payment-channels";
+import { whtOn } from "@/lib/features";
 import { ErpCrumbs } from "@/components/erp-worklist";
 import { HelpHint } from "@/components/help-hint";
 
@@ -60,6 +61,7 @@ export default async function ReceiveFromCustomer({
         initialAll={all === "1"}
         initialUseAdvance={advance === "1"}
         advances={advances as never}
+        wht={whtOn(company)}
         help={<HelpHint>
           Choose a customer to see their open invoices, then apply what they have paid against each one.{" "}
           <Link href="/receivables" style={{ color: "var(--link)" }}>See everything outstanding</Link>

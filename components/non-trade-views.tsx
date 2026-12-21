@@ -3,7 +3,8 @@ import { sql } from "@/lib/db";
 import { requirePermission } from "@/lib/auth";
 import { can } from "@/lib/auth-core";
 import { scopedBranch, seenBranches } from "@/lib/branch-scope";
-import { getBranches } from "@/lib/queries";
+import { getBranches, branchFilterOn } from "@/lib/queries";
+import { nonTradeAccounts } from "@/lib/posting";
 import { getPartnerLedger, partnerIdsOf } from "@/lib/partner-ledger";
 import { PartnerTabs } from "@/components/partner-tabs";
 import { PartnerLedgerView } from "@/components/partner-ledger-view";
@@ -26,11 +27,17 @@ export async function NonTradeLedger({ side, sp }: { side: Side; sp: Sp }) {
   const branch = await scopedBranch(sp.branch);
   const branches = await seenBranches((await getBranches(user.companyId)) as unknown as { id: string; code: string; name: string }[]);
   const partner = sp.partner ?? "";
-  const [people, ledger] = await Promise.all([
+  const acc = (await nonTradeAccounts(sql, user.companyId))[recv ? "receivable" : "payable"];
+  const [people, ledger, [lump]] = await Promise.all([
     sql`select id, code, name from business_partner where company_id = ${user.companyId} and is_non_trade order by code`,
     getPartnerLedger(user.companyId, recv ? "OTHER_RECEIVABLE" : "OTHER_PAYABLE",
       { branchId: branch, partnerIds: partnerIdsOf(partner), from: sp.from || null, to: sp.to || null, showVoided: sp.voided === "1" }),
+    // A lump sum with no name (2026-12-22): this tab's account, lines naming nobody.
+    acc ? sql`select coalesce(sum(jl.base_amount), 0)::float as v from journal_line jl join journal_entry je on je.id = jl.journal_entry_id
+               where jl.company_id = ${user.companyId} and jl.account_id = ${acc} and jl.partner_id is null
+                 ${sp.to ? sql`and je.entry_date <= ${sp.to}::date` : sql``} ${branchFilterOn(sql`jl`, branch)}` : [{ v: 0 }],
   ]);
+  const lumpSum = (recv ? 1 : -1) * Number(lump?.v ?? 0);
   const base = `/${side}/other`;
   // Cash in and cash out are the Cash & bank vouchers themselves, opened with
   // the line on this account; a bank voucher or a journal takes the person the same way.
@@ -50,13 +57,21 @@ export async function NonTradeLedger({ side, sp }: { side: Side; sp: Sp }) {
             {recv
               ? "Money people owe the shop outside buying and selling: a staff loan, a deposit paid to a landlord, an approved insurance claim, an old asset sold on credit. Cash out to them, or a claim with no cash, makes it; cash in from them clears it."
               : "Money the shop owes people outside buying and selling: a loan from the owner or a friend, a bill someone paid for the shop. Cash in from them, or a bill with no cash, makes it; cash out to them clears it."}
-            {" "}Cash out and Cash in open the ordinary Cash payment or Cash receipt with the line on this account; No cash opens a Journal voucher for a claim or bill with no money moving. Choose the person on the line. A bank voucher works the same way; an asset sold on credit is disposed of with its proceeds to Other Receivables and the buyer named.
+            {" "}Cash out and Cash in open the ordinary Cash payment or Cash receipt with the line on this account; No cash opens a Journal voucher for a claim or bill with no money moving. Choose the person on the line, or No name for a lump sum. A bank voucher works the same way; an asset sold on credit is disposed of with its proceeds to Other Receivables and the buyer named.
             Open a person for every document with the running balance.
             Rent itself is an expense, not a receivable: pay it from Cash &amp; bank. Courier, carriage and landed-cost charges stay in Payable (Other), under Payables.
           </HelpHint>
         </div>
         <PartnerTabs side={recv ? "CUSTOMER" : "SUPPLIER"} active="other" />
       </div>
+      {Math.abs(lumpSum) > 0.005 && !partner && (
+        <p className="nt-lump">
+          <span>No name (lump sum)</span>
+          <strong>{lumpSum.toLocaleString("en-US", { maximumFractionDigits: 0 })} K</strong>
+          <span className="page-sub">{recv ? "owed to us" : "we owe"} on {recv ? "Other Receivables" : "Other Payables"} with no person named, besides the people below.</span>
+          <Link href={`/finance/general-ledger?account=${acc}${sp.to ? `&to=${sp.to}` : ""}`}>Open in the General Ledger</Link>
+        </p>
+      )}
       <PartnerLedgerView side={recv ? "OTHER_RECEIVABLE" : "OTHER_PAYABLE"} branches={branches} ledger={ledger}
         partners={people as never} sp={{ ...sp, partner, branch: branch ?? "" }} base={base} actions={actions}
         empty={people.length

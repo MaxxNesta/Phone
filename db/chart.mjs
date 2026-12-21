@@ -85,6 +85,8 @@ export const CHART = [
   ["1440", "Input Commercial Tax",                     "ASSET",     true,  { from: "14302", added: true }],
   // A trade-in's bill and sale settle against each other here; nets to nothing (0209).
   ["1450", "Trade-in Clearing",                        "ASSET",     true],
+  // Tax a customer kept back from a payment and paid the IRD for us (0292).
+  ["1460", "Withholding Tax Receivable",               "ASSET",     true],
   ["15",   "Advances and Prepayments",                 "ASSET",     false, { under: "1-CA", from: ["13", "151", "152"] }],
   ["1510", "Prepayment (Sup)",                         "ASSET",     true,  { from: "15101" }],
   // Paid to a supplier before they billed us. Ours until they do.
@@ -339,6 +341,8 @@ export const SYSTEM = {
   HUNDI_ADVANCE: "1570", HUNDI_PAYABLE: "2170",
   // Other receivables and payables, per person (0290).
   NON_TRADE_RECEIVABLE: "1240", NON_TRADE_PAYABLE: "2180",
+  // Withholding tax a customer kept back (0292).
+  WHT_RECEIVABLE: "1460",
 
   // Money that moved before the invoice did. Deliberately not the control
   // accounts: an advance has no open item.

@@ -390,9 +390,10 @@ export default async function OpeningSetupPage({ searchParams }: { searchParams:
   const faOn = hasModule(company as never, "fixed_assets");
   const [finance, form, held, fa, categories, early, undone, agents, people, attributes, years, roles] = await Promise.all([getFinanceData(), getFormData(),
     // Deposits go in per customer or supplier (steps 3 and 4), so the
-    // advances accounts are not offered as a nameless line in step 5.
+    // advances accounts are not offered as a nameless line in step 5. Other
+    // Receivables and Payables are: a lump sum with no name (2026-12-22).
     sql`select account_id from system_account
-         where company_id = ${company.id} and role in ('CUSTOMER_ADVANCE', 'SUPPLIER_ADVANCE', 'HUNDI_ADVANCE', 'HUNDI_PAYABLE', 'NON_TRADE_RECEIVABLE', 'NON_TRADE_PAYABLE')`,
+         where company_id = ${company.id} and role in ('CUSTOMER_ADVANCE', 'SUPPLIER_ADVANCE', 'HUNDI_ADVANCE', 'HUNDI_PAYABLE')`,
     // The asset register fills the fixed assets step; its accounts are then not typed.
     faOn ? openingAssets(company.id) : null, allCategories(company.id),
     // The posting refuses a start date after any posted document (they would

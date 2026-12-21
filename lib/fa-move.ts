@@ -120,9 +120,9 @@ export async function disposalPreview(co: string, input: { assetId: string; date
     if (draft) blockers.push("A depreciation draft is waiting for this asset; post or discard it first.");
     const proceeds = toUnits(input.proceeds || "0");
     if (proceeds > 0n && !input.proceedsAccountId) blockers.push("Choose the account the proceeds go to.");
-    // Sold on credit (0290): proceeds on Other Receivables are owed by a Non-trade person, the buyer.
+    // Sold on credit (0290): proceeds on Other Receivables are owed by the buyer, a Non-trade person, or "none" for a lump sum with no name.
     const owedBy = proceeds > 0n && input.proceedsAccountId && input.proceedsAccountId === (await nonTradeAccounts(tx, co)).receivable;
-    if (owedBy && !input.proceedsPartnerId) blockers.push("Choose the buyer who owes the proceeds.");
+    if (owedBy && !input.proceedsPartnerId) blockers.push("Choose the buyer who owes the proceeds, or No name.");
     const cost = toUnits(a.cost), nbv = cost - accumulated, gain = proceeds - nbv;
     const [s] = await tx`select gain_account_id, loss_account_id from fa_setting where company_id = ${co}`;
     const glAccount = gain > 0n ? s?.gain_account_id : gain < 0n ? s?.loss_account_id : null;
@@ -130,7 +130,7 @@ export async function disposalPreview(co: string, input: { assetId: string; date
 
     const raw: { accountId: string; amount: bigint; partnerId?: string | null }[] = [
       ...(accumulated > 0n ? [{ accountId: a.accum_account_id, amount: accumulated }] : []),
-      ...(proceeds > 0n && input.proceedsAccountId ? [{ accountId: input.proceedsAccountId, amount: proceeds, partnerId: owedBy ? input.proceedsPartnerId ?? null : null }] : []),
+      ...(proceeds > 0n && input.proceedsAccountId ? [{ accountId: input.proceedsAccountId, amount: proceeds, partnerId: owedBy && input.proceedsPartnerId !== "none" ? input.proceedsPartnerId ?? null : null }] : []),
       { accountId: a.asset_account_id, amount: -cost },
       ...(gain !== 0n && glAccount ? [{ accountId: glAccount, amount: -gain }] : []),
     ].filter((l) => l.amount !== 0n);

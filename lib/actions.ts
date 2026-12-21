@@ -2122,6 +2122,21 @@ export async function setUnitPacks(_prev: unknown, fd: FormData): Promise<Action
   }
 }
 
+/** The shop's switch for withholding tax on Receive payment (0292). Off only hides the box; receipts already posted keep theirs. */
+export async function setWht(_prev: unknown, fd: FormData): Promise<ActionResult> {
+  await requirePermission("settings.manage");
+  try {
+    const co = await companyId();
+    await sql`update company set features = coalesce(features, '{}'::jsonb) || jsonb_build_object('wht', ${fd.get("on") === "1"}::boolean)
+               where id = ${co}`;
+    revalidatePath("/settings/tax-codes");
+    revalidatePath("/receivables/receive");
+    return { ok: true };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "Could not save." };
+  }
+}
+
 export async function addStandardUnits(_prev: unknown, _fd: FormData): Promise<ActionResult> {
   await requirePermission("items.manage");
   const STD: [string, string, string | null, number | null, boolean][] = [
@@ -3497,6 +3512,8 @@ async function settle(
   // Advance already on account, put against bills in the same act: per bill,
   // how much. Which advance it comes from is decided below, oldest first.
   const advanceUse = advance > 0 ? [] : parseAllocations(fd, "advance_use");
+  // Withholding tax the customer kept back (0292): it settles the invoices with the money, but no money moves for it.
+  const withheld = kind === "receive" && advance <= 0 ? Math.max(0, num(fd, "withheld") || 0) : 0;
   await assertMyBranch(str(fd, "location_id"));
 
   if (advance <= 0 && leftover <= 0 && allocations.length === 0 && advanceUse.length === 0) {
@@ -3536,7 +3553,7 @@ async function settle(
       const [inv] = await sql`select location_id from document where id = ${allocations[0].invoiceId} and company_id = ${co}`;
       where = (inv?.location_id as string) ?? null;
     }
-    const total = advance > 0 ? advance : allocations.reduce((s, a) => s + a.amount, 0) + leftover;
+    const total = advance > 0 ? advance : allocations.reduce((s, a) => s + a.amount, 0) - withheld + leftover;
     const r = await resolveTenders(co, where, [{ channelId, amount: total, reference: str(fd, "payment_reference"), accountId: str(fd, "payment_account_id") || null }], null);
     if (!r.ok) {
       const tr = await serverT("pos");
@@ -3564,6 +3581,8 @@ async function settle(
     locationId: str(fd, "location_id") || null,
     allocations: advance > 0 ? [] : allocations,
     advance,
+    withheld,
+    withheldReference: str(fd, "wht_reference") || null,
   };
 
   const result = await postOnce(co, attemptKey(fd), async (tx) => {
@@ -3612,7 +3631,7 @@ async function settle(
         where = (inv?.location_id as string) ?? null;
       }
       if (!where) throw new Error("Choose which branch is taking this money: the part kept as an advance has no invoice to follow");
-      const adv = await post({ ...input, locationId: where, allocations: [], advance: leftover,
+      const adv = await post({ ...input, locationId: where, allocations: [], advance: leftover, withheld: 0,
         memo: input.memo ?? (posted ? `Paid over ${posted.docNo}: kept as an advance` : null) });
       await stamp(adv.id);
       return posted ?? adv;
@@ -4352,6 +4371,9 @@ async function correctSettlementInner(
           memo: str(fd, "memo") || null,
           reference: (orig.reference as string) ?? null,
           allocations,
+          // The tax the customer kept back stays as it was (0292).
+          withheld: money?.withheld ?? 0,
+          withheldReference: money?.withheldReference ?? null,
         },
       }, tx).then((done) => ({ ...done, id: done.replacementId, docNo: done.docNo ?? "" })));
     landOn = posted.id;

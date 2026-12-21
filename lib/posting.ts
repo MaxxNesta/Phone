@@ -2982,9 +2982,12 @@ export async function writeJournal(
   // Receivables and Payables one per person (0290): a line on any of them
   // without its partner leaves the account and the partners disagreeing.
   const [hundi, nonTrade] = await Promise.all([hundiAccounts(tx, companyId), nonTradeAccounts(tx, companyId)]);
-  for (const [ids, flag, message] of [
-    [[hundi.advance, hundi.payable], "is_hundi", "Every line on Hundi Advance or Hundi Payable must name the hundi agent. Use the Hundi agents page."],
-    [[nonTrade.receivable, nonTrade.payable], "is_non_trade", "Every line on Other Receivables or Other Payables must name the person, a partner marked Non-trade. Choose them on the voucher line."],
+  // Other Receivables and Other Payables may also be a lump sum with no name
+  // (owner, 2026-12-22: some shops do not keep them per person); a name, when
+  // given, is a Non-trade partner. A hundi agent is always named.
+  for (const [ids, flag, nameOptional, message] of [
+    [[hundi.advance, hundi.payable], "is_hundi", false, "Every line on Hundi Advance or Hundi Payable must name the hundi agent. Use the Hundi agents page."],
+    [[nonTrade.receivable, nonTrade.payable], "is_non_trade", true, "A person on Other Receivables or Other Payables must be a partner marked Non-trade, or leave it as a lump sum with no name."],
   ] as const) {
     const on = consolidated.filter((l) => (ids as readonly (string | null)[]).includes(l.accountId));
     if (!on.length) continue;
@@ -2992,7 +2995,7 @@ export async function writeJournal(
     const [{ n }] = named.length
       ? await tx`select count(*)::int as n from business_partner where id = any(${named}) and company_id = ${companyId} and ${tx(flag)}`
       : [{ n: 0 }];
-    if (on.some((l) => !l.partnerId) || n !== named.length) throw new Error(message);
+    if ((!nameOptional && on.some((l) => !l.partnerId)) || n !== named.length) throw new Error(message);
   }
   // And the other way (2026-12-21, owner: trade and non-trade never mixed): a
   // Non-trade person is never on a customer or supplier account, their
@@ -8801,6 +8804,14 @@ export type SettlementInput = {
    */
   advance?: number;
   /**
+   * Withholding tax the customer kept back and paid the IRD for us (0292):
+   * part of what settles the invoices, received as a tax credit instead of
+   * money. Kyat customer receipts against invoices only. `withheldReference`
+   * is the customer's certificate number, kept on that line.
+   */
+  withheld?: number;
+  withheldReference?: string | null;
+  /**
    * Set only when this posting replaces an existing settlement: it keeps that
    * document's number and takes the next version under it. Same field, same
    * reason, as the orders, invoices and vouchers carry.
@@ -8834,6 +8845,14 @@ async function postSettlement(
   }
   if (advance === 0 && lines.length === 0) {
     throw new Error("Enter an amount against at least one invoice, or record it as an advance");
+  }
+  const withheld = round4(input.withheld ?? 0);
+  assertFinite(withheld, "Tax withheld");
+  if (withheld < 0) throw new Error("Tax withheld cannot be negative");
+  if (withheld > 0) {
+    if (kind !== "CUSTOMER_RECEIPT") throw new Error("Tax withheld is recorded on a customer receipt");
+    if (advance > 0) throw new Error("Tax is withheld from a payment against invoices, not from an advance");
+    if (input.cashPartnerId) throw new Error("Tax withheld is recorded on money received into a till or bank");
   }
   if (!input.cashAccountId) throw new Error("Choose which cash or bank account to use");
   // An advance settles nothing, so there are no invoice branches for the cash
@@ -8878,6 +8897,8 @@ async function postSettlement(
     }
     const total = advance > 0 ? (holding ? spent : toBase(advance, fx))
       : round4([...paid.values()].reduce((s, v) => s + v, 0));
+    if (withheld > 0 && fx) throw new Error("Tax withheld is recorded on a kyat receipt");
+    if (withheld > 0 && withheld >= total) throw new Error("The tax withheld must be less than the amount settled");
     /** Kyat taken off each invoice, at the invoice's own rate. */
     const relieved = new Map<string, number>();
 
@@ -9064,12 +9085,20 @@ async function postSettlement(
       if (split.advance > 0) journal.push({ accountId: agent.advance, amount: -split.advance, locationId: cashLocationId, partnerId: input.cashPartnerId! });
       if (split.payable > 0) journal.push({ accountId: agent.payable, amount: -split.payable, locationId: cashLocationId, partnerId: input.cashPartnerId! });
     } else journal.push({
-      accountId: input.cashAccountId, amount: round4(-sign * total), locationId: cashLocationId,
+      accountId: input.cashAccountId, amount: round4(-sign * (total - withheld)), locationId: cashLocationId,
       ...(input.cashPartnerId ? { partnerId: input.cashPartnerId } : {}),
       ...(fx && await isFcAccount(tx, input.cashAccountId, fx)
         ? { currency: fx.currency, fcAmount: round4(-sign * (advance > 0 ? advance
               : lines.reduce((t, a) => t + a.amount, 0))) } : {}),
     });
+
+    // The part the customer kept back as withholding tax: a tax credit under their name.
+    if (withheld > 0) {
+      const [w] = await tx`select fn_system_account(${companyId}, 'WHT_RECEIVABLE') as a`;
+      if (!w?.a) throw new Error("No Withholding Tax Receivable account is set. Set it under Settings > Accounts.");
+      journal.push({ accountId: w.a as string, amount: withheld, partnerId, locationId: cashLocationId,
+        memo: input.withheldReference ? `WHT certificate ${input.withheldReference}` : "Tax withheld" });
+    }
 
     // No default branch is passed. Every line here already states its own,
     // and a default would overwrite the deliberate null on control lines

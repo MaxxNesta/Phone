@@ -13,7 +13,7 @@
  *                     Off: every invoice hands the goods over itself. Both post
  *                     correctly (0178; scripts/check-delivery-entries.mjs).
  */
-export type CompanyFeatures = { serial_tracking?: boolean; orders_deliveries?: boolean; unit_packs?: boolean; hr_only?: boolean; crm_only?: boolean; consignment?: boolean; hundi?: boolean };
+export type CompanyFeatures = { serial_tracking?: boolean; orders_deliveries?: boolean; unit_packs?: boolean; hr_only?: boolean; crm_only?: boolean; consignment?: boolean; hundi?: boolean; wht?: boolean };
 type HasFeatures = { retail_mode?: boolean | null; features?: CompanyFeatures | null } | null | undefined;
 
 export function serialTrackingOn(company: HasFeatures) {
@@ -70,6 +70,15 @@ export function consignmentOn(company: HasFeatures) {
  */
 export function hundiOn(company: HasFeatures) {
   return company?.features?.hundi === true;
+}
+
+/**
+ * Withholding tax a customer keeps back (0292). Off by default (owner,
+ * 2026-12-22): most shops are never paid with tax withheld, so Receive
+ * payment shows no such box until the shop turns it on (Settings > Tax codes).
+ */
+export function whtOn(company: HasFeatures) {
+  return company?.features?.wht === true;
 }
 
 export function ordersAndDeliveriesOn(company: HasFeatures) {

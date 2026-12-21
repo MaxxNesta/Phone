@@ -338,6 +338,12 @@ export default async function DocumentPage({
                    where jl.journal_entry_id = ${doc.journal_entry_id} and (a.is_cash_account or s.role is not null)
                    order by a.code`) as unknown as { code: string; name: string }[])
     : [];
+  // Tax the customer kept back on a receipt (0292), with its certificate.
+  const [withheld] = doc.doc_type === "CUSTOMER_RECEIPT" && doc.journal_entry_id
+    ? ((await sql`select sum(jl.base_amount)::float as amount, max(jl.memo) as memo
+                    from journal_line jl join system_account s on s.account_id = jl.account_id and s.role = 'WHT_RECEIVABLE'
+                   where jl.journal_entry_id = ${doc.journal_entry_id} having sum(jl.base_amount) <> 0`) as unknown as { amount: number; memo: string | null }[])
+    : [];
   /** True on the document that moves goods, false on the one that bills. */
   const movesGoods = isGr || isDel;
   const gk = isGr || isPi ? "Rcv" : "Dlv";
@@ -1923,6 +1929,10 @@ export default async function DocumentPage({
                   {moneyAccounts.length > 0 && <span className="m"> {moneyAccounts.map((m) => `${m.code} · ${m.name}`).join(" → ")}</span>}
                   {doc.payment_reference && <span className="m"> · {doc.payment_reference}</span>}</dd></div>
               ) : null}
+              {withheld && (
+                <div><dt>Tax withheld (WHT)</dt><dd>{money(withheld.amount)} {base}
+                  <span className="m"> · {withheld.memo ?? "Tax withheld"} · cash received {money(Number(doc.gross_total) - withheld.amount)}</span></dd></div>
+              )}
               {isSi && (
                 <div>
                   <dt>{tx("fulfilment")}</dt>
