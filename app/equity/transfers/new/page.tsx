@@ -14,7 +14,8 @@ export default async function NewShareTransfer() {
   const [holders, state, equity, money] = await Promise.all([
     listShareholders(user.companyId),
     shareFormState(user.companyId),
-    sql`select id, code, name from account where company_id = ${user.companyId} and account_type in ('EQUITY', 'LIABILITY') and is_postable and is_active order by code`,
+    sql`select id, code, name from account where company_id = ${user.companyId} and account_type in ('EQUITY', 'LIABILITY') and is_postable and is_active
+          and id not in (select account_id from system_account where company_id = ${user.companyId} and role in ('NON_TRADE_RECEIVABLE', 'NON_TRADE_PAYABLE')) order by code`,
     sql`select id, code, name from account where company_id = ${user.companyId} and (is_cash_account or is_bank_account) and is_active order by code`,
   ]);
   return (

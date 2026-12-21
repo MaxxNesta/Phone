@@ -137,6 +137,10 @@ export async function saveCostTypeAction(_prev: Result, fd: FormData): Promise<R
       currency: str(fd, "default_currency") || null,
       active: fd.get("is_active") !== null,
     };
+    // Other Receivables and Other Payables name a Non-trade person on every line (0290); a supplier's charge never can.
+    if (vals.account && (await sql`select 1 from system_account where account_id = ${vals.account} and role in ('NON_TRADE_RECEIVABLE', 'NON_TRADE_PAYABLE')`).length) {
+      return { error: "Other Receivables and Other Payables are for Non-trade people; choose another clearing account." };
+    }
     if (id) {
       await sql`
         update landed_cost_type set code = ${vals.code}, name = ${vals.name}, default_method = ${vals.method},

@@ -60,6 +60,7 @@ export async function hrAccounts(co: string) {
     select id, code, name, account_type::text as type from account
      where company_id = ${co} and is_postable and is_active and not is_control
        and not coalesce(is_cash_account, false) and not coalesce(is_bank_account, false)
+       and id not in (select account_id from system_account where company_id = ${co} and role in ('NON_TRADE_RECEIVABLE', 'NON_TRADE_PAYABLE'))
      order by code`) as unknown as { id: string; code: string; name: string; type: string }[];
 }
 

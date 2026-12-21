@@ -339,9 +339,11 @@ export async function saveHrSettings(_prev: unknown, fd: FormData): Promise<Acti
     for (const k of Object.values(KIND_ACCOUNT).concat("payable_account_id")) {
       const id = opt(fd, k);
       if (id) {
-        const [a] = await sql`select account_type::text as t, is_postable, is_active, is_control, is_cash_account, is_bank_account
+        const [a] = await sql`select account_type::text as t, is_postable, is_active, is_control, is_cash_account, is_bank_account,
+                                       exists (select 1 from system_account s where s.account_id = account.id
+                                                  and s.role in ('NON_TRADE_RECEIVABLE', 'NON_TRADE_PAYABLE')) as non_trade
                                 from account where id = ${id} and company_id = ${co}`;
-        if (!a || !a.is_postable || !a.is_active || a.is_control || a.is_cash_account || a.is_bank_account) {
+        if (!a || !a.is_postable || !a.is_active || a.is_control || a.is_cash_account || a.is_bank_account || a.non_trade) {
           return { error: "Choose active, postable accounts that are not a till, a bank or a control account." };
         }
         if (!TYPES[k].includes(a.t)) return { error: `${k.replace(/_account_id$/, "").replace(/_/g, " ")}: choose a ${TYPES[k].join(" or ").toLowerCase()} account.` };

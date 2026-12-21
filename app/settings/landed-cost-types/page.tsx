@@ -67,7 +67,8 @@ export default async function LandedCostTypes() {
   const [types, accounts, partners, currencies] = await Promise.all([
     landedCostTypes(user.companyId),
     sql`select id, code || ' ' || name as label from account where company_id = ${user.companyId}
-          and account_type = 'ASSET' and is_postable and coalesce(is_active, true) order by code`,
+          and account_type = 'ASSET' and is_postable and coalesce(is_active, true)
+          and id not in (select account_id from system_account where company_id = ${user.companyId} and role in ('NON_TRADE_RECEIVABLE', 'NON_TRADE_PAYABLE')) order by code`,
     sql`select id, name from business_partner where company_id = ${user.companyId} and is_supplier and is_active order by name`,
     sql`select code from currency order by code`,
   ]) as any[];
