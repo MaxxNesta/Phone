@@ -19,6 +19,12 @@ export type StockSheetRow = {
 export type OpeningRow = [code: string, qty: number, unitCost: number, imei: string, imei2: string, serial: string, warehouse: string];
 export const OPENING_HEAD = ["Item code", "Quantity", "Unit cost", "IMEI", "IMEI 2", "Serial number", "Warehouse code"];
 
+/** Excel's default font has no Myanmar letters: a cell with any gets one that does. */
+const MY = /[\u1000-\u109F\uAA60-\uAA7F]/;
+function myanmar(cell: { value: unknown; font?: Record<string, unknown> }) {
+  if (typeof cell.value === "string" && MY.test(cell.value)) cell.font = { ...(cell.font ?? {}), name: "Myanmar Text" };
+}
+
 export async function stockWorkbook(o: {
   company: string; currency: string; scope: string; search: string | null;
   rows: StockSheetRow[]; seeCost: boolean; anyConsigned: boolean; opening: OpeningRow[] | null;
@@ -39,18 +45,18 @@ export async function stockWorkbook(o: {
     { h: "Brand", w: 12, v: (r) => r.brand },
     { h: "Unit", w: 7, v: (r) => r.unit },
     { h: "Warehouses", w: 20, v: (r) => r.warehouses },
-    { h: "On hand", w: 10, v: (r) => r.onHand, num: true, sum: true },
-    ...(o.anyConsigned ? [{ h: "Consigned", w: 10, v: (r: StockSheetRow) => r.consigned, num: true, sum: true }] : []),
-    { h: "Reserved", w: 10, v: (r) => r.reserved, num: true, sum: true },
-    { h: "Available", w: 10, v: (r) => r.available, num: true, sum: true },
-    { h: "Incoming", w: 10, v: (r) => r.incoming, num: true, sum: true },
+    { h: "On hand", w: 11, v: (r) => r.onHand, num: true, sum: true },
+    ...(o.anyConsigned ? [{ h: "Consigned", w: 12, v: (r: StockSheetRow) => r.consigned, num: true, sum: true }] : []),
+    { h: "Reserved", w: 12, v: (r) => r.reserved, num: true, sum: true },
+    { h: "Available", w: 12, v: (r) => r.available, num: true, sum: true },
+    { h: "Incoming", w: 12, v: (r) => r.incoming, num: true, sum: true },
     ...(o.seeCost ? [
-      { h: `Avg cost (${cur})`, w: 15, v: (r: StockSheetRow) => r.avgCost, num: true },
-      { h: `Last purchase price (${cur})`, w: 17, v: (r: StockSheetRow) => r.lastPurchase, num: true },
+      { h: "Avg cost", w: 13, v: (r: StockSheetRow) => r.avgCost, num: true },
+      { h: "Last purchase", w: 15, v: (r: StockSheetRow) => r.lastPurchase, num: true },
     ] : []),
-    { h: `Sale price (${cur})`, w: 15, v: (r) => r.salePrice, num: true },
-    ...(o.seeCost ? [{ h: `Stock value at cost (${cur})`, w: 19, v: (r: StockSheetRow) => r.value, num: true, sum: true }] : []),
-    { h: `Stock value at sale price (${cur})`, w: 20, v: (r) => (r.salePrice != null ? r.salePrice * r.onHand : null), num: true, sum: true },
+    { h: "Sale price", w: 13, v: (r) => r.salePrice, num: true },
+    ...(o.seeCost ? [{ h: "Value at cost", w: 16, v: (r: StockSheetRow) => r.value, num: true, sum: true }] : []),
+    { h: "Value at sale price", w: 19, v: (r) => (r.salePrice != null ? r.salePrice * r.onHand : null), num: true, sum: true },
     { h: "Status", w: 12, v: (r) => r.status },
   ];
   ws.columns = cols.map((c) => ({ width: c.w }));
@@ -59,12 +65,12 @@ export async function stockWorkbook(o: {
   // The title block, as on the invoice report.
   const t = ws.addRow([o.company]); t.font = { bold: true, size: 15 };
   const t2 = ws.addRow(["Stock position"]); t2.font = { bold: true, size: 12 };
-  const sub = ws.addRow([`${o.scope}${o.search ? ` · search “${o.search}”` : ""} · ${o.rows.length.toLocaleString("en-US")} products · exported ${fmtDate(todayLocal())}`]);
+  const sub = ws.addRow([`${o.scope}${o.search ? ` · search “${o.search}”` : ""} · ${o.rows.length.toLocaleString("en-US")} products · figures in ${cur} · exported ${fmtDate(todayLocal())}`]);
   sub.font = { color: { argb: MUTED } };
   ws.addRow([]);
 
   const head = ws.addRow(cols.map((c) => c.h));
-  head.height = 22;
+  head.height = 26;
   head.eachCell((c, i) => {
     c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: DARK } };
     c.font = { bold: true, color: { argb: "FFFFFFFF" } };
@@ -78,6 +84,7 @@ export async function stockWorkbook(o: {
       const cell = row.getCell(i + 1);
       if (c.num) { cell.numFmt = "#,##0"; cell.alignment = { horizontal: "right" }; }
       cell.border = { bottom: { style: "hair", color: { argb: RULE } } };
+      if (!c.num) myanmar(cell);
     });
     row.getCell(1).font = { color: { argb: MUTED } };
     if (k % 2 === 1) row.eachCell({ includeEmpty: true }, (c) => { c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: SOFT } }; });
@@ -111,7 +118,8 @@ export async function stockWorkbook(o: {
     h.eachCell((c) => { c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: DARK } }; c.font = { bold: true, color: { argb: "FFFFFFFF" } }; });
     for (const r of o.opening) {
       const row = op.addRow(r);
-      row.getCell(2).numFmt = "#,##0.####"; row.getCell(3).numFmt = "#,##0.##";
+      // Whole numbers without a trailing dot; a fraction to two places.
+      [2, 3].forEach((i) => { row.getCell(i).numFmt = Number.isInteger(row.getCell(i).value) ? "#,##0" : "#,##0.00"; });
       // IMEIs as text, or Excel turns 15 digits into 3.5E+14.
       [4, 5, 6].forEach((i) => { row.getCell(i).numFmt = "@"; });
     }
