@@ -36,9 +36,10 @@ export function CarriageSection({ couriers, units, base, onBlocked, paidFrom = [
   const total = method === "PER" ? value * units : value;
   const paidNow = payment !== "";
 
+  // Said with the way out, so nobody is left guessing why Post is greyed out.
   const why = !on ? null
-    : !(value > 0) ? "Enter the courier's charge"
-    : units === 0 ? "A courier charge needs items on this receipt"
+    : !(value > 0) ? "Carriage inward is set to “Bill is here now” but has no amount. Type the courier’s charge, or choose “Bill comes later” (record it after posting) or “No charge”."
+    : units === 0 ? "There is nothing to spread the courier’s charge onto: no item on this receipt has a quantity. Add the items that arrived with a quantity above 0, or choose “Bill comes later” and record it with Record carriage inward once the goods are in."
     : null;
   useEffect(() => { onBlocked(why); }, [why, onBlocked]);
 

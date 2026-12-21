@@ -935,7 +935,7 @@ export function ReceiptForm({
 
       {carriage && (
         <CarriageSection couriers={suppliers} base={base} paidFrom={paidFrom ?? []}
-          units={tracked.reduce((s, l) => s + (Number(l.qty) || 0), 0)} onBlocked={setCarriageBlock} />
+          units={units} onBlocked={setCarriageBlock} />
       )}
 
       {matchedPi && (

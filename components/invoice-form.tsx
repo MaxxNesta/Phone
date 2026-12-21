@@ -1385,7 +1385,7 @@ export function InvoiceForm({
           brought the goods is asked about here, as the receipt would ask. */}
       {carriage && !isSales && receiveMode === "now" && (
         <CarriageSection couriers={partners as never} base={base} paidFrom={paidFrom}
-          units={lines.filter(named).reduce((s, l) => s + (Number(l.qty) || 0), 0)}
+          units={lines.reduce((s, l) => s + (l.itemId ? arriving(l) : 0), 0)}
           onBlocked={setCarriageBlock} />
       )}
 

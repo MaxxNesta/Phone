@@ -3350,9 +3350,9 @@ function carriageFields(user: Parameters<typeof can>[0], fd: FormData):
     paidFromAccountId: str(fd, "carriage_paid") === "1" ? str(fd, "carriage_paid_from") || null : null,
   } : null;
   if (carriage) {
-    if (!can(user, "cost.view")) return { error: "Your account cannot see stock costs, so it cannot add a courier charge to the phones." };
-    if (str(fd, "carriage_paid") === "1" && !carriage.paidFromAccountId) return { error: "Choose the cash or bank account the courier was paid from." };
-    if (!(carriage.amount > 0)) return { error: "Enter the courier's charge, or turn it off." };
+    if (!can(user, "cost.view")) return { error: "Your account cannot see stock costs, so it cannot add a courier charge to the items. Choose “Bill comes later” and ask a manager or accountant to record it with Record carriage inward." };
+    if (str(fd, "carriage_paid") === "1" && !carriage.paidFromAccountId) return { error: "The courier charge is marked paid now but no cash or bank account is chosen. Pick the account it was paid from, or choose “Pay later · owed to courier”." };
+    if (!(carriage.amount > 0)) return { error: "The courier charge has no amount. Type the charge, or choose “Bill comes later” or “No charge”." };
   }
   return { carriage };
 }
