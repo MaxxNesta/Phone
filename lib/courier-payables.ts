@@ -117,6 +117,8 @@ export async function moneyAccounts(companyId: string) {
   return sql`
     select id, code, name, is_bank_account from account
      where company_id = ${companyId} and is_active and is_postable and (is_cash_account or is_bank_account)
+       -- Kyat only: courier money is kyat, and a Yuan/Baht/USD till was offered and then refused at posting.
+       and coalesce(currency, (select base_currency from company where id = ${companyId})) = (select base_currency from company where id = ${companyId})
      order by is_bank_account, code` as unknown as Promise<{ id: string; code: string; name: string; is_bank_account: boolean }[]>;
 }
 
