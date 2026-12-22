@@ -268,6 +268,20 @@ export function CorrectOrder({
               </table>
             </div>
 
+            {lines.some((l) => l.lockQty) && (
+              <p className="page-sub" style={{ margin: "0.6rem 1rem 0" }}>
+                {sales ? (
+                  <>The quantity stays: these goods have already gone out. Sold more?{" "}
+                    <a href="/sales/new">Make another invoice</a>. Some came back, or fewer were taken?{" "}
+                    <a href={`/sales/returns/new?source=${documentId}`}>Make a sales return</a>.</>
+                ) : (
+                  <>The quantity stays: these goods have already come in. More arrived?{" "}
+                    <a href="/purchases/new">Enter another bill</a>. Fewer?{" "}
+                    <a href={`/purchases/returns/new?source=${documentId}`}>Make a supplier return</a>.</>
+                )}
+              </p>
+            )}
+
             {belowFulfilled && (
               <div className="alert">
                 <TriangleAlert size={14} aria-hidden="true" />{" "}

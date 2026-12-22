@@ -974,6 +974,9 @@ export default async function DocumentPage({
     />
   ) : null;
 
+  // Goods this invoice sent out itself (a counter sale) or bills from another document: their quantity is settled.
+  const goodsMoved = !!doc.source_document_id || (isLiveInvoice && !orderBehind && (await sql`
+    select 1 from stock_movement where document_id = ${doc.id} and qty < 0 limit 1`).length > 0);
   const correctInvoiceAction = isLiveInvoice && !orderBehind ? (
     <CorrectOrder
       noun="invoice"
@@ -999,7 +1002,7 @@ export default async function DocumentPage({
         unitPrice: doc.currency !== "MMK"
           ? Math.round((Number(l.unit_price) / Number(doc.exchange_rate)) * 10000) / 10000
           : Number(l.unit_price),
-        lockQty: !!doc.source_document_id,
+        lockQty: goodsMoved,
       }))}
     />
   ) : null;
