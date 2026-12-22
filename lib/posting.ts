@@ -4334,7 +4334,7 @@ async function _postSalesInvoice(
     await assertOrderTerms(tx, input.companyId, input.lines as never);
   }
 
-  const cashIn = round4(input.cashIn ?? 0);
+  let cashIn = round4(input.cashIn ?? 0);
   if (cashIn > 0 && !input.cashAccountId) {
     throw new Error("Choose which cash or bank account the money went into");
   }
@@ -4913,6 +4913,8 @@ async function _postSalesInvoice(
   // attached to this specific invoice instead of vanishing into a total.
   let receiptNo: string | null = null;
 
+  // A correction to a lower total re-takes only the new total: the rest went back to the customer.
+  if (input.amendOf && cashIn > grossTotal) cashIn = grossTotal;
   if (cashIn > 0) {
     if (cashIn > grossTotal) {
       throw new Error(
@@ -6438,7 +6440,7 @@ async function _postPurchaseInvoice(
     };
   }
 
-  const cashOut = round4(input.cashOut ?? 0);
+  let cashOut = round4(input.cashOut ?? 0);
   if (cashOut > 0 && !input.cashAccountId) {
     throw new Error("Choose which cash or bank account the money came from");
   }
@@ -6796,6 +6798,8 @@ async function _postPurchaseInvoice(
   // mirror of how a sales invoice handles cash taken in.
   let paymentNo: string | null = null;
 
+  // A correction to a lower total re-pays only the new total: the supplier owes the rest back.
+  if (input.amendOf && cashOut > grossTotal) cashOut = grossTotal;
   if (cashOut > 0) {
     if (cashOut > grossTotal) {
       throw new Error(`Cash paid (${cashOut}) is more than the invoice total (${grossTotal})`);
@@ -11419,6 +11423,8 @@ export type AffectedDocument = {
 export type AmendmentPlan = {
   order: AffectedDocument;
   affected: AffectedDocument[];
+  /** Money the invoice took when it was saved, before and after the correction. */
+  paid?: { kind: "in" | "out"; before: number; after: number };
 };
 
 /**
@@ -11589,23 +11595,26 @@ export async function planInvoiceAmendment(input: {
       throw new Error(
         `${before.docNo} is ${before.status.toLowerCase()} and cannot be corrected`);
     }
-    const res = await amendDocumentIn(tx, {
-      companyId: input.companyId,
-      documentId: input.documentId,
-      reason: input.reason?.trim() || "preview",
-      repost: async (t, identity) => {
-        const [orig] = await t`
-          select doc_type from document where id = ${input.documentId}`;
-        const next = { ...input.invoice, amendOf: identity };
-        return orig.doc_type === "SALES_INVOICE"
-          ? _postSalesInvoice(t, next as never)
-          : _postPurchaseInvoice(t, next as never);
-      },
-    });
-    return { ...before, totalAfter: res.totalAfter };
+    const carried = await carryPaidAtOnce(tx, input.documentId);
+    // The correction itself, rolled back: what is shown is what confirming does.
+    const res = await amendInvoice({
+      companyId: input.companyId, documentId: input.documentId,
+      reason: input.reason?.trim() || "preview", invoice: input.invoice,
+    }, tx);
+    let paid: AmendmentPlan["paid"];
+    if (carried) {
+      const [now] = await tx`
+        select gross_total::float as amount from document
+         where lifecycle_owner_id = ${res.replacementId} and doc_type = ${carried.docType}`;
+      paid = { kind: carried.docType === "CUSTOMER_RECEIPT" ? "in" : "out", before: carried.base, after: Number(now?.amount ?? 0) };
+    }
+    return { ...before, totalAfter: res.totalAfter, paid };
   });
 
-  if (run.ok) return { order: stripStatus(run.value), affected: [] };
+  if (run.ok) {
+    const { paid, ...order } = run.value;
+    return { order: stripStatus(order), affected: [], ...(paid ? { paid } : {}) };
+  }
 
   const [d] = await sql`
     select id, doc_no, doc_type, version, gross_total
@@ -12217,6 +12226,60 @@ export async function amendSettlement(input: {
   }, tx);
 }
 
+/**
+ * The money an invoice took when it was saved: cash at the counter, or a bill
+ * paid at once. It belongs to the invoice and is voided with it, so a
+ * correction must take it again on the new version, or the cash would drop
+ * and the corrected invoice sit unpaid. Several tenders (cash then card,
+ * points, a gift card) are refused rather than guessed at.
+ */
+async function carryPaidAtOnce(db: TransactionSql, documentId: string) {
+  const pays = await db`
+    select p.doc_no, p.doc_type, p.gross_total::float as amount, p.payment_channel_id,
+           p.payment_reference, p.gift_card_id, i.exchange_rate::float as rate,
+           (select jl.account_id from journal_line jl
+             where jl.journal_entry_id = p.journal_entry_id
+               and case when p.doc_type = 'CUSTOMER_RECEIPT' then jl.amount > 0 else jl.amount < 0 end
+             order by jl.line_no limit 1) as account_id
+      from document i
+      join document p on p.lifecycle_owner_id = i.id
+     where i.id = ${documentId} and p.status = 'POSTED'
+       and p.doc_type in ('CUSTOMER_RECEIPT', 'SUPPLIER_PAYMENT')
+     order by p.created_at, p.doc_no`;
+  if (pays.length === 0) return null;
+  if (pays.length > 1) {
+    throw new Error(
+      `This was paid in ${pays.length} parts when it was saved (${pays.map((p) => p.doc_no).join(", ")}), ` +
+      `so a correction cannot tell which part changes. Void it instead (the money goes back) and enter it again at the right price.`);
+  }
+  const p = pays[0];
+  return {
+    docType: p.doc_type as "CUSTOMER_RECEIPT" | "SUPPLIER_PAYMENT",
+    // In the invoice's own currency, as the engine reads it.
+    amount: round4(Number(p.amount) / (Number(p.rate) || 1)),
+    base: Number(p.amount),
+    accountId: p.account_id as string,
+    stamp: { payment_channel_id: p.payment_channel_id ?? null, payment_reference: p.payment_reference ?? null, gift_card_id: p.gift_card_id ?? null },
+  };
+}
+
+/** The carried payment on the corrected invoice's input. */
+function withPaidAtOnce<T extends object>(invoice: T, paid: Awaited<ReturnType<typeof carryPaidAtOnce>>): T {
+  if (!paid) return invoice;
+  return { ...invoice, cashAccountId: paid.accountId,
+           ...(paid.docType === "CUSTOMER_RECEIPT" ? { cashIn: paid.amount } : { cashOut: paid.amount }) };
+}
+
+/** The payment the corrected version took, with the original's payment method and reference. */
+async function stampPaidAtOnce(tx: TransactionSql, invoiceId: string, paid: Awaited<ReturnType<typeof carryPaidAtOnce>>) {
+  if (!paid) return;
+  await tx`
+    update document set payment_channel_id = ${paid.stamp.payment_channel_id},
+                        payment_reference = ${paid.stamp.payment_reference},
+                        gift_card_id = ${paid.stamp.gift_card_id}
+     where source_document_id = ${invoiceId} and doc_type = ${paid.docType}`;
+}
+
 export async function amendInvoice(input: {
   companyId: string;
   documentId: string;
@@ -12228,12 +12291,15 @@ export async function amendInvoice(input: {
     cashIn?: number;
     cashAccountId?: string | null;
   };
-}, tx?: TransactionSql) {
+}, outer?: TransactionSql) {
+  return inTransaction(outer, (tx) => amendInvoiceIn(tx, input));
+}
+
+async function amendInvoiceIn(db: TransactionSql, input: Parameters<typeof amendInvoice>[0]) {
   /* A sale posted with its own delivery (postSaleWithDelivery) takes that
      delivery with it when voided, so the replacement posts both again — the
      same units, read here before the void (2026-12-02). Without this the
      correction re-billed a delivery that was no longer standing and failed. */
-  const db = tx ?? sql;
   const [owned] = await db`
     select id from document
      where lifecycle_owner_id = ${input.documentId} and doc_type = 'DELIVERY' and status = 'POSTED'`;
@@ -12242,6 +12308,18 @@ export async function amendInvoice(input: {
       join stock_serial s on s.id = si.serial_id
       join stock_movement sm on sm.id = si.stock_movement_id
      where sm.document_id = ${owned.id} order by s.serial_no`) as unknown as { item_id: string; serial_no: string }[] : [];
+  // Read before the void takes it away.
+  const paid = await carryPaidAtOnce(db, input.documentId);
+  input = { ...input, invoice: withPaidAtOnce(input.invoice, paid) };
+
+  /* A bill that took its goods in with it (postPurchaseWithReceipt): the goods
+     did arrive, so their receipt stands and the corrected bill claims it, as it
+     would one raised on its own. Let go of here or the void takes it along, and
+     v2 bills a receipt that is reversed. */
+  const kept = await db`
+    update document set lifecycle_owner_id = null
+     where lifecycle_owner_id = ${input.documentId} and doc_type = 'GOODS_RECEIPT' and status = 'POSTED'
+     returning id`;
 
   return amendDocument({
     companyId: input.companyId,
@@ -12249,6 +12327,14 @@ export async function amendInvoice(input: {
     reason: input.reason,
     docDate: input.invoice.docDate,
     repost: async (tx, identity) => {
+      const r = await repostInvoice(tx, identity);
+      await stampPaidAtOnce(tx, r.id, paid);
+      if (kept.length) await tx`update document set lifecycle_owner_id = ${r.id} where id = any(${kept.map((k) => k.id as string)})`;
+      return r;
+    },
+  }, db);
+
+  async function repostInvoice(tx: TransactionSql, identity: AmendIdentity) {
       const [orig] = await tx`
         select doc_type, source_document_id from document where id = ${input.documentId}`;
 
@@ -12319,8 +12405,7 @@ export async function amendInvoice(input: {
       return orig.doc_type === "SALES_INVOICE"
         ? _postSalesInvoice(tx, next)
         : _postPurchaseInvoice(tx, next);
-    },
-  }, tx);
+  }
 }
 
 /**

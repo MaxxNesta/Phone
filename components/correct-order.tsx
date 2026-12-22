@@ -44,7 +44,7 @@ type Affected = {
   blocked: string | null;
 };
 
-type Plan = { order: Affected; affected: Affected[] };
+type Plan = { order: Affected; affected: Affected[]; paid?: { kind: "in" | "out"; before: number; after: number } };
 type PreviewState = { error: string } | { ok: true; plan: Plan; fingerprint: string };
 /** The confirmation either posts, refuses, or hands back a changed plan. */
 type ConfirmState =
@@ -80,7 +80,7 @@ const TYPE_WORD: Record<string, string> = {
  * engine, which is the one that counts.
  */
 export function CorrectOrder({
-  preview, confirm, documentId, docNo, version, sales, lines, noun = "order", currency,
+  preview, confirm, documentId, docNo, version, sales, lines, noun = "order", currency, blockers: known = [],
 }: {
   /** The document's own currency, where it is not kyat: prices are in it. */
   currency?: string | null;
@@ -91,12 +91,15 @@ export function CorrectOrder({
   version: number;
   sales: boolean;
   lines: CorrectableLine[];
+  /** What stands in the way of voiding it, with the button that clears each: shown where one blocks the correction. */
+  blockers?: { reason: string; fix?: { label: string; href: string } }[];
   /** What this document is called in the sentences below. */
   noun?: "order" | "invoice";
 }) {
   const [previewState, previewAction, previewing] =
     useActionState<PreviewState | null, FormData>(preview as never, null);
-  useNotice(previewState);
+  // Only a refusal pops: a preview saves nothing, and "Saved" here read as if it had.
+  useNotice(previewState && "error" in previewState ? previewState : null);
   const [confirmState, confirmAction, confirming] =
     useActionState<ConfirmState | null, FormData>(confirm as never, null);
   useNotice(confirmState);
@@ -294,11 +297,13 @@ export function CorrectOrder({
             <form action={previewAction} className="actions">
               <input type="hidden" name="document_id" value={documentId} />
               <input type="hidden" name="lines" value={JSON.stringify(payload)} />
-              <button type="submit" disabled={previewing || !edited || belowFulfilled}>
+              <button type="submit" disabled={previewing || !edited || belowFulfilled || !reason.trim()}>
                 {previewing ? "Checking…" : "Preview the change"}
               </button>
               <button type="button" className="ghost" onClick={close}>Cancel</button>
-              {!edited && <span className="hint">Nothing has been changed yet.</span>}
+              {!edited
+                ? <span className="hint">Nothing has been changed yet.</span>
+                : !reason.trim() && <span className="hint">Write why above first, then preview.</span>}
             </form>
           </>
         ) : (
@@ -321,6 +326,9 @@ export function CorrectOrder({
                         <strong>{a.docNo}</strong>
                         <span className="page-sub"> {TYPE_WORD[a.docType] ?? a.docType}</span>
                         {a.blocked && <div className="cx-why">{a.blocked}</div>}
+                        {known.filter((k) => k.fix && a.blocked?.includes(k.reason)).map((k) => (
+                          <a key={k.fix!.href} className="btn tiny" href={k.fix!.href}>{k.fix!.label}</a>
+                        ))}
                       </td>
                       <td className="r">{money(a.totalBefore)}</td>
                       <td className="cx-arrow">
@@ -337,6 +345,22 @@ export function CorrectOrder({
             </div>
 
             <div className="card-body">
+              {plan?.paid && !blockers.length && (
+                <p style={{ marginTop: 0 }}>
+                  {plan.paid.kind === "in" ? "Paid when it was saved" : "Paid to the supplier when it was saved"}:{" "}
+                  <strong>{money(plan.paid.before)}</strong> <ArrowRight size={12} aria-hidden="true" />{" "}
+                  <strong>{money(plan.paid.after)}</strong>, same account.{" "}
+                  {plan.paid.after < plan.paid.before
+                    ? plan.paid.kind === "in"
+                      ? `Hand ${money(plan.paid.before - plan.paid.after)} back to the customer.`
+                      : `The supplier owes ${money(plan.paid.before - plan.paid.after)} back.`
+                    : plan.order.totalAfter > plan.paid.after
+                      ? plan.paid.kind === "in"
+                        ? `${money(plan.order.totalAfter - plan.paid.after)} more is owed: take a receipt for it after.`
+                        : `${money(plan.order.totalAfter - plan.paid.after)} more to pay: make a payment for it after.`
+                      : null}
+                </p>
+              )}
               {blockers.length > 0 ? (
                 <div className="alert">
                   <TriangleAlert size={14} aria-hidden="true" />{" "}

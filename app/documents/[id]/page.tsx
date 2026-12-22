@@ -979,6 +979,7 @@ export default async function DocumentPage({
       noun="invoice"
       preview={previewInvoiceCorrection}
       confirm={correctInvoice}
+      blockers={voidPlan?.blockers}
       documentId={doc.id}
       docNo={doc.doc_no ?? ""}
       version={Number(doc.version ?? 1)}
