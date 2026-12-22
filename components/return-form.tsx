@@ -10,6 +10,7 @@ import { ItemPicker } from "./item-picker";
 import { AddItemsBar, type Pick } from "./add-items-bar";
 import { PartnerPicker } from "./partner-picker";
 import { RefundFields, type RefundState } from "./refund-fields";
+import { saleStillOwed } from "@/lib/actions";
 import { MoneyPreviewDialog } from "./money-preview";
 import { previewSalesReturn } from "@/lib/actions";
 import type { Channel } from "@/lib/payment-channels";
@@ -201,6 +202,16 @@ export function ReturnForm({
   // receipt after the lines were entered is the ordinary way round, and
   // leaving yesterday's next_cost sitting in a locked field would be worse
   // than leaving it editable.
+  /** What the chosen sale still has owing: a return on an unpaid bill pays nothing out. */
+  const [owed, setOwed] = useState<number | null>(null);
+  useEffect(() => {
+    setOwed(null);
+    if (!isSales || !sourceDocumentId) return;
+    let live = true;
+    saleStillOwed(sourceDocumentId).then((v) => { if (live) setOwed(v); }).catch(() => {});
+    return () => { live = false; };
+  }, [isSales, sourceDocumentId]);
+
   useEffect(() => {
     setLines((ls) => ls.map((l) => {
       const fromReceipt = l.itemId ? receiptRate(l.itemId) : null;
@@ -239,6 +250,15 @@ export function ReturnForm({
     * Number((byId(l.itemId)?.packs ?? []).find((p) => p.uomId === l.uomId)?.factor ?? 1);
   const amount = (l: Line) => (Number(l.qty) || 0) * (Number(l.unitPrice) || 0);
   const total = lines.reduce((s, l) => s + amount(l), 0);
+  /* Against a sale: the most a refund can pay out is what this return takes
+     the invoice below zero. Unpaid, that is nothing, so "Refund now" is not
+     offered and nobody hands cash back on a bill never paid. */
+  const refundable = isSales && sourceDocumentId && owed !== null
+    ? Math.max(0, Math.round((total - owed) * 100) / 100) : null;
+  const noRefund = refundable === 0;
+  useEffect(() => {
+    if (noRefund && refundMode === "now") setRefundMode("credit");
+  }, [noRefund, refundMode]);
 
   const payload = JSON.stringify(
     lines
@@ -599,12 +619,12 @@ export function ReturnForm({
                 <input type="radio" name="refund_mode" checked={refundMode === "credit"} onChange={() => setRefundMode("credit")} />
                 <span><b>{tx("keepCredit")}</b><small>{tx("keepCreditHint")}</small></span>
               </label>
-              <label className={`rtn-radio${methods.every((c) => !c.accountId) ? " off" : ""}`}>
+              <label className={`rtn-radio${methods.every((c) => !c.accountId) || noRefund ? " off" : ""}`}>
                 <input type="radio" name="refund_mode" checked={refundMode === "now"}
-                  disabled={methods.every((c) => !c.accountId)}
+                  disabled={methods.every((c) => !c.accountId) || noRefund}
                   onChange={() => {
                     setRefundMode("now");
-                    setRefund((r) => ({ ...r, channelId: r.channelId || cashMethod?.id || "", amount: r.amount || String(total || "") }));
+                    setRefund((r) => ({ ...r, channelId: r.channelId || cashMethod?.id || "", amount: r.amount || String((refundable ?? total) || "") }));
                   }} />
                 <span><b>{tx("refundNow")}</b><small>{tx("refundNowHint")}</small></span>
               </label>
@@ -615,7 +635,11 @@ export function ReturnForm({
               // there is more to say.
               sourceDocumentId ? (
                 <span className="hint">
-                  {tx("creditHint")}
+                  {noRefund && owed !== null
+                    ? tx("unpaidHint", { doc: sourceDoc?.doc_no ?? "", owed: Math.round(owed).toLocaleString("en-US") })
+                    : refundable !== null && refundable < total
+                      ? tx("partRefundHint", { max: Math.round(refundable).toLocaleString("en-US") })
+                      : tx("creditHint")}
                 </span>
               ) : null
             ) : (

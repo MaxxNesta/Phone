@@ -2853,6 +2853,19 @@ async function linkClaim(
   await tx`update warranty_claim set ${tx(column)} = ${documentId} where id = ${claimId}`;
 }
 
+/**
+ * What a sale still has owing, for the return form's money choice: a return
+ * on an unpaid invoice only lowers the debt, so there is nothing to refund
+ * (the engine refuses it too, refundableOnReturn). One sale at a time.
+ */
+export async function saleStillOwed(id: string): Promise<number | null> {
+  await requirePermission("sales.return");
+  if (!isUuid(id)) return null;
+  const co = await companyId();
+  const [o] = await sql`select outstanding::float as o from v_open_item where document_id = ${id} and company_id = ${co}`;
+  return o ? Math.max(0, Number(o.o)) : 0;
+}
+
 export async function createSalesReturn(_prev: unknown, fd: FormData): Promise<ActionResult> {
   const user = await requirePermission("sales.return");
   let docId: string;

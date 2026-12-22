@@ -5369,6 +5369,8 @@
     "keepCreditHint": "The value stays on the customer’s account.",
     "refundNow": "Refund now",
     "refundNowHint": "Pay the money back from cash or a payment method.",
+    "unpaidHint": "{doc} is not paid yet ({owed} still owed), so this return lowers what the customer owes. There is no money to hand back.",
+    "partRefundHint": "Up to {max} can be refunded. The rest lowers what the customer still owes on the invoice.",
     "creditHint": "What the customer paid stays against the invoice; anything above what they owe can be refunded later from the return.",
     "note": "Note",
     "notePh": "Reason for the return, English or Myanmar",
