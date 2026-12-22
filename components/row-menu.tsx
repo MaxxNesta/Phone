@@ -124,7 +124,9 @@ export function RowMenu({ label, icon, children }: {
             style={{ position: "fixed", top: at.top, right: at.right }}
             onClick={(e) => {
               if ((e.target as HTMLElement).closest("[data-keep-menu], dialog")) return;
-              setOpen(false);
+              // After the click, not during it: closing takes the item's form off the
+              // page, and the browser will not send a form that is no longer there.
+              setTimeout(() => setOpen(false), 0);
             }}
           >
             {children}
