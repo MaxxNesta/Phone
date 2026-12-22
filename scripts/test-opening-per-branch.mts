@@ -2,7 +2,7 @@
 // transaction that is rolled back, so the data stays as it was.
 //   npx tsx --env-file=.env.test scripts/test-opening-per-branch.mts
 import postgres from "postgres";
-import { postOpeningBatch, undoOpeningBatch } from "../lib/posting.ts";
+import { giveOpeningToItsBranch, postOpeningBatch, undoOpeningBatch } from "../lib/posting.ts";
 
 const url = process.env.DATABASE_URL ?? "";
 if (!/@(localhost|127\.0\.0\.1):55433\//.test(url)) { console.error("Refused: local test DB only"); process.exit(2); }
@@ -50,6 +50,20 @@ try {
     check("undoing one branch leaves the other standing", left.n === 1 && gone.n === 0, `${left.n} / ${gone.n}`);
     const whole = await refused(() => postOpeningBatch({ companyId, cutoverDate, stock: line(bw.id) }, tx as never));
     check("a company-wide opening is refused while a branch has one", /already posted/.test(whole), whole.slice(0, 80));
+
+    // Posted whole-company while there was one branch, then a second branch is added.
+    await undoOpeningBatch({ companyId, reason: "test", branchId: a.id }, tx as never);
+    for (const part of ["STOCK", "BALANCES"] as const) {
+      const [cash] = await tx`select id from account where company_id = ${companyId} and is_cash_account and is_postable order by code limit 1`;
+      await postOpeningBatch({ companyId, cutoverDate, part, ...(part === "STOCK" ? { stock: line(aw.id) }
+        : { accounts: [{ accountId: cash.id as string, amount: 5000, locationId: a.id as string }] }) }, tx as never);
+    }
+    const blocked = await refused(() => tx.savepoint((sp) => postOpeningBatch({ companyId, cutoverDate, branchId: b.id, part: "STOCK", stock: line(bw.id) }, sp as never)));
+    check("a whole-company opening blocks the new branch", /already posted for this company/.test(blocked), blocked.slice(0, 80));
+    const given = await giveOpeningToItsBranch(tx as never, companyId);
+    check("adding a branch gives both parts to the branch they are in", given.length === 2 && given.every((g) => g.location_id === a.id), String(given.length));
+    await postOpeningBatch({ companyId, cutoverDate: "2026-12-10", branchId: b.id, part: "STOCK", stock: line(bw.id) }, tx as never);
+    check("and the new branch opens on its own", true);
     throw new Rollback();
   });
 } catch (e) {

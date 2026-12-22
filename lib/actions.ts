@@ -41,7 +41,7 @@ import {
   postSupplierPayment, postCustomerReceipt, hundiAccounts, nonTradeAccounts,
   postCashVoucher, postBankVoucher, postJournalVoucher,
   linkFulfilmentToOrder, closeOrderRemaining, reopenOrder,
-  amendOrder, planOrderAmendment, amendInvoice, planInvoiceAmendment,
+  amendOrder, planOrderAmendment, amendInvoice, planInvoiceAmendment, giveOpeningToItsBranch,
   amendmentFingerprint, StalePlan, applyAdvance,
   type AmendmentPlan,
   postCashTransfer, postAccountOpening, postOpeningBatch, undoOpeningBatch, addToOpeningBatch, resettleConsignmentSale,
@@ -5171,6 +5171,7 @@ export async function createLocation(_prev: unknown, fd: FormData): Promise<Acti
       values (${co}, ${parentId}, ${code}, ${name}, ${str(fd, "name_my") || null},
               ${fd.get("is_stock_location") === "on"})
       returning id, is_stock_location`;
+    if (!parentId) await giveOpeningToItsBranch(sql, co);
     // A warehouse gets its quarantine bin (0218) with it, so "move to
     // quarantine" and "release" have somewhere to point. A stock location
     // inside another one is that one's shelf and counts in it: no bin of its own.

@@ -12816,6 +12816,25 @@ function openingPoster(tx: TransactionSql, companyId: string, batchId: string, d
 }
 
 /**
+ * An opening posted while the shop had one branch stands for the whole company
+ * (0285). Once a second branch is added it would count as that one's too, shown
+ * with the first branch's stock and never able to open its own. So it goes to
+ * the branch its documents all sit in; one spread over branches stays as it is.
+ */
+export async function giveOpeningToItsBranch(db: TransactionSql | typeof sql, companyId: string) {
+  return db`
+    update opening_batch b
+       set location_id = x.branch
+      from (select d.opening_batch_id as id, min(fn_location_branch(d.location_id)::text)::uuid as branch
+              from document d
+             where d.company_id = ${companyId} and d.opening_batch_id is not null and d.location_id is not null
+             group by d.opening_batch_id
+            having count(distinct fn_location_branch(d.location_id)) = 1) x
+     where b.id = x.id and b.location_id is null
+     returning b.id, b.part, b.location_id`;
+}
+
+/**
  * The cutover, posted once.
  *
  * Everything here balances against Opening Balance Equity, which nets to nil
