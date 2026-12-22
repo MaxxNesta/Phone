@@ -625,6 +625,8 @@ export function InvoiceForm({
   }, [payMode, total, isSales]);
 
   const cashOverpaid = !isSales && Number(cashOut) > total;
+  // Paid by a payment method (cash, bank, a wallet): the server takes the account from the method, so none is chosen here.
+  const paysByChannel = !isSales && !foreign && (channels?.[locationId] ?? []).some((c) => c.accountId);
   // Why Post is greyed out, said beside it (2026-12-11): a disabled button alone left the owner guessing.
   const blockedWhy: string | null =
       total === 0 ? tx("whyNoTotal")
@@ -632,7 +634,7 @@ export function InvoiceForm({
     : serialShort.length > 0 ? tx("whySerials", { codes: serialShort.map((l) => byId(l.itemId)?.code ?? "?").join(", ") })
     : !isSales && receiveMode === "now" && carriageBlock ? carriageBlock
     : cashOverpaid ? tx("whyOverpaid")
-    : Number(cashOut) > 0 && !cashAccountId ? tx("whyNoCashAccount")
+    : Number(cashOut) > 0 && !paysByChannel && !cashAccountId ? tx("whyNoCashAccount")
     : null;
   /* An advance paid this supplier earlier (2026-11-25): offered in a popup on
      posting, to pay what the bill leaves owing. Kyat bills only. */
@@ -1450,7 +1452,7 @@ export function InvoiceForm({
                 <span className="hint">{payMode === "full" ? tx("fullHint") : tx("restOwed")}</span>
               </div>
 
-              {!foreign && (channels?.[locationId] ?? []).some((c) => c.accountId) ? (
+              {paysByChannel ? (
                 <ChannelPicker key={locationId} channels={channels?.[locationId] ?? []} direction="out"
                   label={tx("paidBy")} disabled={!Number(cashOut)} />
               ) : (
