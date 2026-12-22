@@ -392,36 +392,53 @@ export async function planVoidIn(db: Db, documentId: string,
    * drawn in between.
    */
   if (mv && mv.issues > 0 && !doc.lifecycle_owner_id) {
+    /*
+     * Unless every unit involved cost the same (owner, 2026-12-22): then a later
+     * issue would have cost exactly what it did whichever unit it took, so
+     * putting these back changes nothing it says. "Involved" = what this
+     * document took and what every later issue of that product, at that
+     * warehouse, took — by lot, and by the movement's own figure.
+     */
     const [later] = await db`
-      select count(*)::int as n
-        from stock_movement m
-       where m.company_id = ${doc.company_id}
-         and m.qty < 0
-         and m.document_id is distinct from ${documentId}
-         -- Same item and warehouse as something this document issued: a sale
-         -- of a different product cannot have been affected by these units.
-         and exists (
-               select 1 from stock_movement mine
-                where mine.document_id = ${documentId}
-                  and mine.qty < 0
-                  and mine.item_id = m.item_id
-                  and mine.location_id = m.location_id
-                  -- A named unit is drawn by identity, never by queue
-                  -- position, so restoring it cannot change what any later
-                  -- issue should have cost (0117).
-                  and not exists (select 1 from item i
-                                   where i.id = mine.item_id and i.tracks_serial)
-                  and (m.movement_date > mine.movement_date
-                       or (m.movement_date = mine.movement_date
-                           and m.created_at > mine.created_at))
-             )`;
+      with mine as (
+        select sm.id, sm.item_id, sm.location_id, sm.movement_date, sm.created_at
+          from stock_movement sm
+         where sm.document_id = ${documentId} and sm.qty < 0
+           -- A named unit is drawn by identity, never by queue position, so
+           -- restoring it cannot change what any later issue should have cost (0117).
+           and not exists (select 1 from item i where i.id = sm.item_id and i.tracks_serial)
+      ), later as (
+        select m.id, m.item_id, m.location_id
+          from stock_movement m
+         where m.company_id = ${doc.company_id}
+           and m.qty < 0
+           and m.document_id is distinct from ${documentId}
+           -- Same item and warehouse as something this document issued: a sale
+           -- of a different product cannot have been affected by these units.
+           and exists (select 1 from mine
+                        where mine.item_id = m.item_id and mine.location_id = m.location_id
+                          and (m.movement_date > mine.movement_date
+                               or (m.movement_date = mine.movement_date
+                                   and m.created_at > mine.created_at)))
+      ), costs as (
+        select x.item_id, x.location_id, c.unit_cost
+          from (select id, item_id, location_id from mine
+                union all select id, item_id, location_id from later) x
+          cross join lateral (
+            select slc.unit_cost from stock_lot_consumption slc where slc.stock_movement_id = x.id
+            union all select sm.unit_cost from stock_movement sm where sm.id = x.id) c
+         where (x.item_id, x.location_id) in (select item_id, location_id from later)
+      )
+      select (select count(*) from later)::int as n,
+             coalesce((select max(k) from (select count(distinct round(unit_cost, 2))::int as k
+                                             from costs group by item_id, location_id) g), 0)::int as kinds`;
 
-    if (Number(later?.n ?? 0) > 0) {
+    if (Number(later?.n ?? 0) > 0 && Number(later?.kinds ?? 0) > 1) {
       blockers.push({
         reason:
-          `The same product has been sold or moved since ${doc.doc_no}, so it is too late `
-          + `to void it: the later sales were costed on this one having happened. `
-          + `If the goods came back, record them as a return.`,
+          `Since ${doc.doc_no}, the same product has been sold or moved again from stock `
+          + `bought at a different price. Cancelling it now would change what those later `
+          + `sales cost. If the goods came back, record them as a return.`,
         ...(["SALES_INVOICE", "DELIVERY"].includes(doc.doc_type)
           ? { fix: { label: "Raise a customer return from this sale", href: `/sales/returns/new?source=${documentId}` } }
           : {}),
