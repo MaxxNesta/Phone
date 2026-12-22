@@ -1681,7 +1681,7 @@ export async function getDocumentBatches(documentId: string) {
     select m.item_id, m.batch_no,
            to_char(m.expiry_date, 'YYYY-MM-DD') as expiry_date,
            sum(m.qty)                            as qty
-      from stock_movement fm
+      from stock_movement m
       join item i on i.id = m.item_id
      where m.document_id = ${documentId} and i.tracks_batch
        and m.qty > 0 and m.batch_no is not null
@@ -1693,7 +1693,7 @@ export async function getDocumentBatches(documentId: string) {
     select m.item_id, l.batch_no,
            to_char(l.expiry_date, 'YYYY-MM-DD') as expiry_date,
            -sum(c.qty)                           as qty
-      from stock_movement fm
+      from stock_movement m
       join stock_lot_consumption c on c.stock_movement_id = m.id
       join stock_lot l on l.id = c.lot_id
       join item i on i.id = m.item_id
