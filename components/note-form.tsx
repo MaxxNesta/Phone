@@ -79,16 +79,16 @@ export function NoteForm({
   };
 
   return (
-    <form action={formAction} className="form wide docsheet">
+    <form action={formAction} className="form wide docsheet note-sheet">
       <input type="hidden" name="idempotency_key" value={attemptKey} />
       <input type="hidden" name="source_document_id" value={invoice.id} />
       <input type="hidden" name="partner_id" value={invoice.partner_id} />
 
       {state && "error" in state && <div className="alert">{state.error}</div>}
 
-      <div className="card doc-meta">
+      <div className="card doc-info">
         <div className="card-body">
-          <div className="row">
+          <div className="doc-fields cols-4">
             <div className="field">
               <label>{isCredit ? "Invoice being credited" : "Bill being debited"}</label>
               <span className="fixedfield">
@@ -116,17 +116,17 @@ export function NoteForm({
                   answers with a credit note of their own. */}
               <input id="reference" name="reference" type="text"
                      placeholder={isCredit
-                       ? "Their debit note no., if any"
-                       : "Their credit note no., if any"} />
+                       ? "Customer's own reference, if any"
+                       : "Supplier's credit note no., if any"} />
             </div>
           </div>
         </div>
       </div>
 
-      <div className="card">
+      <div className="card doc-info">
         <div className="card-head"><h2>What comes off</h2></div>
         <div className="card-body">
-          <div className="row">
+          <div className="doc-fields cols-4">
             <div className="field">
               <label htmlFor="amount">Amount before tax ({unit})</label>
               <input
@@ -156,7 +156,8 @@ export function NoteForm({
           {/* Categorised as well as written. The sentence answers one note;
               the category answers a year — how much went back as billing
               errors, how much was given away as goodwill. */}
-          <div className="field" style={{ marginTop: "0.6rem" }}>
+          <div className="doc-fields cols-4" style={{ marginTop: 18 }}>
+          <div className="field" style={{ gridColumn: "1 / -1" }}>
             <label htmlFor="category">What kind of correction</label>
             <select id="category" name="category" required
                     value={category} onChange={(e) => { setCategory(e.target.value); stale(); }}>
@@ -187,7 +188,7 @@ export function NoteForm({
               no stock, and the wrong choice here leaves the warehouse
               counting goods it does not have, or short of goods it does. */}
           {category === "RETURN" && (
-            <div className="hintbar caution">
+            <div className="hintbar caution" style={{ gridColumn: "1 / -1" }}>
               {isCredit ? (
                 <>
                   <strong>Only if the goods are not physically coming back</strong> —
@@ -210,7 +211,7 @@ export function NoteForm({
             </div>
           )}
 
-          <div className="field" style={{ marginTop: "0.6rem" }}>
+          <div className="field" style={{ gridColumn: "1 / -1" }}>
             <label htmlFor="reason">Why</label>
             <input
               id="reason" name="reason" type="text" required
@@ -223,6 +224,7 @@ export function NoteForm({
               Kept on the note for good. A tax office reads this, and so does whoever
               finds the note in a year.
             </span>
+          </div>
           </div>
 
           <div className="totalbar">

@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { sql } from "@/lib/db";
 import { createCreditNote } from "@/lib/actions";
 import { NoteForm } from "@/components/note-form";
-import { ErpCrumbs } from "@/components/erp-worklist";
+import { DocHeading } from "@/components/doc-heading";
 import { HelpHint } from "@/components/help-hint";
 import { getTranslations } from "next-intl/server";
 
@@ -49,13 +49,9 @@ export default async function NewCreditNote({
 
   return (
     <>
-      <ErpCrumbs steps={[
-        { label: t("salesInvoices"), href: "/sales/invoices" },
-        { label: inv.doc_no as string, href: `/documents/${inv.id}` },
-        { label: t("creditNote") },
-      ]} />
-      <div className="page-head">
-        <h1>{t("creditNote")}</h1>
+      <DocHeading back={{ href: `/documents/${inv.id}`, label: inv.doc_no as string }}
+        trail={[{ label: t("salesInvoices"), href: "/sales/invoices" }, { label: inv.doc_no as string, href: `/documents/${inv.id}` }]}
+        title={t("creditNote")} status="New">
         <HelpHint>
           {t("help1")}
           <br /><br />
@@ -63,7 +59,7 @@ export default async function NewCreditNote({
           <br /><br />
           {t("help3")}
         </HelpHint>
-      </div>
+      </DocHeading>
 
       <NoteForm
         kind="credit"

@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { sql } from "@/lib/db";
 import { createDebitNote } from "@/lib/actions";
 import { NoteForm } from "@/components/note-form";
-import { ErpCrumbs } from "@/components/erp-worklist";
+import { DocHeading } from "@/components/doc-heading";
 import { HelpHint } from "@/components/help-hint";
 
 export default async function NewDebitNote({
@@ -47,13 +47,9 @@ export default async function NewDebitNote({
 
   return (
     <>
-      <ErpCrumbs steps={[
-        { label: "Purchase invoices", href: "/purchases/invoices" },
-        { label: inv.doc_no as string, href: `/documents/${inv.id}` },
-        { label: "Debit note" },
-      ]} />
-      <div className="page-head">
-        <h1>Debit note</h1>
+      <DocHeading back={{ href: `/documents/${inv.id}`, label: inv.doc_no as string }}
+        trail={[{ label: "Purchase invoices", href: "/purchases/invoices" }, { label: inv.doc_no as string, href: `/documents/${inv.id}` }]}
+        title={"Debit note"} status="New">
         <HelpHint>
           Reduces what you owe a supplier without goods going back &mdash;
           a short delivery billed in full, a price agreed differently, a
@@ -66,7 +62,7 @@ export default async function NewDebitNote({
           If the goods are actually going back, raise a supplier return
           instead &mdash; that takes the stock and its cost off too.
         </HelpHint>
-      </div>
+      </DocHeading>
 
       <NoteForm
         kind="debit"

@@ -12101,6 +12101,12 @@ button.pos3-card.nophoto { grid-template-rows: auto; }
    block, what it does, and the post button. Close to the Astryx preview
    (2026-11-21). Markup in components/return-form.tsx. */
 .form.docsheet.rtn { padding: 0; }
+/* Credit and debit notes: the same sheet as a return — room above the first
+   fields, plain section headings, hairline fields (components/note-form.tsx). */
+.form.docsheet.note-sheet > .card.doc-info { padding: 22px 0; margin: 0; }
+.form.docsheet.note-sheet > .card.doc-info > .card-body { padding: 0; }
+.form.docsheet.note-sheet .card > .card-head { background: none; margin: 0 0 12px; padding: 0; border-radius: 0; }
+.form.docsheet.note-sheet .card > .card-head h2 { font-size: 1.0625rem; font-weight: 700; }
 .rtn-layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; align-items: stretch; }
 .rtn-main { display: flex; flex-direction: column; min-width: 0; padding: 8px 28px 24px; }
 .rtn-main > .card { margin: 0; padding: 20px 0; border-top: 1px solid var(--line-soft); }
