@@ -3435,6 +3435,23 @@ table:not(.linetable) tbody tr.stmt-group > td {
    bill there is no receipt to match, and a card that cannot be chosen should
    look like one. */
 .mode:disabled { opacity: 0.5; cursor: not-allowed; }
+/* The sale chooser: three answers read top to bottom, not side by side. A card
+   that is not possible stays readable (no fading): its reason is the point. */
+.modes.stack { grid-template-columns: 1fr; }
+.mode.off { cursor: default; background: color-mix(in srgb, var(--ink) 3%, var(--surface)); }
+.mode.off strong { color: var(--ink-soft); }
+.mode-kind {
+  font-size: var(--t-xs); font-weight: 600; letter-spacing: 0.02em;
+  text-transform: uppercase; color: var(--muted);
+  display: flex; align-items: center; gap: 0.4rem;
+}
+.mode-tag {
+  text-transform: none; letter-spacing: 0; font-weight: 500;
+  padding: 0.05rem 0.45rem; border-radius: 999px;
+  background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--ink);
+}
+.mode-why { margin: 0.2rem 0 0.1rem; padding-left: 1rem; font-size: var(--t-sm); color: var(--ink-soft); }
+.mode-why a { color: var(--link); }
 
 /* What the chosen mode will do. Quiet and green rather than an alert: it
    confirms, it does not warn. */

@@ -1018,6 +1018,26 @@ export default async function DocumentPage({
      to the routine next step. Not voidable: the refusal stays on the page,
      because "why can I not undo this" is an explanation with links to what
      is built on top, and a menu is the wrong place to hide it. */
+  /* A sales invoice gets the three-way chooser: void, return, credit note.
+     A credit note can lower whatever returns and notes have not already
+     taken off — paid or not (the engine's own limit, postNote). */
+  const saleChoices = voidPlan && doc.doc_type === "SALES_INVOICE" ? await (async () => {
+    const [left] = await sql`
+      select d.gross_total - coalesce((
+               select sum(rr.gross_total) from document rr
+                where fn_current_document(rr.source_document_id) = fn_current_document(d.id)
+                  and rr.doc_type in ('SALES_RETURN', 'CREDIT_NOTE') and rr.status = 'POSTED'
+                  and rr.reversed_by_document_id is null and rr.reverses_document_id is null), 0) as v
+        from document d where d.id = ${doc.id}`;
+    const open = Number(left?.v ?? 0) > 0.0001 && doc.status === "POSTED";
+    return {
+      returnHref: `/sales/returns/new?source=${doc.id}`,
+      creditHref: open ? `/sales/credit-notes/new?invoice=${doc.id}` : null,
+      creditWhy: doc.status !== "POSTED" ? "Only a posted invoice can be lowered."
+        : "Earlier returns and credit notes have already taken this invoice to nothing.",
+    };
+  })() : null;
+
   const voidNode = voidPlan ? (
         <VoidDocument
           action={voidDocumentAction}
@@ -1034,6 +1054,7 @@ export default async function DocumentPage({
           returnLabel={returnRoute?.label ?? null}
           restoresUnits={Number(restores?.units ?? 0)}
           salesReturnHref={`/sales/returns/new?source=${doc.id}`}
+          sale={saleChoices}
         />
   ) : null;
 
@@ -1464,7 +1485,8 @@ export default async function DocumentPage({
         <Link href={`/items/labels?doc=${doc.id}`} className="btn ghost"><ScanBarcode size={14} aria-hidden="true" /> Print labels</Link>
       )}
       {voidPlan && settlementCorrection}
-      {isInvoice && doc.status === "POSTED" && outstanding > 0 && (
+      {/* A sales invoice offers its credit note inside "Cancel, return or refund". */}
+      {isInvoice && doc.status === "POSTED" && outstanding > 0 && !saleChoices && (
         <Link
           href={doc.doc_type === "SALES_INVOICE"
             ? `/sales/credit-notes/new?invoice=${doc.id}`

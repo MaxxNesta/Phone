@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import { Lock, FileX, Undo2 } from "lucide-react";
+import { Lock, FileX, Undo2, FileMinus2 } from "lucide-react";
 import type { ActionResult } from "@/lib/actions";
 import { useNotice } from "@/components/toast";
 import { Dialog } from "@/components/correct-order";
@@ -30,7 +30,7 @@ type Blocker = { reason: string; docNo?: string; docId?: string; fix?: { label: 
  */
 export function VoidDocument({
   action, documentId, docNo, canVoid, blockers, effects, children,
-  returnHref, returnLabel, restoresUnits, salesReturnHref,
+  returnHref, returnLabel, restoresUnits, salesReturnHref, sale,
 }: {
   action: (prev: unknown, fd: FormData) => Promise<ActionResult>;
   documentId: string;
@@ -68,6 +68,14 @@ export function VoidDocument({
   salesReturnHref?: string | null;
   /** What that return will actually do — it differs once a bill exists. */
   returnLabel?: string | null;
+  /**
+   * A sales invoice: the three ways to put a sale right, side by side, in the
+   * customer's words (owner, 2026-12-22). A void says it never happened; a
+   * return says it happened and the goods are back; a credit note says it
+   * happened and the goods stay. Offered together so nobody is left at a
+   * refusal with nowhere to go.
+   */
+  sale?: { returnHref: string; creditHref: string | null; creditWhy?: string | null } | null;
 }) {
   const [state, formAction, pending] = useActionState<ActionResult | null, FormData>(
     action as never, null
@@ -79,6 +87,104 @@ export function VoidDocument({
   const [open, setOpen] = useState(false);
   /** null until the goods question is answered; false = never arrived. */
   const [arrived, setArrived] = useState<boolean | null>(null);
+  /** On a sale: still choosing among the three, or going ahead with the void. */
+  const [step, setStep] = useState<"choose" | "void">("choose");
+
+  if (sale && !open) {
+    return (
+      <>
+        {children}
+        <button type="button" className="btn ghost"
+                onClick={() => { setArrived(null); setStep("choose"); setOpen(true); }}>
+          <Undo2 size={14} aria-hidden="true" /> Cancel, return or refund
+        </button>
+      </>
+    );
+  }
+
+  if (sale && step === "choose") {
+    const units = restoresUnits ?? 0;
+    return (
+      <Dialog open onClose={() => setOpen(false)}>
+        <div className="card-head">
+          <h2>{docNo}: what happened?</h2>
+          <span className="actions">
+            <button type="button" className="ghost tiny" onClick={() => setOpen(false)}>Close</button>
+          </span>
+        </div>
+        <div className="card-body">
+          <p className="page-sub" style={{ marginBottom: "0.9rem" }}>
+            Pick the one that matches. Each keeps a clear record of what really happened.
+          </p>
+          <div className="modes stack">
+            {canVoid ? (
+              <button type="button" className="mode"
+                      onClick={() => { setArrived(units > 0 ? true : null); setStep("void"); }}>
+                <span className="mode-icon"><FileX size={18} aria-hidden="true" /></span>
+                <span className="mode-text">
+                  <span className="mode-kind">Void</span>
+                  <strong>It was a mistake</strong>
+                  <span className="mode-lead">Keyed in by error or entered twice. The sale never really happened.</span>
+                  <span className="mode-note">
+                    {units > 0
+                      ? `Cancels it completely: the ${units} unit${units === 1 ? " is" : "s are"} counted back on the shelf and the money is reversed.`
+                      : "Cancels it completely and reverses the money."}
+                  </span>
+                </span>
+              </button>
+            ) : (
+              <div className="mode off" aria-disabled="true">
+                <span className="mode-icon"><Lock size={18} aria-hidden="true" /></span>
+                <span className="mode-text">
+                  <span className="mode-kind">Void <span className="mode-tag">Not possible now</span></span>
+                  <strong>It was a mistake</strong>
+                  <ul className="mode-why">
+                    {blockers.map((b, i) => (
+                      <li key={i}>
+                        {b.docId ? (
+                          <><a href={`/documents/${b.docId}`}>{b.docNo}</a>{b.reason.replace(b.docNo ?? "", "")}</>
+                        ) : b.reason}
+                      </li>
+                    ))}
+                  </ul>
+                  <span className="mode-note">Use one of the options below instead.</span>
+                </span>
+              </div>
+            )}
+            <a className="mode" href={sale.returnHref}>
+              <span className="mode-icon"><Undo2 size={18} aria-hidden="true" /></span>
+              <span className="mode-text">
+                <span className="mode-kind">Sales return</span>
+                <strong>The customer brought goods back</strong>
+                <span className="mode-lead">The sale was real, and the goods are back in the shop.</span>
+                <span className="mode-note">Next you choose: keep the value as their credit, or refund it now.</span>
+              </span>
+            </a>
+            {sale.creditHref ? (
+              <a className="mode" href={sale.creditHref}>
+                <span className="mode-icon"><FileMinus2 size={18} aria-hidden="true" /></span>
+                <span className="mode-text">
+                  <span className="mode-kind">Credit note</span>
+                  <strong>Lower the price, the goods stay with them</strong>
+                  <span className="mode-lead">A discount after the sale, a price mistake, or a goodwill amount. Nothing comes back.</span>
+                  <span className="mode-note">The customer owes less. If they already paid, it becomes credit you can refund.</span>
+                </span>
+              </a>
+            ) : (
+              <div className="mode off" aria-disabled="true">
+                <span className="mode-icon"><FileMinus2 size={18} aria-hidden="true" /></span>
+                <span className="mode-text">
+                  <span className="mode-kind">Credit note <span className="mode-tag">Not possible now</span></span>
+                  <strong>Lower the price, the goods stay with them</strong>
+                  <span className="mode-lead">{sale.creditWhy ?? "Nothing is left on this invoice to lower."}</span>
+                </span>
+              </div>
+            )}
+          </div>
+        </div>
+      </Dialog>
+    );
+  }
 
   if (!canVoid) {
     return (
@@ -231,6 +337,9 @@ export function VoidDocument({
       <div className="card-head">
         <h2>Void {docNo}?</h2>
         <span className="actions">
+          {sale && (
+            <button type="button" className="ghost tiny" onClick={() => setStep("choose")}>Back to options</button>
+          )}
           <button type="button" className="ghost tiny" onClick={() => setOpen(false)}>Cancel</button>
         </span>
       </div>
