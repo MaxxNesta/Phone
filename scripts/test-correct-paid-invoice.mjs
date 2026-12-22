@@ -9,6 +9,7 @@
 //   3. Bill paid at once 10,000, corrected to 8,000: v2 pays 8,000, nothing owed.
 //   4. Credit sale with a separate receipt: the correction is refused until that payment is voided.
 //   5. Paid in two parts when saved: refused with a way forward.
+//   5b. Paid only with points: refused, and the points stay spent.
 //   6. Bill whose goods arrived with it, paid at once (a plain item, then an IMEI phone): the receipt
 //      stands under v2, the stock is worth the corrected price, and voiding v2 undoes all of it.
 
@@ -107,6 +108,17 @@ try {
     await tx`update document set lifecycle_owner_id = ${s5.id} where id = ${r5.id}`;
     const e5 = await refused(() => correctSale(s5.id, 9000));
     check("5. two tenders refused with a way forward", /paid in 2 parts.*Void it instead/i.test(e5 ?? ""), e5 ?? "not refused");
+
+    // 5b. Points: money held in the customer's name.
+    const [{ a: points }] = await tx`select fn_system_account(${co.id}, 'LOYALTY_POINTS_OUTSTANDING') as a`;
+    const held = async () => Number((await tx`select coalesce(sum(base_amount), 0) as v from journal_line where account_id = ${points} and partner_id = ${cust.id}`)[0].v);
+    const s6 = await P.postSalesInvoice(saleInput(10000), tx);
+    const r6 = await P.postCustomerReceipt({ companyId: co.id, partnerId: cust.id, docDate: today, cashAccountId: points, cashPartnerId: cust.id,
+      locationId: loc.id, allocations: [{ invoiceId: s6.id, amount: 10000 }] }, tx);
+    await tx`update document set lifecycle_owner_id = ${s6.id} where id = ${r6.id}`;
+    const spent = await held();
+    const e6 = await refused(() => correctSale(s6.id, 9000));
+    check("5b. paid with points refused, points stay spent", /Void it instead/.test(e6 ?? "") && await held() === spent, e6 ?? "not refused");
 
     // 6. Goods arriving with the bill.
     const [phone] = await tx`select id, code from item where company_id = ${co.id} and is_stocked and tracks_serial and is_active

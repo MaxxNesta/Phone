@@ -12230,19 +12230,22 @@ export async function amendSettlement(input: {
  * The money an invoice took when it was saved: cash at the counter, or a bill
  * paid at once. It belongs to the invoice and is voided with it, so a
  * correction must take it again on the new version, or the cash would drop
- * and the corrected invoice sit unpaid. Several tenders (cash then card,
- * points, a gift card) are refused rather than guessed at.
+ * and the corrected invoice sit unpaid. Several tenders are refused rather
+ * than guessed at, and so is money held in someone's name (points, a gift
+ * card, an agent): taken again without the name, they would keep it.
  */
 async function carryPaidAtOnce(db: TransactionSql, documentId: string) {
   const pays = await db`
     select p.doc_no, p.doc_type, p.gross_total::float as amount, p.payment_channel_id,
-           p.payment_reference, p.gift_card_id, i.exchange_rate::float as rate,
-           (select jl.account_id from journal_line jl
-             where jl.journal_entry_id = p.journal_entry_id
-               and case when p.doc_type = 'CUSTOMER_RECEIPT' then jl.amount > 0 else jl.amount < 0 end
-             order by jl.line_no limit 1) as account_id
+           p.payment_reference, i.exchange_rate::float as rate, m.account_id,
+           (p.gift_card_id is not null or m.partner_id is not null) as in_a_name
       from document i
       join document p on p.lifecycle_owner_id = i.id
+      left join lateral (
+        select jl.account_id, jl.partner_id from journal_line jl
+         where jl.journal_entry_id = p.journal_entry_id
+           and case when p.doc_type = 'CUSTOMER_RECEIPT' then jl.amount > 0 else jl.amount < 0 end
+         order by jl.line_no limit 1) m on true
      where i.id = ${documentId} and p.status = 'POSTED'
        and p.doc_type in ('CUSTOMER_RECEIPT', 'SUPPLIER_PAYMENT')
      order by p.created_at, p.doc_no`;
@@ -12253,13 +12256,18 @@ async function carryPaidAtOnce(db: TransactionSql, documentId: string) {
       `so a correction cannot tell which part changes. Void it instead (the money goes back) and enter it again at the right price.`);
   }
   const p = pays[0];
+  if (p.in_a_name) {
+    throw new Error(
+      `${p.doc_no} paid this with points, a gift card or an agent's money, which a correction cannot take again. ` +
+      `Void it instead (the points or card balance come back) and enter it again at the right price.`);
+  }
   return {
     docType: p.doc_type as "CUSTOMER_RECEIPT" | "SUPPLIER_PAYMENT",
     // In the invoice's own currency, as the engine reads it.
     amount: round4(Number(p.amount) / (Number(p.rate) || 1)),
     base: Number(p.amount),
     accountId: p.account_id as string,
-    stamp: { payment_channel_id: p.payment_channel_id ?? null, payment_reference: p.payment_reference ?? null, gift_card_id: p.gift_card_id ?? null },
+    stamp: { payment_channel_id: p.payment_channel_id ?? null, payment_reference: p.payment_reference ?? null },
   };
 }
 
@@ -12275,8 +12283,7 @@ async function stampPaidAtOnce(tx: TransactionSql, invoiceId: string, paid: Awai
   if (!paid) return;
   await tx`
     update document set payment_channel_id = ${paid.stamp.payment_channel_id},
-                        payment_reference = ${paid.stamp.payment_reference},
-                        gift_card_id = ${paid.stamp.gift_card_id}
+                        payment_reference = ${paid.stamp.payment_reference}
      where source_document_id = ${invoiceId} and doc_type = ${paid.docType}`;
 }
 
