@@ -2,13 +2,14 @@ import Link from "next/link";
 import { getCompany } from "@/lib/queries";
 import { costSection } from "@/lib/courier-payables";
 
-type Tab = "list" | "couriers" | "drivers" | "ledger" | "summary" | "other";
+type Tab = "list" | "couriers" | "drivers" | "ledger" | "summary";
 
 /**
  * The pages about who owes what, one set of tabs on each of them: the same
  * tabs in the same order wherever you stand. Advances are not owed — money
  * paid or taken ahead is an asset or a liability of its own — so they have
- * their own menu entry, not a tab here.
+ * their own menu entry, not a tab here. Nor are other receivables and
+ * payables: outside trade, they live under Accounting > Non-trade.
  */
 export async function PartnerTabs({ side, active, section }: {
   side: "SUPPLIER" | "CUSTOMER"; active: Tab;
@@ -20,14 +21,11 @@ export async function PartnerTabs({ side, active, section }: {
     ? [
         ["list", "/payables", "Suppliers"],
         ["couriers", "/payables?view=couriers", section ?? await costSectionOf()],
-        // Per person, outside trade (0290); couriers keep the tab before it.
-        ["other", "/payables/other", "Other payables"],
         ["ledger", "/payables/ledger", "Supplier ledger"],
         ["summary", "/payables/summary", "Outstanding summary"],
       ]
     : [
         ["list", "/receivables", "Customers"],
-        ["other", "/receivables/other", "Other receivables"],
         ["ledger", "/receivables/ledger", "Customer ledger"],
         ["summary", "/receivables/summary", "Outstanding summary"],
       ];

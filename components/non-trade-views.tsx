@@ -6,13 +6,12 @@ import { scopedBranch, seenBranches } from "@/lib/branch-scope";
 import { getBranches, branchFilterOn } from "@/lib/queries";
 import { nonTradeAccounts } from "@/lib/posting";
 import { getPartnerLedger, partnerIdsOf } from "@/lib/partner-ledger";
-import { PartnerTabs } from "@/components/partner-tabs";
 import { PartnerLedgerView } from "@/components/partner-ledger-view";
 import { HelpHint } from "@/components/help-hint";
 
 /**
- * Other receivables and payables (0290): the Other tab of Receivables and of
- * Payables. The list is the customer and supplier ledger's own view (a row a
+ * Other receivables and payables (0290), under Accounting > Non-trade: not
+ * part of buying and selling, so not beside customers and suppliers. The list is the customer and supplier ledger's own view (a row a
  * person, opening to their documents with the running balance), read on Other
  * Receivables and Other Payables together. Money in and out is the Cash & bank
  * vouchers' own job: a line on either account there names the person.
@@ -32,7 +31,7 @@ export async function NonTradeLedger({ side, sp }: { side: Side; sp: Sp }) {
     sql`select id, code, name from business_partner where company_id = ${user.companyId} and is_non_trade order by code`,
     getPartnerLedger(user.companyId, recv ? "OTHER_RECEIVABLE" : "OTHER_PAYABLE",
       { branchId: branch, partnerIds: partnerIdsOf(partner), from: sp.from || null, to: sp.to || null, showVoided: sp.voided === "1" }),
-    // A lump sum with no name (2026-12-22): this tab's account, lines naming nobody.
+    // A lump sum with no name (2026-12-22): this page's account, lines naming nobody.
     acc ? sql`select coalesce(sum(jl.base_amount), 0)::float as v from journal_line jl join journal_entry je on je.id = jl.journal_entry_id
                where jl.company_id = ${user.companyId} and jl.account_id = ${acc} and jl.partner_id is null
                  ${sp.to ? sql`and je.entry_date <= ${sp.to}::date` : sql``} ${branchFilterOn(sql`jl`, branch)}` : [{ v: 0 }],
@@ -42,7 +41,7 @@ export async function NonTradeLedger({ side, sp }: { side: Side; sp: Sp }) {
   // Cash in and cash out are the Cash & bank vouchers themselves, opened with
   // the line on this account; a bank voucher or a journal takes the person the same way.
   const voucher = (dir: "payment" | "receipt") => `/finance/cash-${dir}?other=${recv ? "receivable" : "payable"}`;
-  // First the one that makes this tab's balance: cash out to someone makes a receivable, cash in from someone a payable.
+  // First the one that makes this page's balance: cash out to someone makes a receivable, cash in from someone a payable.
   // No cash (an insurance claim approved, an asset sold on credit, a bill they paid for us): a journal.
   const noCash = <Link className="pl-ghost" href={`/finance/journal?other=${recv ? "receivable" : "payable"}`}>No cash</Link>;
   const actions = can(user, "accounting.post") ? (recv
@@ -62,7 +61,6 @@ export async function NonTradeLedger({ side, sp }: { side: Side; sp: Sp }) {
             Rent itself is an expense, not a receivable: pay it from Cash &amp; bank. Courier, carriage and landed-cost charges stay in Payable (Other), under Payables.
           </HelpHint>
         </div>
-        <PartnerTabs side={recv ? "CUSTOMER" : "SUPPLIER"} active="other" />
       </div>
       {Math.abs(lumpSum) > 0.005 && !partner && (
         <p className="nt-lump">

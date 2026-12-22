@@ -124,7 +124,7 @@ export function buildNav({ company, user, linked, t, en }: {
       groups: [
         group("cashBank", [it("cashBook", "/finance/cash-detail", true), it("bankBook", "/finance/bank-detail", true),
           it("bankReconciliation", "/finance/bank-reconciliation", true), it("interbranchTransfer", "/finance/transfer", true)]),
-        // Loans, deposits, bills someone paid for the shop (0290): not sales or purchases, so here; also a tab of Receivables and Payables.
+        // Loans, deposits, bills someone paid for the shop (0290): not sales or purchases, so only here (owner, 2026-12-22).
         group("nonTrade", [it("otherReceivables", "/receivables/other"), it("otherPayables", "/payables/other")]),
         group("ledgers", [it("generalLedger", "/finance/general-ledger", true), it("trialBalance", "/ledger", true), it("journalVoucher", "/finance/journal", true), it("booksHealth", "/finance/health"),
           when(deliveries, it("shippedNotInvoiced", "/finance/shipped-not-invoiced"))]),
