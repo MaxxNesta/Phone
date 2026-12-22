@@ -61,6 +61,8 @@ export function PartnerEditForm({
       {role && <input type="hidden" name="role" value={role} />}
       {state && "error" in state && <div className="alert">{state.error}</div>}
       <input type="hidden" name="id" value={partner.id} />
+      {/* Not asked here: without it, saving would quietly take the hundi role away. */}
+      {partner.is_hundi && <input type="hidden" name="is_hundi" value="on" />}
       <div className="row">
         <div className="field">
           <label>{c("code")}</label>

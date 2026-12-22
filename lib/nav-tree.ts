@@ -116,7 +116,9 @@ export function buildNav({ company, user, linked, t, en }: {
 
     {
       key: "partners", label: t("partners"), en: en("partners"), icon: "partners", match: ["/partners"],
-      groups: [group(null, [it("customers", "/partners?role=customer"), it("suppliers", "/partners?role=supplier"), it("partnerCategories", "/partners/categories", true)])],
+      groups: [group(null, [it("customers", "/partners?role=customer"), it("suppliers", "/partners?role=supplier"),
+        // People with a loan, a deposit or a claim: private to whoever keeps the books.
+        when(may("accounting.view") && mod("accounting"), it("nonTrade", "/partners?role=non-trade")), it("partnerCategories", "/partners/categories", true)])],
     },
 
     may("accounting.view") && mod("accounting") ? {

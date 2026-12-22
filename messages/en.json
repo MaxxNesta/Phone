@@ -609,6 +609,19 @@
     }
   },
   "partners": {
+    "newCustomer": "New customer",
+    "newSupplier": "New supplier",
+    "newNonTrade": "New non-trade partner",
+    "nonTradeHelp": "People and companies who owe the shop, or are owed by it, outside buying and selling: a staff loan, a landlord's deposit, an insurance claim, a loan from the owner. They have no credit limit or price level and never appear in sales or purchase reports. Open a name for their documents and running balance. Money moves in Accounting, under Other receivables and Other payables.",
+    "nonTradeInstead": "A loan, a deposit or a claim, with no buying or selling?",
+    "nonTradeNameExample": "Ko Aung (loan)",
+    "noNonTrade": "No non-trade partners yet",
+    "owesUs": "Owes us",
+    "weOwe": "We owe",
+    "balance": "Balance",
+    "allBalances": "All balances",
+    "noBalance": "Nothing owed",
+    "allStatuses": "All statuses",
     "newTitle": "New business partner",
     "newHelp": "A partner can be a customer, a supplier, or both — here the same company often is.",
     "save": "Save partner",
@@ -691,7 +704,6 @@
     "hundi": "Hundi agent",
     "isHundi": "Hundi agent — holds kyat for us and pays our suppliers",
     "nonTrade": "Non-trade",
-    "isNonTrade": "Non-trade — owes us or is owed money outside buying and selling (a loan, a deposit, a bill they paid for us). Not with customer or supplier: trade and non-trade stay apart",
     "codFeeMode": "Courier fee on cash on delivery",
     "codFeeDeducted": "Kept back from the pay-in",
     "codFeeBilled": "Billed separately later"

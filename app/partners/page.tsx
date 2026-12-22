@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { getCompany, getPartners } from "@/lib/queries";
+import { redirect } from "next/navigation";
+import { branchFilterOn, getCompany, getPartners } from "@/lib/queries";
 import { sql } from "@/lib/db";
 import { updatePartner, deactivatePartner, activatePartner, deletePartner, saveSupplierItem, deleteSupplierItem } from "@/lib/actions";
 import { PartnerRow } from "@/components/partner-row";
@@ -7,6 +8,9 @@ import { CustomerDirectory } from "@/components/customer-directory";
 import { opensPath } from "@/lib/nav-tree";
 import { requireUser, can } from "@/lib/auth";
 import { SupplierRow } from "@/components/supplier-row";
+import { NonTradeRow } from "@/components/non-trade-row";
+import { nonTradeAccounts } from "@/lib/posting";
+import { scopedBranch } from "@/lib/branch-scope";
 import { SupplierPanelProvider } from "@/components/supplier-panel";
 import { DataTable, type DataRow } from "@/components/data-table";
 import { HelpHint } from "@/components/help-hint";
@@ -45,7 +49,9 @@ export default async function Partners({
   const byRole =
     role === "customer" ? all.filter((p) => p.is_customer)
     : role === "supplier" ? all.filter((p) => p.is_supplier)
-    : all;
+    : role === "non-trade" ? all.filter((p) => p.is_non_trade)
+    // Everyone we trade with; people outside trade have their own list.
+    : all.filter((p) => !p.is_non_trade);
 
   /* ?category=<id> narrows to one kind of trade, and ?category=none to the
      ones nobody has classified — the second is the useful one while the
@@ -82,6 +88,71 @@ export default async function Partners({
         }}
         initialGroup={category}
       />
+    );
+  }
+
+  if (role === "non-trade") {
+    /* Outside buying and selling (0290; owner, 2026-12-22): a plain list with
+       what stands between us, and nothing of sales, purchases or credit. */
+    const user = await requireUser();
+    if (!can(user, "accounting.view")) redirect("/partners?role=customer&denied=accounting.view");
+    const accounts = Object.values(await nonTradeAccounts(sql, company.id)).filter(Boolean) as string[];
+    const branch = await scopedBranch(undefined);
+    // Both accounts together, as Other receivables and Other payables show a person.
+    const balances = new Map((accounts.length ? await sql`
+      select jl.partner_id, sum(jl.base_amount)::float as v from journal_line jl
+       where jl.company_id = ${company.id} and jl.account_id = any(${accounts}) and jl.partner_id is not null
+         ${branchFilterOn(sql`jl`, branch)}
+       group by 1` : []).map((r) => [r.partner_id as string, Number(r.v)]));
+    const manage = can(user, "partners.manage");
+    return (
+      <>
+        <div className="page-head">
+          <h1>{t("nonTrade")}</h1>
+          <HelpHint>{t("nonTradeHelp")}</HelpHint>
+        </div>
+        <section>
+          <div className="card">
+            <div className="card-head">
+              <span className="page-sub">{t("records", { n: byRole.length })}</span>
+              {manage && <span className="actions"><Link href="/partners/new?role=non-trade" className="btn">{t("newNonTrade")}</Link></span>}
+            </div>
+            <DataTable
+              rows={byRole.map((p): DataRow => {
+                const v = balances.get(p.id) ?? 0;
+                return {
+                  key: p.id,
+                  searchText: [p.code, p.name, p.name_my, p.phone].filter(Boolean).join(" "),
+                  facet: { status: p.is_active ? "active" : "inactive", balance: v > 0.005 ? "owes" : v < -0.005 ? "owed" : "none" },
+                  sort: { code: p.code, name: p.name, phone: p.phone ?? "", owes: Math.max(v, 0), owed: Math.max(-v, 0), status: p.is_active ? 1 : 0 },
+                  node: <NonTradeRow partner={p} balance={v} canManage={manage} updateAction={updatePartner}
+                    deactivateAction={deactivatePartner} activateAction={activatePartner} deleteAction={deletePartner} />,
+                };
+              })}
+              emptyLabel={t("noNonTrade")}
+              searchPlaceholder={t("searchPartners")}
+              defaultSort={{ key: "code", dir: "asc" }}
+              tableClassName="dt-compact"
+              storageKey="partners:non-trade"
+              filters={[
+                { key: "status", label: c("status"), allLabel: t("allStatuses"),
+                  options: [{ value: "active", label: t("activeLower") }, { value: "inactive", label: t("inactiveLower") }] },
+                { key: "balance", label: t("balance"), allLabel: t("allBalances"),
+                  options: [{ value: "owes", label: t("owesUs") }, { value: "owed", label: t("weOwe") }, { value: "none", label: t("noBalance") }] },
+              ]}
+              columns={[
+                { key: "code", label: c("code"), sortable: true },
+                { key: "name", label: c("name"), sortable: true },
+                { key: "phone", label: t("phone"), sortable: true },
+                { key: "owes", label: t("owesUs"), sortable: true, align: "r" },
+                { key: "owed", label: t("weOwe"), sortable: true, align: "r" },
+                { key: "status", label: c("status"), sortable: true },
+                { key: "actions", label: "" },
+              ]}
+            />
+          </div>
+        </section>
+      </>
     );
   }
 
@@ -129,7 +200,7 @@ export default async function Partners({
               <div className="card-head">
                 <span className="page-sub">{t("records", { n: suppliers.length })}</span>
                 <span className="actions">
-                  <Link href="/partners/new" className="btn">{t("newPartner")}</Link>
+                  <Link href="/partners/new?role=supplier" className="btn">{t("newSupplier")}</Link>
                 </span>
               </div>
               <DataTable

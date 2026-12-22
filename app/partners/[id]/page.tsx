@@ -12,7 +12,7 @@ import { opensPath } from "@/lib/nav-tree";
 import { planIncludes, type Plan } from "@/lib/plans";
 import { creditState } from "@/lib/credit-state";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { RecordHistory } from "@/components/record-history";
 import { requirePermission, can } from "@/lib/auth";
 import { sql } from "@/lib/db";
@@ -36,9 +36,11 @@ export default async function Partner({ params, searchParams }: {
   const user = await requirePermission("sales.view");
   const { id } = await params;
   const [p] = await sql`
-    select id, code, name, is_customer, is_supplier, phone, address
+    select id, code, name, is_customer, is_supplier, is_non_trade, phone, address
       from business_partner where id = ${id} and company_id = ${user.companyId}`;
   if (!p) notFound();
+  // Outside trade: no sales, purchases or phones to show. Their record is their ledger.
+  if (p.is_non_trade) redirect(`/receivables/other?partner=${id}`);
 
   /* A customer is master data (2026-12-06, owner-approved preview): who they
      are, how they pay, their details edited card by card. Their invoices,

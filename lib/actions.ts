@@ -313,7 +313,7 @@ function listPath(fd: FormData): string {
   const back = String(fd.get("back") ?? "");
   if (/^\/partners\/[0-9a-f-]{36}$/i.test(back)) return back;
   const role = String(fd.get("role") ?? "");
-  return role === "customer" || role === "supplier"
+  return role === "customer" || role === "supplier" || role === "non-trade"
     ? `/partners?role=${role}`
     : "/partners";
 }
@@ -398,7 +398,7 @@ export async function deactivatePartner(_prev: unknown, fd: FormData): Promise<A
   }
 
   revalidatePath("/partners");
-  redirectWithToast("/partners", await m("partnerDeactivated"));
+  redirectWithToast(listPath(fd), await m("partnerDeactivated"));
 }
 
 /** Puts back what deactivatePartner retired. Reactivating is always safe, so
@@ -416,7 +416,7 @@ export async function activatePartner(_prev: unknown, fd: FormData): Promise<Act
   }
 
   revalidatePath("/partners");
-  redirectWithToast("/partners", await m("partnerReactivated"));
+  redirectWithToast(listPath(fd), await m("partnerReactivated"));
 }
 
 /** Hard delete only succeeds for a partner with no documents against them. Deactivating is the way to retire one. */

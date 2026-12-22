@@ -80,7 +80,7 @@ export async function CodCouriersView({ companyId }: { companyId: string }) {
           <div className="card-head">
             <h2>Couriers</h2>
             <span className="actions">
-              <Link href="/partners/new" className="btn ghost">Add courier</Link>
+              <Link href="/partners/new?role=courier" className="btn ghost">Add courier</Link>
               {anyDue && <Link href="/receivables/couriers/pay" className="btn">Pay in</Link>}
             </span>
           </div>

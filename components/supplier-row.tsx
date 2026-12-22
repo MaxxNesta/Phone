@@ -63,12 +63,12 @@ export function SupplierRow({ partner, deactivateAction, activateAction, deleteA
           <button type="button" onClick={() => open(partner.id)}>{cp("open")}</button>
           {partner.is_active ? (
             <form action={deactFormAction}>
-              <input type="hidden" name="id" value={partner.id} />
+              <input type="hidden" name="id" value={partner.id} /><input type="hidden" name="role" value="supplier" />
               <button type="submit" className="warn">{c("deactivate")}</button>
             </form>
           ) : (
             <form action={actFormAction}>
-              <input type="hidden" name="id" value={partner.id} />
+              <input type="hidden" name="id" value={partner.id} /><input type="hidden" name="role" value="supplier" />
               <button type="submit">{c("reactivate")}</button>
             </form>
           )}
@@ -81,7 +81,7 @@ export function SupplierRow({ partner, deactivateAction, activateAction, deleteA
             detail={c("cannotUndo")}
             className="danger"
           >
-            <input type="hidden" name="id" value={partner.id} />
+            <input type="hidden" name="id" value={partner.id} /><input type="hidden" name="role" value="supplier" />
           </ConfirmDelete>
         </RowMenu>
       </td>
