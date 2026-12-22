@@ -1681,7 +1681,7 @@ export async function getDocumentBatches(documentId: string) {
     select m.item_id, m.batch_no,
            to_char(m.expiry_date, 'YYYY-MM-DD') as expiry_date,
            sum(m.qty)                            as qty
-      from stock_movement m
+      from stock_movement fm
       join item i on i.id = m.item_id
      where m.document_id = ${documentId} and i.tracks_batch
        and m.qty > 0 and m.batch_no is not null
@@ -1693,7 +1693,7 @@ export async function getDocumentBatches(documentId: string) {
     select m.item_id, l.batch_no,
            to_char(l.expiry_date, 'YYYY-MM-DD') as expiry_date,
            -sum(c.qty)                           as qty
-      from stock_movement m
+      from stock_movement fm
       join stock_lot_consumption c on c.stock_movement_id = m.id
       join stock_lot l on l.id = c.lot_id
       join item i on i.id = m.item_id
@@ -8629,9 +8629,8 @@ async function matchInvoicedSales(
  * that actually went out for them, whenever that was, and revenue with
  * nothing behind it is reported separately instead of flattering the margin.
  *
- * Free-of-charge lines carry no revenue and their cost goes to promotion
- * expense, so on both bases they are counted as quantity given away and left
- * out of both money columns.
+ * Free units in a bundle are counted as quantity given away, not sold; their
+ * share of the bill stays in revenue and their cost in cost, as the ledger has it.
  */
 export async function getSalesBreakdown(
   companyId: string, from: string, to: string,
@@ -8738,16 +8737,37 @@ export async function getSalesBreakdown(
        and i.is_stocked
        ${branch}
      group by 1`;
-  // Four independent reads, one round trip's wait rather than four.
-  const [returnedRows, revenue, cost, unmatched] = await Promise.all([p_returned, p_revenue, p_cost, p_unmatched]);
+
+  /* A free unit in a bundle: its share of the bill is in revenue above and
+     its cost went to COGS, but posting writes no claim rows for free lines,
+     so its cost is the stock it issued.
+     shortcut: posted invoices only, so a void in a later month drops the cost
+     from the original month too; read the reversal's movements if that matters. */
+  const p_free_cost = sql`
+    select ${dim} as key, ${code} as code, ${name} as name,
+           -sum(fm.total_cost) as cost
+      from stock_movement fm
+      join document_line dl on dl.id = fm.document_line_id
+      join document d on d.id = dl.document_id
+      ${joins}
+     where d.company_id = ${companyId}
+       and d.doc_type = 'SALES_INVOICE'
+       and d.status = 'POSTED'
+       and d.posting_date between ${from}::date and ${to}::date
+       and dl.foc_reason_id is not null
+       ${branch}
+     group by 1, 2, 3`;
+  // Independent reads, one round trip's wait rather than five.
+  const [returnedRows, revenue, claimed, unmatched, freeCost] = await Promise.all([p_returned, p_revenue, p_cost, p_unmatched, p_free_cost]);
+  const cost = [...(claimed as unknown as unknown[]), ...(freeCost as unknown as unknown[])];
   const returned = returnedRows as unknown as Array<{ key: string; returned: string }>;
   const returnBy = new Map(returned.map((c) => [c.key, Number(c.returned)]));
   const unmatchedBy = new Map(
     (unmatched as unknown as Array<{ key: string; unmatched: string }>)
       .map((u) => [u.key, Number(u.unmatched)]));
 
-  const costBy = new Map((cost as unknown as Array<{ key: string; cost: string }>)
-    .map((c) => [c.key, Number(c.cost)]));
+  const costBy = new Map<string, number>();
+  for (const c of cost as Array<{ key: string; cost: string }>) costBy.set(c.key, (costBy.get(c.key) ?? 0) + Number(c.cost));
 
   /* Every key either side knows, not just the ones with revenue.
      Building the rows from the revenue query alone dropped the cost of
