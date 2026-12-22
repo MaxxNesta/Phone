@@ -3,7 +3,7 @@ import { asActor } from "./actor";
 import { currentUser } from "./auth";
 import { str, num, isUuid } from "./input";
 import { todayLocal } from "@/lib/format";
-import { ordersAndDeliveriesOn, serialTrackingOn, unitPacksOn } from "./features";
+import { ordersAndDeliveriesOn, serialTrackingOn, unitPacksOn, whtOn } from "./features";
 
 import { revalidatePath } from "next/cache";
 import { sanitizeAxes } from "./supplier-metrics";
@@ -3514,6 +3514,11 @@ async function settle(
   const advanceUse = advance > 0 ? [] : parseAllocations(fd, "advance_use");
   // Withholding tax the customer kept back (0292): it settles the invoices with the money, but no money moves for it.
   const withheld = kind === "receive" && advance <= 0 ? Math.max(0, num(fd, "withheld") || 0) : 0;
+  if (withheld > 0) {
+    // The form hides WHT when the shop's switch is off; the server must refuse it too.
+    const [c] = await sql`select features from company where id = ${co}`;
+    if (!whtOn(c)) throw new Error("Withholding tax is off for this shop. Turn it on under Settings → Tax codes first.");
+  }
   await assertMyBranch(str(fd, "location_id"));
 
   if (advance <= 0 && leftover <= 0 && allocations.length === 0 && advanceUse.length === 0) {
