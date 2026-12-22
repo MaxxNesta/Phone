@@ -6,7 +6,7 @@ import type { ActionResult } from "@/lib/actions";
 import { useNotice } from "@/components/toast";
 import { Dialog } from "@/components/correct-order";
 
-type Blocker = { reason: string; docNo?: string; docId?: string };
+type Blocker = { reason: string; docNo?: string; docId?: string; fix?: { label: string; href: string } };
 
 /**
  * The void control on a posted document.
@@ -94,7 +94,7 @@ export function VoidDocument({
         </button>
         {open && (
           <div className="voidlock-why">
-            <strong>Something is built on this document.</strong>
+            <strong>Why this cannot be voided</strong>
             <ul>
               {blockers.map((b, i) => (
                 <li key={i}>
@@ -104,6 +104,11 @@ export function VoidDocument({
                       {b.reason.replace(b.docNo ?? "", "")}
                     </>
                   ) : b.reason}
+                  {b.fix && (
+                    <div style={{ marginTop: "0.4rem" }}>
+                      <a className="btn tiny" href={b.fix.href}>{b.fix.label}</a>
+                    </div>
+                  )}
                 </li>
               ))}
             </ul>

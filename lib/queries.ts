@@ -784,15 +784,23 @@ export async function getDocuments(companyId: string, docType?: string, openGrir
  * an estimate. Only what a return could plausibly reference — posted,
  * customer-facing, stock-moving document types.
  */
-export async function getReturnableSales(companyId: string) {
+export async function getReturnableSales(companyId: string, include?: string | null) {
+  // The latest 500, plus the sale the return was opened from however old it
+  // is: a walk-in customer's counter sales pass 500 quickly.
   return sql`
+    (select d.id, d.doc_type, d.doc_no, d.doc_date, d.partner_id
+       from document d
+      where d.company_id = ${companyId}
+        and d.doc_type in ('SALES_INVOICE', 'DELIVERY')
+        and d.status = 'POSTED'
+      order by d.doc_date desc, d.doc_no desc
+      limit 500)
+    union
     select d.id, d.doc_type, d.doc_no, d.doc_date, d.partner_id
       from document d
-     where d.company_id = ${companyId}
-       and d.doc_type in ('SALES_INVOICE', 'DELIVERY')
-       and d.status = 'POSTED'
-     order by d.doc_date desc, d.doc_no desc
-     limit 500`;
+     where d.id = ${include ?? null}::uuid and d.company_id = ${companyId}
+       and d.doc_type in ('SALES_INVOICE', 'DELIVERY') and d.status = 'POSTED'
+    order by doc_date desc, doc_no desc`;
 }
 
 /**

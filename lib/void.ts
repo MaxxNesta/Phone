@@ -40,6 +40,8 @@ export type VoidBlocker = {
   /** The document standing in the way, when there is one to name. */
   docNo?: string;
   docId?: string;
+  /** What to do instead, when a form does it: shown as a link under the reason. */
+  fix?: { label: string; href: string };
 };
 
 export type VoidPlan = {
@@ -417,9 +419,12 @@ export async function planVoidIn(db: Db, documentId: string,
     if (Number(later?.n ?? 0) > 0) {
       blockers.push({
         reason:
-          `Stock has been issued since ${doc.doc_no} went out, and those issues drew from `
-          + `what was left after it. Putting these units back now would change what they `
-          + `should have cost. Record the goods coming back with a return instead.`,
+          `The same product has been sold or moved since ${doc.doc_no}, so it is too late `
+          + `to void it: the later sales were costed on this one having happened. `
+          + `If the goods came back, record them as a return.`,
+        ...(["SALES_INVOICE", "DELIVERY"].includes(doc.doc_type)
+          ? { fix: { label: "Raise a customer return from this sale", href: `/sales/returns/new?source=${documentId}` } }
+          : {}),
       });
     }
   }

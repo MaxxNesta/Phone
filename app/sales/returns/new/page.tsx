@@ -1,3 +1,4 @@
+import { isUuid } from "@/lib/input";
 import { todayLocal } from "@/lib/format";
 import Link from "next/link";
 import { getFormData, createSalesReturn } from "@/lib/actions";
@@ -14,9 +15,10 @@ import { getTranslations } from "next-intl/server";
 export default async function NewSalesReturn({
   searchParams,
 }: {
-  searchParams?: Promise<{ claim?: string }>;
+  searchParams?: Promise<{ claim?: string; source?: string }>;
 }) {
-  const { claim } = (await searchParams) ?? {};
+  const { claim, source: rawSource } = (await searchParams) ?? {};
+  const source = isUuid(rawSource) ? rawSource : null;
   const t = await getTranslations("salesReturnsNew");
   const tc = await getTranslations("common");
   const ti = await getTranslations("inventory");
@@ -25,7 +27,7 @@ export default async function NewSalesReturn({
   const co = await getCompany();
   if (!co) return <div className="empty">{tc("noCompany")}</div>;
   const categories = await allCategories(co.id);
-  const salesDocs = await getReturnableSales(co.id);
+  const salesDocs = await getReturnableSales(co.id, source);
   const today = todayLocal();
 
   /**
@@ -51,7 +53,28 @@ export default async function NewSalesReturn({
                 serials: [{ serial: String(c.serial_no) }] }],
       faulty: String(c.fault), claimId: String(c.id),
     };
-  })() : null;
+  })() : (source ? await (async () => {
+    // Sent from a sale that cannot be voided: the same customer, warehouse and
+    // lines at what they sold for. Named units are left to scan, since only
+    // some may come back.
+    const [doc] = await sql`
+      select id, partner_id, location_id, doc_no from document
+       where id = ${source} and company_id = ${co.id}
+         and doc_type in ('SALES_INVOICE', 'DELIVERY') and status = 'POSTED'`;
+    if (!doc) return null;
+    const lines = await sql`
+      select item_id, base_qty, net_amount from document_line
+       where document_id = ${doc.id} and item_id is not null order by line_no`;
+    const here = (d.locations as unknown as { id: string }[]).some((l) => l.id === doc.location_id);
+    return {
+      sourceDocumentId: String(doc.id), docNo: String(doc.doc_no), partnerId: String(doc.partner_id ?? ""),
+      locationId: here ? String(doc.location_id) : "",
+      lines: (lines as Record<string, unknown>[]).map((l) => ({
+        itemId: String(l.item_id), qty: String(Number(l.base_qty)),
+        unitPrice: Number(l.base_qty) > 0 ? String(Math.round(Number(l.net_amount) / Number(l.base_qty) * 100) / 100) : "",
+      })),
+    };
+  })() : null);
   // How money can be paid back, as each location's branch maps it.
   const channels = Object.fromEntries(await Promise.all(
     (d.locations as unknown as { id: string }[]).map(async (l) => [l.id, await channelsAt(co.id, l.id)])));
