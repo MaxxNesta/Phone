@@ -8628,7 +8628,10 @@ async function voidDocumentActionInner(_prev: unknown, fd: FormData): Promise<Ac
   revalidatePath("/documents/history");
   revalidatePath("/");
   financeRevalidate();
-  redirectWithToast(`/documents/${docId}`, msg);
+  // Sent here by "Void … first" on another document: go back to it, its void
+  // dialog open, now that this is out of the way. Only a document id is taken.
+  const back = str(fd, "back");
+  redirectWithToast(isUuid(back) ? `/documents/${back}?void=1` : `/documents/${docId}`, msg);
 }
 
 // --------------------------------------------------- item/stock import --

@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useEffect, useState } from "react";
 import { Lock, FileX, Undo2, FileMinus2 } from "lucide-react";
 import type { ActionResult } from "@/lib/actions";
 import { useNotice } from "@/components/toast";
@@ -85,6 +85,13 @@ export function VoidDocument({
   /** One void per opening of this panel — see postOnce. */
   const [attemptKey] = useState(() => crypto.randomUUID());
   const [open, setOpen] = useState(false);
+  // Sent here by another document's "Void … first": open straight away.
+  const [back, setBack] = useState("");
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    if (q.get("void") === "1") setOpen(true);
+    setBack(q.get("back") ?? "");
+  }, []);
   /** null until the goods question is answered; false = never arrived. */
   const [arrived, setArrived] = useState<boolean | null>(null);
   /** On a sale: still choosing among the three, or going ahead with the void. */
@@ -144,6 +151,12 @@ export function VoidDocument({
                         {b.docId ? (
                           <><a href={`/documents/${b.docId}`}>{b.docNo}</a>{b.reason.replace(b.docNo ?? "", "")}</>
                         ) : b.reason}
+                        {/* The sale's own return is the card below; any other next step is a button here. */}
+                        {b.fix && !b.fix.href.startsWith("/sales/returns/new") && (
+                          <div style={{ marginTop: "0.4rem" }}>
+                            <a className="btn tiny" href={b.fix.href}>{b.fix.label}</a>
+                          </div>
+                        )}
                       </li>
                     ))}
                   </ul>
@@ -371,6 +384,7 @@ export function VoidDocument({
         <form action={formAction} className="form">
           <input type="hidden" name="id" value={documentId} />
           <input type="hidden" name="idempotency_key" value={attemptKey} />
+          {back && <input type="hidden" name="back" value={back} />}
           {/* Reaching this step in the sales flow means somebody answered
               "back on the shelf". The engine refuses to restore stock without
               it, so this is the answer travelling rather than a default. */}

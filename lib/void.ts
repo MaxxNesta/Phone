@@ -105,6 +105,7 @@ export async function planVoidIn(db: Db, documentId: string,
       blockers.push({
         reason: `${doc.doc_no} was written by ${owner.doc_no} and goes with it. Void ${owner.doc_no} instead — that undoes both together.`,
         docNo: owner.doc_no as string, docId: owner.id as string,
+        fix: { label: `Void ${owner.doc_no} (undoes both)`, href: `/documents/${owner.id}?void=1` },
       });
     }
   }
@@ -238,8 +239,9 @@ export async function planVoidIn(db: Db, documentId: string,
        and not (${!!doc.ar_on_handover} and doc_type = 'STOCK_TRANSFER')`;
   for (const c of children as unknown as { id: string; doc_no: string; doc_type: string }[]) {
     blockers.push({
-      reason: `${c.doc_no} was raised from this document. Void that first.`,
+      reason: `${c.doc_no} was raised from this document. Void that first, then come back here.`,
       docNo: c.doc_no, docId: c.id,
+      fix: { label: `Void ${c.doc_no} first`, href: `/documents/${c.id}?void=1&back=${documentId}` },
     });
   }
   if (doc.ar_on_handover) {
@@ -249,7 +251,8 @@ export async function planVoidIn(db: Db, documentId: string,
          and not exists (select 1 from dispatch_event e join document ed on ed.id = e.document_id and ed.status = 'POSTED'
                           where e.parcel_id = t.id and e.kind in ('HANDED_OVER', 'RETURNED', 'LOST'))`;
     for (const o of out as unknown as { id: string; doc_no: string }[]) {
-      blockers.push({ reason: `${o.doc_no} is still out for delivery. Mark it refused and receive it back first.`, docNo: o.doc_no, docId: o.id });
+      blockers.push({ reason: `${o.doc_no} is still out for delivery. Mark it refused and receive it back first.`, docNo: o.doc_no, docId: o.id,
+                      fix: { label: `Open ${o.doc_no}`, href: `/documents/${o.id}` } });
     }
   }
 
@@ -275,8 +278,9 @@ export async function planVoidIn(db: Db, documentId: string,
      group by d.id, d.doc_no`;
   for (const a of allocations as unknown as { id: string; doc_no: string; amount: string }[]) {
     blockers.push({
-      reason: `${a.doc_no} has settled ${money(a.amount)} against this. Void the payment first.`,
+      reason: `${a.doc_no} paid ${money(a.amount)} of this. Void that payment first, then come back here.`,
       docNo: a.doc_no, docId: a.id,
+      fix: { label: `Void payment ${a.doc_no} first`, href: `/documents/${a.id}?void=1&back=${documentId}` },
     });
   }
 
@@ -295,9 +299,10 @@ export async function planVoidIn(db: Db, documentId: string,
      order by app.doc_no`;
   for (const a of spent as unknown as { id: string; doc_no: string; amount: string }[]) {
     blockers.push({
-      reason: `${a.doc_no} applied ${money(a.amount)} of this to an invoice. `
-            + `Void that application first.`,
+      reason: `${a.doc_no} used ${money(a.amount)} of this on an invoice. `
+            + `Void that first, then come back here.`,
       docNo: a.doc_no, docId: a.id,
+      fix: { label: `Void ${a.doc_no} first`, href: `/documents/${a.id}?void=1&back=${documentId}` },
     });
   }
 
@@ -531,6 +536,7 @@ export async function planVoidIn(db: Db, documentId: string,
     blockers.push({
       reason: `${doc.posting_date} is in a closed period and today is too, so the reversal ` +
               `has nowhere to post. Open a period first.`,
+      fix: { label: "Open a period", href: "/finance/year-end" },
     });
   }
 

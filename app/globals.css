@@ -3451,7 +3451,7 @@ table:not(.linetable) tbody tr.stmt-group > td {
   background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--ink);
 }
 .mode-why { margin: 0.2rem 0 0.1rem; padding-left: 1rem; font-size: var(--t-sm); color: var(--ink-soft); }
-.mode-why a { color: var(--link); }
+.mode-why a:not(.btn) { color: var(--link); }
 
 /* What the chosen mode will do. Quiet and green rather than an alert: it
    confirms, it does not warn. */
