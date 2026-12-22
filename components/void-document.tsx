@@ -142,7 +142,7 @@ export function VoidDocument({
    * sale happened, and what records them coming back — with the credit that
    * belongs to it — is a return.
    */
-  if (restoresUnits && restoresUnits > 0 && arrived === null) {
+  if ((restoresUnits ?? 0) > 0 && arrived === null) {
     return (
       <Dialog open onClose={() => setOpen(false)}>
         <div className="card-head">
@@ -230,7 +230,25 @@ export function VoidDocument({
         </span>
       </div>
       <div className="card-body">
-        {state && "error" in state && <div className="alert">{state.error}</div>}
+        {state && "error" in state && (
+          <div className="alert">
+            {state.error}
+            {/* The engine wants the goods confirmed: offer both ways forward, not just the refusal. */}
+            {/back on\s+the shelf/.test(state.error) && arrived !== true && (
+              <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", marginTop: "0.6rem" }}>
+                <button type="button" className="btn tiny" onClick={() => setArrived(true)}>
+                  They are on the shelf: void it
+                </button>
+                <a className="btn ghost tiny" href={salesReturnHref ?? "/sales/returns/new"}>
+                  The customer has them: raise a sales return
+                </a>
+              </div>
+            )}
+            {/back on\s+the shelf/.test(state.error) && arrived === true && (
+              <div style={{ marginTop: "0.4rem" }}>Confirmed. Press Void again.</div>
+            )}
+          </div>
+        )}
 
         <ul style={{ margin: "0 0 0.75rem", paddingLeft: "1.1rem", color: "var(--muted)" }}>
           {effects.map((e, i) => <li key={i}>{e}</li>)}
@@ -242,7 +260,7 @@ export function VoidDocument({
           {/* Reaching this step in the sales flow means somebody answered
               "back on the shelf". The engine refuses to restore stock without
               it, so this is the answer travelling rather than a default. */}
-          {restoresUnits && restoresUnits > 0 && arrived === true && (
+          {arrived === true && (
             <input type="hidden" name="goods_back" value="on" />
           )}
           <div className="field">

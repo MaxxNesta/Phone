@@ -472,11 +472,11 @@ export default async function DocumentPage({
            where child.lifecycle_owner_id = ${doc.id}
              and child.status = 'POSTED' and sm.qty < 0
           union all
-          -- stock this document took out itself
+          -- stock this document took out itself (a counter-sale invoice moves its own, as the void engine counts)
           select sum(-sm.qty) as units
             from stock_movement sm
            where sm.document_id = ${doc.id} and sm.qty < 0
-             and ${doc.doc_type} = 'DELIVERY'
+             and ${doc.doc_type} in ('DELIVERY', 'SALES_INVOICE')
         ) restorable`) as unknown as { units: number }[]
     : [{ units: 0 }];
 
