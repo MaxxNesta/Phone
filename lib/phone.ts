@@ -547,13 +547,17 @@ export async function phoneSales(companyId: string, from: string, to: string,
       -- Sales: one row per unit for named units, one per line otherwise.
       select d.id as doc_id, d.posting_date, d.partner_id, d.salesman_id, d.location_id,
              dl.item_id, s.serial_no,
-             case when s.id is null then dl.base_qty else 1 end as qty,
+             -- A free unit in a bundle is not a unit sold, but it carries its share of the
+             -- bill (revenue_amount) and its cost went to COGS, so both stay in.
+             case when dl.foc_reason_id is not null then 0 when s.id is null then dl.base_qty else 1 end as qty,
              case when s.id is null then coalesce(dl.revenue_amount, dl.net_amount)
                   else coalesce(dl.revenue_amount, dl.net_amount) / nullif(dl.base_qty, 0) end as revenue,
-             case when s.id is null
-                  then coalesce((select sum(a.qty * a.unit_cost) from sales_cost_allocation a
-                                  where a.invoice_line_id = dl.id), 0)
-                  else coalesce(c.unit_cost, 0) end as cost
+             case when s.id is not null then coalesce(c.unit_cost, 0)
+                  -- Free lines write no claim rows (posting skips them); their COGS is the stock they issued.
+                  when dl.foc_reason_id is not null
+                  then -coalesce((select sum(m.total_cost) from stock_movement m where m.document_line_id = dl.id), 0)
+                  else coalesce((select sum(a.qty * a.unit_cost) from sales_cost_allocation a
+                                  where a.invoice_line_id = dl.id), 0) end as cost
         from document d
         join document_line dl on dl.document_id = d.id
         left join stock_movement sm on sm.document_line_id = dl.id and sm.qty < 0
@@ -563,7 +567,6 @@ export async function phoneSales(companyId: string, from: string, to: string,
        where d.company_id = ${companyId} and d.doc_type = 'SALES_INVOICE' and d.status = 'POSTED'
          ${locs ? sql`and d.location_id = any(${locs})` : sql``}
          and d.posting_date between ${from}::date and ${to}::date
-         and dl.foc_reason_id is null
       union all
       -- Customer returns, negative, at the price and cost they came back at.
       select d.id, d.posting_date, d.partner_id, src.salesman_id, d.location_id,
