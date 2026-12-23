@@ -75,8 +75,10 @@ try {
 
   // A category still empty starts at IMEI by itself; a new one too, from its products.
   const cat2 = `Mobile ${s}`;
+  // Unlike any name an earlier run left behind, or the import asks "did you mean".
+  const fresh = "Q" + Array.from({ length: 12 }, () => "abcdefghijklmnopqrstuvwxyz"[Math.floor(Math.random() * 26)]).join("");
   await addMasterData(co.id, [{ kind: "category", name: cat2, identity: "NONE" }]);
-  const r2 = [head, [`U${s}1`, "Hot 50(8+256)", cat2, "", "", "650,000"], [`U${s}2`, "Hot 50(8+256)", cat2, "", "", "650,000"], [`U${s}3`, "X6(8+256)", `Zeta ${s}`, "", "", "650,000"]];
+  const r2 = [head, [`U${s}1`, "Hot 50(8+256)", cat2, "", "", "650,000"], [`U${s}2`, "Hot 50(8+256)", cat2, "", "", "650,000"], [`U${s}3`, "X6(8+256)", fresh, "", "", "650,000"]];
   const p2 = await planWithNewGroups(co.id, r2, await master(), {});
   check("an empty phone category starts at IMEI", p2.used[0]?.identity === "IMEI" && p2.used[0].auto, p2.used);
   check("a new category of phones is IMEI from its prices and sizes", p2.newGroups.find((g) => g.kind === "category")?.identity === "IMEI", p2.newGroups);
