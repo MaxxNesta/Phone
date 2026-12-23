@@ -6784,8 +6784,10 @@ export async function getOwnedStockForItems(companyId: string, itemIds: string[]
  */
 export async function getImportMasterData(companyId: string) {
   const [items, categories, brands, uoms, attributes, options, variantOptions] = await Promise.all([
-    sql`select id, code, serial, name, barcode, item_group_id, brand_id, base_uom_id, parent_item_id, code_is_manual
-          from item where company_id = ${companyId} and is_active`,
+    // Hidden ones too: they still own their code and barcode, and a row naming one brings it back.
+    sql`select id, code, serial, name, barcode, item_group_id, brand_id, base_uom_id, parent_item_id, code_is_manual,
+               not is_active as hidden
+          from item where company_id = ${companyId}`,
     sql`select id, code, name, parent_id, identity from item_group
           where company_id = ${companyId} and is_active`,
     sql`select id, code, name from brand where company_id = ${companyId} and is_active`,

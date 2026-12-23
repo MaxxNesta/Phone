@@ -1,4 +1,5 @@
 import { notFound, redirect } from "next/navigation";
+import { stockMoved } from "@/lib/category-tracking";
 import { sql } from "@/lib/db";
 import { getCompany } from "@/lib/queries";
 import { hasModule } from "@/lib/plans";
@@ -33,13 +34,13 @@ export default async function EditItem({ params, searchParams }: {
   const [item] = (await sql`
     select i.id, i.code, i.name, i.name_my, i.short_name, i.name_is_custom, i.barcode, i.purchase_uom_id, i.is_active, i.is_stocked, i.identity, i.tracks_serial,
            i.brand_id, i.base_uom_id, i.warranty_months, i.supplier_warranty_months, i.weight_kg::float as weight_kg,
-           exists (select 1 from stock_movement m where m.item_id = i.id) as has_moved,
+           ${stockMoved(sql`i.id`)} as has_moved,
            coalesce((select json_agg(json_build_object('barcode', xb.barcode, 'note', coalesce(xb.note, '')) order by xb.created_at)
                        from item_barcode xb where xb.item_id = i.id), '[]'::json) as extra_barcodes,
            (select count(*)::int from item c where c.parent_item_id = i.id) as variant_count,
            (select count(*)::int from item c where c.parent_item_id = i.id and c.tracks_serial) as variants_tracked,
            (select count(*)::int from item c where c.parent_item_id = i.id
-              and exists (select 1 from stock_movement m where m.item_id = c.id)) as variants_moved,
+              and ${stockMoved(sql`c.id`)}) as variants_moved,
            i.parent_item_id, u.code as uom_code, b.name as brand, g.name as category, pg.name as top_category,
            to_char(i.photo_updated_at, 'YYYYMMDDHH24MISSMS') as photo_version
       from item i join uom u on u.id = i.base_uom_id join item_group g on g.id = i.item_group_id

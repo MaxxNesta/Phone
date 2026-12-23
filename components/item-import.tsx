@@ -20,13 +20,15 @@ type Registrable = {
   rows: number[];
 };
 type PlannedRow = {
-  row: number; barcode: string; name: string; itemId: string | null; isNew: boolean;
+  row: number; barcode: string; name: string; itemId: string | null; isNew: boolean; hidden?: boolean; counted?: boolean;
   serial: string; code: string; serialAssigned: boolean; salePrice: number | null; shortName?: string | null;
   unitName: string; categoryName: string; subCategoryName: string | null;
   brandName: string | null;
   model?: { name: string; parentId: string | null };
 };
 /** A category or sub category the sheet names that is added when the import runs. */
+/** A category already here that the paste uses, and how its products are tracked. */
+type UsedCategory = { id: string; name: string; rows: number; identity: string; was: string; guess: string; auto: boolean };
 type NewGroup = { kind: "category" | "subcategory" | "option"; name: string; parent?: string; identity?: "IMEI" | "SERIAL" | "NONE"; existingParent?: boolean };
 
 type Plan = {
@@ -92,6 +94,7 @@ export function ItemImport({ action }: {
   const runRef = useRef(0);
   const [plan, setPlan] = useState<Plan | null>(null);
   const [newGroups, setNewGroups] = useState<NewGroup[]>([]);
+  const [usedCats, setUsedCats] = useState<UsedCategory[]>([]);
   const [choices, setChoices] = useState<Record<AiField, string[]> | null>(null);
   /** Cells the AI filled, as "row|field" (row counted as the preview counts it). */
   const [aiCells, setAiCells] = useState<Set<string>>(new Set());
@@ -156,6 +159,7 @@ export function ItemImport({ action }: {
         if (res.pastedHeader) try { localStorage.setItem(LAST_HEADER, JSON.stringify(res.pastedHeader)); } catch { /* private mode */ }
         setPlan(res.plan as unknown as Plan);
         setNewGroups(res.newGroups);
+        setUsedCats(res.used);
         setSheet(res.sheet);
         setChoices(res.choices);
         // Not awaited: the AI works with its own bar while the buttons stay usable.
@@ -181,6 +185,7 @@ export function ItemImport({ action }: {
         const res = await previewItemImport(toTsv(next), filename, "tsv", next[0], undefined, undefined, tr);
         setPlan(res.plan as unknown as Plan);
         setNewGroups(res.newGroups);
+        setUsedCats(res.used);
         setSheet(res.sheet);
       } catch (e) {
         setReadError(e instanceof Error ? e.message : String(e));
@@ -270,7 +275,13 @@ export function ItemImport({ action }: {
   const [track, setTrack] = useState<Record<string, Track>>({});
   const trackOf = (m: { name: string; identity?: Track }): Track => track[m.name] ?? m.identity ?? "NONE";
   /** Tracking decides how a phone row is read (IMEI model + variants), so the sheet is checked again. */
-  const retrack = (name: string, v: Track) => { const tr = { ...track, [name]: v }; setTrack(tr); recheck(sheet, tr); };
+  const retrack = (name: string, v: Track | null) => {
+    const { [name]: _, ...rest } = track;
+    const tr = v ? { ...rest, [name]: v } : rest;
+    setTrack(tr); recheck(sheet, tr);
+  };
+  /** A phone category set to be counted: its phones would come in and be sold with no IMEI asked. */
+  const uncounted = (u: UsedCategory) => u.identity === "NONE" && u.guess !== "NONE";
   /** New names by the category they sit in: new categories first, then existing ones gaining a sub category. */
   const newByParent = useMemo(() => {
     const out = new Map<string, { group?: NewGroup; subs: string[] }>();
@@ -339,7 +350,7 @@ export function ItemImport({ action }: {
                 <ClipboardPaste size={16} aria-hidden="true" />
                 <strong>{filename}</strong>
                 <button type="button" className="ghost tiny" disabled={checking}
-                  onClick={() => { runRef.current++; setAiProgress(null); setPicked(false); setPlan(null); setNewGroups([]); setSource(null); setSheet(null); setAiCells(new Set()); setAiError(null); setReadError(null); }}>
+                  onClick={() => { runRef.current++; setAiProgress(null); setPicked(false); setPlan(null); setNewGroups([]); setUsedCats([]); setSource(null); setSheet(null); setAiCells(new Set()); setAiError(null); setReadError(null); }}>
                   {t("pasteAgain")}
                 </button>
               </div>
@@ -368,6 +379,43 @@ export function ItemImport({ action }: {
                 {t("summary", { rows: plan.summary.rows, fresh: plan.summary.newItems, here: plan.summary.existingItems })}
               </span>
             </div>
+
+            {/* First, always (owner, 2026-12-23): IMEI or counted decides what every later screen asks for. */}
+            {usedCats.length > 0 && (
+              <div className="card-body">
+                <details className="pimp-panel" data-tone={usedCats.some(uncounted) ? "warn" : "ok"} open={usedCats.length <= FOLD_AT || usedCats.some(uncounted)}>
+                  <summary className="pimp-panel-head">
+                    <ChevronRight size={16} className="pimp-fold" aria-hidden="true" />
+                    <span className="pimp-panel-dot" aria-hidden="true" />
+                    <strong>{t("trackTitle")}</strong>
+                  </summary>
+                  <ul className="pimp-panel-list">
+                    {usedCats.map((u) => (
+                      <li key={u.id} className="pimp-panel-row">
+                        <div className="pimp-panel-main">
+                          <span className="pimp-panel-name">{u.name}</span>
+                          <span className="pimp-panel-meta">{t("trackRows", { n: u.rows })}</span>
+                          {uncounted(u) && <span className="pimp-track-note" role="alert">{u.guess === "IMEI" ? t("trackWarnImei") : t("trackWarnSerial")}</span>}
+                          {u.identity !== u.was && <span className="pimp-track-note ok">{u.auto && `${u.identity === "IMEI" ? t("trackAutoImei") : t("trackAutoSerial")} `}{t("trackChanged", { name: u.name })}</span>}
+                        </div>
+                        <div className="pimp-panel-side">
+                          <label className="pimp-track">
+                            {t("trackedBy")}
+                            <select value={u.identity} disabled={checking || posting || aiProgress !== null}
+                                    onChange={(e) => retrack(u.name, e.target.value === "OPTIONAL" ? null : e.target.value as Track)}>
+                              <option value="IMEI">{t("trackImei")}</option>
+                              <option value="SERIAL">{t("trackSerial")}</option>
+                              {u.was === "OPTIONAL" && <option value="OPTIONAL">{t("trackOptional")}</option>}
+                              <option value="NONE">{t("trackQty")}</option>
+                            </select>
+                          </label>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              </div>
+            )}
 
             {(aiProgress || aiCells.size > 0 || aiError) && (
               <div className="card-body ai-bar" role="status">
@@ -587,7 +635,8 @@ export function ItemImport({ action }: {
                           <strong>{r.code}</strong>
                           {r.serialAssigned && <div className="subline" style={{ color: "var(--muted)" }}>{t("assigned")}</div>}
                         </td>
-                        <td className="wrap">{r.name}{r.model && <div className="subline">{t("variantOf", { model: r.model.name })}</div>}</td>
+                        <td className="wrap">{r.name}{r.model && <div className="subline">{t("variantOf", { model: r.model.name })}</div>}
+                          {r.counted && <div className="subline">{t("countedRow")}</div>}</td>
                         {used((x) => x.shortName) && <td className="wrap" style={{ color: "var(--muted)" }}>{r.shortName ?? "—"}</td>}
                         <td style={{ color: "var(--muted)" }}>
                           {r.categoryName}{mark("Category", r.categoryName)}
@@ -607,7 +656,7 @@ export function ItemImport({ action }: {
                         )}
                         <td>
                           <span className={`pill ${r.isNew ? "" : "ok"}`}>
-                            {r.isNew ? t("pillNew") : t("pillExisting")}
+                            {r.isNew ? t("pillNew") : r.hidden ? t("pillBack") : t("pillExisting")}
                           </span>
                         </td>
                       </tr>
@@ -638,7 +687,9 @@ export function ItemImport({ action }: {
               {/* The sheet exactly as previewed, guesses and changes included; the server checks it again before writing. */}
               <input type="hidden" name="csv" value={sheet ? toTsv(sheet) : ""} />
               <input type="hidden" name="format" value="tsv" />
-              <input type="hidden" name="tracking" value={JSON.stringify(Object.fromEntries(newGroups.filter((g) => g.kind === "category").map((g) => [g.name, trackOf(g)])))} />
+              <input type="hidden" name="tracking" value={JSON.stringify(Object.fromEntries([
+                ...newGroups.filter((g) => g.kind === "category").map((g) => [g.name, trackOf(g)]),
+                ...usedCats.filter((u) => u.identity !== "OPTIONAL").map((u) => [u.name, u.identity])]))} />
               <input type="hidden" name="filename" value={filename} />
               <div className="card-body" style={{ borderTop: "1px solid var(--line)", display: "flex", gap: "1rem", alignItems: "center", flexWrap: "wrap" }}>
                 <button type="submit" disabled={blocked || posting || checking}>

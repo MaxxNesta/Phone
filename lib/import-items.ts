@@ -141,7 +141,7 @@ export function withHeadings(rows: string[][], headings: unknown): string[][] {
 export type MasterData = {
   items: { id: string; code: string; serial: string; name: string; barcode: string | null;
            item_group_id: string; brand_id: string | null; base_uom_id: string;
-           parent_item_id?: string | null; code_is_manual?: boolean }[];
+           parent_item_id?: string | null; code_is_manual?: boolean; /** Deleted from the lists but kept for its history. */ hidden?: boolean }[];
   categories: { id: string; code: string; name: string; parent_id: string | null; identity?: string | null }[];
   brands: { id: string; code: string; name: string }[];
   uoms: { id: string; code: string; name: string }[];
@@ -198,6 +198,10 @@ export type PlannedRow = {
   shortName?: string | null;
   itemId: string | null;        // set when the barcode matches an existing item
   isNew: boolean;
+  /** An accessory in a category tracked by IMEI or serial: counted all the same. */
+  counted?: boolean;
+  /** Matches a hidden product: importing shows it again, at the sheet's price and brand. */
+  hidden?: boolean;
   categoryId: string;
   /** How each unit is told apart, from its category as the product form does: IMEI, SERIAL, OPTIONAL or NONE. */
   identity: string;
@@ -475,11 +479,31 @@ function distance(a: string, b: string): number {
  * between an error they can act on and one they have to go hunting for.
  */
 /** How a new category's products are probably tracked, from its name; the import screen lets it be changed. */
+export const ACCESSORY = /cover|case|glass|film|charger|charging|cable|adapter|holder|stand(?!ard)|strap|sticker|pouch|earphone|headphone|microphone|headset|earbud|speaker|power ?bank|battery|lens|selfie|tripod|keyboard|acc?essor|spare|repair|service|ကြိုး|ကာဗာ|မှန်|နားကြပ်|အားသွင်း/i;
 export function guessTracking(name: string): "IMEI" | "SERIAL" | "NONE" {
-  if (/cover|case|glass|charger|cable|ကြိုး|ကာဗာ|မှန်/i.test(name)) return "NONE";
+  if (ACCESSORY.test(name)) return "NONE";
   if (/phone|mobile|ဖုန်း/i.test(name)) return "IMEI";
   if (/tablet|ipad|\bpad\b|laptop|macbook|notebook|watch/i.test(name)) return "SERIAL";
   return "NONE";
+}
+
+/** A phone, as a price list writes one: a memory size in the name ("8+256", "512gb") at a phone's price. */
+const PHONE_PRICE = 300_000;
+const MEMORY = /\d{1,2}\s*(?:gb)?\s*[+/]\s*\d{2,4}|\b\d{2,4}\s*gb\b|\b[12]\s*tb\b/i;
+
+/**
+ * Tracking for a category of this sheet: from its name, and where the name
+ * says nothing ("Infinix", "1"), IMEI when most of its products read as phones
+ * (owner, 2026-12-23: over 300,000 is a phone). Price alone is not enough, a
+ * laptop costs more, and a phone category is IMEI however cheap the phone.
+ */
+export function guessCategoryTracking(category: string, rows: string[][]): "IMEI" | "SERIAL" | "NONE" {
+  const byName = guessTracking(category);
+  const head = rows[0] ?? [], cat = head.indexOf("Category"), name = head.indexOf("Stock Name"), price = head.indexOf("Selling price");
+  if (byName !== "NONE" || cat < 0 || name < 0 || price < 0) return byName;
+  const mine = rows.slice(1).filter((r) => norm(r[cat] ?? "") === norm(category));
+  const phones = mine.filter((r) => MEMORY.test(r[name] ?? "") && Number((r[price] ?? "").replace(/[^0-9.]/g, "")) >= PHONE_PRICE);
+  return phones.length * 2 > mine.length ? "IMEI" : "NONE";
 }
 
 function suggest(typed: string, candidates: { name: string }[]): string | null {
@@ -787,6 +811,8 @@ export function planImport(rowsIn: string[][], master: MasterData): ImportPlan {
       : n >= 32 && n <= 1024 ? { m: o, keep: "", ram: 0, sto: n, tb: false } : null;
   };
   const ramStorage = (text: string, rowNo: number, identity: string): { model: string; options: NonNullable<MasterData["options"]> } | "missing" | null => {
+    // Sizes this shop does not offer for products tracked this way: "Note60(8+256)" stays one plain product, it is not refused.
+    if ([memAttr, stoAttr].some((a) => a?.identities && !a.identities.includes(identity))) return null;
     const s = memAttr && stoAttr ? sizesIn(text) : null;
     if (!s || !memAttr || !stoAttr) return null;
     const want = [
@@ -841,7 +867,10 @@ export function planImport(rowsIn: string[][], master: MasterData): ImportPlan {
     // A row already here (by barcode or its exact code) stays as it is; only new names are read apart.
     const rowGroup = (() => { const c = rootCategories.get(norm(categoryText)); return (subText && c ? childrenOf(c.id).get(norm(subText)) : undefined) ?? c; })();
     // Tracked as its type (the top category) says, as on the product form: Phones › Honor is an IMEI phone.
-    const tracking = rootCategories.get(norm(categoryText))?.identity || "NONE";
+    // A cover or a charger kept among the phones is still only counted.
+    const typed = rootCategories.get(norm(categoryText))?.identity || "NONE";
+    const counted = typed !== "NONE" && ACCESSORY.test(name) && !MEMORY.test(name);
+    const tracking = counted ? "NONE" : typed;
     const repeated = derive && (nameCount.get(nameKey(r)) ?? 0) > 1;
     const readable = derive && !repeated && name && rowGroup && !(barcode && itemByBarcode.has(barcode)) && !(stockId && itemByCode.has(norm(stockId)));
     const rs = readable ? ramStorage(name, rowNo, tracking) : null;
@@ -1019,13 +1048,15 @@ export function planImport(rowsIn: string[][], master: MasterData): ImportPlan {
       const ck = comboKey(optionIds);
       const label = ordered.map((o) => optionLabel(attrOf(o.attribute_id).name, o.name)).join(" / ");
       if (m.combos.has(ck)) {
-        add(`${modelText} ${label} is already on row ${m.combos.get(ck)}.`, "Model"); continue;
+        add(`${modelText} ${label} is already on row ${m.combos.get(ck)}.` + (tracking === "NONE" ? ""
+          : " It is one product however many you have: leave this row out, and enter each one's " + (tracking === "IMEI" ? "IMEI" : "serial number") + " with the stock."), "Model"); continue;
       }
       m.combos.set(ck, rowNo);
       const existingV = (barcode ? itemByBarcode.get(barcode) : undefined)
         ?? (m.parentId ? existingVariant.get(`${m.parentId}|${ck}`) : undefined);
       if (existingV) {
-        warnings.push({ row: rowNo, message: `${existingV.name} already exists and is left as it is.` });
+        warnings.push({ row: rowNo, repeats: existingV.hidden,
+          message: existingV.hidden ? `${existingV.name} is hidden and will be shown again.` : `${existingV.name} already exists and is left as it is.` });
       }
       // Its code: typed, numbered under the model code, or the model's code and the options'.
       let vSerial: string, vManual = true;
@@ -1051,7 +1082,7 @@ export function planImport(rowsIn: string[][], master: MasterData): ImportPlan {
       rows.push({
         row: rowNo, barcode, // The name as typed ("17Promax(512gb)"): the model and options are read from it, the name is left alone.
         name: existingV?.name ?? (name || `${modelText} ${label}`), shortName,
-        itemId: existingV?.id ?? null, isNew: !existingV,
+        itemId: existingV?.id ?? null, isNew: !existingV, hidden: existingV?.hidden, counted,
         categoryId: group.id, identity, brandId, uomId: uom.id,
         serial: vSerial, code: vCode, codeIsManual: vManual, serialAssigned: !stockId, salePrice,
         unitName: uom.name, categoryName: category ? category.name : group.name,
@@ -1077,13 +1108,13 @@ export function planImport(rowsIn: string[][], master: MasterData): ImportPlan {
       const named = barcode ? `Barcode ${barcode}` : `Stock ID ${stockId}${group ? ` in ${group.name}` : ""}`;
       if (norm(existing.name) !== norm(name) && name) {
         add(
-          `${named} already belongs to "${existing.name}". ` +
+          `${named} already belongs to "${existing.name}"${existing.hidden ? ", a hidden product" : ""}. ` +
           `Correct the sheet, or rename the item first if it really has changed.`, "Stock Name"
         );
       } else {
         warnings.push({
           row: rowNo,
-          message: `${named} already exists — "${existing.name}" is left as it is.`,
+          message: existing.hidden ? `${named} is hidden — "${existing.name}" will be shown again.` : `${named} already exists — "${existing.name}" is left as it is.`,
           repeats: true,
         });
       }
@@ -1159,6 +1190,8 @@ export function planImport(rowsIn: string[][], master: MasterData): ImportPlan {
       shortName,
       itemId: existing?.id ?? null,
       isNew: !existing,
+      hidden: existing?.hidden,
+      counted,
       categoryId: group!.id,
       identity: tracking,
       brandId,

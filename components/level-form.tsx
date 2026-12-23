@@ -7,6 +7,8 @@ import { useTranslations } from "next-intl";
 import { useNotice } from "@/components/toast";
 
 import { SearchSelect } from "@/components/search-select";
+import { TrackingSelect } from "@/components/tracking-select";
+import { guessTracking } from "@/lib/import-items";
 type Uom = { id: string; code: string; name: string };
 type ParentOption = { id: string; code: string; name: string };
 
@@ -26,6 +28,7 @@ export function AddCategoryForm({
   codeHint,
   nameHint,
   purchaseOnly,
+  tracking = false,
 }: {
   action: (prev: unknown, fd: FormData) => Promise<ActionResult>;
   parentId?: string | null;
@@ -38,6 +41,8 @@ export function AddCategoryForm({
   nameHint: string;
   /** Made from the Not for sale tab: the new category is bought, never sold. */
   purchaseOnly?: boolean;
+  /** Ask how its products are told apart: a top category, where the shop tracks serial numbers. */
+  tracking?: boolean;
 }) {
   const [state, formAction, pending] = useActionState<ActionResult | null, FormData>(
     action as never,
@@ -62,6 +67,9 @@ export function AddCategoryForm({
   const t = useTranslations("categories");
   const c = useTranslations("common");
   const f = useTranslations("itemForm");
+  // Suggested from the name as it is typed, until someone picks.
+  const [name, setName] = useState("");
+  const [track, setTrack] = useState<string | null>(null);
   const [takenBy, setTakenBy] = useState<string | null>(null);
   useEffect(() => {
     setTakenBy(null);
@@ -138,8 +146,15 @@ export function AddCategoryForm({
             </div>
             <div className="field">
               <label htmlFor="name">{c("name")}</label>
-              <input id="name" name="name" type="text" required placeholder={nameHint} />
+              <input id="name" name="name" type="text" required placeholder={nameHint} value={name} onChange={(e) => setName(e.target.value)} />
             </div>
+            {tracking && (
+              <div className="field">
+                <label htmlFor="identity">{t("trackedBy")}</label>
+                <TrackingSelect id="identity" value={track ?? guessTracking(name)} onChange={setTrack} />
+                <span className="hint">{t("trackNewHint")}</span>
+              </div>
+            )}
             <div className="field">
               <label htmlFor="name_my">{f("nameBurmese")}</label>
               <input id="name_my" name="name_my" type="text" />

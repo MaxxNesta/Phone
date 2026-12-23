@@ -1,10 +1,42 @@
 // The import's category step, shared by the Products → Import page (lib/actions.ts)
 // and load scripts, so a script adds categories and codes exactly as the page does.
 import { sql } from "./db";
-import { planImport, type MasterData } from "./import-items";
+import { stockMoved } from "./category-tracking";
+import { guessCategoryTracking, planImport, type MasterData } from "./import-items";
 
 export type Track = "IMEI" | "SERIAL" | "NONE";
 export type NewGroup = { kind: "category" | "subcategory" | "option"; name: string; parent?: string; identity?: Track; existingParent?: boolean };
+
+/** A category already here that the sheet uses, and how its products are tracked. */
+export type UsedCategory = { id: string; name: string; rows: number;
+  /** As chosen on this screen, else as the category is set. */ identity: Track | "OPTIONAL";
+  /** As the category is set now. */ was: Track | "OPTIONAL"; /** What its name and products suggest. */ guess: Track;
+  /** Set to the guess, nobody having chosen yet. */ auto: boolean };
+
+/**
+ * The existing categories the sheet names, first seen first. One that is only
+ * counted but holds phones starts at IMEI, unless the shop already keeps
+ * counted stock in it: that was somebody's choice.
+ */
+function usedCategories(rows: string[][], roots: MasterData["categories"], tracking: Record<string, Track>, counted: Set<string>): UsedCategory[] {
+  const at = (rows[0] ?? []).indexOf("Category");
+  if (at < 0) return [];
+  const byName = new Map(roots.map((r) => [r.name.trim().toLowerCase(), r]));
+  const out = new Map<string, UsedCategory>();
+  for (const r of rows.slice(1)) {
+    const c = byName.get((r[at] ?? "").trim().toLowerCase());
+    if (!c) continue;
+    const was = (c.identity ?? "NONE") as UsedCategory["was"];
+    let u = out.get(c.id);
+    if (!u) {
+      const guess = guessCategoryTracking(c.name, rows);
+      const auto = !tracking[c.name] && was === "NONE" && guess !== "NONE" && !counted.has(c.id);
+      out.set(c.id, u = { id: c.id, name: c.name, rows: 0, identity: tracking[c.name] ?? (auto ? guess : was), was, guess, auto });
+    }
+    u.rows++;
+  }
+  return [...out.values()];
+}
 
 /** A tracking choice per new category, as the screen sent it. */
 export function readTracking(v: unknown): Record<string, Track> {
@@ -21,6 +53,12 @@ export function readTracking(v: unknown): Record<string, Track> {
  * here is not pencilled in: it stays on the list to ask about.
  */
 export async function planWithNewGroups(co: string, rows: string[][], master: MasterData, tracking: Record<string, Track>) {
+  // A category already here is planned as tracked by what was chosen for it on this screen.
+  const counted = new Set((await sql`
+    select distinct coalesce(g.parent_id, g.id) as id from item i join item_group g on g.id = i.item_group_id
+     where i.company_id = ${co} and i.identity = 'NONE' and ${stockMoved(sql`i.id`)}`).map((r) => r.id as string));
+  const used = usedCategories(rows, master.categories.filter((c) => !c.parent_id), tracking, counted);
+  master = { ...master, categories: master.categories.map((c) => ({ ...c, identity: used.find((u) => u.id === c.id)?.identity ?? c.identity })) };
   const first = planImport(rows, master);
   const roots = master.categories.filter((c) => !c.parent_id);
   const low = (x?: string) => (x ?? "").trim().toLowerCase();
@@ -29,14 +67,14 @@ export async function planWithNewGroups(co: string, rows: string[][], master: Ma
     && (cats.some((c) => low(c.name) === low(m.parent)) || roots.some((r) => low(r.name) === low(m.parent))));
   // A RAM or storage size ("6 GB" under Memory) cannot be a misspelling of another, so it is added too.
   const sizes = (p: typeof first) => p.missing.filter((m) => m.kind === "option" && (master.attributes ?? []).some((a) => low(a.name) === low(m.parent)));
-  if (!cats.length && !subs.length && !sizes(first).length) return { plan: first, newGroups: [] as NewGroup[], entries: [] as MissingEntry[] };
+  if (!cats.length && !subs.length && !sizes(first).length) return { plan: first, newGroups: [] as NewGroup[], entries: [] as MissingEntry[], used };
 
   // Codes made as addMasterData will make them, so the preview shows the codes the items get.
   const taken = new Set((await sql`select segment from item_group where company_id = ${co}`).map((r) => r.segment as string));
   const added: MasterData["categories"] = [];
   const newGroups: NewGroup[] = [];
   cats.forEach((m, i) => {
-    const identity = tracking[m.name] ?? m.identity ?? "NONE";
+    const identity = tracking[m.name] ?? guessCategoryTracking(m.name, rows);
     added.push({ id: `new:c${i}`, code: freeCode(m.name, "CAT", taken), name: m.name, parent_id: null, identity });
     newGroups.push({ kind: "category", name: m.name, identity });
   });
@@ -56,7 +94,7 @@ export async function planWithNewGroups(co: string, rows: string[][], master: Ma
   });
   const plan = planImport(rows, { ...withGroups, options: [...(master.options ?? []), ...options] });
   const entries: MissingEntry[] = newGroups.map((g) => ({ kind: g.kind, name: g.name, parent: g.parent, identity: g.identity }));
-  return { plan, newGroups, entries };
+  return { plan, newGroups, entries, used };
 }
 
 export type MissingEntry = {

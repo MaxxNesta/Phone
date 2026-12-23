@@ -1,5 +1,6 @@
 "use server";
 
+import { stockMoved } from "./category-tracking";
 import { serialTrackingOn } from "./features";
 import { revalidatePath } from "next/cache";
 import { sql } from "./db";
@@ -56,7 +57,7 @@ export async function setItemPhoneSettings(fd: FormData) {
   const user = await requirePermission("items.manage");
   const id = String(fd.get("id") ?? "");
   const [item] = await sql`
-    select i.tracks_serial, i.identity, c.features, exists (select 1 from stock_movement m where m.item_id = i.id) as moved
+    select i.tracks_serial, i.identity, c.features, ${stockMoved(sql`i.id`)} as moved
       from item i join company c on c.id = i.company_id where i.id = ${id} and i.company_id = ${user.companyId}`;
   if (!item) throw new Error("That item does not exist");
   const asked = String(fd.get("identity") ?? "");
@@ -77,7 +78,7 @@ export async function setItemPhoneSettings(fd: FormData) {
              -- Optional takes named and counted units alike, so it is the one
              -- change still safe once stock has moved.
              when ${wanted} = 'OPTIONAL' then 'OPTIONAL'
-             when exists (select 1 from stock_movement m where m.item_id = i.id) then i.identity
+             when ${stockMoved(sql`i.id`)} then i.identity
              when ${wanted} = 'SERIAL' and exists (
                select 1 from item_variant_option ivo join variant_option o on o.id = ivo.option_id
                 where ivo.item_id = i.id and o.name ilike '%cellular%') then 'IMEI'

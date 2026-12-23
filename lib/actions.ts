@@ -12,6 +12,7 @@ import { physicalKey, repeats } from "./variant-identity";
 import { redirect } from "next/navigation";
 import { money, sql } from "./db";
 import { setItemPhoneSettings } from "./phone-actions";
+import { isTracking, setCategoryTracking } from "./category-tracking";
 import { addMasterData, planWithNewGroups, readTracking, type MissingEntry, type Track } from "./item-import-groups";
 import { parseCsv, planImport, openHeadings, withHeadings, readItemReport, aiFillTargets, AI_FIELDS, PASTE_MAX, COLUMN_MEANING, type MasterData, type Issue } from "./import-items";
 import { matchColumns, guessItemFields } from "./ai-columns";
@@ -481,9 +482,10 @@ export async function createCategory(_prev: unknown, fd: FormData): Promise<Acti
     }
 
     await sql`
-      insert into item_group (company_id, parent_id, segment, code, name, name_my, purchase_only)
+      insert into item_group (company_id, parent_id, segment, code, name, name_my, purchase_only, identity)
       values (${co}, ${parentId}, ${segment}, ${composed.code}, ${name},
-              ${str(fd, "name_my") || null}, ${str(fd, "purchase_only") === "1"})`;
+              ${str(fd, "name_my") || null}, ${str(fd, "purchase_only") === "1"},
+              ${!parentId && isTracking(fd.get("identity")) ? str(fd, "identity") : "NONE"})`;
   } catch (e) {
     if (isUniqueViolation(e)) return { error: await m("codeUsed", { code: String(composedCode) }) };
     return { error: e instanceof Error ? e.message : String(e) };
@@ -521,6 +523,8 @@ export async function updateCategory(_prev: unknown, fd: FormData): Promise<Acti
           name = ${name}, name_my = ${str(fd, "name_my") || null},
           is_active = ${fd.get("is_active") === "on"}
         where id = ${id} and company_id = ${co}`;
+      const identity = fd.get("identity");
+      if (isTracking(identity)) await setCategoryTracking(tx, co, id, identity);
       // Not for sale reaches every sub-category; its products are bought, never
       // stocked or sold (0267). Stocked products must be moved out first.
       const [was] = await tx`select purchase_only from item_group where id = ${id} and company_id = ${co}`;
@@ -8706,14 +8710,16 @@ export async function previewItemImport(
       }
     }
   }
-  const { plan, newGroups } = await planWithNewGroups(co, rows, master, readTracking(tracking));
+  const { plan, newGroups, used } = await planWithNewGroups(co, rows, master, readTracking(tracking));
+  const [feat] = await sql`select features from company where id = ${co}`;
   plan.warnings.unshift(...notes);
   // The sheet as read (headings settled, report headings moved into columns):
   // the screen sends this back, as tab-separated text, for every later check
   // and for the import itself.
   const roots = master.categories.filter((c) => !c.parent_id);
   return {
-    plan, newGroups, filename, headings, sheet: rows, pastedHeader: read.pastedHeader,
+    // Nothing to choose where the shop tracks no serial numbers (0200).
+    plan, newGroups, used: serialTrackingOn(feat as never) ? used : [], filename, headings, sheet: rows, pastedHeader: read.pastedHeader,
     ai: process.env.DEEPSEEK_API_KEY ? aiFillTargets(rows) : [],
     choices: {
       "Category": roots.map((c) => c.name).sort(),
@@ -8782,9 +8788,11 @@ export async function runItemImport(
     const first = await planWithNewGroups(co, rows, master, tracking);
     const entries = first.entries;
     let plan = first.plan;
-    if (plan.errors.length === 0 && entries.length) {
+    const retracked = first.used.filter((c) => c.identity !== c.was);
+    if (plan.errors.length === 0 && (entries.length || retracked.length)) {
       // shortcut: names go in their own transaction, so a failed item import leaves them (empty); fine for master data.
       await addMasterData(co, entries);
+      for (const c of retracked) await sql.begin((tx) => setCategoryTracking(tx, co, c.id, c.identity));
       plan = planImport(rows, (await getImportMasterData(co)) as unknown as MasterData);
     }
 

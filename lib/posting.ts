@@ -4,6 +4,7 @@ import { imeiProblem, lookupKeys } from "./imei";
 import { todayLocal } from "@/lib/format";
 import type { Sql, TransactionSql } from "postgres";
 import { sql } from "./db";
+import { stockMoved } from "./category-tracking";
 import { landedOn } from "./landed-cost";
 import { planVoidIn, type VoidBlocker } from "./void";
 import { applyOffers, offersOn, tierOf } from "./offers";
@@ -10114,6 +10115,8 @@ export type ImportRow = {
   name: string;
   shortName?: string | null;
   itemId: string | null;
+  /** itemId is a hidden product: shown again. */
+  hidden?: boolean;
   categoryId: string;
   /** From the category; NONE where the company has serial tracking off. */
   identity?: string;
@@ -10177,8 +10180,10 @@ export async function importItems(input: {
     // import that quietly rewrote an item's category, brand or code would
     // edit master data as a side effect of a file someone uploaded to add
     // something else, which is not what "import items" says it does.
-    const matched = rows.filter((r) => r.itemId).length;
+    // One that was hidden comes back, as the sheet has it.
+    const matched = rows.filter((r) => r.itemId && !r.hidden).length;
     const fresh = rows.filter((r) => !r.itemId);
+    const back = rows.filter((r) => r.itemId && r.hidden);
 
     // The serial the sheet asked for, and the trigger composes the code from
     // it and the category — what the preview showed. Inserted as a set,
@@ -10193,7 +10198,7 @@ export async function importItems(input: {
     // Models first: each new one once, as the product form makes it (not sold
     // itself; its variants are). An existing model is reused as it is.
     const parentOf = new Map<string, string>();
-    for (const r of rows) {
+    for (const r of fresh) {
       if (!r.model) continue;
       if (r.model.parentId) { parentOf.set(r.model.key, r.model.parentId); continue; }
       if (parentOf.has(r.model.key)) continue;
@@ -10208,7 +10213,7 @@ export async function importItems(input: {
     // What each model varies by, in the attributes' own order; added to an
     // existing model only where it did not vary by that before.
     const varies = new Map<string, Set<string>>();
-    for (const r of rows) if (r.model) {
+    for (const r of fresh) if (r.model) {
       const s = varies.get(parentOf.get(r.model.key)!) ?? new Set<string>();
       r.model.attributeIds.forEach((a) => s.add(a));
       varies.set(parentOf.get(r.model.key)!, s);
@@ -10238,9 +10243,23 @@ export async function importItems(input: {
       await tx`insert into item_variant_option ${tx(optionRows.slice(i, i + 5000))}`;
     }
 
+    for (const r of back) {
+      await tx`
+        update item i set is_active = true, brand_id = coalesce(${r.brandId}, i.brand_id), short_name = coalesce(${r.shortName || null}, i.short_name),
+               identity = case when ${stockMoved(sql`i.id`)} then i.identity else ${feat.on ? (r.identity ?? "NONE") : "NONE"} end
+         where i.id = ${r.itemId} and i.company_id = ${companyId}`;
+    }
+    // A variant is shown under its model, so a hidden model comes back with it, tracked alike.
+    await tx`
+      update item p set is_active = true,
+             identity = coalesce((select min(c.identity) from item c where c.parent_item_id = p.id and c.is_active having count(distinct c.identity) = 1), p.identity)
+       where p.company_id = ${companyId} and not p.is_active
+         and (p.id = any(${[...parentOf.values()]}::uuid[])
+              or exists (select 1 from item c where c.parent_item_id = p.id and c.id = any(${back.map((r) => r.itemId as string)}::uuid[])))`;
+
     // The same write the new-item form makes: a sale price belongs to a
     // price level — Retail in a retail shop, else the first by sort order.
-    const priced = fresh.filter((r) => r.salePrice && r.salePrice > 0);
+    const priced = [...fresh, ...back].filter((r) => r.salePrice && r.salePrice > 0);
     if (priced.length) {
       const [level] = await tx`
         select id from price_level where company_id = ${companyId}
@@ -10248,15 +10267,16 @@ export async function importItems(input: {
                   sort_order, code limit 1`;
       if (level) {
         const prices = priced.map((r) => ({
-          company_id: companyId, item_id: idOf.get(key(r.categoryId, r.serial))!,
+          company_id: companyId, item_id: r.itemId ?? idOf.get(key(r.categoryId, r.serial))!,
           price_level_id: level.id, uom_id: r.uomId, currency: "MMK", price: r.salePrice,
         }));
         for (let i = 0; i < prices.length; i += 5000) {
-          await tx`insert into item_price ${tx(prices.slice(i, i + 5000))}`;
+          await tx`insert into item_price ${tx(prices.slice(i, i + 5000))}
+            on conflict (company_id, item_id, price_level_id, uom_id, currency, valid_from) do update set price = excluded.price`;
         }
       }
     }
-    const created = fresh.length;
+    const created = fresh.length + back.length;
 
     return {
       ref,

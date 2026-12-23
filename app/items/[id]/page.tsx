@@ -3,6 +3,7 @@ import { RecordHistory } from "@/components/record-history";
 import { seenLocations } from "@/lib/branch-scope";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { stockMoved } from "@/lib/category-tracking";
 import { sql } from "@/lib/db";
 import { getCompany, getStockMovements } from "@/lib/queries";
 import { PackLadder } from "@/components/pack-sizes";
@@ -50,11 +51,11 @@ export default async function ItemPage({
     select i.id, i.code, i.name, i.name_my, i.barcode, i.is_stocked, i.is_active,
            i.valuation_method, i.tracks_batch, i.tracks_expiry,
            i.tracks_serial, i.identity, i.warranty_months, i.supplier_warranty_months,
-           exists (select 1 from stock_movement m where m.item_id = i.id) as has_moved,
+           ${stockMoved(sql`i.id`)} as has_moved,
            (select count(*)::int from item c where c.parent_item_id = i.id) as variant_count,
            (select count(*)::int from item c where c.parent_item_id = i.id and c.tracks_serial) as variants_tracked,
            (select count(*)::int from item c where c.parent_item_id = i.id
-              and exists (select 1 from stock_movement m where m.item_id = c.id)) as variants_moved,
+              and ${stockMoved(sql`c.id`)}) as variants_moved,
            i.parent_item_id,
            to_char(i.photo_updated_at, 'YYYYMMDDHH24MISSMS') as photo_version,
            u.code as uom_code,

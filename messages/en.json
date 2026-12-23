@@ -752,6 +752,13 @@
     "group": "Group"
   },
   "categories": {
+    "trackedBy": "Tracked by",
+    "trackIMEI": "IMEI (each phone)",
+    "trackSERIAL": "Serial number",
+    "trackOPTIONAL": "Serial, optional",
+    "trackNONE": "Quantity only",
+    "trackNewHint": "Phones need IMEI. Covers, chargers and cables are counted.",
+    "trackHint": "New products follow this, and products already here with no stock yet. Ones with stock keep theirs.",
     "eyebrow": "Settings · Catalogue",
     "title": "Categories",
     "help": "The top of your product tree. Open one to add categories inside it, then keep going until you reach the products themselves.",
@@ -2264,6 +2271,16 @@
     "addSelected": "Add selected items"
   },
   "itemImport": {
+    "countedRow": "Accessory: quantity only",
+    "trackAutoImei": "These are phones, so IMEI is chosen for you.",
+    "trackAutoSerial": "Each of these has a serial number, so that is chosen for you.",
+    "trackTitle": "How are these products tracked?",
+    "trackRows": "{n} rows",
+    "trackOptional": "Serial number, optional",
+    "trackWarnImei": "Set to quantity only: no IMEI will be asked for when these phones come in or are sold. Choose IMEI if these are phones.",
+    "trackWarnSerial": "Set to quantity only: no serial number will be asked for. Choose Serial number if each one should be followed.",
+    "trackChanged": "Saved for {name} when you confirm, and for products already in it that have no stock yet.",
+    "pillBack": "hidden, comes back",
     "eyebrow": "Master data",
     "title": "Import items",
     "help": "Adds products only, with no stock or cost. New names are added only when you say so. Nothing is saved until you confirm, and then all of it is saved or none.",

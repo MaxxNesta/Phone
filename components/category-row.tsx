@@ -6,10 +6,11 @@ import type { ActionResult } from "@/lib/actions";
 import { ConfirmDelete } from "./confirm-delete";
 import { useTranslations } from "next-intl";
 import { useNotice } from "@/components/toast";
+import { TrackingSelect } from "@/components/tracking-select";
 
 type Category = {
   id: string; code: string; name: string; name_my: string | null;
-  is_active: boolean; inside: number; total: number; purchase_only?: boolean; cost_account_id?: string | null;
+  is_active: boolean; inside: number; total: number; purchase_only?: boolean; cost_account_id?: string | null; identity?: string;
 };
 
 /** Reused on the root categories page, each category's own child listing,
@@ -26,8 +27,11 @@ export function CategoryRow({
   deactivateAction,
   activateAction,
   accounts,
+  tracking = false,
 }: {
   category: Category;
+  /** Show and edit how its products are told apart: top categories, where the shop tracks serial numbers. */
+  tracking?: boolean;
   /** Accounts a not-for-sale category may post its purchases to. */
   accounts?: { id: string; code: string; name: string }[];
   returnTo: string;
@@ -45,6 +49,7 @@ export function CategoryRow({
   const f = useTranslations("itemForm");
   const [editing, setEditing] = useState(false);
   const [notForSale, setNotForSale] = useState(!!category.purchase_only);
+  const [track, setTrack] = useState(category.identity ?? "NONE");
   const [state, formAction, pending] = useActionState<ActionResult | null, FormData>(
     updateAction as never,
     null
@@ -68,7 +73,7 @@ export function CategoryRow({
   if (editing) {
     return (
       <tr>
-        <td colSpan={(parentName !== undefined ? 5 : 4) + (showInside ? 1 : 0)}>
+        <td colSpan={(parentName !== undefined ? 5 : 4) + (showInside ? 1 : 0) + (tracking ? 1 : 0)}>
           <form action={formAction} className="form" style={{ padding: "0.5rem 0" }}>
             {state && "error" in state && <div className="alert">{state.error}</div>}
             <input type="hidden" name="id" value={category.id} />
@@ -85,6 +90,13 @@ export function CategoryRow({
                 <label>{f("nameBurmese")}</label>
                 <input name="name_my" type="text" defaultValue={category.name_my ?? ""} />
               </div>
+              {tracking && !notForSale && (
+                <div className="field">
+                  <label htmlFor={`track-${category.id}`}>{t("trackedBy")}</label>
+                  <TrackingSelect id={`track-${category.id}`} value={track} onChange={setTrack} />
+                  <span className="hint">{t("trackHint")}</span>
+                </div>
+              )}
             </div>
             <label className="check" style={{ marginTop: "0.4rem" }}>
               <input name="is_active" type="checkbox" defaultChecked={category.is_active} />
@@ -130,6 +142,8 @@ export function CategoryRow({
         {!category.is_active && <> <span className="pill warn">{t("inactive")}</span></>}
         {category.purchase_only && <> <span className="pill">{t("notForSale")}{(() => { const a = accounts?.find((x) => x.id === category.cost_account_id); return a ? ` · ${a.code} ${a.name}` : ""; })()}</span></>}
       </td>
+      {tracking && <td>{category.purchase_only ? <span className="muted">—</span>
+        : <span className={`pill${(category.identity ?? "NONE") === "NONE" ? "" : " ok"}`}>{t(`track${category.identity ?? "NONE"}`)}</span>}</td>}
       {parentName !== undefined && (
         <td className="wrap" style={{ color: "var(--muted)" }}>{parentName ?? "—"}</td>
       )}
