@@ -369,7 +369,7 @@ function Overview({ rows, trends, side, sp, keep, pick, partnerLabel, range }: {
           <table className="ph-table">
             <thead>
               <tr>
-                {head("product", "Product / SKU", false)}<th>Unit</th>
+                {head("product", "Product / item code", false)}<th>Unit</th>
                 {head("orders", side === "sale" ? "Invoices" : "Bills")}{head("qty", "Qty")}{head("avg", "Average")}
                 {head("low", "Lowest")}{head("high", "Highest")}{head("range", "Range")}{head("change", "Change")}<th>Trend</th>
               </tr>
@@ -473,7 +473,7 @@ function ChangesAndLines({ rows, changes, side, sp, keep, pick, partnerLabel }: 
             <table className="ph-table">
               <thead>
                 <tr>
-                  <th>Date</th>{pick && <th>Product / SKU</th>}<th className="r">Previous price</th><th className="r">New price</th>
+                  <th>Date</th>{pick && <th>Product / item code</th>}<th className="r">Previous price</th><th className="r">New price</th>
                   <th className="r">Change</th><th>{docs}s</th>
                 </tr>
               </thead>
@@ -506,7 +506,7 @@ function ChangesAndLines({ rows, changes, side, sp, keep, pick, partnerLabel }: 
             <table className="ph-table">
               <thead>
                 <tr>
-                  <th>Date</th><th>Product / SKU</th><th>{partnerLabel}</th><th>{docs}</th>
+                  <th>Date</th><th>Product / item code</th><th>{partnerLabel}</th><th>{docs}</th>
                   <th className="r">Qty / Unit</th><th className="r">Actual unit price</th>
                   <th className="r">FX rate to MMK</th><th className="r">Unit price (MMK)</th>
                 </tr>

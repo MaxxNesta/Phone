@@ -80,11 +80,22 @@ try {
   const p2 = await planWithNewGroups(co.id, r2, await master(), {});
   check("an empty phone category starts at IMEI", p2.used[0]?.identity === "IMEI" && p2.used[0].auto, p2.used);
   check("a new category of phones is IMEI from its prices and sizes", p2.newGroups.find((g) => g.kind === "category")?.identity === "IMEI", p2.newGroups);
-  check("the same name twice stays two products, as the old list kept them", p2.plan.errors.length === 0 && p2.plan.rows.length === 3 && new Set(p2.plan.rows.map((r) => r.code)).size === 3, p2.plan.errors);
+  check("the same phone twice at one price is one product, its other number kept", p2.plan.errors.length === 0 && p2.plan.rows.length === 2
+    && p2.plan.rows[0].otherCodes?.join() === `U${s}2` && p2.plan.summary.samePhones === 1, [p2.plan.errors, p2.plan.rows.map((r) => [r.name, r.otherCodes])]);
+  await importItems({ companyId: co.id, filename: "t", rowCount: 3, rows: (await (async () => { await addMasterData(co.id, p2.entries); return planWithNewGroups(co.id, r2, await master(), {}); })()).plan.rows });
+  const [hot] = await sql`select i.id, i.barcode, (select array_agg(barcode) from item_barcode b where b.item_id = i.id) as more from item i where company_id = ${co.id} and barcode = ${`U${s}1`}` as any[];
+  check("saved with the other number as a barcode", hot?.more?.join() === `U${s}2`, hot);
+  const priced = await planWithNewGroups(co.id, [head, [`W${s}1`, "Zed(8+256)", cat2, "", "", "650,000"], [`W${s}2`, "Zed(8+256)", cat2, "", "", "700,000"]], await master(), {});
+  check("at two prices they stay two products", priced.plan.errors.length === 0 && priced.plan.rows.length === 2, priced.plan.errors);
+  const { codesUnderBarcode } = await import("../lib/import-items");
+  const split = codesUnderBarcode([["Barcode", "Stock Name"], ["IN001", "a"], ["6941487812345", "b"]]);
+  check("own codes under Barcode become item codes, printed ones stay", JSON.stringify(split.rows) === JSON.stringify([["Barcode", "Stock Name", "Stock ID"], ["", "a", "IN001"], ["6941487812345", "b", ""]]), split.rows);
+  check("a number that is another product's code stays a barcode", codesUnderBarcode([["Barcode", "Stock Name"], ["IT004", "City200"], ["IT005", "A90"]], [{ code: "IT004", name: "S26 Ultra" }, { code: "IT005", name: "A90" }]).rows.slice(1).map((r) => r.join("|")).join() === "IT004|City200|,|A90|IT005");
+  check("a sheet with its own item codes is left alone", codesUnderBarcode([["Barcode", "Stock ID"], ["X1", "A1"]]).rows[1].join() === "X1,A1");
   const r3 = [...r2, [`U${s}4`, "Hot 50 phonecover", cat2, "", "", "8,000"], [`U${s}5`, "Hot 40i charger", cat2, "", "", "15,000"]];
   const p3 = await planWithNewGroups(co.id, r3, await master(), {});
   check("covers and chargers among the phones are counted, the phones by IMEI",
-    p3.plan.rows.map((r) => r.identity).join() === "IMEI,IMEI,IMEI,NONE,NONE", p3.plan.rows.map((r) => [r.name, r.identity]));
+    p3.plan.rows.map((r) => r.identity).join() === "IMEI,IMEI,NONE,NONE", p3.plan.rows.map((r) => [r.name, r.identity]));
   check("choosing quantity is respected", (await planWithNewGroups(co.id, r2, await master(), { [cat2]: "NONE" })).used[0]?.identity === "NONE");
 
   // Serial numbers switched off for the shop: nothing is chosen, nothing is changed.

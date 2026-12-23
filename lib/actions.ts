@@ -14,7 +14,7 @@ import { money, sql } from "./db";
 import { setItemPhoneSettings } from "./phone-actions";
 import { isTracking, setCategoryTracking } from "./category-tracking";
 import { addMasterData, planWithNewGroups, readTracking, type MissingEntry, type Track } from "./item-import-groups";
-import { parseCsv, planImport, openHeadings, withHeadings, readItemReport, aiFillTargets, AI_FIELDS, PASTE_MAX, COLUMN_MEANING, type MasterData, type Issue } from "./import-items";
+import { parseCsv, planImport, openHeadings, withHeadings, codesUnderBarcode, readItemReport, aiFillTargets, AI_FIELDS, PASTE_MAX, COLUMN_MEANING, type MasterData, type Issue } from "./import-items";
 import { matchColumns, guessItemFields } from "./ai-columns";
 import { splitTsv } from "./import-purchase-invoices";
 import { xlsxToRows, type UploadFormat } from "./read-spreadsheet";
@@ -8673,6 +8673,9 @@ async function readUpload(content: string, format: ItemSheetFormat, master: Mast
   const header = Array.isArray(lastHeader) && lastHeader.length <= 200 && lastHeader.every((h) => typeof h === "string")
     ? (lastHeader as string[]).map((h) => h.slice(0, 100)) : undefined;
   const read = readItemReport(rows, master, looks, header);
+  const coded = codesUnderBarcode(read.rows, master.items);
+  read.rows = coded.rows;
+  if (coded.note) read.notes.push({ row: 1, column: "Barcode", message: coded.note });
   const products = read.rows.length - 1;
   if (products > PASTE_MAX) {
     throw new Error(`This paste has ${products.toLocaleString("en-US")} products. Paste up to ${PASTE_MAX.toLocaleString("en-US")} at a time: one category, or a few small ones together.`);

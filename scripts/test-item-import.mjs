@@ -177,14 +177,14 @@ try {
       parseCsv(`No,Stock Name,Category,Unit\n1,No Identifier,${grp.name},${uom.name}`),
       await master());
     check("a sheet with neither Barcode nor Stock ID column is refused",
-      neither.errors.some((e) => /needs a Barcode column or a Stock ID column/.test(e.message)),
+      neither.errors.some((e) => /needs a Barcode column or an Item code column/.test(e.message)),
       neither.errors[0]?.message?.slice(0, 55) ?? "no error raised");
 
     const bothBlank = planImport(
       parseCsv(`No,Barcode,Stock ID,Stock Name,Category,Unit\n1,,,Nothing To Go On,${grp.name},${uom.name}`),
       await master());
     check("a row leaving both identifiers blank is refused",
-      bothBlank.errors.some((e) => /neither a Barcode nor a Stock ID/.test(e.message))
+      bothBlank.errors.some((e) => /neither a Barcode nor an Item code/.test(e.message))
         && bothBlank.rows.length === 0,
       bothBlank.errors[0]?.message?.slice(0, 55) ?? "no error raised");
 

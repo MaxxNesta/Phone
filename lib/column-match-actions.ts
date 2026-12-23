@@ -7,7 +7,7 @@ import { checkRowCount } from "./upload-limits";
 import { applyMatch, matchColumns } from "./ai-columns";
 import { requireFaPoster } from "./fa-access";
 import { FA_COLUMNS, FA_OPTIONAL, findHeader } from "./fa-import";
-import { stockSheetAsIs } from "./opening-paste";
+import { stockByHeadings, stockSheetAsIs } from "./opening-paste";
 
 /** sources: for each of our columns, the sheet heading it came from (null when the sheet has none); unused: the sheet's other headings. */
 /** asIs: a sheet the screen reads by its own headings, returned untouched (no AI). */
@@ -30,6 +30,10 @@ export async function matchPasteColumns(fd: FormData): Promise<Result> {
     if (str(fd, "asIs") === "stock") {
       const text = rows.map((r) => r.map((c) => String(c ?? "").replace(/[\t\r\n]/g, " ")).join("\t")).join("\n");
       if (stockSheetAsIs(text)) return { text, asIs: true };
+      const known = stockByHeadings(rows);
+      if (known) return known;
+      // The model is told what a code is, or a sheet with both gives it the name.
+      return await matched(targets.map((t) => (t === "Item code" ? "Item code: the short code that names one product (A0051, IN001), often headed Code or Barcode; the product name only if the sheet has no code at all" : t)), rows);
     }
     return await matched(targets, rows);
   } catch (e) {

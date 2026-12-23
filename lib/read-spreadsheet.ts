@@ -86,7 +86,7 @@ export async function xlsxToRows(base64: string, allSheets = false, mergedOnce =
 }
 
 /** Column widths that make the template readable without fiddling. */
-const TEMPLATE_WIDTHS = [5, 20, 14, 34, 20, 20, 18, 14, 14];
+const TEMPLATE_WIDTHS = [5, 14, 20, 34, 20, 20, 18, 14, 14];
 
 /**
  * A blank import workbook with the Barcode column already formatted as Text.
@@ -144,7 +144,7 @@ const EXAMPLES: Record<ImportIndustry, Example[]> = {
   ],
 };
 
-const BASE_COLUMNS = ["No", "Barcode", "Stock ID", "Stock Name", "Category", "Sub Category", "Brand", "Unit", "Selling price"];
+const BASE_COLUMNS = ["No", "Stock ID", "Barcode", "Stock Name", "Category", "Sub Category", "Brand", "Unit", "Selling price"];
 
 /**
  * The header and example rows for one industry. `options` are this company's
@@ -181,7 +181,8 @@ export function importTemplateRows(industry: ImportIndustry, shopOptions: { name
       }
       return row;
     });
-  return { header, examples, options };
+  // On the sheet it is called what every screen calls it; the import reads both names.
+  return { header: header.map((h) => (h === "Stock ID" ? "Item code" : h)), examples, options };
 }
 
 export async function buildImportTemplate(industry: ImportIndustry = "general",
@@ -215,7 +216,7 @@ export async function buildImportTemplate(industry: ImportIndustry = "general",
     "Delete the grey example rows before uploading. Category, Brand and Unit must already " +
     "exist in the ERP, but any the sheet names can be registered from the preview before " +
     "importing. Sub Category and Brand may be left blank. " +
-    "Stock ID is the item's own piece of its code; leave it blank to be given the next number. " +
+    "Item code is your own code for the item; leave it blank to be given the next number. Barcode is the one printed on the box, if it has one. " +
     (options.length
       ? "Variants: rows with the same Model in the same category become one product, one row per " +
         "variant, with its options in the option columns (" + options.map((o) => o.name).join(", ") + "). " +

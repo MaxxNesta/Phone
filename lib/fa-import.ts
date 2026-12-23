@@ -30,7 +30,7 @@ export const FA_COLUMNS: { col: string; header: string; field: string; use: stri
 ];
 
 /** Optional columns the import also reads when a sheet has them. */
-export const FA_OPTIONAL = ["In-service date", "Residual value", "Depreciation method", "Opening accumulated as of", "Branch"];
+export const FA_OPTIONAL = ["In-service date", "Residual value", "Depreciation method", "Opening accumulated as of", "Branch", "Brand"];
 
 /**
  * The register's headers, exactly and in order, for a year: what the Asset
@@ -73,6 +73,7 @@ const FIELDS = {
   opening: ["op; accu", "op;accu", "op accu", "op. accu", "opening accumulated", "opening accu", "opening accumulated depreciation"],
   openingAsOf: ["opening accumulated as of", "opening as of", "opening through", "opening accumulated through"],
   branch: ["branch", "location", "used at"],
+  brand: ["brand", "make", "manufacturer"],
   nbv: ["nbv", "net book value"],
 } as const;
 type Field = keyof typeof FIELDS;
@@ -81,7 +82,7 @@ const NEEDED: Field[] = ["software", "life", "cost", "date"];
 const LABEL: Record<Field, string> = { no: "No", name: "Asset name", description: "Notes / original description", types: "Category (Types)",
   software: "Subcategory", life: "Useful life (months)", start: "Depreciation start", date: "Asset date", inService: "In-service date",
   qty: "Quantity", price: "Unit price", cost: "Total cost", residual: "Residual value", method: "Depreciation method", disposal: "Disposal",
-  opening: "Opening accumulated depreciation", openingAsOf: "Opening accumulated as of", branch: "Branch", nbv: "NBV" };
+  opening: "Opening accumulated depreciation", openingAsOf: "Opening accumulated as of", branch: "Branch", brand: "Brand", nbv: "NBV" };
 
 /** "1,250,000", "(500)", "-", "" → number or null. */
 export function num(v: string | undefined): number | null {
@@ -245,7 +246,9 @@ export function parseRegister(rows: string[][]) {
     }
     return {
       line, no: at(r, "no"), include: true,
-      name: at(r, "name") || suggestName(notes), notes: notes || at(r, "name"),
+      name: at(r, "name") || suggestName(notes),
+      // An asset has no brand of its own: a Brand column is kept in its notes.
+      notes: [notes || at(r, "name"), at(r, "brand") && `Brand: ${at(r, "brand")}`].filter(Boolean).join("\n"),
       groupText: at(r, "types"), subText: at(r, "software"), categoryId: null, branchId: null, branchText: at(r, "branch"),
       acquired: d.date, acquiredText: at(r, "date"), acquiredUnsure: d.unsure, acquiredBuddhist: d.buddhist,
       inService: svc.date, start, startText: at(r, "start"),

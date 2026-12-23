@@ -205,3 +205,27 @@ console.log("opening paste: ok");
     [["w2", "1", "79057/66T303472"], ["w1", "2", "79057/66T401718 79057/66T303473"]]);
 }
 console.log("opening paste: serial column ok");
+
+// The code decides, not the name (owner, 2026-12-23): Pyin Oo Lwin's sheet, its own numbers headed Barcode.
+{
+  const { stockByHeadings } = await import("../lib/opening-paste");
+  const its = [{ id: "n1", code: "AT001", name: "ATOM Sim" }, { id: "p1", code: "BILL-009", name: "ATOM Sim", barcode: "U00013" },
+    { id: "n4", code: "IT004", name: "A90(4+64)", tracks_serial: true }, { id: "c2", code: "P1ITEL-009", name: "City200(4+128)", barcode: "IT005", barcodes: ["IT004"], tracks_serial: true }];
+  const sheet = [["P1 Opening Stock( 1/12/26 )"], ["", "စဉ်", "Barcode", "အမည်", "IMEI 1", "IMEI 2", "အမျိုးအစား", "အရေ အတွက်", "ဝယ်စျေး", "ရောင်းစျေး"],
+    ["1", "1", "U00013", "ATOM Sim", "", "", "Bill+Sim Card", "11", "3500", "5000"],
+    ["2", "2", "IT004", "City200(4+128)", "353148232616102", "353148237625421", "Itel", "1", "570000", "659900"],
+    ["3", "3", "IT005", "City200(4+128)", "351315254648089", "", "Itel", "1", "570000", "659900"],
+    ["4", "4", "U99999", "ATOM Sim", "", "", "Bill+Sim Card", "2", "3500", "5000"]];
+  const k = stockByHeadings(sheet)!;
+  assert.deepEqual(k.sources, ["Barcode", "အရေ အတွက်", "ဝယ်စျေး", "IMEI 1", "IMEI 2", null, null, "အမည်"]);
+  assert.deepEqual(k.unused, ["စဉ်", "အမျိုးအစား", "ရောင်းစျေး"]);
+  const r = parseStockPaste(k.text, its, br, "b1");
+  assert.deepEqual(r.rows.map((x) => [x.itemId, x.qty, x.choices?.length ?? 0]), [["p1", "11", 0], ["c2", "2", 0]], "by barcode; two pieces of one phone on one line");
+  assert.equal(r.errors.length, 1); assert.match(r.errors[0].text, /U99999.*ATOM Sim.*not in Products yet/, "a code not here is said, never matched by its name");
+  // No code anywhere: the name still works, and a shared one is asked.
+  assert.equal(parseStockPaste("ATOM Sim\t1\t100", its, br, "b1").rows[0].choices?.length, 2);
+  // Another branch's number that is a different product here: asked, not taken.
+  assert.equal(parseStockPaste("IT004\t1\t100\t356789012345678\t\t\t\tATOM Sim", its, br, "b1").rows[0].choices?.length, 2);
+  assert.equal(parseStockPaste("AT001\t1\t100\t\t\t\t\tCity200(4+128)", its, br, "b1").rows[0].choices?.length, 2);
+  console.log("opening paste: codes before names ok");
+}

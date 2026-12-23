@@ -10117,6 +10117,8 @@ export type ImportRow = {
   itemId: string | null;
   /** itemId is a hidden product: shown again. */
   hidden?: boolean;
+  /** Further barcodes of the product. */
+  otherCodes?: string[];
   categoryId: string;
   /** From the category; NONE where the company has serial tracking off. */
   identity?: string;
@@ -10275,6 +10277,15 @@ export async function importItems(input: {
             on conflict (company_id, item_id, price_level_id, uom_id, currency, valid_from) do update set price = excluded.price`;
         }
       }
+    }
+    // The numbers a list gives a phone's other pieces, or another branch gives it: more barcodes of the one product.
+    const more = rows.flatMap((r) => (r.otherCodes ?? []).map((barcode) => ({ company_id: companyId, item_id: r.itemId ?? idOf.get(key(r.categoryId, r.serial))!, barcode, note: `From ${ref}` })));
+    if (more.length) {
+      // One that is some other product's or pack's barcode stays theirs.
+      const used = new Set((await tx`select barcode from item where company_id = ${companyId} and barcode in ${tx(more.map((m) => m.barcode))}
+        union select barcode from item_uom where company_id = ${companyId} and barcode in ${tx(more.map((m) => m.barcode))}`).map((r) => r.barcode as string));
+      const free = more.filter((m) => !used.has(m.barcode));
+      if (free.length) await tx`insert into item_barcode ${tx(free)} on conflict (company_id, barcode) do nothing`;
     }
     const created = fresh.length + back.length;
 

@@ -203,7 +203,7 @@ export default async function Stock({
             ]}
             columns={[
               { key: "expand", label: "" },
-              { key: "code", label: "SKU", sortable: true },
+              { key: "code", label: "Item code", sortable: true },
               { key: "name", label: c("product"), sortable: true },
               { key: "onHand", label: t("onHand"), sortable: true, align: "r" },
               ...(anyConsigned

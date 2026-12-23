@@ -79,7 +79,7 @@ const IDENTIFIER_COLUMNS = ["Barcode", "Stock ID"];
  */
 const HEADER_ALIASES: Record<string, string[]> = {
   "Stock ID": ["item code", "stock code", "product code", "sku", "item no", "item number", "code"],
-  "Stock Name": ["item name", "product name", "name", "item", "product", "description"],
+  "Stock Name": ["item name", "product name", "name", "item", "product", "description", "အမည်"],
   "Short Name": ["short", "shortname", "short description"],
   "Barcode": ["bar code", "ean", "upc", "gtin", "barcode no", "alcode", "al code", "alias code"],
   "Category": ["item group", "product group", "item category", "group", "class", "calss"],
@@ -89,6 +89,39 @@ const HEADER_ALIASES: Record<string, string[]> = {
   "Selling price": ["price", "sale price", "sales price", "unit price", "rate",
                     "standard rate", "mrp", "retail price"],
 };
+
+/** The barcode printed on a box is 8 to 14 digits (EAN, UPC, GTIN). */
+const PRINTED = /^\d{8,14}$/;
+
+/**
+ * A shop's list often heads its own item codes "Barcode" (IN001, U00013). Kept
+ * as a barcode the product gets a made-up code and nobody finds it by the one
+ * on their sheet (owner, 2026-12-23), so where the sheet has no item code of
+ * its own, a value that is not a printed barcode is the Item code. A number
+ * another product already has for its code (each branch numbered its own list)
+ * stays this one's barcode.
+ */
+export function codesUnderBarcode(rows: string[][], items: { code: string; name: string }[] = []): { rows: string[][]; note?: string } {
+  const head = rows[0] ?? [], bar = head.indexOf("Barcode"), id = head.indexOf("Stock ID");
+  if (bar < 0 || (id >= 0 && rows.slice(1).some((r) => (r[id] ?? "").trim()))) return { rows };
+  const nameAt = head.indexOf("Stock Name"), nameOf = new Map(items.map((i) => [norm(i.code), squash(i.name)]));
+  const own = (r: string[]) => {
+    const v = (r[bar] ?? "").trim(), theirs = nameOf.get(norm(v));
+    return Boolean(v) && !PRINTED.test(v) && !scientificNotation(v) && (theirs === undefined || theirs === squash(r[nameAt] ?? ""));
+  };
+  const codes = rows.slice(1).filter(own).map((r) => r[bar].trim());
+  if (!codes.length) return { rows };
+  const at = id >= 0 ? id : head.length;
+  return {
+    rows: rows.map((r, i) => {
+      const next = Array.from({ length: Math.max(head.length, at + 1) }, (_, k) => r[k] ?? "");
+      if (i === 0) next[at] = "Stock ID";
+      else if (own(next)) { next[at] = next[bar].trim(); next[bar] = ""; }
+      return next;
+    }),
+    note: `The Barcode column holds your own item codes (${codes.slice(0, 3).join(", ")}${codes.length > 3 ? "…" : ""}), so they are read as the Item code.`,
+  };
+}
 
 /**
  * Headings the fixed names above leave open (2026-12-16), for the column
@@ -198,6 +231,8 @@ export type PlannedRow = {
   shortName?: string | null;
   itemId: string | null;        // set when the barcode matches an existing item
   isNew: boolean;
+  /** Numbers the sheet gives further pieces of this phone: kept as its other barcodes. */
+  otherCodes?: string[];
   /** An accessory in a category tracked by IMEI or serial: counted all the same. */
   counted?: boolean;
   /** Matches a hidden product: importing shows it again, at the sheet's price and brand. */
@@ -256,7 +291,7 @@ export type ImportPlan = {
   missing: Registrable[];
   errors: Issue[];
   warnings: Issue[];
-  summary: { rows: number; newItems: number; existingItems: number };
+  summary: { rows: number; newItems: number; existingItems: number; /** Rows that are another piece of a phone on the sheet. */ samePhones?: number };
 };
 
 /* ------------------------------------------------ an old system's report -- */
@@ -619,7 +654,7 @@ export function planImport(rowsIn: string[][], master: MasterData): ImportPlan {
     return empty([{
       row: 1,
       message:
-        "The sheet needs a Barcode column or a Stock ID column — without one there is "
+        "The sheet needs a Barcode column or an Item code column — without one there is "
         + "nothing to tell an item apart from another, or to match a row against an item "
         + "already here. Either will do, and a row may use whichever it has.",
     }], warnings);
@@ -836,13 +871,20 @@ export function planImport(rowsIn: string[][], master: MasterData): ImportPlan {
       : { model, options };
   };
 
+  /** Rows that are a phone already on the sheet. */
+  let same = 0;
   const seenBarcode = new Map<string, number>();
   const seenCode = new Map<string, number>();
   // The same name twice in one category is two products an old system kept apart
   // (own codes, own prices), not one variant twice: those rows stay plain items.
   const nameKey = (r: string[]) => `${norm(cell(r, "Category"))}|${norm(has("Sub Category") ? cell(r, "Sub Category") : "")}|${squash(cell(r, "Stock Name"))}`;
-  const nameCount = new Map<string, number>();
-  if (derive) for (let i = 1; i < rowsIn.length; i++) { const k = nameKey(rowsIn[i]); nameCount.set(k, (nameCount.get(k) ?? 0) + 1); }
+  // Phones are another matter (owner, 2026-12-23): a list with a number per handset names one phone on many rows.
+  // At one price they are one product, each piece told apart by its IMEI; the numbers after the first are its other barcodes.
+  const priceOf = (r: string[]) => (has("Selling price") ? cell(r, "Selling price").replace(/[^0-9.]/g, "") : "");
+  const byUnit = (r: string[]) => (rootCategories.get(norm(cell(r, "Category")))?.identity || "NONE") !== "NONE" && !(ACCESSORY.test(cell(r, "Stock Name")) && !MEMORY.test(cell(r, "Stock Name")));
+  const nameCount = new Map<string, Set<string>>();
+  if (derive) for (let i = 1; i < rowsIn.length; i++) { const k = nameKey(rowsIn[i]); nameCount.set(k, (nameCount.get(k) ?? new Set()).add(byUnit(rowsIn[i]) ? priceOf(rowsIn[i]) : `row ${i}`)); }
+  const firstOf = new Map<string, number>();
 
   for (let i = 1; i < rowsIn.length; i++) {
     const r = rowsIn[i];
@@ -871,8 +913,18 @@ export function planImport(rowsIn: string[][], master: MasterData): ImportPlan {
     const typed = rootCategories.get(norm(categoryText))?.identity || "NONE";
     const counted = typed !== "NONE" && ACCESSORY.test(name) && !MEMORY.test(name);
     const tracking = counted ? "NONE" : typed;
-    const repeated = derive && (nameCount.get(nameKey(r)) ?? 0) > 1;
-    const readable = derive && !repeated && name && rowGroup && !(barcode && itemByBarcode.has(barcode)) && !(stockId && itemByCode.has(norm(stockId)));
+    const phoneKey = derive && name && tracking !== "NONE" ? `${nameKey(r)}|${priceOf(r)}` : "";
+    const first = firstOf.has(phoneKey) ? rows.find((x) => x.row === firstOf.get(phoneKey)) : undefined;
+    const ownCode = stockId || barcode;
+    if (first && ownCode && !(barcode && itemByBarcode.has(barcode)) && !(stockId && itemByCode.has(norm(stockId)) && norm(itemByCode.get(norm(stockId))!.name) === norm(name))) {
+      if (ownCode !== first.barcode && norm(ownCode) !== norm(first.code)) (first.otherCodes ??= []).push(ownCode);
+      warnings.push({ row: rowNo, repeats: true, message: `The same phone as row ${first.row}: one product, told apart by IMEI. ${ownCode} is kept as another barcode of it.` });
+      same++;
+      continue;
+    }
+    if (phoneKey && !firstOf.has(phoneKey)) firstOf.set(phoneKey, rowNo);
+    const repeated = derive && (nameCount.get(nameKey(r))?.size ?? 0) > 1;
+    const readable = derive && !repeated && name && rowGroup && !(barcode && itemByBarcode.has(barcode)) && !(stockId && (itemByCode.has(norm(stockId)) || itemByBarcode.has(stockId)));
     const rs = readable ? ramStorage(name, rowNo, tracking) : null;
     const split = rs ? (rs === "missing" ? null : rs) : readable ? splitName(name, tracking) : null;
     const modelText = has("Model") ? cell(r, "Model")
@@ -884,7 +936,7 @@ export function planImport(rowsIn: string[][], master: MasterData): ImportPlan {
     // sack of rice packed here has a code and no barcode at all.
     // A Model row is told apart by its model and options instead.
     if (!barcode && !stockId && !modelText) {
-      add("This row has neither a Barcode nor a Stock ID.", "Stock ID");
+      add("This row has neither a Barcode nor an Item code.", "Stock ID");
     }
 
     // ---- barcode ----------------------------------------------------------
@@ -908,7 +960,7 @@ export function planImport(rowsIn: string[][], master: MasterData): ImportPlan {
     // printed on documents, typed into search boxes and sorted on — a space or
     // a comma in it turns into a code nobody can type back.
     if (stockId && !/^[0-9A-Za-z._\/-]+$/.test(stockId)) {
-      add(`Stock ID "${stockId}" has characters that are not allowed. Use letters, digits and . - _ /`, "Stock ID");
+      add(`Item code "${stockId}" has characters that are not allowed. Use letters, digits and . - _ /`, "Stock ID");
     }
 
     // ---- category and sub category ----------------------------------------
@@ -1069,7 +1121,7 @@ export function planImport(rowsIn: string[][], master: MasterData): ImportPlan {
         const taken = itemByCode.get(norm(vCode));
         const clash = seenCode.get(norm(vCode));
         if (taken || clash) {
-          add(`The code ${vCode} is already ${taken ? `"${taken.name}"'s` : `on row ${clash}`}. Give this variant a Stock ID.`, "Stock ID");
+          add(`The code ${vCode} is already ${taken ? `"${taken.name}"'s` : `on row ${clash}`}. Give this variant an Item code.`, "Stock ID");
           continue;
         }
         seenCode.set(norm(vCode), rowNo);
@@ -1079,7 +1131,10 @@ export function planImport(rowsIn: string[][], master: MasterData): ImportPlan {
         if (seen) { add(`Barcode ${barcode} is already on row ${seen}.`, "Barcode"); continue; }
         seenBarcode.set(barcode, rowNo);
       }
+      // A phone already here under another number: this sheet's number finds it too.
+      const own = stockId || barcode;
       rows.push({
+        ...(existingV && own && own !== existingV.barcode && norm(own) !== norm(existingV.code) ? { otherCodes: [own] } : {}),
         row: rowNo, barcode, // The name as typed ("17Promax(512gb)"): the model and options are read from it, the name is left alone.
         name: existingV?.name ?? (name || `${modelText} ${label}`), shortName,
         itemId: existingV?.id ?? null, isNew: !existingV, hidden: existingV?.hidden, counted,
@@ -1100,12 +1155,15 @@ export function planImport(rowsIn: string[][], master: MasterData): ImportPlan {
     // making a second copy of everything: both are unique per company, so
     // either is a sound key, and a row carrying only one still matches.
     const byCodeKey = !barcode && stockId && group ? norm(composeItemCode(group.code, stockId)) : null;
+    // A code saved as a barcode by an earlier import is that product; where the
+    // code is one product's and the barcode another's, the name says which.
+    const asCode = !barcode && stockId ? itemByCode.get(norm(stockId)) : undefined, asBar = !barcode && stockId ? itemByBarcode.get(stockId) : undefined;
     const existing = (barcode ? itemByBarcode.get(barcode) : undefined)
-      ?? (!barcode && stockId ? itemByCode.get(norm(stockId)) : undefined)
+      ?? (asCode && asBar && norm(asCode.name) !== norm(name) && norm(asBar.name) === norm(name) ? asBar : asCode ?? asBar)
       ?? (byCodeKey ? itemByCode.get(byCodeKey) : undefined);
 
     if (existing) {
-      const named = barcode ? `Barcode ${barcode}` : `Stock ID ${stockId}${group ? ` in ${group.name}` : ""}`;
+      const named = barcode ? `Barcode ${barcode}` : `Item code ${stockId}${group ? ` in ${group.name}` : ""}`;
       if (norm(existing.name) !== norm(name) && name) {
         add(
           `${named} already belongs to "${existing.name}"${existing.hidden ? ", a hidden product" : ""}. ` +
@@ -1143,7 +1201,7 @@ export function planImport(rowsIn: string[][], master: MasterData): ImportPlan {
     if (existing && stockId && norm(existing.serial ?? "") !== norm(stockId)) {
       warnings.push({
         row: rowNo, column: "Stock ID",
-        message: `"${existing.name}" already has the Stock ID ${existing.serial} ` +
+        message: `"${existing.name}" already has the Item code ${existing.serial} ` +
                  `(code ${existing.code}). The sheet says ${stockId}; the existing one is kept.`,
       });
     }
@@ -1171,10 +1229,10 @@ export function planImport(rowsIn: string[][], master: MasterData): ImportPlan {
       const clash = seenCode.get(key);
       const taken = itemByCode.get(key);
       if (clash) {
-        add(`Stock ID ${serial} in ${group!.name} makes the code ${code}, ` +
+        add(`Item code ${serial} in ${group!.name} makes the code ${code}, ` +
             `which row ${clash} already takes.`, "Stock ID");
       } else if (taken) {
-        add(`Stock ID ${serial} in ${group!.name} makes the code ${code}, ` +
+        add(`Item code ${serial} in ${group!.name} makes the code ${code}, ` +
             `which already belongs to "${taken.name}".`, "Stock ID");
       } else {
         seenCode.set(key, rowNo);
@@ -1233,6 +1291,7 @@ export function planImport(rowsIn: string[][], master: MasterData): ImportPlan {
       rows: Math.max(0, rowsIn.length - 1),
       newItems: rows.filter((r) => r.isNew).length,
       existingItems: rows.filter((r) => !r.isNew).length,
+      samePhones: same,
     },
   };
 }

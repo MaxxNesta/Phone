@@ -179,7 +179,7 @@ export function ItemEditor({ item, action, tracking, photosOn }: {
                 </label>
                 {isModel ? <ReadOnly label={t("modelCode")} value={item.code} mono /> : (
                   <label className="ie3-field">
-                    <span>SKU</span>
+                    <span>Item code</span>
                     <input value={f.code} className="mono" style={{ textTransform: "uppercase" }} onChange={(e) => set({ code: e.target.value })} />
                   </label>
                 )}

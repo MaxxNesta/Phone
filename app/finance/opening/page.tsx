@@ -416,6 +416,9 @@ export default async function OpeningSetupPage({ searchParams }: { searchParams:
     // What the posting needs set up, so each step can say so before Post.
     sql`select to_char(start_date, 'YYYY-MM-DD') as start, to_char(end_date, 'YYYY-MM-DD') as "end" from fiscal_year where company_id = ${company.id}`,
     sql`select role from system_account where company_id = ${company.id} and account_id is not null`]);
+  // A product's other barcodes (0272): a branch's own numbers for it are kept there, and its sheet is read by them.
+  const moreBarcodes = new Map((await sql`select item_id, array_agg(barcode) as codes from item_barcode where company_id = ${company.id} group by 1`)
+    .map((r) => [r.item_id as string, r.codes as string[]]));
   // This branch's own warehouses, money branch, assets and shared draft.
   const inBranch = branchId ? new Set((await sql`select id from location where company_id = ${company.id} and fn_location_branch(id) = ${branchId}::uuid`).map((r) => r.id as string)) : null;
   const serverDraft = branchId && part !== "ADD" ? await getOpeningDraft(company.id, branchId, part) : null;
@@ -453,7 +456,7 @@ export default async function OpeningSetupPage({ searchParams }: { searchParams:
         branchId={branchId}
         canPost={!me?.branchId}
         serverDraft={serverDraft}
-        items={form.items as never}
+        items={(form.items as unknown as { id: string }[]).map((i) => ({ ...i, barcodes: moreBarcodes.get(i.id) })) as never}
         categories={categories}
         locations={(inBranch ? (form.locations as { id: string }[]).filter((l) => inBranch.has(l.id)) : form.locations) as never}
         branches={(branchId ? (finance.branches as { id: string }[]).filter((b) => b.id === branchId) : finance.branches) as never}

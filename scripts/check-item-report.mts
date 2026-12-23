@@ -194,7 +194,7 @@ assert.ok(!openHeadings(["Stock Name", "Whatever"])?.wanted.includes("Model"));
   const p = planImport([["Stock ID", "Stock Name", "Category", "Unit"], ...names.map((n, i) => [`X${i}`, n, "Phone", "Piece"])], m);
   assert.deepEqual(p.errors, []);
   assert.deepEqual(p.rows.map((x) => x.model?.name ?? `plain ${x.name}`), ["Hot60Pro", "Hot60Pro+", "Note14Pro Stable", "Note14Pro+ Stable",
-    "Spark40Pro", "Spark40Pro+", "plain A17(4+128)4G", "plain A17(4+128)4G"]);
+    "Spark40Pro", "Spark40Pro+", "A17 4G"]);
 }
 // The report's formatting tells the headings apart: a lone "Smart Watch" in the category look is a category.
 {

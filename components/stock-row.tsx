@@ -168,7 +168,7 @@ function Details({ item, parts, avg }: { item: StockRowItem; parts: VariantPart[
             {parts.length > 0 && <span className="stk-opts">{parts.map((p) => <span key={p.a} title={p.a}>{p.o}</span>)}</span>}</span>
         </div>
         <dl className="stk-kv">
-          <div><dt>SKU</dt><dd className="code">{item.code}</dd></div>
+          <div><dt>Item code</dt><dd className="code">{item.code}</dd></div>
           <div><dt>Barcode</dt><dd className="code">{item.barcode ?? DASH}</dd></div>
           <div><dt>Category</dt><dd>{item.category}</dd></div>
           {item.brandName && <div><dt>Brand</dt><dd>{item.brandName}</dd></div>}

@@ -20,7 +20,7 @@ type Registrable = {
   rows: number[];
 };
 type PlannedRow = {
-  row: number; barcode: string; name: string; itemId: string | null; isNew: boolean; hidden?: boolean; counted?: boolean;
+  row: number; barcode: string; name: string; itemId: string | null; isNew: boolean; hidden?: boolean; counted?: boolean; otherCodes?: string[];
   serial: string; code: string; serialAssigned: boolean; salePrice: number | null; shortName?: string | null;
   unitName: string; categoryName: string; subCategoryName: string | null;
   brandName: string | null;
@@ -36,7 +36,7 @@ type Plan = {
   missing: Registrable[];
   errors: Issue[];
   warnings: Issue[];
-  summary: { rows: number; newItems: number; existingItems: number };
+  summary: { rows: number; newItems: number; existingItems: number; samePhones?: number };
 };
 
 type Source = { content: string; format: "csv" | "xlsx" | "tsv"; name: string; looks?: [string, string][] };
@@ -377,6 +377,7 @@ export function ItemImport({ action }: {
               <h2>{t("step2")}</h2>
               <span className="page-sub">
                 {t("summary", { rows: plan.summary.rows, fresh: plan.summary.newItems, here: plan.summary.existingItems })}
+                {plan.summary.samePhones ? ` ${t("samePhones", { n: plan.summary.samePhones })}` : ""}
               </span>
             </div>
 
@@ -593,8 +594,8 @@ export function ItemImport({ action }: {
                   <thead>
                     <tr>
                       <th>{t("colRow")}</th>
-                      {used((r) => r.barcode) && <th>{t("colBarcode")}</th>}
                       <th>{t("colCode")}</th>
+                      {used((r) => r.barcode) && <th>{t("colBarcode")}</th>}
                       <th>{t("colStockName")}</th>
                       {used((r) => r.shortName) && <th>{t("colShort")}</th>}
                       <th>{t("colCategory")}</th>
@@ -630,11 +631,12 @@ export function ItemImport({ action }: {
                       return (
                       <tr key={r.row}>
                         <td className="code">{r.row}</td>
-                        {used((x) => x.barcode) && <td className="code">{r.barcode || "—"}</td>}
                         <td className="code">
                           <strong>{r.code}</strong>
                           {r.serialAssigned && <div className="subline" style={{ color: "var(--muted)" }}>{t("assigned")}</div>}
+                          {r.otherCodes && <div className="subline" style={{ color: "var(--muted)" }}>{t("alsoCodes", { codes: r.otherCodes.join(", ") })}</div>}
                         </td>
+                        {used((x) => x.barcode) && <td className="code">{r.barcode || "—"}</td>}
                         <td className="wrap">{r.name}{r.model && <div className="subline">{t("variantOf", { model: r.model.name })}</div>}
                           {r.counted && <div className="subline">{t("countedRow")}</div>}</td>
                         {used((x) => x.shortName) && <td className="wrap" style={{ color: "var(--muted)" }}>{r.shortName ?? "—"}</td>}

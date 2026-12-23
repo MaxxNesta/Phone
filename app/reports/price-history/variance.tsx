@@ -44,7 +44,7 @@ export function OrderVariance({ rows, all, keep }: {
           <table className="ph-table">
             <thead>
               <tr>
-                <th>Date</th><th>Product / SKU</th><th>Supplier</th><th>Invoice</th><th>Order</th>
+                <th>Date</th><th>Product / item code</th><th>Supplier</th><th>Invoice</th><th>Order</th>
                 <th className="r">Qty / Unit</th><th className="r">Order price</th><th className="r">Invoice price</th>
                 <th className="r">Difference / unit</th><th className="r">Total (MMK)</th>
               </tr>

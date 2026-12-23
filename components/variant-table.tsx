@@ -71,7 +71,7 @@ export function VariantTable({ variants, levels, open: initialOpen, action, phot
         </div>
         <div className="ie4-vt" role="table" aria-label="Variants">
           <div className="ie4-vr ie4-vth" role="row" style={{ gridTemplateColumns: cols(optionNames.length, levels.length) }}>
-            <span /><span>SKU</span>{optionNames.map((a) => <span key={a}>{a.charAt(0).toUpperCase() + a.slice(1)}</span>)}
+            <span /><span>Item code</span>{optionNames.map((a) => <span key={a}>{a.charAt(0).toUpperCase() + a.slice(1)}</span>)}
             <span>Barcode</span>{levels.map((l) => <span key={l} className="r">{l}</span>)}<span>Status</span>
           </div>
           {rows.map((v) => (
@@ -142,7 +142,7 @@ function VariantForm({ v, action, photosOn, modelName }: {
             )}
           </span>
         </label>
-        <label className="ie3-field"><span>Variant SKU</span>
+        <label className="ie3-field"><span>Variant item code</span>
           <input value={f.code} className="mono" style={{ textTransform: "uppercase" }} onChange={(e) => set({ code: e.target.value })} /></label>
         <label className="ie3-field"><span>Barcode</span>
           <input value={f.barcode} inputMode="numeric" className="mono" placeholder="Scan or type" onChange={(e) => set({ barcode: e.target.value })} /></label>

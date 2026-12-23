@@ -12,7 +12,7 @@ import { useNotice } from "@/components/toast";
 import { PartnerPicker } from "@/components/partner-picker";
 import { AddItemsBar, type Pick } from "@/components/add-items-bar";
 import type { PickerItem } from "@/lib/actions";
-import { parseAccountPaste, parseHundiPaste, parsePartnerPaste, parseStockPaste, stockSheetAsIs, type PasteError, type PastedImei } from "@/lib/opening-paste";
+import { parseAccountPaste, parseHundiPaste, parsePartnerPaste, STOCK_COLUMNS, stockByHeadings, parseStockPaste, stockSheetAsIs, type PasteError, type PastedImei } from "@/lib/opening-paste";
 import type { SplitAttribute, SplitOption } from "@/lib/variant-names";
 import { matchPasteColumns } from "@/lib/column-match-actions";
 import { assetAtCutover, monthLabel, openingThrough, type OpeningAsset } from "@/lib/opening-assets";
@@ -25,8 +25,8 @@ type PasteResult = PasteError[] | { errors: PasteError[]; added: number; existed
   /** One fix the popup offers; the rows left in the box are added again after it. */
   action?: { label: string; run: () => Promise<string | null> } };
 
-type Item = { id: string; code: string; name: string; is_stocked?: boolean; tracks_serial?: boolean; identity?: string };
-type Named = { id: string; code: string; name: string; phone?: string | null; township?: string | null };
+type Item = { id: string; code: string; name: string; barcode?: string | null; barcodes?: string[]; is_stocked?: boolean; tracks_serial?: boolean; identity?: string };
+type Named = { id: string; code: string; name: string; phone?: string | null; township?: string | null; barcode?: string | null };
 type Account = Named & { account_type: string; is_control: boolean; subledger?: string | null; currency?: string | null };
 
 type StockRow = {
@@ -98,6 +98,9 @@ const pastePhones = (text: string): Phone[] => text.split(/\r?\n/).flatMap((row)
   return [long(c[1]) ? { serial: c[0], imei2: c[1], cost: cost(c[2]) } : { serial: c[0], imei2: "", cost: cost(c[1]) }];
 });
 const phonesOf = (r: StockRow): Phone[] => r.phones ?? (r.units ? toPhones(r.units) : []);
+/** Item code, the barcode where it has another, and the name. */
+const itemLabel = (i?: Item) => (i ? [i.code, i.barcode !== i.code && i.barcode, i.name].filter(Boolean).join(" · ") : "");
+
 /** A phone row shows one IMEI place per unit of its quantity: blanks until scanned. */
 const slotsOf = (r: StockRow): Phone[] => {
   const list = phonesOf(r);
@@ -141,7 +144,9 @@ const nice = (d: string) => {
  * rows join the table; the ones that could not be read stay with the reason,
  * so fixing them and pressing again adds only those.
  */
-function PasteArea({ columns, onAdd, done, also, asIs }: {
+function PasteArea({ columns, onAdd, done, also, asIs, quiet = [] }: {
+  /** Columns read when present but not asked for here. */
+  quiet?: string[];
   /** Other layouts this box reads as they are, said under its columns. */
   also?: React.ReactNode;
   /** Sheets the server recognises by their headings go straight in, never through the AI match. */
@@ -203,6 +208,12 @@ function PasteArea({ columns, onAdd, done, also, asIs }: {
       action: fix && { label: fix.label, run: async () => { const e = await fix.run(); if (e) return e; addRows(left); return null; } },
     });
   };
+  /** A sheet pasted with its own headings: its columns are put in order and shown first, never read by position. */
+  const add = () => {
+    const known = !preview && asIs && !stockSheetAsIs(text) ? stockByHeadings(text.split(/\r?\n/).filter((l) => l.trim()).map((l) => (l.includes("\t") ? l.split("\t") : l.split(",")))) : null;
+    if (!known) return addRows();
+    setText(known.text); setFound({ sources: known.sources, unused: known.unused }); setNote(null); setErrors([]); setPreview(true);
+  };
   const finish = () => {
     setOutcome(null);
     if (!errors.length) { setPreview(false); setNote(null); setFound(null); done(); }
@@ -216,7 +227,7 @@ function PasteArea({ columns, onAdd, done, also, asIs }: {
       <ImportResult outcome={outcome} onClose={finish} />
       {!preview && (
         <div className="ob-cols">
-          {columns.map((c, i) => <span key={c}><i>{String.fromCharCode(65 + i)}</i>{c}</span>)}
+          {columns.map((c, i) => quiet.includes(c) ? null : <span key={c}><i>{String.fromCharCode(65 + i)}</i>{c}</span>)}
         </div>
       )}
       {!preview && also && <p className="page-sub" style={{ margin: "0.25rem 0 0.5rem" }}>{also}</p>}
@@ -296,7 +307,7 @@ function PasteArea({ columns, onAdd, done, also, asIs }: {
             <button type="button" className="ghost" onClick={close}>Close</button>
           </>
         )}
-        <button type="button" disabled={!text.trim()} onClick={() => addRows()}>Add {preview && grid.length ? `${grid.length} ` : "these "}row{grid.length === 1 ? "" : "s"}</button>
+        <button type="button" disabled={!text.trim()} onClick={add}>Add {preview && grid.length ? `${grid.length} ` : "these "}row{grid.length === 1 ? "" : "s"}</button>
         <span className="page-sub">Dates day/month/year. Nothing is posted until the last step.</span>
       </div>
       {errors.length > 0 && (
@@ -682,11 +693,11 @@ export function OpeningSetup({
   const choose = (ids: string[], list: Named[], what: string, pick: (id: string) => void) => {
     const opts = ids.map((id) => list.find((x) => x.id === id)).filter(Boolean) as Named[];
     return (
-      <select className="ob-choose" value="" aria-label={`Choose which ${what}`} title={`${opts.length} share this name: choose by code`}
+      <select className="ob-choose" value="" aria-label={`Choose which ${what}`} title={`${opts.length} share this name: choose by code. Pasting the sheet with its Item code column needs no choosing.`}
               onChange={(e) => e.target.value && pick(e.target.value)}>
         <option value="">Choose which {opts[0]?.name ?? what}…</option>
         {opts.map((x) => (
-          <option key={x.id} value={x.id}>{[x.code, x.name, x.township, x.phone].filter(Boolean).join(" · ")}</option>
+          <option key={x.id} value={x.id}>{[x.code, x.barcode !== x.code && x.barcode, x.name, x.township, x.phone].filter(Boolean).join(" · ")}</option>
         ))}
       </select>
     );
@@ -747,7 +758,7 @@ export function OpeningSetup({
     beforeNote ? { tone: "bad", step: 0, text: beforeNote } : null,
     noYear ? { tone: "bad", step: 0, text: <>No fiscal year covers {nice(asAt)}, the day the opening figures sit on. Open one under <Link href="/finance/year-end">Year end</Link>, or choose another start date.</> } : null,
     !hasRole("OPENING_BALANCE_EQUITY") ? { tone: "bad", step: 0, text: <>No Opening Balance Equity account is set. Set it under <Link href="/settings/accounts">Settings</Link>.</> } : null,
-    stockUnchosen ? { tone: "bad", step: S("Stock"), text: `${stockUnchosen} pasted row${stockUnchosen === 1 ? " needs" : "s need"} a choice: the name belongs to more than one item` } : null,
+    stockUnchosen ? { tone: "bad", step: S("Stock"), text: `${stockUnchosen} pasted row${stockUnchosen === 1 ? " needs" : "s need"} a choice: pasted by name, and more than one item has it. Paste the Item code column instead` } : null,
     phoneQty === 0 ? null
       : phoneUnits === phoneQty ? { tone: "ok", step: S("Stock"), text: `Every phone has an IMEI (${phoneUnits} of ${phoneQty})` }
       : { tone: "bad", step: S("Stock"), text: `${phoneQty - phoneUnits} phone${s_(phoneQty - phoneUnits)} still need an IMEI (${phoneUnits} of ${phoneQty})` },
@@ -1207,7 +1218,7 @@ export function OpeningSetup({
             )}
             <PasteArea done={() => setMode("rows")} asIs="stock"
               also={<>Also read as they are, <strong>with their heading row</strong>: the old system&rsquo;s <strong>Stock Status report</strong> (Code … Balance … Pur. Price) first, then the <strong>IMEI list</strong> (Code … Serial Number, IMEI (1), IMEI (2)), which fills the phones&rsquo; empty IMEI places and adds no stock.</>}
-              columns={["Item code or name", "Quantity", "Unit cost", "IMEI", "IMEI 2", "Serial number", ...(shelves.length > 1 ? ["Warehouse code"] : [])]}
+              columns={STOCK_COLUMNS} quiet={shelves.length > 1 ? [] : ["Warehouse code"]}
               onAdd={(text) => {
                 const r = parseStockPaste(text, stocked, locations, pasteLoc || firstLoc, variants);
                 const imeis = (r as { imeis?: PastedImei[] }).imeis;
@@ -1284,10 +1295,10 @@ export function OpeningSetup({
                       <td className="ob-wide">
                         {r.choices ? choose(r.choices, stocked, "item",
                           (id) => update(setStock, r.key, { itemId: id, choices: undefined })) :
-                        r.itemId && stock.length > BIG_STOCK ? <span>{itemOf(r.itemId)?.code} · {itemOf(r.itemId)?.name}</span> :
+                        r.itemId && stock.length > BIG_STOCK ? <span>{itemLabel(itemOf(r.itemId))}</span> :
                         <select value={r.itemId} aria-label="Item" onChange={(e) => update(setStock, r.key, { itemId: e.target.value })}>
                           <option value="">Choose an item…</option>
-                          {stocked.map((i) => <option key={i.id} value={i.id}>{i.code} · {i.name}</option>)}
+                          {stocked.map((i) => <option key={i.id} value={i.id}>{itemLabel(i)}</option>)}
                         </select>}
                       </td>
                       {shelves.length > 1 && (
