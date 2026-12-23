@@ -86,6 +86,17 @@ try {
   check("covers and chargers among the phones are counted, the phones by IMEI",
     p3.plan.rows.map((r) => r.identity).join() === "IMEI,IMEI,IMEI,NONE,NONE", p3.plan.rows.map((r) => [r.name, r.identity]));
   check("choosing quantity is respected", (await planWithNewGroups(co.id, r2, await master(), { [cat2]: "NONE" })).used[0]?.identity === "NONE");
+
+  // Serial numbers switched off for the shop: nothing is chosen, nothing is changed.
+  class Back extends Error {}
+  await sql.begin(async (tx) => {
+    await tx`update company set features = coalesce(features, '{}'::jsonb) || '{"serial_tracking": false}'::jsonb where id = ${co.id}`;
+    const [g] = await tx`select id from item_group where company_id = ${co.id} and name = ${cat2}`;
+    await setCategoryTracking(tx, co.id, g.id as string, "IMEI");
+    const [{ identity }] = await tx`select identity from item_group where id = ${g.id}`;
+    check("with serial numbers off a category stays counted", identity === "NONE", identity);
+    throw new Back();
+  }).catch((e) => { if (!(e instanceof Back)) throw e; });
 } catch (e) { console.error(e); failed++; }
 await sql.end();
 console.log(failed ? `\n${failed} FAILED` : "\nAll passed.");

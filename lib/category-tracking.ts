@@ -1,5 +1,6 @@
 import type { Fragment, Sql, TransactionSql } from "postgres";
 import { sql } from "./db";
+import { serialTrackingOn } from "./features";
 import { ACCESSORY } from "./import-items";
 
 export type Tracking = "IMEI" | "SERIAL" | "OPTIONAL" | "NONE";
@@ -22,8 +23,11 @@ export const stockMoved = (item: Fragment) => sql`exists (
  */
 export async function setCategoryTracking(db: Sql | TransactionSql, companyId: string, categoryId: string, to: Tracking) {
   const [was] = await db`
-    select identity from item_group where id = ${categoryId} and company_id = ${companyId} and parent_id is null`;
+    select g.identity, g.purchase_only, c.features from item_group g join company c on c.id = g.company_id
+     where g.id = ${categoryId} and g.company_id = ${companyId} and g.parent_id is null`;
   if (!was || was.identity === to) return;
+  // Nothing is tracked where the shop has serial numbers off (0200), nor what is bought for the business.
+  if (to !== "NONE" && (!serialTrackingOn(was as never) || was.purchase_only)) return;
   await db`update item_group set identity = ${to} where id = ${categoryId}`;
   await db`
     update item i

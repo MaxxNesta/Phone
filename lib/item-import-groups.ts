@@ -2,6 +2,7 @@
 // and load scripts, so a script adds categories and codes exactly as the page does.
 import { sql } from "./db";
 import { stockMoved } from "./category-tracking";
+import { serialTrackingOn } from "./features";
 import { guessCategoryTracking, planImport, type MasterData } from "./import-items";
 
 export type Track = "IMEI" | "SERIAL" | "NONE";
@@ -57,7 +58,9 @@ export async function planWithNewGroups(co: string, rows: string[][], master: Ma
   const counted = new Set((await sql`
     select distinct coalesce(g.parent_id, g.id) as id from item i join item_group g on g.id = i.item_group_id
      where i.company_id = ${co} and i.identity = 'NONE' and ${stockMoved(sql`i.id`)}`).map((r) => r.id as string));
-  const used = usedCategories(rows, master.categories.filter((c) => !c.parent_id), tracking, counted);
+  // Serial numbers switched off (0200): every category stays as it is, nothing to choose.
+  const [shop] = await sql`select features from company where id = ${co}`;
+  const used = serialTrackingOn(shop as never) ? usedCategories(rows, master.categories.filter((c) => !c.parent_id), tracking, counted) : [];
   master = { ...master, categories: master.categories.map((c) => ({ ...c, identity: used.find((u) => u.id === c.id)?.identity ?? c.identity })) };
   const first = planImport(rows, master);
   const roots = master.categories.filter((c) => !c.parent_id);

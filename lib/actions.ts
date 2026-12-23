@@ -481,11 +481,15 @@ export async function createCategory(_prev: unknown, fd: FormData): Promise<Acti
       return { error: await m("codeUsedBy", { code: composed.code, name: dup[0].name }) };
     }
 
+    // A top category sold by this shop, where it tracks serial numbers (0200); a sub category follows its parent.
+    const [shop] = await sql`select features from company where id = ${co}`;
+    const identity = !parentId && str(fd, "purchase_only") !== "1" && serialTrackingOn(shop as never) && isTracking(fd.get("identity"))
+      ? str(fd, "identity") : "NONE";
     await sql`
       insert into item_group (company_id, parent_id, segment, code, name, name_my, purchase_only, identity)
       values (${co}, ${parentId}, ${segment}, ${composed.code}, ${name},
               ${str(fd, "name_my") || null}, ${str(fd, "purchase_only") === "1"},
-              ${!parentId && isTracking(fd.get("identity")) ? str(fd, "identity") : "NONE"})`;
+              ${identity})`;
   } catch (e) {
     if (isUniqueViolation(e)) return { error: await m("codeUsed", { code: String(composedCode) }) };
     return { error: e instanceof Error ? e.message : String(e) };
@@ -8711,15 +8715,13 @@ export async function previewItemImport(
     }
   }
   const { plan, newGroups, used } = await planWithNewGroups(co, rows, master, readTracking(tracking));
-  const [feat] = await sql`select features from company where id = ${co}`;
   plan.warnings.unshift(...notes);
   // The sheet as read (headings settled, report headings moved into columns):
   // the screen sends this back, as tab-separated text, for every later check
   // and for the import itself.
   const roots = master.categories.filter((c) => !c.parent_id);
   return {
-    // Nothing to choose where the shop tracks no serial numbers (0200).
-    plan, newGroups, used: serialTrackingOn(feat as never) ? used : [], filename, headings, sheet: rows, pastedHeader: read.pastedHeader,
+    plan, newGroups, used, filename, headings, sheet: rows, pastedHeader: read.pastedHeader,
     ai: process.env.DEEPSEEK_API_KEY ? aiFillTargets(rows) : [],
     choices: {
       "Category": roots.map((c) => c.name).sort(),
@@ -8805,11 +8807,17 @@ export async function runItemImport(
     }
     if (plan.rows.length === 0) return { error: "There is nothing to import" };
 
+    // A hidden product brought back takes the sheet's price only from someone who may change that price list.
+    const [level] = await sql`
+      select id from price_level where company_id = ${co}
+       order by (code = 'RETAIL' and (select retail_mode from company where id = ${co})) desc, sort_order, code limit 1`;
+    const mayReprice = !level || !(await notMyPriceLists(u, [level.id as string]));
+
     done = await importItems({
       companyId: co,
       filename,
       rowCount: plan.summary.rows,
-      rows: plan.rows,
+      rows: mayReprice ? plan.rows : plan.rows.map((r) => (r.hidden ? { ...r, salePrice: null } : r)),
     });
   } catch (e) {
     return { error: e instanceof Error ? e.message : String(e) };
