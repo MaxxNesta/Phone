@@ -242,7 +242,26 @@ export function parseStockPaste(text: string, items: (Named & { tracks_serial?: 
     if (!q) { fail(`quantity “${qty}” is not a number`); continue; }
     out.push({ itemId: it?.id ?? "", locationId, qty: String(q), unitCost: String(unitCost), ...choice });
   }
-  return { rows: out, errors: errors.sort((x, y) => x.line - y.line) };
+  return { ...addTogether(out), errors: errors.sort((x, y) => x.line - y.line) };
+}
+
+/**
+ * One sheet often lists a product on several rows, one a handset or a carton
+ * (owner 2026-12-23): their quantities are added. A different cost keeps its
+ * own row, so the value is exact; phones stay one row in the sheet's order,
+ * each at its own cost, for the IMEI list that follows.
+ */
+function addTogether(list: PastedStock[]): { rows: PastedStock[]; joined: number } {
+  const first = new Map<string, PastedStock>();
+  const rows = list.filter((r) => {
+    if (!r.itemId) return true;   // still to be chosen by a person
+    const k = [r.itemId, r.locationId, r.phones ? "phones" : Number(r.unitCost)].join("|"), to = first.get(k);
+    if (!to) { first.set(k, r); return true; }
+    to.qty = String(Number((Number(to.qty) + Number(r.qty)).toFixed(4)));
+    if (r.phones) to.phones!.push(...r.phones.map((p) => { const cost = p.cost || r.unitCost; return { ...p, cost: Number(cost) === Number(to.unitCost) ? "" : cost }; }));
+    return false;
+  });
+  return { rows, joined: list.length - rows.length };
 }
 
 /**
@@ -336,7 +355,7 @@ function parseStockReport(list: { line: number; c: string[] }[], at: NonNullable
     out.push({ itemId: r.hit?.id ?? "", locationId: defaultLoc, qty: String(q.amount), unitCost: String(cost),
       ...(phones ? { phones } : {}), ...(r.choices ? { choices: r.choices.map((x) => x.id) } : {}) });
   }
-  return { rows: out, errors };
+  return { ...addTogether(out), errors };
 }
 
 export type PastedAccount = { accountId: string; debit: string; credit: string; locationId: string };

@@ -30,15 +30,15 @@ const s = parseStockPaste([
   "AP01\t20\t3,000",
   "IPC150\t1\t1,000",                               // phone with no IMEI yet: one empty place (2026-12-19)
 ].join("\n"), items, br, "b1");
-assert.equal(s.rows.length, 3);
-assert.equal(s.rows[0].qty, "2");
+assert.equal(s.rows.length, 2);
+assert.equal(s.rows[0].qty, "3");
 assert.equal(s.rows[0].unitCost, "1450000");
 assert.deepEqual(s.rows[0].phones, [
   { serial: "356789012345678", imei2: "", cost: "" },
   { serial: "356789012345686", imei2: "356789012345694", cost: "1500000" },
+  { serial: "", imei2: "", cost: "1000" },
 ]);
 assert.deepEqual(s.rows[1], { itemId: "i2", locationId: "b1", qty: "20", unitCost: "3000" });
-assert.deepEqual([s.rows[2].qty, s.rows[2].phones], ["1", [{ serial: "", imei2: "", cost: "" }]]);
 assert.deepEqual(s.errors.map((e) => e.line), []);
 
 
@@ -63,6 +63,19 @@ assert.deepEqual(h.rows[1], { itemId: "i2", locationId: "b1", qty: "20", unitCos
 assert.deepEqual(h.errors.map((e) => e.line), [6, 7, 8, 9, 10, 11]);   // 2 said, 1 found; IMEIs under a case; 3 said, 1 phone
 assert.match(h.errors[0].text, /quantity 2 but 1 IMEI$/);
 assert.match(h.errors[2].text, /not tracked by IMEI/);
+
+// A product on several rows of one sheet (owner 2026-12-23): added together, never dropped.
+for (const head of ["Code\tQty\tCost", "Code\tBalance\tPur Price"]) {
+  const m = parseStockPaste([head, "AP01\t2\t3,000", "IPC150\t1\t100", "AP01\t3\t3,000", "IPC150\t1\t120", "AP01\t4\t3,500", "IPC150\t1\t100"].join("\n"), items, br, "b1");
+  assert.deepEqual(m.errors, []);
+  assert.deepEqual(m.rows.map((r) => [r.itemId, r.qty, r.unitCost]), [["i2", "5", "3000"], ["i1", "3", "100"], ["i2", "4", "3500"]]);
+  // Phones stay in the sheet's order, each at its own cost, so an IMEI list pasted next meets the right one.
+  assert.deepEqual(m.rows[1].phones!.map((x) => x.cost), ["", "120", ""]);
+  assert.equal(m.rows.reduce((t, r) => t + (r.phones ? r.phones.reduce((x, ph) => x + Number(ph.cost || r.unitCost), 0) : Number(r.qty) * Number(r.unitCost)), 0), 29320);
+  assert.equal((m as { joined?: number }).joined, 3);
+}
+const two = parseStockPaste("AP01\t2\t3000\t\t\t\tMAIN\nAP01\t2\t3000\t\t\t\tB2", items, [...br, { id: "b2", code: "B2", name: "Two" }], "b1");
+assert.equal(two.rows.length, 2);   // another warehouse is another row
 
 const a = parseAccountPaste("Account\tDr\tCr\n1110\t2,000,000\t\n3110\t\t5,000\n1110\t1\t1",
   [{ id: "a1", code: "1110", name: "Cash" }, { id: "a2", code: "3110", name: "Capital" }], br, "b1");

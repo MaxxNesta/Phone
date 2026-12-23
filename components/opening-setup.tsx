@@ -21,7 +21,7 @@ import { trackBySerialNumber } from "@/lib/actions";
 import { openingDraftKey, type OpeningFormPart } from "@/components/opening-draft-clear";
 
 /** What one paste did: refused rows, and those skipped because they are on the list already. */
-type PasteResult = PasteError[] | { errors: PasteError[]; added: number; existed?: number;
+type PasteResult = PasteError[] | { errors: PasteError[]; added: number; existed?: number; /** Said in the result popup. */ notes?: string[];
   /** One fix the popup offers; the rows left in the box are added again after it. */
   action?: { label: string; run: () => Promise<string | null> } };
 
@@ -204,7 +204,7 @@ function PasteArea({ columns, onAdd, done, also, asIs, quiet = [] }: {
       title: n ? `${n.toLocaleString("en-US")} row${n === 1 ? "" : "s"} added` : errs.length ? "Nothing was added" : existed ? "Already on the list" : "Nothing was added",
       added: n, addedLabel: "added",
       existed, existedLabel: "already on the list, not added again",
-      failed: errs.length, failedLabel: "not added, left in the box to fix", reasons: topReasons(errs.map((e) => e.text)),
+      failed: errs.length, failedLabel: "not added, left in the box to fix", reasons: [...topReasons(errs.map((e) => e.text)), ...(Array.isArray(res) ? [] : res.notes ?? [])],
       action: fix && { label: fix.label, run: async () => { const e = await fix.run(); if (e) return e; addRows(left); return null; } },
     });
   };
@@ -676,13 +676,14 @@ export function OpeningSetup({
     const next = [...rs.filter((r) => !blank(r)), ...fresh.map((f) => ({ ...f, key: ++k }) as T)];
     return next.length ? next : rs;
   });
-  /** merge, minus rows already on the list (same key): pasting a sheet twice adds nothing twice. Returns how many were skipped. */
+  /** merge, minus rows already on the list (same key): pasting a sheet twice adds nothing twice. Returns how many were skipped.
+   *  Rows repeated inside the paste are skipped too, unless `repeats`: stock has added its own together. */
   const mergeNew = <T extends { key: number }>(
     set: React.Dispatch<React.SetStateAction<T[]>>, current: T[], blank: (r: T) => boolean, fresh: Omit<T, "key">[],
-    keyOf: (r: Omit<T, "key">) => string,
+    keyOf: (r: Omit<T, "key">) => string, repeats = false,
   ) => {
     const have = new Set(current.filter((r) => !blank(r)).map(keyOf).filter(Boolean));
-    const take = fresh.filter((f) => { const k = keyOf(f); if (!k) return true; if (have.has(k)) return false; have.add(k); return true; });
+    const take = fresh.filter((f) => { const k = keyOf(f); if (!k) return true; if (have.has(k)) return false; if (!repeats) have.add(k); return true; });
     merge(set, blank, take);
     return { added: take.length, existed: fresh.length - take.length };
   };
@@ -1257,8 +1258,14 @@ export function OpeningSetup({
                       },
                     } : undefined };
                 }
-                return { errors: r.errors, ...mergeNew(setStock, stock, (x) => !x.itemId && !x.choices, r.rows,
-                  (x) => x.itemId ? `${x.itemId}|${x.locationId}` : "") };
+                const place = (x: { itemId: string; locationId: string }) => (x.itemId ? `${x.itemId}|${x.locationId}` : "");
+                const m = mergeNew(setStock, stock, (x) => !x.itemId && !x.choices, r.rows, place, true);
+                const here = new Set(stock.map(place)), joined = (r as { joined?: number }).joined ?? 0;
+                const skipped = [...new Set(r.rows.filter((x) => x.itemId && here.has(place(x))).map((x) => itemOf(x.itemId)?.code ?? ""))];
+                return { errors: r.errors, ...m, notes: [
+                  joined && m.added ? `${joined.toLocaleString("en-US")} repeated row${s_(joined)} added to the same product's quantity` : "",
+                  skipped.length ? `${skipped.slice(0, 3).join(", ")}${skipped.length > 3 ? ` and ${(skipped.length - 3).toLocaleString("en-US")} more` : ""}: already on the list. To add more, change the quantity there` : "",
+                ].filter(Boolean) };
               }} />
             </>
           );
