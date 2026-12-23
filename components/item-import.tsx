@@ -599,6 +599,7 @@ export function ItemImport({ action }: {
                       <th>{t("colStockName")}</th>
                       {used((r) => r.shortName) && <th>{t("colShort")}</th>}
                       <th>{t("colCategory")}</th>
+                      {used((r) => r.subCategoryName) && <th>{t("colSub")}</th>}
                       {used((r) => r.brandName) && <th>{t("colBrand")}</th>}
                       <th>{t("colUnit")}</th>
                       {used((r) => r.salePrice !== null) && <th className="r">{t("colPrice")}</th>}
@@ -642,8 +643,10 @@ export function ItemImport({ action }: {
                         {used((x) => x.shortName) && <td className="wrap" style={{ color: "var(--muted)" }}>{r.shortName ?? "—"}</td>}
                         <td style={{ color: "var(--muted)" }}>
                           {r.categoryName}{mark("Category", r.categoryName)}
-                          {r.subCategoryName && <> › {r.subCategoryName}</>}{mark("Sub Category", r.subCategoryName)}
                         </td>
+                        {used((x) => x.subCategoryName) && (
+                          <td style={{ color: "var(--muted)" }}>{r.subCategoryName ?? "—"}{mark("Sub Category", r.subCategoryName)}</td>
+                        )}
                         {used((x) => x.brandName) && <td style={{ color: "var(--muted)" }}>{r.brandName ?? "—"}{mark("Brand", r.brandName)}</td>}
                         <td className="code">{r.unitName}</td>
                         {/* Shown because it is the one column that becomes
