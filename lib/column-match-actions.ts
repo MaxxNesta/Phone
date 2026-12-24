@@ -7,11 +7,11 @@ import { checkRowCount } from "./upload-limits";
 import { applyMatch, matchColumns } from "./ai-columns";
 import { requireFaPoster } from "./fa-access";
 import { FA_COLUMNS, FA_OPTIONAL, findHeader } from "./fa-import";
-import { stockByHeadings, stockSheetAsIs } from "./opening-paste";
+import { NEED_HEADINGS, noHeadingRow, stockByHeadings, stockSheetAsIs } from "./opening-paste";
 
 /** sources: for each of our columns, the sheet heading it came from (null when the sheet has none); unused: the sheet's other headings. */
 /** asIs: a sheet the screen reads by its own headings, returned untouched (no AI). */
-type Result = { text?: string; sources?: (string | null)[]; unused?: string[]; error?: string; asIs?: boolean };
+type Result = { text?: string; sources?: (string | null)[]; unused?: string[]; error?: string; asIs?: boolean; /** The sheet had no heading row: the columns are a guess. */ noHeadings?: boolean };
 
 /**
  * A sheet (an uploaded .xlsx/.csv, or rows pasted with their headings) turned
@@ -32,6 +32,7 @@ export async function matchPasteColumns(fd: FormData): Promise<Result> {
       if (stockSheetAsIs(text)) return { text, asIs: true };
       const known = stockByHeadings(rows);
       if (known) return known;
+      if (noHeadingRow(rows)) return { error: NEED_HEADINGS };
       // The model is told what a code is, or a sheet with both gives it the name.
       return await matched(targets.map((t) => (t === "Item code" ? "Item code: the short code that names one product (A0051, IN001), often headed Code or Barcode; the product name only if the sheet has no code at all" : t)), rows);
     }
@@ -70,7 +71,7 @@ async function matched(targets: string[], rows: string[][]): Promise<Result> {
   const ignored = Array.from({ length: width }, (_, i) => i).filter((i) => !used.has(i))
     .map((i) => head[i]?.trim() || `column ${letter(i)}`);
   const sources = m.pick.map((i) => (i === null ? null : head[i]?.trim() || `column ${letter(i)}`));
-  return { text: applyMatch(rows, m), sources, unused: ignored };
+  return { text: applyMatch(rows, m), sources, unused: ignored, noHeadings: !m.headerRow };
 }
 
 const tsv = (rows: string[][]) => rows.map((r) => r.map((c) => String(c ?? "").replace(/[\t\r\n]+/g, " ")).join("\t")).join("\n");

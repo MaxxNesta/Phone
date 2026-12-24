@@ -12,7 +12,7 @@ import { useNotice } from "@/components/toast";
 import { PartnerPicker } from "@/components/partner-picker";
 import { AddItemsBar, type Pick } from "@/components/add-items-bar";
 import type { PickerItem } from "@/lib/actions";
-import { parseAccountPaste, parseHundiPaste, parsePartnerPaste, STOCK_COLUMNS, stockByHeadings, newStockRows, parseStockPaste, stockSheetAsIs, type PasteError, type PastedImei } from "@/lib/opening-paste";
+import { parseAccountPaste, parseHundiPaste, parsePartnerPaste, STOCK_COLUMNS, stockByHeadings, newStockRows, imeiProduct, parseStockPaste, stockSheetAsIs, type PasteError, type PastedImei } from "@/lib/opening-paste";
 import type { SplitAttribute, SplitOption } from "@/lib/variant-names";
 import { matchPasteColumns } from "@/lib/column-match-actions";
 import { assetAtCutover, monthLabel, openingThrough, type OpeningAsset } from "@/lib/opening-assets";
@@ -179,7 +179,8 @@ function PasteArea({ columns, onAdd, done, also, asIs, quiet = [] }: {
       const r = await matchPasteColumns(fd);
       if (r.error) setNote({ ok: false, text: r.error });
       else if (r.asIs) { setText(r.text ?? ""); addRows(r.text ?? ""); }
-      else { setText(r.text ?? ""); setFound({ sources: r.sources ?? [], unused: r.unused ?? [] }); setNote(null); setPreview(true); }
+      else { setText(r.text ?? ""); setFound({ sources: r.sources ?? [], unused: r.unused ?? [] }); setPreview(true);
+        setNote(r.noHeadings ? { ok: false, text: "No heading row was found, so the columns were matched by what is in them. Check each column before adding, or Close and copy again from the heading row." } : null); }
     } catch {
       setNote({ ok: false, text: "The file could not be read. Try again, or paste the rows." });
     } finally { setMatching(false); }
@@ -316,7 +317,8 @@ function PasteArea({ columns, onAdd, done, also, asIs, quiet = [] }: {
             <strong>{errors.length} row{errors.length === 1 ? "" : "s"} not added</strong>
             {added ? `, ${added} added` : ""}. Fix the rows {preview ? "above" : "left in the box"} and add them again.
             <ul className="ob-errs">
-              {errors.slice(0, 12).map((x) => <li key={x.line}>Row {x.line}: {x.text}</li>)}
+              {errors.length > 1 && errors.every((x) => x.text === errors[0].text) ? <li>Every row: {errors[0].text}</li>
+                : errors.slice(0, 12).map((x) => <li key={x.line}>Row {x.line}: {x.text}</li>)}
             </ul>
           </div>
         </div>
@@ -758,7 +760,7 @@ export function OpeningSetup({
     beforeNote ? { tone: "bad", step: 0, text: beforeNote } : null,
     noYear ? { tone: "bad", step: 0, text: <>No fiscal year covers {nice(asAt)}, the day the opening figures sit on. Open one under <Link href="/finance/year-end">Year end</Link>, or choose another start date.</> } : null,
     !hasRole("OPENING_BALANCE_EQUITY") ? { tone: "bad", step: 0, text: <>No Opening Balance Equity account is set. Set it under <Link href="/settings/accounts">Settings</Link>.</> } : null,
-    stockUnchosen ? { tone: "bad", step: S("Stock"), text: `${stockUnchosen} pasted row${stockUnchosen === 1 ? " needs" : "s need"} a choice: pasted by name, and more than one item has it. Paste the Item code column instead` } : null,
+    stockUnchosen ? { tone: "bad", step: S("Stock"), text: `${stockUnchosen} pasted row${stockUnchosen === 1 ? " needs" : "s need"} a choice: the sheet's code and name are different items, or items share the name. Choose the item on each red row, or remove it with ×` } : null,
     phoneQty === 0 ? null
       : phoneUnits === phoneQty ? { tone: "ok", step: S("Stock"), text: `Every phone has an IMEI (${phoneUnits} of ${phoneQty})` }
       : { tone: "bad", step: S("Stock"), text: `${phoneQty - phoneUnits} phone${s_(phoneQty - phoneUnits)} still need an IMEI (${phoneUnits} of ${phoneQty})` },
@@ -1231,7 +1233,11 @@ export function OpeningSetup({
                   const open = (x: StockRow) => slotsOf(x).some((p) => !p.serial.trim() && !p.imei2.trim());
                   const serialOnly = new Map<string, string>();
                   let filled = 0, existed = 0;
-                  for (const p of imeis) {
+                  const here = new Set(stock.map((x) => x.itemId)), odd = new Set<string>();
+                  for (const read of imeis) {
+                    const p = { ...read, itemId: imeiProduct(read, here) };
+                    if (!p.itemId) { errors.push({ line: p.line, text: `“${p.code}” is the name of ${p.choices?.length} items: use the item code` }); continue; }
+                    p.code = itemOf(p.itemId)?.code ?? p.code;
                     const owner = seen.get(p.serial);
                     if (owner === p.itemId) { existed++; continue; }
                     if (owner) { errors.push({ line: p.line, text: `${p.serial} is already on the list under ${itemOf(owner)?.code ?? "another item"}` }); continue; }
@@ -1243,10 +1249,12 @@ export function OpeningSetup({
                     slots[i] = { ...slots[i], serial: p.serial, imei2: p.imei2 };
                     row.phones = slots; row.units = undefined;
                     seen.set(p.serial, p.itemId); filled++;
+                    if (p.choices && read.itemId === p.itemId) odd.add(p.code);
                   }
                   setStock(next);
                   const codes = [...serialOnly.values()];
                   return { errors: errors.sort((x, y) => x.line - y.line), added: filled, existed,
+                    notes: odd.size ? [`${[...odd].slice(0, 5).join(", ")}${odd.size > 5 ? ` and ${odd.size - 5} more` : ""}: the name on the sheet is another product's, so the item code was used`] : [],
                     action: codes.length ? {
                       label: `Track ${codes.length > 3 ? `these ${codes.length} products` : codes.join(", ")} by serial number`,
                       run: async () => {
@@ -1261,7 +1269,7 @@ export function OpeningSetup({
                 merge(setStock, (x) => !x.itemId && !x.choices, fresh);
                 const joined = (r as { joined?: number }).joined ?? 0;
                 const codes = (rs: { itemId: string }[]) => {
-                  const c = [...new Set(rs.map((x) => itemOf(x.itemId)?.code ?? ""))];
+                  const c = [...new Set(rs.map((x) => itemOf(x.itemId)?.code ?? "a row waiting for its choice"))];
                   return `${c.slice(0, 3).join(", ")}${c.length > 3 ? ` and ${(c.length - 3).toLocaleString("en-US")} more` : ""}`;
                 };
                 return { errors: r.errors, added: fresh.length, existed: skipped.length, notes: [

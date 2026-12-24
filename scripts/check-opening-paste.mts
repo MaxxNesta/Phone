@@ -1,6 +1,6 @@
 // Reading Excel pastes on the opening screen.  npx tsx scripts/check-opening-paste.mts
 import assert from "node:assert/strict";
-import { newStockRows, parsePartnerPaste, parseStockPaste, parseAccountPaste, signedAmount } from "../lib/opening-paste.ts";
+import { imeiProduct, NEED_HEADINGS, noHeadingRow, newStockRows, parsePartnerPaste, parseStockPaste, parseAccountPaste, signedAmount, type PastedImei } from "../lib/opening-paste.ts";
 
 const custs = [{ id: "c1", code: "C0001", name: "Aung Mobile" }, { id: "c2", code: "C0002", name: "Ko Ko" }];
 const br = [{ id: "b1", code: "MAIN", name: "Main" }];
@@ -256,4 +256,59 @@ console.log("opening paste: serial column ok");
   assert.equal(parseStockPaste("IT004\t1\t100\t356789012345678\t\t\t\tATOM Sim", its, br, "b1").rows[0].choices?.length, 2);
   assert.equal(parseStockPaste("AT001\t1\t100\t\t\t\t\tCity200(4+128)", its, br, "b1").rows[0].choices?.length, 2);
   console.log("opening paste: codes before names ok");
+}
+
+// Nantaw's IMEI list pasted without its heading row (owner, 2026-12-24): it fills the phones, or asks for the headings.
+{
+  const its = [{ id: "a5", code: "AP005", name: "18Promax 1 Sim(512) ZAA", tracks_serial: true }, { id: "k", code: "MI078", name: "K90Max(12+256)", tracks_serial: true },
+    { id: "kp", code: "MI064", name: "K90Promax(12+256)", tracks_serial: true }, { id: "pd", code: "MI082", name: "Pad 8", tracks_serial: true }, { id: "c1", code: "AP01", name: "Case" }];
+  const T = (...c: string[]) => c.join("\t");
+  type Read = ReturnType<typeof parseStockPaste> & { imeis?: PastedImei[] };
+  // In our columns, as Match columns leaves it: code | qty | cost | IMEI | IMEI 2 | serial | warehouse | name.
+  const l = parseStockPaste([
+    T("AP005", "", "", "355713690085492", "", "", "", "18 ProMax 1Sim(512)"),
+    T("AP005", "", "", "", "", "", "", "18 ProMax 1Sim(512)"),
+    T("MI078", "", "", "864405080228568", "864405080228576", "", "", "K90ProMax (12+256)"),
+    T("MI082", "", "", "", "", "71513/06RV01634", "", "Pad 8"),
+    T("AP01", "", "", "222222222222222"),
+    T("ZZ9", "", "", "111111111111111"),
+  ].join("\n"), its, br, "b1") as Read;
+  assert.equal(l.rows.length, 0, "no quantity and no cost: it adds no stock");
+  assert.deepEqual(l.imeis!.map((p) => [p.itemId, p.serial, p.imei2, !!p.bySerial]),
+    [["a5", "355713690085492", "", false], ["k", "864405080228568", "864405080228576", false], ["pd", "71513/06RV01634", "", true]]);
+  assert.deepEqual(l.errors.map((e) => e.line), [2, 5, 6]);
+  // The name is another product's: the code decides, unless only the named one is on the list.
+  const odd = l.imeis![1];
+  assert.deepEqual(odd.choices, ["k", "kp"]);
+  assert.equal(imeiProduct(odd, new Set(["k", "kp"])), "k");
+  assert.equal(imeiProduct(odd, new Set(["kp"])), "kp");
+  assert.equal(imeiProduct(odd, new Set()), "k");
+  assert.equal(imeiProduct({ ...odd, itemId: "" }, new Set(["k", "kp"])), "", "a name alone that two share is never guessed");
+  // The same with the headings on.
+  const headed = parseStockPaste([T("No", "Code", "Description", "IMEI (1)"), T("1", "MI078", "K90ProMax (12+256)", "864405080228568")].join("\n"), its, br, "b1") as Read;
+  assert.deepEqual([headed.errors.length, headed.imeis![0].itemId, headed.imeis![0].choices?.length], [0, "k", 2]);
+  // A cost, a quantity or a warehouse makes it stock, as before.
+  assert.equal(parseStockPaste(T("AP005", "", "9", "355713690085492"), its, br, "b1").rows.length, 1);
+  assert.equal(parseStockPaste(T("AP005", "1", "", "355713690085492"), its, br, "b1").rows.length, 1);
+  assert.equal(parseStockPaste(T("AP005", "", "", "355713690085492", "", "", "MAIN"), its, br, "b1").rows.length, 1);
+  assert.equal(parseStockPaste("AP005\n\t\t\t355713690085492", its, br, "b1").rows.length, 1);   // IMEIs under their item row
+  // The sheet's own columns with no heading row: asked for, not refused row by row for a wrong reason.
+  for (const body of [[T("3", "AP005", "18 ProMax", "Apple", "Blue", "", "355713690085492", ""), T("4", "MI078", "K90", "Redmi", "", "", "864405080228568", "")],
+    [T("1", "AP01", "Case", "", "Acc", "Case", "270", "12500", "3375000"), T("2", "AP005", "18", "", "Phone", "Apple", "1", "100", "100")]]) {
+    const r = parseStockPaste(body.join("\n"), its, br, "b1") as Read;
+    assert.equal(r.rows.length, 0); assert.equal(r.imeis, undefined);
+    assert.deepEqual(r.errors.map((e) => e.line), [1, 2]);
+    assert.ok(r.errors.every((e) => e.text === NEED_HEADINGS));
+  }
+  // Headings the reader does not know are there: Match columns, not "copy the headings".
+  assert.match(parseStockPaste([T("စဉ်", "ကုဒ်", "လက်ကျန်"), T("1", "AP01", "3"), T("2", "AP005", "1")].join("\n"), its, br, "b1").errors[0].text, /press Match columns/);
+  assert.deepEqual([noHeadingRow([["1", "AP01", "Case"], ["2", "AP005", "18"]]), noHeadingRow([["", "01.12.2026"], ["No", "Code", "IMEI (1)"], ["1", "AP01", ""]]), noHeadingRow([])], [true, false, false]);
+  // Codes first but not in Products yet stays its own message.
+  assert.match(parseStockPaste("ZZ9\t1\t100\nZZ8\t1\t100", its, br, "b1").errors[0].text, /not in Products yet/);
+  // A row still waiting for a choice, pasted again, is there already; another handset of it is not.
+  const wait = { itemId: "", locationId: "b1", qty: "1", unitCost: "0", choices: ["k", "kp"], phones: [{ serial: "864405080228568" }] };
+  assert.deepEqual(newStockRows([wait], [{ ...wait }], () => true).add, []);
+  assert.equal(newStockRows([wait], [{ ...wait, phones: [{ serial: "863402086522228" }] }], () => true).add.length, 1);
+  assert.equal(newStockRows([], [wait, { ...wait }], () => true).add.length, 2, "twice in one sheet is two");
+  console.log("opening paste: IMEI list without headings ok");
 }

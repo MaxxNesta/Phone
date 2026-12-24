@@ -175,7 +175,8 @@ function imeiOnly(c: string[]): { serial: string; imei2: string }[] | null {
  * blank), or one item row with its quantity and the IMEIs on the rows under
  * it (2026-12-16, the old system's layout; several to a cell is fine). The
  * quantity must match the IMEIs counted. Rows of the same phone and warehouse
- * become one line.
+ * become one line. Codes and IMEIs with no quantity or cost anywhere are an
+ * IMEI list whose headings were not copied: read as one, never as new stock.
  */
 export function parseStockPaste(text: string, items: (Named & { tracks_serial?: boolean })[], locations: Named[], defaultLoc: string,
   variants?: { attributes: SplitAttribute[]; options: SplitOption[] }) {
@@ -188,6 +189,9 @@ export function parseStockPaste(text: string, items: (Named & { tracks_serial?: 
   if (imeiList) return { rows: [] as PastedStock[], ...parseImeiList(rows(text), imeiList, find) };
   const report = reportColumns(rows(text));
   if (report) return parseStockReport(rows(text), report, find, defaultLoc);
+  if (codesNotFirst(rows(text), items)) return { rows: [] as PastedStock[], errors: rows(text).map(({ line }, _, all) => ({ line, text: noHeadingRow(all.map((r) => r.c)) ? NEED_HEADINGS : OTHER_ORDER })) };
+  const bare = bareImeiList(rows(text));
+  if (bare) return { rows: [] as PastedStock[], ...parseImeiList(bare, { code: 0, imei: 3, imei2: 4, sn: 5, desc: 7 }, find, true) };
   const out: PastedStock[] = []; const errors: PasteError[] = [];
   const phones = new Map<string, PastedStock>();
   // Each item row with the IMEI-only rows under it.
@@ -264,21 +268,28 @@ function addTogether(list: PastedStock[]): { rows: PastedStock[]; joined: number
   return { rows, joined: list.length - rows.length };
 }
 
+type Waiting = { itemId: string; locationId: string; unitCost: string; qty?: string; choices?: string[]; phones?: { serial: string }[] };
+
 /**
  * Pasted stock against the list already on the screen, so a sheet pasted twice
  * adds nothing twice. One product at two costs is two lines, and a sheet pasted
  * in parts can end between them (owner 2026-12-24): a line is skipped only when
  * the product is there at the same cost, or with no cost yet. A phone has one
  * line whatever its costs. `atOther`: added beside a line at another cost.
+ * A row still waiting for a person's choice is there already when the same row
+ * waits on the list (three pastes made nine of three, 2026-12-24).
  */
 export function newStockRows<T extends { itemId: string; locationId: string; unitCost: string }>(
-  current: { itemId: string; locationId: string; unitCost: string }[], pasted: T[], isPhone: (itemId: string) => boolean) {
+  current: Waiting[], pasted: (T & Waiting)[], isPhone: (itemId: string) => boolean) {
   const costs = new Map<string, Set<number>>();
   const place = (x: { itemId: string; locationId: string }) => `${x.itemId}|${x.locationId}`;
   const cost = (x: { unitCost: string }) => parseAmount(x.unitCost) ?? 0;
   for (const x of current) if (x.itemId) costs.set(place(x), (costs.get(place(x)) ?? new Set()).add(cost(x)));
+  const waits = (x: Waiting) => JSON.stringify([x.choices, x.locationId, Number(x.qty), cost(x), x.phones?.map((p) => p.serial)]);
+  const waiting = new Set(current.filter((x) => x.choices).map(waits));
   const add: T[] = [], skipped: T[] = [], atOther: T[] = [];
   for (const x of pasted) {
+    if (x.choices && waiting.has(waits(x))) { skipped.push(x); continue; }
     const here = x.itemId ? costs.get(place(x)) : undefined;
     if (!here) add.push(x);
     else if (isPhone(x.itemId) || here.has(0) || here.has(cost(x))) skipped.push(x);
@@ -300,7 +311,42 @@ export function stockSheetAsIs(text: string): boolean {
 /** One handset of a pasted IMEI list, for a phone already on the stock step. */
 export type PastedImei = { line: number; itemId: string; code: string; serial: string; imei2: string;
   /** Taken from the Serial Number column: the row has no IMEI. */
-  bySerial?: boolean };
+  bySerial?: boolean;
+  /** The row's code and name are different products (itemId is the code's), or a name alone fits several (itemId blank). */
+  choices?: string[] };
+
+/**
+ * The product an IMEI goes to: the stock list was read first, so the one of its
+ * choices already there, and the code's when several are (owner 2026-12-23: the
+ * code decides). Blank when only a shared name is known.
+ */
+export function imeiProduct(p: PastedImei, here: Set<string>): string {
+  const on = p.choices?.filter((id) => here.has(id)) ?? [];
+  return on.length === 1 ? on[0] : p.itemId;
+}
+
+export const NEED_HEADINGS = "The heading row is missing, so the columns cannot be told apart. Copy or upload the sheet again with its heading row (No, Code, Description, …), or put the columns in the order shown and press Add these rows";
+const OTHER_ORDER = "The columns are in another order: press Match columns";
+
+/** The sheet starts with figures: its headings were not copied. A guess would take the row number for the quantity (2026-12-24). */
+export function noHeadingRow(list: string[][]): boolean {
+  return list.length > 0 && list.slice(0, 3).every((r) => r.some((c) => /^[\d.,/\s-]*\d[\d.,/\s-]*$/.test(asciiDigits(String(c ?? "")))));
+}
+
+/** Rows in the sheet's own columns with no heading row: most hold a product's code, and not in the first column. */
+function codesNotFirst(list: { c: string[] }[], items: Named[]) {
+  const codes = new Set(items.flatMap((x) => [x.code, x.barcode, ...(x.barcodes ?? [])]).filter(Boolean).map((x) => key(x!)));
+  const at: number[] = [];
+  for (const { c } of list) c.forEach((x, i) => { if (x && codes.has(key(x))) at[i] = (at[i] ?? 0) + 1; });
+  return at.some((k, i) => i > 0 && k * 2 > list.length && k > (at[0] ?? 0));
+}
+
+/** Codes with IMEIs or serial numbers and nothing else, in our columns: no quantity, cost or warehouse on any row. */
+function bareImeiList(all: { line: number; c: string[] }[]) {
+  // A heading row in front is no handset.
+  const list = all.filter((r, i) => i || !/[^\d.,\s]/.test(`${r.c[1] ?? ""}${r.c[2] ?? ""}`));
+  return list.some(({ c }) => c[3] || c[5]) && list.every(({ c }) => c[0] && !c[1] && !c[2] && !c[6] && !imeiOnly(c)) ? list : null;
+}
 
 /**
  * A handset list (Artharwaddy, 2026-12-19): Code … IMEI (1) … IMEI (2), one row a
@@ -319,9 +365,8 @@ function imeiListColumns(list: { c: string[] }[]) {
 
 /** The handsets of an IMEI list; they fill the empty IMEI places of phones already pasted, never add stock. */
 function parseImeiList(list: { line: number; c: string[] }[], at: NonNullable<ReturnType<typeof imeiListColumns>>,
-  find: (s: string, name?: string) => { hit?: Named & { tracks_serial?: boolean }; choices?: Named[] }) {
+  find: (s: string, name?: string) => { hit?: Named & { tracks_serial?: boolean }; choices?: (Named & { tracks_serial?: boolean })[] }, started = false) {
   const imeis: PastedImei[] = []; const errors: PasteError[] = [];
-  let started = false;
   for (const { line, c } of list) {
     const code = c[at.code] ?? "";
     if (/^code$/i.test(code)) { started = true; continue; }
@@ -331,9 +376,12 @@ function parseImeiList(list: { line: number; c: string[] }[], at: NonNullable<Re
     const imei2 = at.imei2 >= 0 ? (c[at.imei2] ?? "").replace(/\s/g, "") : "";
     if (!serial) { errors.push({ line, text: `${code}: no IMEI or serial number on this row yet` }); continue; }
     const r = find(code, at.desc >= 0 ? c[at.desc] : "");
-    if (!r.hit) { errors.push({ line, text: r.choices ? `“${code}” is the name of ${r.choices.length} items: use the code` : `“${code}” is not in Products yet` }); continue; }
-    if (!r.hit.tracks_serial) { errors.push({ line, text: `${r.hit.code} is not tracked by IMEI` }); continue; }
-    imeis.push({ line, itemId: r.hit.id, code: r.hit.code, serial, imei2, ...(c[at.imei]?.trim() ? {} : { bySerial: true }) });
+    const all = r.hit ? [r.hit] : r.choices ?? [], phones = all.filter((x) => x.tracks_serial);
+    if (!all.length) { errors.push({ line, text: `“${code}” is not in Products yet` }); continue; }
+    if (!phones.length) { errors.push({ line, text: `${all[0].code} is not tracked by IMEI` }); continue; }
+    const own = r.hit ?? phones.find((x) => key(x.code) === key(code)) ?? phones.find((x) => [x.barcode, ...(x.barcodes ?? [])].some((b) => b && key(b) === key(code)));
+    imeis.push({ line, itemId: own?.id ?? "", code: own?.code ?? code, serial, imei2, ...(c[at.imei]?.trim() ? {} : { bySerial: true }),
+      ...(phones.length > 1 ? { choices: phones.map((x) => x.id) } : {}) });
   }
   return { imeis, errors };
 }
