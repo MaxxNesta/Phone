@@ -265,6 +265,29 @@ function addTogether(list: PastedStock[]): { rows: PastedStock[]; joined: number
 }
 
 /**
+ * Pasted stock against the list already on the screen, so a sheet pasted twice
+ * adds nothing twice. One product at two costs is two lines, and a sheet pasted
+ * in parts can end between them (owner 2026-12-24): a line is skipped only when
+ * the product is there at the same cost, or with no cost yet. A phone has one
+ * line whatever its costs. `atOther`: added beside a line at another cost.
+ */
+export function newStockRows<T extends { itemId: string; locationId: string; unitCost: string }>(
+  current: { itemId: string; locationId: string; unitCost: string }[], pasted: T[], isPhone: (itemId: string) => boolean) {
+  const costs = new Map<string, Set<number>>();
+  const place = (x: { itemId: string; locationId: string }) => `${x.itemId}|${x.locationId}`;
+  const cost = (x: { unitCost: string }) => parseAmount(x.unitCost) ?? 0;
+  for (const x of current) if (x.itemId) costs.set(place(x), (costs.get(place(x)) ?? new Set()).add(cost(x)));
+  const add: T[] = [], skipped: T[] = [], atOther: T[] = [];
+  for (const x of pasted) {
+    const here = x.itemId ? costs.get(place(x)) : undefined;
+    if (!here) add.push(x);
+    else if (isPhone(x.itemId) || here.has(0) || here.has(cost(x))) skipped.push(x);
+    else { add.push(x); atOther.push(x); }
+  }
+  return { add, skipped, atOther };
+}
+
+/**
  * A stock sheet read by its own headings (the Stock Status report, the IMEI
  * list): Match columns and Upload hand it over as it is, since forcing it into
  * the five plain columns would lose what it means (an IMEI list would add stock).

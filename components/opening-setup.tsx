@@ -12,7 +12,7 @@ import { useNotice } from "@/components/toast";
 import { PartnerPicker } from "@/components/partner-picker";
 import { AddItemsBar, type Pick } from "@/components/add-items-bar";
 import type { PickerItem } from "@/lib/actions";
-import { parseAccountPaste, parseHundiPaste, parsePartnerPaste, STOCK_COLUMNS, stockByHeadings, parseStockPaste, stockSheetAsIs, type PasteError, type PastedImei } from "@/lib/opening-paste";
+import { parseAccountPaste, parseHundiPaste, parsePartnerPaste, STOCK_COLUMNS, stockByHeadings, newStockRows, parseStockPaste, stockSheetAsIs, type PasteError, type PastedImei } from "@/lib/opening-paste";
 import type { SplitAttribute, SplitOption } from "@/lib/variant-names";
 import { matchPasteColumns } from "@/lib/column-match-actions";
 import { assetAtCutover, monthLabel, openingThrough, type OpeningAsset } from "@/lib/opening-assets";
@@ -676,14 +676,13 @@ export function OpeningSetup({
     const next = [...rs.filter((r) => !blank(r)), ...fresh.map((f) => ({ ...f, key: ++k }) as T)];
     return next.length ? next : rs;
   });
-  /** merge, minus rows already on the list (same key): pasting a sheet twice adds nothing twice. Returns how many were skipped.
-   *  Rows repeated inside the paste are skipped too, unless `repeats`: stock has added its own together. */
+  /** merge, minus rows already on the list (same key): pasting a sheet twice adds nothing twice. Returns how many were skipped. */
   const mergeNew = <T extends { key: number }>(
     set: React.Dispatch<React.SetStateAction<T[]>>, current: T[], blank: (r: T) => boolean, fresh: Omit<T, "key">[],
-    keyOf: (r: Omit<T, "key">) => string, repeats = false,
+    keyOf: (r: Omit<T, "key">) => string,
   ) => {
     const have = new Set(current.filter((r) => !blank(r)).map(keyOf).filter(Boolean));
-    const take = fresh.filter((f) => { const k = keyOf(f); if (!k) return true; if (have.has(k)) return false; if (!repeats) have.add(k); return true; });
+    const take = fresh.filter((f) => { const k = keyOf(f); if (!k) return true; if (have.has(k)) return false; have.add(k); return true; });
     merge(set, blank, take);
     return { added: take.length, existed: fresh.length - take.length };
   };
@@ -1258,13 +1257,17 @@ export function OpeningSetup({
                       },
                     } : undefined };
                 }
-                const place = (x: { itemId: string; locationId: string }) => (x.itemId ? `${x.itemId}|${x.locationId}` : "");
-                const m = mergeNew(setStock, stock, (x) => !x.itemId && !x.choices, r.rows, place, true);
-                const here = new Set(stock.map(place)), joined = (r as { joined?: number }).joined ?? 0;
-                const skipped = [...new Set(r.rows.filter((x) => x.itemId && here.has(place(x))).map((x) => itemOf(x.itemId)?.code ?? ""))];
-                return { errors: r.errors, ...m, notes: [
-                  joined && m.added ? `${joined.toLocaleString("en-US")} repeated row${s_(joined)} added to the same product's quantity` : "",
-                  skipped.length ? `${skipped.slice(0, 3).join(", ")}${skipped.length > 3 ? ` and ${(skipped.length - 3).toLocaleString("en-US")} more` : ""}: already on the list. To add more, change the quantity there` : "",
+                const { add: fresh, skipped, atOther } = newStockRows(stock, r.rows, isPhone);
+                merge(setStock, (x) => !x.itemId && !x.choices, fresh);
+                const joined = (r as { joined?: number }).joined ?? 0;
+                const codes = (rs: { itemId: string }[]) => {
+                  const c = [...new Set(rs.map((x) => itemOf(x.itemId)?.code ?? ""))];
+                  return `${c.slice(0, 3).join(", ")}${c.length > 3 ? ` and ${(c.length - 3).toLocaleString("en-US")} more` : ""}`;
+                };
+                return { errors: r.errors, added: fresh.length, existed: skipped.length, notes: [
+                  joined && fresh.length ? `${joined.toLocaleString("en-US")} repeated row${s_(joined)} added to the same product's quantity` : "",
+                  atOther.length ? `${codes(atOther)}: already on the list at another cost, so added as another line. If the cost was corrected here, remove the extra line` : "",
+                  skipped.length ? `${codes(skipped)}: already on the list. To add more, change the quantity there` : "",
                 ].filter(Boolean) };
               }} />
             </>

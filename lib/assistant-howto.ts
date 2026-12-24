@@ -32,7 +32,7 @@ export const HOWTO: GuideSection[] = [
     "6. Cash, bank & others: cash in each till, each bank balance, capital, loans, this year's profit so far.",
     "7. Review & post: fix every red line under Before you post, then post. This is done once.",
     "Stock is matched by item code, then barcode; the name is used only when the sheet has no code column. Paste the sheet with its headings (Item code or Barcode, Quantity, Unit cost, IMEI) in any order. A number that is one product's code and another's barcode asks which.",
-    "The same product on several rows of one sheet (one row per phone, for example) is added together. A different unit cost keeps its own row. A product already on the list is not added again when pasted a second time: change its quantity there.",
+    "The same product on several rows of one sheet (one row per phone, for example) is added together. A different unit cost keeps its own row. A sheet can be pasted in parts: a product already on the list at the same cost is not added again (change its quantity there), and the same product at another cost is added as its own line.",
     "Pasting by name: when two customers, suppliers or products share a name, the row comes in red with Choose which ...: pick the right one by its code. Post stays blocked until every such row is chosen. A branch or warehouse name shared by two is refused: paste its code instead.",
     "Phones counted at the opening show on their IMEI 360 page as Opening stock, with Before the app for supplier and purchase invoice.",
     "Correcting a posted opening: it is never edited or posted twice. Choose one:",

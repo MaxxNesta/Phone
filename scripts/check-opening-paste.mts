@@ -1,6 +1,6 @@
 // Reading Excel pastes on the opening screen.  npx tsx scripts/check-opening-paste.mts
 import assert from "node:assert/strict";
-import { parsePartnerPaste, parseStockPaste, parseAccountPaste, signedAmount } from "../lib/opening-paste.ts";
+import { newStockRows, parsePartnerPaste, parseStockPaste, parseAccountPaste, signedAmount } from "../lib/opening-paste.ts";
 
 const custs = [{ id: "c1", code: "C0001", name: "Aung Mobile" }, { id: "c2", code: "C0002", name: "Ko Ko" }];
 const br = [{ id: "b1", code: "MAIN", name: "Main" }];
@@ -76,6 +76,21 @@ for (const head of ["Code\tQty\tCost", "Code\tBalance\tPur Price"]) {
 }
 const two = parseStockPaste("AP01\t2\t3000\t\t\t\tMAIN\nAP01\t2\t3000\t\t\t\tB2", items, [...br, { id: "b2", code: "B2", name: "Two" }], "b1");
 assert.equal(two.rows.length, 2);   // another warehouse is another row
+// A sheet pasted in parts, one ending between a product's two costs (owner 2026-12-24): the second cost still comes in.
+{
+  const line = (itemId: string, qty: string, unitCost: string, locationId = "b1") => ({ itemId, qty, unitCost, locationId });
+  const phone = (id: string) => id === "i1";
+  const part1 = [line("i2", "10", "24800"), line("i1", "1", "100")];
+  const part2 = [line("i2", "1", "25000"), line("i3", "2", "25000")];
+  const r2 = newStockRows(part1, part2, phone);
+  assert.deepEqual([r2.add, r2.atOther, r2.skipped], [part2, [part2[0]], []]);
+  // The whole sheet again adds nothing, a cost typed with commas included.
+  assert.deepEqual(newStockRows([...part1, line("i2", "1", "25,000"), part2[1]], [...part1, ...part2], phone).add, []);
+  assert.equal(newStockRows(part1, [line("i1", "1", "120")], phone).skipped.length, 1);          // a phone keeps one line
+  assert.equal(newStockRows([line("i2", "3", "")], [line("i2", "3", "500")], phone).skipped.length, 1);   // picked by hand, cost not typed yet
+  assert.equal(newStockRows(part1, [line("i2", "10", "24800", "b2")], phone).atOther.length, 0);  // another warehouse
+  assert.equal(newStockRows(part1, [line("", "1", "24800")], phone).add.length, 1);               // still to be chosen
+}
 
 const a = parseAccountPaste("Account\tDr\tCr\n1110\t2,000,000\t\n3110\t\t5,000\n1110\t1\t1",
   [{ id: "a1", code: "1110", name: "Cash" }, { id: "a2", code: "3110", name: "Capital" }], br, "b1");
