@@ -303,6 +303,8 @@ console.log("opening paste: serial column ok");
   // Headings the reader does not know are there: Match columns, not "copy the headings".
   assert.match(parseStockPaste([T("စဉ်", "ကုဒ်", "လက်ကျန်"), T("1", "AP01", "3"), T("2", "AP005", "1")].join("\n"), its, br, "b1").errors[0].text, /press Match columns/);
   assert.deepEqual([noHeadingRow([["1", "AP01", "Case"], ["2", "AP005", "18"]]), noHeadingRow([["", "01.12.2026"], ["No", "Code", "IMEI (1)"], ["1", "AP01", ""]]), noHeadingRow([])], [true, false, false]);
+  // One huge cell is read in one pass, not digit by digit against itself.
+  { const t0 = Date.now(); assert.equal(noHeadingRow([["1".repeat(300_000) + "x"]]), false); assert.ok(Date.now() - t0 < 1000); }
   // Codes first but not in Products yet stays its own message.
   assert.match(parseStockPaste("ZZ9\t1\t100\nZZ8\t1\t100", its, br, "b1").errors[0].text, /not in Products yet/);
   // A row still waiting for a choice, pasted again, is there already; another handset of it is not.

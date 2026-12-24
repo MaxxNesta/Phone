@@ -330,7 +330,7 @@ const OTHER_ORDER = "The columns are in another order: press Match columns";
 
 /** The sheet starts with figures: its headings were not copied. A guess would take the row number for the quantity (2026-12-24). */
 export function noHeadingRow(list: string[][]): boolean {
-  return list.length > 0 && list.slice(0, 3).every((r) => r.some((c) => /^[\d.,/\s-]*\d[\d.,/\s-]*$/.test(asciiDigits(String(c ?? "")))));
+  return list.length > 0 && list.slice(0, 3).every((r) => r.some((c) => /^[.,/\s-]*\d[\d.,/\s-]*$/.test(asciiDigits(String(c ?? "")))));
 }
 
 /** Rows in the sheet's own columns with no heading row: most hold a product's code, and not in the first column. */
