@@ -13,6 +13,8 @@ import { ErpCrumbs } from "@/components/erp-worklist";
 import { HelpHint } from "@/components/help-hint";
 import { DocHeading } from "@/components/doc-heading";
 import { getTranslations } from "next-intl/server";
+import { unitPacksOn } from "@/lib/features";
+import { packsOfItems } from "@/lib/item-packs";
 
 export default async function NewDelivery({
   searchParams,
@@ -39,12 +41,18 @@ export default async function NewDelivery({
     if (invoice) {
       const related = await getRelatedDocuments(invoice.id);
       const orderId = invoice.lines.find((l) => l.orderId)?.orderId ?? null;
+      const inPacks = unitPacksOn(co);
+      const [pickLayers, packs] = inPacks
+        ? await Promise.all([getPickOrder(co.id), packsOfItems([...new Set(invoice.lines.map((l) => l.itemId as string))])])
+        : [[], new Map() as Awaited<ReturnType<typeof packsOfItems>>];
       return (
         <DeliverAgainstInvoice
           action={createDelivery}
           invoice={invoice as never}
           today={todayLocal()}
           related={<RelatedDocumentsPanel related={related} />}
+          pickLayers={pickLayers as never}
+          packs={Object.fromEntries([...packs].map(([id, p]) => [id, p.packs]))}
           backHref={orderId ? `/documents/${orderId}` : `/documents/${invoice.id}`}
           backLabel={orderId ? t("backToOrder") : t("backToInvoice")}
         />

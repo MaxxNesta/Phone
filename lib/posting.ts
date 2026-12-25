@@ -1,3 +1,4 @@
+import { takePicks, type BatchPick } from "./batch-pick";
 import { currentActor } from "./actor";
 import { assetAtCutover, openingThrough } from "./opening-assets";
 import { imeiProblem, lookupKeys } from "./imei";
@@ -28,11 +29,12 @@ export type InvoiceLine = {
   uomId?: string | null;
   /**
    * The lot, for a purchase invoice that receives the goods as it posts.
-   * Ignored on a sale — an invoice does not choose which batch leaves, the
-   * delivery does, and it picks by expiry.
+   * Ignored on a sale, which names what it takes in `batches`.
    */
   batchNo?: string | null;
   expiryDate?: string | null;
+  /** A sale whose goods leave with it: the batches chosen, in base units. Unset, the earliest expiry goes first. */
+  batches?: BatchPick[];
   /**
    * The list price. Discounts are NOT netted into it by the caller — the
    * engine applies them, so the invoice can record which part of a reduction
@@ -284,6 +286,8 @@ export type FulfillmentLine = {
    */
   batchNo?: string | null;
   expiryDate?: string | null;
+  /** A delivery: the batches chosen, in base units. Unset, the earliest expiry goes first. */
+  batches?: BatchPick[];
 
   /**
    * The units themselves, for an item whose every unit has an identity — a
@@ -1558,6 +1562,12 @@ async function planFifoConsumption(
    * unit at a time, and never fall back to FIFO or to negative stock.
    */
   pinnedLots?: string[],
+  /**
+   * The batches somebody chose. Drawn exactly: a batch that no longer holds
+   * enough is refused by name, never made up from another one, so what was
+   * on the screen is what leaves.
+   */
+  picks?: BatchPick[],
 ): Promise<FifoPlan> {
   // Take the lock first, on its own. Postgres refuses FOR UPDATE on a query
   // that groups, so the aggregate below cannot carry it — and without a lock
@@ -1636,6 +1646,7 @@ async function planFifoConsumption(
   const named = optional ? tx`fn_lot_named_on_hand(sl.id)` : tx`0`;
   const lots = await tx`
     select sl.id, sl.unit_cost + coalesce(a.delta, 0) as unit_cost,
+           sl.batch_no, to_char(sl.expiry_date, 'YYYY-MM-DD') as expiry_date,
            sl.qty_received - coalesce(sum(c.qty), 0) - ${named} as remaining
       from stock_lot sl
       left join stock_lot_consumption c on c.lot_id = sl.id
@@ -1656,6 +1667,30 @@ async function planFifoConsumption(
   let need = round4(qty);
   const draws: FifoDraw[] = [];
   let totalCost = 0;
+
+  if (picks?.length) {
+    if (Math.abs(picks.reduce((n, p) => n + p.qty, 0) - qty) > 0.0001) {
+      throw new Error("The batches chosen do not add up to the quantity on the line. Choose them again.");
+    }
+    for (const p of picks) {
+      let want = round4(p.qty);
+      for (const lot of lots) {
+        if (want <= 0) break;
+        if ((lot.batch_no ?? null) !== (p.batchNo ?? null) || (lot.expiry_date ?? null) !== (p.expiryDate ?? null)) continue;
+        const take = round4(Math.min(Number(lot.remaining), want));
+        if (take <= 0) continue;
+        draws.push({ lotId: lot.id, qty: take, unitCost: Number(lot.unit_cost) });
+        lot.remaining = round4(Number(lot.remaining) - take);
+        totalCost += take * Number(lot.unit_cost);
+        want = round4(want - take);
+      }
+      if (want > 0.0001) {
+        throw new Error(`Batch ${p.batchNo ?? "(no number)"} has only ${round4(p.qty - want)} left here, not ${round4(p.qty)}. `
+          + "Open the line's batches and choose again.");
+      }
+    }
+    need = 0;
+  }
 
   for (const lot of lots) {
     if (need <= 0) break;
@@ -2300,6 +2335,35 @@ async function inBaseQty<T extends { itemId: string; qty: number; uomId?: string
     out.push({ ...l, qty: round4(l.qty * factor) });
   }
   return out;
+}
+
+/**
+ * A corrected sale, its lines naming the batches the goods really left from:
+ * a correction changes the paper, never what went out. An item whose quantity
+ * no longer matches what left is left to the engine.
+ */
+async function withBatchesSold(tx: TransactionSql, documentId: string, lines: InvoiceLine[]): Promise<InvoiceLine[]> {
+  const sold = await tx`
+    select m.item_id, l.batch_no, to_char(l.expiry_date, 'YYYY-MM-DD') as expiry_date, sum(c.qty)::float as qty
+      from stock_movement m
+      join item i on i.id = m.item_id and i.tracks_batch
+      join stock_lot_consumption c on c.stock_movement_id = m.id
+      join stock_lot l on l.id = c.lot_id
+      left join document_line dl on dl.id = m.document_line_id
+     where m.document_id = ${documentId} and m.qty < 0
+     group by m.item_id, dl.line_no, m.id, l.batch_no, l.expiry_date
+     order by dl.line_no, l.expiry_date nulls first, l.batch_no`;
+  if (!sold.length) return lines;
+  const base = await inBaseQty(tx, lines);
+  const left = new Map<string, BatchPick[]>();
+  for (const r of sold) {
+    left.set(r.item_id, [...(left.get(r.item_id) ?? []), { batchNo: r.batch_no, expiryDate: r.expiry_date, qty: Number(r.qty) }]);
+  }
+  const total = (xs: { qty: number }[]) => xs.reduce((n, x) => n + x.qty, 0);
+  for (const [item, picks] of left) {
+    if (Math.abs(total(picks) - total(base.filter((l) => l.itemId === item))) > 0.0001) left.delete(item);
+  }
+  return lines.map((l, i) => (left.has(l.itemId) ? { ...l, batches: takePicks(left.get(l.itemId)!, base[i].qty) } : l));
 }
 
 /**
@@ -3417,7 +3481,7 @@ async function _postDelivery(tx: TransactionSql, input: FulfillmentInput) {
     const units = issuing.get(line);
     const plan = await planFifoConsumption(
       tx, companyId, line.itemId, locationId, baseQty,
-      !units && input.allowNegativeStock === true, units?.map((u) => u.lotId)
+      !units && input.allowNegativeStock === true, units?.map((u) => u.lotId), line.batches
     );
     const unitCost = plan.unitCost;
     const totalCost = plan.totalCost;
@@ -4249,6 +4313,7 @@ async function issueStockLine(tx: TransactionSql, a: {
   companyId: string; documentId: string; lineId: string; itemId: string;
   locationId: string; docDate: string; qty: number; serials?: string[];
   focReasonId?: string | null; allowNegative: boolean; negativeStockReason?: string | null;
+  batches?: BatchPick[];
 }) {
   const [item] = await tx`
     select code, name, tracks_serial, identity from item where id = ${a.itemId}`;
@@ -4283,7 +4348,7 @@ async function issueStockLine(tx: TransactionSql, a: {
 
   const plan = await planFifoConsumption(
     tx, a.companyId, a.itemId, a.locationId, a.qty,
-    !units && a.allowNegative, units?.map((u) => u.lotId));
+    !units && a.allowNegative, units?.map((u) => u.lotId), a.batches);
 
   const [movement] = await tx`
     insert into stock_movement
@@ -4742,7 +4807,7 @@ async function _postSalesInvoice(
       const issued = await issueStockLine(tx, {
         companyId, documentId: doc.id as string, lineId: invLine.id as string,
         itemId: line.itemId, locationId, docDate, qty: baseQty,
-        serials: line.serials, focReasonId: line.focReasonId,
+        serials: line.serials, focReasonId: line.focReasonId, batches: line.batches,
         allowNegative: input.allowNegativeStock === true,
         negativeStockReason: input.negativeStockReason,
       });
@@ -5097,6 +5162,7 @@ export async function postSaleWithDelivery(input: SalesInvoiceInput, outer?: Tra
           // reason is: the delivery is the half that moves the goods, so it
           // is the half that has to know which ones.
           serials: l.serials,
+          batches: l.batches,
           ...(l.sourceLineId && ofOrder.has(l.sourceLineId) ? { sourceLineId: l.sourceLineId } : {}),
         })),
       });
@@ -12404,6 +12470,8 @@ async function amendInvoiceIn(db: TransactionSql, input: Parameters<typeof amend
   // Read before the void takes it away.
   const paid = await carryPaidAtOnce(db, input.documentId);
   input = { ...input, invoice: withPaidAtOnce(input.invoice, paid) };
+  input = { ...input, invoice: { ...input.invoice,
+    lines: await withBatchesSold(db, (owned?.id as string) ?? input.documentId, input.invoice.lines ?? []) } };
 
   /* A bill that took its goods in with it (postPurchaseWithReceipt): the goods
      did arrive, so their receipt stands and the corrected bill claims it, as it
@@ -12511,15 +12579,16 @@ async function amendInvoiceIn(db: TransactionSql, input: Parameters<typeof amend
  */
 async function assertQuantitiesUnchanged(
   tx: TransactionSql, documentId: string,
-  lines: { itemId: string; qty: number }[],
+  lines: { itemId: string; qty: number; uomId?: string | null }[],
 ) {
   const stored = await tx`
     select item_id, sum(base_qty) as qty
       from document_line where document_id = ${documentId}
      group by item_id`;
 
+  // In pieces on both sides: 2 cartons are the 24 pieces that went out.
   const now = new Map<string, number>();
-  for (const l of lines) {
+  for (const l of await inBaseQty(tx, lines)) {
     now.set(l.itemId, round4((now.get(l.itemId) ?? 0) + Number(l.qty)));
   }
 

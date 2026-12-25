@@ -1693,6 +1693,8 @@ export async function getDocumentLines(id: string) {
  * Empty for a document that touched no tracked item, which is most of them.
  */
 export async function getDocumentBatches(documentId: string) {
+  // A sale whose goods left with it moved them on the delivery it made: those are the invoice's batches too.
+  const docs = sql`select id from document where id = ${documentId} or (lifecycle_owner_id = ${documentId} and doc_type = 'DELIVERY')`;
   return sql`
     -- Goods in: the batch is on the movement.
     select m.item_id, m.batch_no,
@@ -1700,7 +1702,7 @@ export async function getDocumentBatches(documentId: string) {
            sum(m.qty)                            as qty
       from stock_movement m
       join item i on i.id = m.item_id
-     where m.document_id = ${documentId} and i.tracks_batch
+     where m.document_id in (${docs}) and i.tracks_batch
        and m.qty > 0 and m.batch_no is not null
      group by m.item_id, m.batch_no, m.expiry_date
 
@@ -1714,7 +1716,7 @@ export async function getDocumentBatches(documentId: string) {
       join stock_lot_consumption c on c.stock_movement_id = m.id
       join stock_lot l on l.id = c.lot_id
       join item i on i.id = m.item_id
-     where m.document_id = ${documentId} and i.tracks_batch
+     where m.document_id in (${docs}) and i.tracks_batch
        and l.batch_no is not null
      group by m.item_id, l.batch_no, l.expiry_date
 

@@ -7,6 +7,9 @@ import { Lock, AlertCircle, Building2, FileText, ClipboardList, Warehouse, Calen
 import { DocHeading } from "./doc-heading";
 import type { ActionResult } from "@/lib/actions";
 import { NegativeStockConfirm, type Shortfall } from "./negative-stock-confirm";
+import { BatchLine, batchPlan } from "./batch-picker";
+import { batchesHere, type PickLayer } from "@/lib/batch-pick";
+import type { PackSize } from "@/lib/pack-split";
 import { useNotice } from "@/components/toast";
 import { useTranslations } from "next-intl";
 
@@ -67,7 +70,7 @@ const money = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 
  * building.
  */
 export function DeliverAgainstInvoice({
-  action, invoice, today, related, backHref, backLabel,
+  action, invoice, today, related, backHref, backLabel, pickLayers = [], packs = {},
 }: {
   action: (prev: unknown, fd: FormData) => Promise<ActionResult>;
   invoice: Invoice;
@@ -75,6 +78,9 @@ export function DeliverAgainstInvoice({
   related: React.ReactNode;
   backHref: string;
   backLabel: string;
+  /** The batches on the shelf here, and each item's packs to read them in. */
+  pickLayers?: PickLayer[];
+  packs?: Record<string, PackSize[]>;
 }) {
   const t = useTranslations("deliverAgainstInvoice");
   const [state, formAction, pending] = useActionState<ActionResult | null, FormData>(
@@ -171,8 +177,16 @@ export function DeliverAgainstInvoice({
   const oneUnit = new Set(invoice.lines.map((l) => l.uomCode ?? "")).size === 1;
   const anyConsigned = invoice.lines.some((l) => l.consigned && entered(l) > 0);
 
+  // By line, the batches chosen; a line not in here goes earliest expiry first.
+  const [batches, setBatches] = useState<Record<number, string[] | undefined>>({});
+  const batchPlans = batchPlan(
+    invoice.lines.map((l, key) => ({ key, itemId: l.itemId, need: entered(l), chosen: batches[key], consigned: l.consigned }))
+      .filter((l) => l.need > 0 && !l.consigned && pickLayers.some((p) => p.item_id === l.itemId)),
+    (id) => batchesHere(pickLayers, id, invoice.locationId ?? "", today));
+
   const payload = JSON.stringify(
     invoice.lines
+      .map((l, key) => ({ ...l, picks: batchPlans.picks(key) }))
       .filter((l) => entered(l) > 0)
       .map((l) => ({
         itemId: l.itemId,
@@ -183,6 +197,7 @@ export function DeliverAgainstInvoice({
         // engine books ordinary cost of sales for a giveaway, on an invoice
         // line that charges nothing.
         focReasonId: l.focReasonId,
+        ...(l.picks.length ? { batches: l.picks } : {}),
       }))
   );
 
@@ -292,8 +307,9 @@ export function DeliverAgainstInvoice({
             <tbody>
               {invoice.lines.map((l, idx) => {
                 const isShort = !l.consigned && entered(l) > l.onHand;
+                const bp = batchPlans.of(idx);
                 return (
-                  <tr key={l.lineId}>
+                  <Fragment key={l.lineId}><tr>
                     <td className="vc-no">{idx + 1}</td>
                     <td>
                       <strong>{l.itemCode}</strong>
@@ -327,6 +343,13 @@ export function DeliverAgainstInvoice({
                     </td>
                     <td className="r">{money(entered(l) * l.unitPrice)}</td>
                   </tr>
+                  {bp && <tr className="batchtrail">
+                    <td />
+                    <td colSpan={7}>
+                      <BatchLine name={l.itemName} need={entered(l)} {...bp} packs={packs[l.itemId] ?? []} base={l.uomCode ?? ""}
+                        onChoose={(keys) => setBatches((b) => ({ ...b, [idx]: keys }))} />
+                    </td>
+                  </tr>}</Fragment>
                 );
               })}
             </tbody>
@@ -448,7 +471,7 @@ export function DeliverAgainstInvoice({
           </span>
         )}
         <button type="submit"
-                disabled={pending || totals.going <= 0
+                disabled={pending || totals.going <= 0 || batchPlans.short.length > 0
                   || (totals.short.length > 0 && (!shortConfirmed || !shortReason.trim()))}>
           {pending ? t("posting") : t("post", { qty: `${qty(totals.going)}${oneUnit ? unit : ""}` })}
         </button>

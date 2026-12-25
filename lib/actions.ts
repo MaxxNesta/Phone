@@ -1,4 +1,5 @@
 "use server";
+import type { BatchPick } from "@/lib/batch-pick";
 import { asActor } from "./actor";
 import { currentUser } from "./auth";
 import { str, num, isUuid } from "./input";
@@ -2459,6 +2460,7 @@ function parseLines(fd: FormData): InvoiceLine[] {
       // The handsets on this line. Dropped here, a phone could never be sold
       // or received through a form at all — the engine requires them.
       ...serialFields(l),
+      ...batchFields(l),
       warrantyMonths: l.warrantyMonths === undefined || l.warrantyMonths === "" || l.warrantyMonths === null
         ? null : Number(l.warrantyMonths),
       discountAmount: l.discountAmount === undefined || l.discountAmount === "" || l.discountAmount === null
@@ -3123,6 +3125,16 @@ function serialFields(l: any): { serials?: string[]; unitDetails?: UnitDetail[] 
   };
 }
 
+/** The batches chosen on a sale or delivery line; the engine holds each to what is on the shelf. */
+function batchFields(l: any): { batches?: BatchPick[] } {
+  if (!Array.isArray(l.batches) || !l.batches.length) return {};
+  return { batches: l.batches.map((b: any) => {
+    const qty = Number(b?.qty);
+    if (!(qty > 0)) throw new Error("Could not read the batches chosen. Choose them again.");
+    return { batchNo: b.batchNo ? String(b.batchNo) : null, expiryDate: b.expiryDate ? String(b.expiryDate).slice(0, 10) : null, qty };
+  }) };
+}
+
 function parseFulfillmentLines(fd: FormData): FulfillmentLine[] {
   const raw = String(fd.get("lines") ?? "[]");
   let parsed: unknown;
@@ -3159,6 +3171,7 @@ function parseFulfillmentLines(fd: FormData): FulfillmentLine[] {
       source: l.source === "CONSIGNMENT" ? "CONSIGNMENT" as const : "OWNED" as const,
       consignorId: l.consignorId || null,
       ...serialFields(l),
+      ...batchFields(l),
       // Units refused at the door (D-P7): the engine checks the reason and
       // the outcome, and sends them to the branch's quarantine.
       rejected: l.rejected ? {

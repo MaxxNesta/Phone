@@ -9,6 +9,8 @@ import { NegativeStockConfirm, type Shortfall } from "./negative-stock-confirm";
 import { StockSourceDialog, poolsFor, type OwnershipSplit } from "./stock-source";
 import { PartnerPicker } from "./partner-picker";
 import { LineRemove } from "./line-remove";
+import { BatchLine, batchPlan } from "./batch-picker";
+import { batchesHere, takePicks, type PickLayer } from "@/lib/batch-pick";
 import { UnitToggle } from "./unit-toggle";
 import { useNotice } from "@/components/toast";
 import { useTranslations } from "next-intl";
@@ -36,6 +38,8 @@ type Line = {
   /** "OWNED" or a consignor's id. Which shelf these goods actually came off
    *  — the warehouse cannot tell you, and the accounts differ entirely. */
   source: string;
+  /** The batches chosen, in the order chosen. Unset, the earliest expiry goes first. */
+  batches?: string[];
   /** Set when the line came from an order, so the delivery credits that line. */
   sourceLineId?: string | null;
 };
@@ -66,10 +70,7 @@ export function DeliveryForm({
   items: PickerItem[];
   /** Open layers in the order the engine draws them, so the form can say
    *  which batches a quantity would take. */
-  pickLayers?: {
-    item_id: string; location_id: string;
-    batch_no: string | null; expiry_date: string | null; qty: string;
-  }[];
+  pickLayers?: PickLayer[];
   locations: Location[];
   categories: Node[];
   uoms: Uom[];
@@ -96,26 +97,6 @@ export function DeliveryForm({
   const [partnerId, setPartnerId] = useState("");
   const [locationId, setLocationId] = useState(locations[0]?.id ?? "");
 
-  /**
-   * Which lots a quantity would take, worked out the way the engine will.
-   *
-   * Same order, same arithmetic: earliest expiry first, untracked layers
-   * before dated ones. A preview ordered any other way would show the picker
-   * one batch and hand the customer another, which is worse than showing
-   * nothing at all.
-   */
-  const drawFor = (itemId: string, want: number) => {
-    let left = want;
-    const taken: { batch: string | null; expiry: string | null; qty: number }[] = [];
-    for (const lot of (pickLayers ?? []).filter(
-      (p) => p.item_id === itemId && p.location_id === locationId)) {
-      if (left <= 0.0001) break;
-      const take = Math.min(left, Number(lot.qty));
-      taken.push({ batch: lot.batch_no, expiry: lot.expiry_date, qty: take });
-      left -= take;
-    }
-    return { taken, short: left > 0.0001 ? left : 0 };
-  };
   const [orderId, setOrderId] = useState("");
   const [lines, setLines] = useState<Line[]>([
     { key: 1, itemId: "", qty: "", focQty: "", focReasonId: "", source: "OWNED" },
@@ -247,14 +228,22 @@ export function DeliveryForm({
 
   // Charged and free go as separate lines, the free one carrying its reason,
   // so its cost lands in that expense instead of cost of sales.
+  const batchPlans = batchPlan(
+    lines.filter((l) => l.source === "OWNED" && byId(l.itemId)?.tracks_batch && issuing(l) > 0)
+      .map((l) => ({ key: l.key, itemId: l.itemId, need: issuing(l), chosen: l.batches })),
+    (id) => batchesHere(pickLayers, id, locationId, today));
+
   const payload = JSON.stringify(
     lines.flatMap((l) => {
+      const picks = batchPlans.picks(l.key);
+      const part = (n: number) => (picks.length ? { batches: takePicks(picks, n * factorOf(l)) } : {});
       const out: unknown[] = [];
       if (l.itemId && Number(l.qty) > 0) {
         out.push({
           itemId: l.itemId, qty: Number(l.qty), uomId: l.uomId || null, sourceLineId: l.sourceLineId ?? null,
           source: l.source === "OWNED" ? "OWNED" : "CONSIGNMENT",
           consignorId: l.source === "OWNED" ? null : l.source,
+          ...part(Number(l.qty)),
         });
       }
       if (l.itemId && Number(l.focQty) > 0) {
@@ -267,6 +256,7 @@ export function DeliveryForm({
           sourceLineId: null,
           source: l.source === "OWNED" ? "OWNED" : "CONSIGNMENT",
           consignorId: l.source === "OWNED" ? null : l.source,
+          ...part(Number(l.focQty)),
         });
       }
       return out;
@@ -472,29 +462,14 @@ export function DeliveryForm({
                   Shown before posting because the picker is the person who
                   has to find it, and "24 of B-SHORT" is a different errand
                   from "24 units". */}
-              {lines.filter((l) => byId(l.itemId)?.tracks_batch && issuing(l) > 0).map((l) => {
-                const item = byId(l.itemId)!;
-                const { taken, short } = drawFor(l.itemId, issuing(l));
-                return (
-                  <tr key={`draw-${l.key}`} className="batchrow">
+              {lines.map((l) => {
+                const bp = batchPlans.of(l.key);
+                const item = byId(l.itemId);
+                return bp && item && (
+                  <tr key={`draw-${l.key}`} className="batchtrail">
                     <td colSpan={focReasons.length > 0 ? 7 : 6}>
-                      <span className="batchrow-label">{t("willTake", { code: item.code })}</span>
-                      {taken.length === 0 ? (
-                        <span className="hint">{t("nothingHere")}</span>
-                      ) : (
-                        taken.map((x, i) => (
-                          <span key={i} className="batchtrail-item">
-                            <span className="code">{x.batch ?? t("noBatch")}</span>{" "}
-                            {fmt(x.qty)}
-                            {x.expiry && <span className="batchtrail-exp">{t("expires", { date: x.expiry })}</span>}
-                          </span>
-                        ))
-                      )}
-                      {short > 0 && (
-                        <span className="hint" style={{ color: "var(--bad)" }}>
-                          {t("shortOf", { n: fmt(short) })}
-                        </span>
-                      )}
+                      <BatchLine name={item.name} need={issuing(l)} {...bp} packs={packsOf(l.itemId)} base={item.uom_code}
+                        onChoose={(batches) => setLine(l.key, { batches })} />
                     </td>
                   </tr>
                 );
@@ -566,7 +541,7 @@ export function DeliveryForm({
           type={shortages.length > 0 && !negativeConfirmed ? "button" : "submit"}
           onClick={shortages.length > 0 && !negativeConfirmed
             ? () => setAskNegative(true) : undefined}
-          disabled={pending || !partnerId || nothingToPost || overConsigned.length > 0
+          disabled={pending || !partnerId || nothingToPost || batchPlans.short.length > 0 || overConsigned.length > 0
             || unexplainedFree.length > 0
             || (shortages.length > 0 && negativeConfirmed && !negativeReason.trim())}>
           {pending ? t("posting") : t("post")}

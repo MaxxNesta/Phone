@@ -1,7 +1,7 @@
 import { todayLocal } from "@/lib/format";
 import { getFormData, createSalesInvoice, saveInvoiceDraft } from "@/lib/actions";
-import { ordersAndDeliveriesOn } from "@/lib/features";
-import { getOpenDeliveries, getOwnershipMap, getOpenOrdersAwaitingGoods, getDocumentDraft, getAdvanceTotals } from "@/lib/queries";
+import { ordersAndDeliveriesOn, unitPacksOn } from "@/lib/features";
+import { getOpenDeliveries, getOwnershipMap, getOpenOrdersAwaitingGoods, getDocumentDraft, getAdvanceTotals, getPickOrder } from "@/lib/queries";
 import { allCategories } from "@/lib/tree";
 import { sql } from "@/lib/db";
 import { SalesVoucher } from "@/components/sales-voucher";
@@ -36,6 +36,8 @@ export default async function NewSalesInvoice({
   // Whose goods are on the shelf. A Take Now invoice moves stock, so the line
   // has to be able to say which pool it came out of.
   const ownership = await getOwnershipMap(co.id);
+  // The batches on each shelf, for choosing which ones a sale takes.
+  const pickLayers = unitPacksOn(company) ? await getPickOrder(co.id) : [];
   const today = todayLocal();
 
   // Resuming an unfinished voucher. A draft deleted meanwhile opens a blank
@@ -101,6 +103,7 @@ export default async function NewSalesInvoice({
         saveDraft={saveInvoiceDraft}
         draft={draft}
         ownership={ownership.consigned as never}
+        pickLayers={pickLayers as never}
         consignmentFirst={(company as { consignment_sell_first?: "CONSIGNOR" | "OWN" } | null)?.consignment_sell_first ?? "CONSIGNOR"}
         customers={d.customers as never}
         items={(d.items as { purchase_only?: boolean }[]).filter((i) => !i.purchase_only) as never}

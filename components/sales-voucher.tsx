@@ -23,6 +23,9 @@ import { PackageCheck, Truck, Clock, ShoppingBag, Check, Copy, ChevronRight, Pac
 import { asVariant } from "./variant-tags";
 import type { AwaitingLine } from "@/lib/queries";
 import { SerialEntry, type ScannedSerial } from "./serial-entry";
+import { BatchLine, batchPlan } from "./batch-picker";
+import { batchesHere, takePicks, type PickLayer } from "@/lib/batch-pick";
+import { useTranslations } from "next-intl";
 import { posSearchAction, posUnitsAction } from "@/lib/pos-actions";
 import { DocHeading } from "./doc-heading";
 import { LineRemove } from "./line-remove";
@@ -125,6 +128,8 @@ type Line = {
   /** "OWNED" or a consignor's id. Only reaches the ledger when the goods
    *  actually leave — on a Take Now invoice, which creates the delivery. */
   source: string;
+  /** The batches somebody chose, in the order chosen (lib/batch-pick.ts keys). Unset, the earliest expiry goes first. */
+  batches?: string[];
 };
 
 const fmt = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 0 });
@@ -148,6 +153,7 @@ export function SalesVoucher({
   customerCredit = [],
   advances = {},
   ownership = [],
+  pickLayers = [],
   consignmentFirst = "CONSIGNOR",
   awaiting = [],
   heading,
@@ -223,6 +229,8 @@ export function SalesVoucher({
   /** Consigned stock on hand, per item, warehouse and consignor. Owned and
    *  consigned goods share a shelf and nothing about the shelf says which
    *  is which, so the line has to be told. */
+  /** Open layers of items that keep batches, in the order the engine draws them. */
+  pickLayers?: PickLayer[];
   ownership?: {
     item_id: string; location_id: string; consignor_id: string;
     consignor_code: string; consignor_name: string; qty: string;
@@ -948,10 +956,21 @@ export function SalesVoucher({
     l.itemId && Number(l.qty) > 0 && items.find((i) => i.id === l.itemId)?.tracks_serial
     && (l.serials ?? []).length !== Number(l.qty));
 
+  /* The batches each line takes. Only where the goods leave with this invoice:
+     sent later, they are chosen on the delivery. */
+  const tb = useTranslations("batchPicker");
+  const batchPlans = batchPlan(toDeliver || matchedDeliveryId ? [] : lines
+    .filter((l) => l.itemId && Number(l.qty) > 0 && l.source === "OWNED" && byId(l.itemId)?.tracks_batch && !byId(l.itemId)?.tracks_serial)
+    .map((l) => ({ key: l.key, itemId: l.itemId, need: (Number(l.qty) + freeQty(l)) * factorOf(l), chosen: l.batches })),
+    (id) => batchesHere(pickLayers, id, locationId, today));
+
   const payload = JSON.stringify(
     lines
       .filter((l) => l.itemId && Number(l.qty) > 0)
       .flatMap((l) => {
+        const picks = batchPlans.picks(l.key);
+        /** So many pieces of the line's batches, for each part it posts as. */
+        const part = (n: number) => (picks.length ? { batches: takePicks(picks, n) } : {});
         const qty = Number(l.qty);
         // The list price and the discount typed against it, rather than one
         // netted figure — the engine applies the bands and records which part
@@ -986,6 +1005,7 @@ export function SalesVoucher({
             ? { sourceLineId: l.sourceLineId ?? l.orderLineId }
             : {}),
           ...pool,
+          ...part(qty * factorOf(l)),
         };
         // Kept as two lines when both apply, because they are two different
         // events with two different reasons — a promotion the customer
@@ -998,13 +1018,14 @@ export function SalesVoucher({
         if (earnedNow > 0 && offerReason) {
           // In the item's own unit: an offer counts units of stock (0271).
           out.push({ itemId: l.itemId, qty: freeByItem.get(l.itemId)!.qty, unitPrice: 0, uomId: null,
-                     focReasonId: offerReason, promotionId: freeByItem.get(l.itemId)!.offerId, ...pool });
+                     focReasonId: offerReason, promotionId: freeByItem.get(l.itemId)!.offerId, ...pool,
+                     ...part(freeByItem.get(l.itemId)!.qty) });
         }
         if (given > 0) {
           const reason = l.focReasonId || promoReason?.id;
           if (reason) out.push({ itemId: l.itemId, qty: given, unitPrice: 0,
                                  uomId: l.uomId || null,
-                                 focReasonId: reason, ...pool });
+                                 focReasonId: reason, ...pool, ...part(given * factorOf(l)) });
         }
         return out;
       })
@@ -1458,6 +1479,7 @@ export function SalesVoucher({
                 const short = !toDeliver && !matchedDeliveryId && item?.is_stocked
                   && (Number(l.qty) + free) * factorOf(l) > onHandHere(l.itemId);
                 const promo = promoFor(l.itemId);
+                const bp = batchPlans.of(l.key);
 
                 /* Why these units are free, which is not always a promotion.
                    Free quantity has two sources — earned from a buy-N-get-M
@@ -1654,6 +1676,16 @@ export function SalesVoucher({
                             )}
                           </>
                         )}
+                      </td>
+                    </tr>
+                  ) : null,
+                  bp ? (
+                    <tr key={`${l.key}-batch`} className="vline-sub">
+                      <td className="vc-no" />
+                      <td colSpan={cols - 1}>
+                        <BatchLine name={item?.model ?? item?.name ?? ""} need={(Number(l.qty) + free) * factorOf(l)} {...bp}
+                          packs={item ? packsOf(item).map((p) => ({ code: p.code, factor: p.factor })) : []} base={item?.uom_code ?? ""}
+                          onChoose={(batches) => setLine(l.key, { batches })} />
                       </td>
                     </tr>
                   ) : null,
@@ -2336,6 +2368,9 @@ export function SalesVoucher({
           {imeiShort.map((l) => `${items.find((i) => i.id === l.itemId)?.code} ${(l.serials ?? []).length}/${l.qty}`).join(", ")}
         </p>
       )}
+      {batchPlans.short.length > 0 && (
+        <p className="hint low" role="status">{tb("blocked", { items: batchPlans.short.map((l) => byId(l.itemId)?.code).join(", ") })}</p>
+      )}
       {/* The document's commands, at the foot and kept in view — the same
           place on every purchase and sales document. */}
       <div className="actions form-commit">
@@ -2347,7 +2382,7 @@ export function SalesVoucher({
               : advUse > 0 && !advAnswer ? () => setAskAdvance(true)
               : undefined
           }
-          disabled={pending || total === 0 || cashTooMuch || imeiShort.length > 0}>
+          disabled={pending || total === 0 || cashTooMuch || imeiShort.length > 0 || batchPlans.short.length > 0}>
           {pending ? "Posting…" : "Post invoice"}
         </button>
         {saveDraft && (
