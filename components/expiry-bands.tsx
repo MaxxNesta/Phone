@@ -1,7 +1,10 @@
 import { money } from "@/lib/format";
+import { EXPIRY_BANDS } from "@/lib/expiry-bands";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { getTranslations } from "next-intl/server";
+
+type Row = { band: string; batches: number; qty: string; value: string };
 
 /**
  * Shelf life left, as bands, worst first.
@@ -17,18 +20,6 @@ import { getTranslations } from "next-intl/server";
  * something dear are not the same problem, and what a distributor decides
  * from is what the write-off would cost.
  */
-export const EXPIRY_BANDS = [
-  { band: "EXPIRED", label: "Expired", colour: "#D9566B", ink: "#B4283C" },
-  { band: "D0_30",   label: "Within 30 days", colour: "#E8879B", ink: "#A33049" },
-  { band: "D31_60",  label: "31–60 days", colour: "#F0A868", ink: "#9A5316" },
-  { band: "D61_90",  label: "61–90 days", colour: "#F2D06B", ink: "#8A6A00" },
-  { band: "OVER_90", label: "Over 90 days", colour: "#7FBF9B", ink: "#2F6B4F" },
-] as const;
-// The English labels above stay for anything that reads them directly; the
-// card itself speaks from inventory.life.<band>.
-
-type Row = { band: string; batches: number; qty: string; value: string };
-
 export async function ExpiryBands({ bands, seeCost, href, on, report }: {
   bands: Row[];
   /** Without it the card counts batches: what stock cost is not for everyone. */

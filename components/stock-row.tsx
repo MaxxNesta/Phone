@@ -6,7 +6,7 @@ import { ChevronRight, Users } from "lucide-react";
 import { type VariantPart } from "@/components/variant-tags";
 import { stockUnits, stockMoves, stockCost, type StockUnit, type StockMove, type StockCost } from "@/lib/stock-detail";
 import type { PackSize } from "@/lib/pack-split";
-import { ExpiryBandPill } from "@/components/expiry-pill";
+import { ExpiryBar } from "@/components/expiry-pill";
 import { UnitStock, UnitQty, UnitCost } from "@/components/unit-stock";
 
 /**
@@ -38,8 +38,8 @@ export type StockRowItem = {
   units: Record<string, number> | null;
   /** The expiry report on this product; null for a person who may not open it. */
   expiryHref: string | null;
-  /** Days the first of it has left; null when nothing here has a date. */
-  expiryDays: number | null;
+  /** Its shares by shelf life, worst first; empty when nothing here has a date. */
+  shelfLife: { band: string; share: number }[];
   barcode: string | null; brandName: string | null;
   onHand: number; consignedQty: number; reservedQty: number; available: number;
   incomingQty: number; projected: number; valueOnHand: number;
@@ -80,14 +80,14 @@ export function StockStatus({ s }: { s: StockRowItem["status"] }) {
   </span>;
 }
 
-export function StockRow({ item, columnCount, unitColumns, showExpiry, showConsigned }:
-  { item: StockRowItem; columnCount: number; unitColumns: string[]; showExpiry: boolean; showConsigned: boolean }) {
+export function StockRow({ item, columnCount, unitColumns, showExpiry, showConsigned, showStatus }:
+  { item: StockRowItem; columnCount: number; unitColumns: string[]; showExpiry: boolean; showConsigned: boolean; showStatus: boolean }) {
   const quarantine = (item.quarantineQty ?? 0) > 0 && (
     <div className="subline" title="Defective units held in the quarantine bin. Not available for sale.">
       {item.quarantineInOnHand ? "incl. " : "+ "}{qty(item.quarantineQty ?? 0)} in quarantine
     </div>
   );
-  const nextExpiry = item.expiryDays !== null && <ExpiryBandPill days={item.expiryDays} />;
+  const nextExpiry = item.shelfLife.length > 0 && <ExpiryBar shares={item.shelfLife} />;
   const inUnit = (n: number) => <UnitQty qty={n} packs={item.packs} base={item.uomCode} />;
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<"details" | "warehouses" | "units" | "moves">("details");
@@ -112,6 +112,8 @@ export function StockRow({ item, columnCount, unitColumns, showExpiry, showConsi
             )}
             <span>
               <strong className="clamp2">{item.model}</strong>
+              {/* Without a status column only what needs doing something about is said. */}
+              {!showStatus && item.status !== "IN" && <StockStatus s={item.status} />}
               <span className="stk-sub">
                 {parts.length ? parts.map((p) => p.o).join(" · ") : item.category}
                 {item.consignors.length > 0 && <> · <Users size={11} aria-hidden="true" /> consigned</>}
@@ -139,7 +141,7 @@ export function StockRow({ item, columnCount, unitColumns, showExpiry, showConsi
         {item.showCost && <td className="r">{avg === null ? DASH : <UnitCost cost={avg} packs={item.packs} base={item.uomCode} />}</td>}
         {item.showCost && <td className="r">{money(item.valueOnHand)}</td>}
         {showExpiry && <td>{!nextExpiry ? DASH : item.expiryHref ? <Link href={item.expiryHref} className="stk-explink">{nextExpiry}</Link> : nextExpiry}</td>}
-        <td><StockStatus s={item.status} /></td>
+        {showStatus && <td><StockStatus s={item.status} /></td>}
       </tr>
 
       {open && (

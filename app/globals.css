@@ -12357,7 +12357,12 @@ table.dl-table.cod-parcels tbody tr:nth-child(n) > td { background: none; }
 .per-unit { display: block; font-size: 0.75rem; }
 .le-units { grid-column: 1 / -1; }
 .stk-explink { color: inherit; text-decoration: none; }
-.stk-explink:hover .subline { color: var(--link); text-decoration: underline; }
+/* A product's stock by shelf life: the bands card, one row high. */
+.exp-bar { display: inline-flex; flex-direction: column; gap: 5px; width: 8.5rem; }
+.exp-bar-track { display: flex; gap: 1px; height: 7px; border-radius: 4px; overflow: hidden; background: var(--line); }
+.exp-bar-track > span { min-width: 3px; }
+.exp-bar-say { font-size: 0.75rem; white-space: nowrap; }
+.stk-explink:hover .exp-bar-say { color: var(--link); text-decoration: underline; }
 .aginglist > .on { box-shadow: 0 2px 0 var(--ink); }
 .aginglist dt a { color: var(--link); }
 /* The unit beside a stock figure, and a row's next expiry date. */

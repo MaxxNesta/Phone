@@ -44,7 +44,7 @@ export default async function Stock({
   const user = await currentUser();
   const seeCost = can(user, "cost.view");
   // Low-stock alerts and reorder points: Standard and Advanced (2026-11-25).
-  const { incoming, reserved, alerts, lowStock, points, setByHand, reorderPoints, reorderableLocations, selectedLocationId, allLocations, visible, totalValue, totalOnHand, warehousesOf, photoSrcOf, batchesByItem, anyConsigned, multiBrand, stocked, matched, chosen, sortKey, sortDir, hasVariants, views, mode, variantStock, expiryBands, nearestExpiry, expiringSoon, ...position } = await loadStockPosition(company, sp, seeCost);
+  const { incoming, reserved, alerts, lowStock, points, setByHand, reorderPoints, reorderableLocations, selectedLocationId, allLocations, visible, totalValue, totalOnHand, warehousesOf, photoSrcOf, batchesByItem, anyConsigned, multiBrand, stocked, matched, chosen, sortKey, sortDir, hasVariants, views, mode, variantStock, expiryBands, shelfLife, expiringSoon, ...position } = await loadStockPosition(company, sp, seeCost);
   // Units and expiry columns belong to a shop that trades in packs (unit_packs); a phone shop keeps its page as it was.
   const inPacks = unitPacksOn(company);
   const anyExpiry = inPacks && position.anyExpiry;
@@ -61,7 +61,7 @@ export default async function Stock({
   const unitColumns = inPacks ? packUnits(packs) : [];
   const inUnits = unitColumns.length ? await onHandInUnits(pageRows.map(({ i }) => ({ id: i.id, qty: i.onHand })), packs, (loc) => allLocations || loc === selectedLocationId) : null;
   const canReport = inPacks && opensPath("/reports/expiry", user, company);
-  const STOCK_COLUMNS = (anyConsigned ? 10 : 9) + unitColumns.length + (anyExpiry ? 1 : 0);
+  const STOCK_COLUMNS = (anyConsigned ? 10 : 9) - (inPacks ? 1 : 0) + unitColumns.length + (anyExpiry ? 1 : 0);
   const rows: DataRow[] = pageRows.map(({ i, consignors, variant, searchText, facet, sort }) => {
     const category = i.parent_group_name ? `${i.parent_group_name} / ${i.group_name}` : i.group_name;
     const rowItem: StockRowItem = {
@@ -75,7 +75,7 @@ export default async function Stock({
       lastCost: seeCost ? i.last_purchase_price : null, lastCostDocNo: seeCost ? i.last_purchase_doc_no : null,
       lastCostDocId: seeCost ? i.last_purchase_document_id : null,
       lastCostDate: seeCost && i.last_purchase_date ? shortDate(i.last_purchase_date) : null,
-      consignors, warehouses: warehousesOf(i.id), expiryDays: nearestExpiry(i.id), expiryHref: canReport ? `/reports/expiry?q=${encodeURIComponent(i.code)}` : null, variant, photoSrc: photoSrcOf(i),
+      consignors, warehouses: warehousesOf(i.id), shelfLife: shelfLife(i.id, i.onHand), expiryHref: canReport ? `/reports/expiry?q=${encodeURIComponent(i.code)}` : null, variant, photoSrc: photoSrcOf(i),
       tracksBatch: !!i.tracks_batch, tracksExpiry: !!i.tracks_batch && !!i.tracks_expiry,
       tracksSerial: !!i.tracks_serial || i.identity === "OPTIONAL", status: i.status,
       batches: (batchesByItem.get(i.id) ?? []).map((b) => ({
@@ -85,7 +85,7 @@ export default async function Stock({
     };
     return {
       key: i.id, searchText, facet, sort,
-      node: <StockRow item={rowItem} columnCount={STOCK_COLUMNS} unitColumns={unitColumns} showExpiry={anyExpiry} showConsigned={anyConsigned} />,
+      node: <StockRow item={rowItem} columnCount={STOCK_COLUMNS} unitColumns={unitColumns} showExpiry={anyExpiry} showConsigned={anyConsigned} showStatus={!inPacks} />,
     };
   });
 
@@ -234,7 +234,7 @@ export default async function Stock({
               ...(seeCost ? [{ key: "avg_cost", label: tx("avgCost"), sortable: true, align: "r" as const },
                 { key: "value_on_hand", label: t("stk.colValue"), sortable: true, align: "r" as const }] : []),
               ...(anyExpiry ? [{ key: "expiry", label: tx("expiry"), sortable: true }] : []),
-              { key: "status", label: c("status"), sortable: true },
+              ...(inPacks ? [] : [{ key: "status", label: c("status"), sortable: true }]),
             ]}
             footerCells={{
               span: <>{t("stk.totalValue")}{!allLocations ? t("stk.atThisWarehouse") : ""}</>,

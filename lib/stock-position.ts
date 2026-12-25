@@ -1,3 +1,4 @@
+import { bandShares } from "@/lib/expiry-bands";
 import { planIncludes } from "@/lib/plans";
 import { seenRows, seenLocations } from "@/lib/branch-scope";
 import {
@@ -264,9 +265,12 @@ export async function loadStockPosition(company: Company, sp: Record<string, str
   };
 
   /** The first date anything of this item on hand here expires, how much of it, and how many more dates follow. */
+  const batchesHere = (itemId: string) => (batchesByItem.get(itemId) ?? [])
+    .filter((b) => allLocations || b.location_id === selectedLocationId)
+    .map((b) => ({ days: b.days_left === null ? null : Number(b.days_left), qty: Number(b.qty) }));
+  const shelfLife = (itemId: string, onHand: number) => bandShares(batchesHere(itemId), onHand);
   const nearestExpiry = (itemId: string): number | null => {
-    const days = (batchesByItem.get(itemId) ?? []).filter((b) => b.days_left !== null && Number(b.qty) > 0
-      && (allLocations || b.location_id === selectedLocationId)).map((b) => Number(b.days_left));
+    const days = batchesHere(itemId).filter((b) => b.days !== null && b.qty > 0).map((b) => b.days as number);
     return days.length ? Math.min(...days) : null;
   };
   const expiryBand = (itemId: string) => {
@@ -322,5 +326,5 @@ export async function loadStockPosition(company: Company, sp: Record<string, str
     const k = typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y));
     return sortDir === "asc" ? k : -k;
   });
-  return { incoming, reserved, alerts, lowStock, points, setByHand, reorderPoints, reorderableLocations, selectedLocationId, allLocations, visible, totalValue, totalOnHand, warehousesOf, photoSrcOf, batchesByItem, anyConsigned, multiBrand, stocked, matched, chosen, sortKey, sortDir, hasVariants, views, mode, variantStock, expiryBands, nearestExpiry, anyExpiry, expiringSoon };
+  return { incoming, reserved, alerts, lowStock, points, setByHand, reorderPoints, reorderableLocations, selectedLocationId, allLocations, visible, totalValue, totalOnHand, warehousesOf, photoSrcOf, batchesByItem, anyConsigned, multiBrand, stocked, matched, chosen, sortKey, sortDir, hasVariants, views, mode, variantStock, expiryBands, shelfLife, anyExpiry, expiringSoon };
 }
