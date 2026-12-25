@@ -291,6 +291,10 @@ console.log("opening paste: serial column ok");
   assert.equal(imeiProduct(odd, new Set(["kp"])), "kp");
   assert.equal(imeiProduct(odd, new Set()), "k");
   assert.equal(imeiProduct({ ...odd, itemId: "" }, new Set(["k", "kp"])), "", "a name alone that two share is never guessed");
+  // A tablet's serial number typed in the IMEI column is still a serial number (Nantaw, 2026-12-25).
+  const slip = parseStockPaste([T("Code", "Description", "Brand", "Colour", "Serial Number", "IMEI (1)", "IMEI (2)"), T("MI078", "K90", "Redmi", "", "", "71774/05WM00462", ""),
+    T("AP005", "18", "Apple", "", "", "355713690085492", "")].join("\n"), its, br, "b1") as Read;
+  assert.deepEqual(slip.imeis!.map((p) => !!p.bySerial), [true, false]);
   // The same with the headings on.
   const headed = parseStockPaste([T("No", "Code", "Description", "IMEI (1)"), T("1", "MI078", "K90ProMax (12+256)", "864405080228568")].join("\n"), its, br, "b1") as Read;
   assert.deepEqual([headed.errors.length, headed.imeis![0].itemId, headed.imeis![0].choices?.length], [0, "k", 2]);

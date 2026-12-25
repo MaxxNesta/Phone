@@ -188,9 +188,12 @@ function PasteArea({ columns, onAdd, done, also, asIs, quiet = [] }: {
       setNote({ ok: false, text: "The file could not be read. Try again, or paste the rows." });
     } finally { setMatching(false); }
   };
+  /** The screen's reader as of now: the popup's fix adds rows after others went in, and must not start from the list before them. */
+  const latestAdd = useRef(onAdd);
+  useEffect(() => { latestAdd.current = onAdd; });
   const addRows = (text = textNow) => {
     const before = text.split(/\r?\n/).filter((l) => l.trim()).length;
-    const res = onAdd(text);
+    const res = latestAdd.current(text);
     const errs = Array.isArray(res) ? res : res.errors;
     const existed = Array.isArray(res) ? 0 : res.existed ?? 0;
     const bad = new Set(errs.map((x) => x.line));
@@ -1261,10 +1264,11 @@ export function OpeningSetup({
                     const owner = seen.get(p.serial);
                     if (owner === p.itemId) { existed++; continue; }
                     if (owner) { errors.push({ line: p.line, text: `${p.serial} is already on the list under ${itemOf(owner)?.code ?? "another item"}` }); continue; }
+                    if (!here.has(p.itemId)) { errors.push({ line: p.line, text: `${p.code}: not on the stock list yet, so its number has nowhere to go. Paste the stock sheet (Code, Balance, Pur. Price) first; lines already here are not added twice` }); continue; }
                     // A Wi-Fi tablet's serial in an IMEI-tracked product: it cannot post as an IMEI; the popup offers the switch.
                     if (p.bySerial && needsImei(p.itemId)) { serialOnly.set(p.itemId, p.code); errors.push({ line: p.line, text: `${p.code}: has a serial number, not an IMEI, but the product is tracked by IMEI` }); continue; }
                     const row = next.find((x) => x.itemId === p.itemId && x.locationId === loc && open(x)) ?? next.find((x) => x.itemId === p.itemId && open(x));
-                    if (!row) { errors.push({ line: p.line, text: `${p.code}: no empty IMEI place. Paste the stock list (quantity and cost) first, or this model has more IMEIs than its quantity` }); continue; }
+                    if (!row) { errors.push({ line: p.line, text: `${p.code}: every place is filled already. The list has more numbers than this product's quantity` }); continue; }
                     const slots = slotsOf(row), i = slots.findIndex((q) => !q.serial.trim() && !q.imei2.trim());
                     slots[i] = { ...slots[i], serial: p.serial, imei2: p.imei2 };
                     row.phones = slots; row.units = undefined;

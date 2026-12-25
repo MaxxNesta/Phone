@@ -317,7 +317,7 @@ export function stockSheetAsIs(text: string): boolean {
 
 /** One handset of a pasted IMEI list, for a phone already on the stock step. */
 export type PastedImei = { line: number; itemId: string; code: string; serial: string; imei2: string;
-  /** Taken from the Serial Number column: the row has no IMEI. */
+  /** A serial number: from its own column, or typed in the IMEI one (an IMEI has no letters; Nantaw's tablets, 2026-12-25). */
   bySerial?: boolean;
   /** The row's code and name are different products (itemId is the code's), or a name alone fits several (itemId blank). */
   choices?: string[] };
@@ -387,7 +387,7 @@ function parseImeiList(list: { line: number; c: string[] }[], at: NonNullable<Re
     if (!all.length) { errors.push({ line, text: `“${code}” is not in Products yet` }); continue; }
     if (!phones.length) { errors.push({ line, text: `${all[0].code} is not tracked by IMEI` }); continue; }
     const own = r.hit ?? phones.find((x) => key(x.code) === key(code)) ?? phones.find((x) => [x.barcode, ...(x.barcodes ?? [])].some((b) => b && key(b) === key(code)));
-    imeis.push({ line, itemId: own?.id ?? "", code: own?.code ?? code, serial, imei2, ...(c[at.imei]?.trim() ? {} : { bySerial: true }),
+    imeis.push({ line, itemId: own?.id ?? "", code: own?.code ?? code, serial, imei2, ...(c[at.imei]?.trim() && !/[a-z]/i.test(serial) ? {} : { bySerial: true }),
       ...(phones.length > 1 ? { choices: phones.map((x) => x.id) } : {}) });
   }
   return { imeis, errors };
