@@ -1,6 +1,8 @@
 import { lowStockToday } from "@/lib/replenish-data";
 import { lowStockHref, planIncludes } from "@/lib/plans";
 import { getCompany } from "@/lib/queries";
+import { packsOfItems } from "@/lib/item-packs";
+import { StockIn } from "@/components/unit-stock";
 import { seenLocations, seenRows } from "@/lib/branch-scope";
 import Link from "next/link";
 import { Box, Layers, Wallet, AlertTriangle, Search, Download, ChevronRight, CalendarClock, Repeat, Hourglass, ArrowRight } from "lucide-react";
@@ -283,6 +285,8 @@ export default async function InventorySummary({ searchParams }: { searchParams:
     </th>
   );
   const pg = paginate(shown, sp.page);
+  // For a product that has packs, a unit select on its row. Variants pack differently, so a model of many says pieces only.
+  const packs = await packsOfItems(pg.rows.filter((r) => r.variants === 1).map((r) => r.id as string));
   const asOf = new Date().toLocaleString("en-GB", { timeZone: "Asia/Yangon", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
   const statusPill = (s: string) => (
     <span className={`inv-status ${s === "HEALTHY" ? "ok" : s === "LOW" ? "low" : "out"}`}>
@@ -465,7 +469,7 @@ export default async function InventorySummary({ searchParams }: { searchParams:
                   </td>
                   <td>{r.category}</td>
                   {/* On hand counts the quarantine bins (0218); when it does, it says so. */}
-                  <td className="num">{r.qty}{Number(r.quarantine) > 0 && <div className="subline">{tx("inclQuarantine", { n: Number(r.quarantine).toLocaleString("en-US") })}</div>}</td>
+                  <td className="num"><StockIn qty={Number(r.qty)} packs={packs.get(r.id)?.packs ?? []} base={packs.get(r.id)?.base ?? ""} label={tx("showIn", { name: r.model })} />{Number(r.quarantine) > 0 && <div className="subline">{tx("inclQuarantine", { n: Number(r.quarantine).toLocaleString("en-US") })}</div>}</td>
                   {seeCost && <td className="num">{money(r.value)}</td>}
                   <td>{statusPill(r.status)}</td>
                   <td className="inv-go"><Link href={`/items/${r.id}`} aria-label={tx("openName", { name: r.model })}><ChevronRight size={16} aria-hidden="true" /></Link></td>

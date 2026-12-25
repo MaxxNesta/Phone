@@ -5,6 +5,8 @@ import Link from "next/link";
 import { ChevronRight, Users } from "lucide-react";
 import { type VariantPart } from "@/components/variant-tags";
 import { stockUnits, stockMoves, stockCost, type StockUnit, type StockMove, type StockCost } from "@/lib/stock-detail";
+import type { PackSize } from "@/lib/pack-split";
+import { UnitStock, UnitQty, UnitSelect, biggestUnit } from "@/components/unit-stock";
 
 /**
  * One sellable item's stock position — a variant, or an item that has none —
@@ -29,6 +31,8 @@ export type StockRowItem = {
   /** The product it is a configuration of; its own name for a plain item. */
   model: string;
   itemGroupId: string; category: string; uomCode: string;
+  /** What a box or a pack of it holds, in pieces. */
+  packs: PackSize[];
   barcode: string | null; brandName: string | null;
   onHand: number; consignedQty: number; reservedQty: number; available: number;
   incomingQty: number; projected: number; valueOnHand: number;
@@ -71,6 +75,8 @@ export function StockStatus({ s }: { s: StockRowItem["status"] }) {
 
 export function StockRow({ item, columnCount, showConsigned }:
   { item: StockRowItem; columnCount: number; showConsigned: boolean }) {
+  const [unit, setUnit] = useState(() => biggestUnit(item.packs, item.uomCode));
+  const inUnit = (n: number) => <UnitQty qty={n} packs={item.packs} base={item.uomCode} unit={unit} />;
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<"details" | "warehouses" | "units" | "moves">("details");
   const parts = item.variant ?? [];
@@ -101,7 +107,9 @@ export function StockRow({ item, columnCount, showConsigned }:
             </span>
           </button>
         </td>
-        <td className="r stk-onhand">{qty(item.onHand)}
+        <td className="r stk-onhand">
+          <UnitSelect packs={item.packs} base={item.uomCode} value={unit} onChange={setUnit} label={`Show ${item.name} in`} />
+          {inUnit(item.onHand)}
           {(item.quarantineQty ?? 0) > 0 && (
             <div className="subline" title="Defective units held in the quarantine bin. Not available for sale.">
               {item.quarantineInOnHand ? "incl. " : "+ "}{qty(item.quarantineQty ?? 0)} in quarantine
@@ -113,9 +121,9 @@ export function StockRow({ item, columnCount, showConsigned }:
             ? <Link href="/inventory/consignment" style={{ color: "var(--link)" }}>{qty(item.consignedQty)}</Link> : DASH}</td>
         )}
         <td className="r" style={{ color: item.reservedQty > 0 ? "var(--warn)" : undefined }}>
-          {item.reservedQty > 0 ? qty(item.reservedQty) : DASH}
+          {item.reservedQty > 0 ? inUnit(item.reservedQty) : DASH}
         </td>
-        <td className="r" style={{ fontWeight: 600 }}>{qty(item.available)}</td>
+        <td className="r" style={{ fontWeight: 600 }}>{inUnit(item.available)}</td>
         {item.showCost && <td className="r">{avg === null ? DASH : money(avg)}</td>}
         {item.showCost && <td className="r">{money(item.valueOnHand)}</td>}
         <td><StockStatus s={item.status} /></td>
@@ -139,6 +147,7 @@ export function StockRow({ item, columnCount, showConsigned }:
             {tab === "details" && <Details item={item} parts={parts} avg={avg} />}
             {tab === "warehouses" && <>
               <Warehouses item={item} wide />
+              <UnitStock qty={item.onHand} packs={item.packs} base={item.uomCode} labels={{ unit: "Unit", size: "Holds", left: "On hand in this unit" }} />
               {item.incomingQty > 0 && (
                 <p className="hint">{qty(item.incomingQty)} on order · {qty(item.projected)} projected once it arrives.</p>
               )}

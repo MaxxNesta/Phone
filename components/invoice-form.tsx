@@ -12,7 +12,8 @@ import { UnitsRow, rowsProblem, type UnitRow, type UnitMode, type OnFile } from 
 import { TrackMode } from "./track-mode";
 import { CarriageSection } from "./carriage-section";
 import type { AwaitingLine } from "@/lib/queries";
-import { UnitToggle, LineUnit, priceInUnit, startLine, packsOf, type Pack } from "./unit-toggle";
+import { UnitToggle, LineUnit, PerUnit, NextCost, priceInUnit, startLine, packsOf, type Pack } from "./unit-toggle";
+import { PackLadder } from "./pack-sizes";
 import { ItemPicker } from "./item-picker";
 import { PartnerPicker } from "./partner-picker";
 import Link from "next/link";
@@ -1063,16 +1064,7 @@ export function InvoiceForm({
                         <span style={{ color: short ? "var(--bad)" : undefined }}>
                           {item.is_stocked ? fmt(Number(item.on_hand)) : tx("service")}
                         </span>
-                      ) : (() => {
-                        // In the line's unit: a box of 36 at 1,667 a piece is 60,000 a box.
-                        const pack = l.uomId ? packsOf(item).find((p) => p.uomId === l.uomId) : undefined;
-                        return pack ? (
-                          <>
-                            {fmt(Number(item.next_cost) * pack.factor)}
-                            <span className="subline" style={{ display: "block" }}>{tx("perUnit", { price: fmt(Number(item.next_cost)), unit: item.uom_code })}</span>
-                          </>
-                        ) : fmt(Number(item.next_cost));
-                      })()}
+                      ) : <NextCost item={item} uomId={l.uomId} />}
                     </td>
                     {matchedGr && (
                       <td className="r" style={{ color: qtyMismatch ? "var(--warn)" : undefined }}>
@@ -1140,6 +1132,7 @@ export function InvoiceForm({
                           : undefined}
                       />
                       </Flagged>
+                      <PerUnit item={item} uomId={l.uomId} />
                     </td>
                     {anyDisc && (
                       <td className="r vc-disc" data-label={tx("colDiscount")}>
@@ -1316,6 +1309,11 @@ export function InvoiceForm({
                         </div>
                       );
                     })()}
+                    {(item?.packs ?? []).length > 0 && (
+                      <div className="le-field le-units">{tx("unitsOfItem")}
+                        <PackLadder base={item!.uom_code} packs={packsOf(item).map((p) => ({ code: p.code, factor: p.factor }))} />
+                      </div>
+                    )}
                   </div>
 
                   <section className="le-sec">

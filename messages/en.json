@@ -558,6 +558,9 @@
     "from": "From",
     "notPriced": "not priced",
     "onHand": "On hand",
+    "unitHolds": "Holds",
+    "unitOnHand": "On hand in this unit",
+    "unit": "Unit",
     "onHandSub": "{qty} {unit} across {n, plural, one {# location} other {# locations}}",
     "pricesOnVariants": "Sold as its variants: each variant has its own prices, set in Price levels.",
     "inQuarantine": "{qty} of them in quarantine bins, not for sale",
@@ -4470,6 +4473,7 @@
     "draftSaved": "Draft saved — nothing is in stock until it posts."
   },
   "invoiceForm": {
+    "unitsOfItem": "How its units fit",
     "lockedFx": "At {doc}'s rate — the goods were valued on the day they arrived.",
     "theSupplier": "the supplier",
     "invoiceDetails": "Invoice details",
@@ -4961,6 +4965,7 @@
     "clear": "Clear search"
   },
   "receiptForm": {
+    "unitsOfItem": "How its units fit",
     "backTo": "Back to {doc}",
     "backToGr": "Back to goods receipts",
     "goodsReceipts": "Goods receipts",
@@ -5719,6 +5724,7 @@
     "countOne": "1 movement"
   },
   "inventoryUi": {
+    "showIn": "Show {name} in",
     "other": "Other",
     "otherCategories": "Other {n, plural, one {# category} other {# categories}}",
     "otherN": "Other {n}",
@@ -6375,6 +6381,8 @@
     "toAny": "To any warehouse"
   },
   "packSizesUi": {
+    "noCost": "no cost yet",
+    "per": "per {unit}",
     "countedIn": "Counted in",
     "holds": "Holds",
     "barcode": "Barcode",

@@ -5,7 +5,7 @@ import { WarehouseSelect } from "@/components/warehouse-select";
 import { useActionState, useEffect, useMemo, useState } from "react";
 import type { ActionResult, PickerItem } from "@/lib/actions";
 import type { AwaitingLine } from "@/lib/queries";
-import { UnitToggle, AddPackInline, startLine, listPrice } from "@/components/unit-toggle";
+import { UnitToggle, AddPackInline, PerUnit, UnitSteps, startLine, listPrice, priceInUnit } from "@/components/unit-toggle";
 import { addItemPack } from "@/lib/actions";
 import { ItemPicker } from "./item-picker";
 import { AddItemsBar, type Pick } from "./add-items-bar";
@@ -416,7 +416,8 @@ export function OrderForm({
                                 [l.itemId]: [...(m[l.itemId] ?? []),
                                              { uomId: r.uomId, code: r.code, factor: r.factor }],
                               }));
-                              setLine(l.key, { uomId: r.uomId });
+                              setLine(l.key, { uomId: r.uomId, ...(l.unitPrice ? { unitPrice: String(
+                                priceInUnit([...packsFor(item), { uomId: r.uomId, code: r.code, factor: r.factor }], l.uomId, r.uomId, Number(l.unitPrice) || 0)) } : {}) });
                               setAddingPack(null);
                             } else if ("error" in r) {
                               alert(r.error);
@@ -430,20 +431,23 @@ export function OrderForm({
                           value={l.uomId ?? ""}
                           onChange={(id) => setLine(l.key, {
                             uomId: id ?? "",
-                            // A sale's suggested price follows the unit; a typed one stays.
+                            // The list price of the new unit; a price typed over, or a cost, is scaled to it.
                             ...(isSales && (Number(l.unitPrice) === priceFor(l.itemId, l.uomId) || !l.unitPrice)
-                              ? { unitPrice: String(priceFor(l.itemId, id) || "") } : {}),
+                              ? { unitPrice: String(priceFor(l.itemId, id) || "") }
+                              : l.unitPrice ? { unitPrice: String(priceInUnit(packsFor(item), l.uomId, id, Number(l.unitPrice) || 0)) } : {}),
                           })}
                           onAddPack={() => setAddingPack(l.key)}
                           label={t("unitFor", { code: item.code })}
                           qty={Number(l.qty) || 0}
                         />
                       )}
+                      {item && addingPack !== l.key && <UnitSteps packs={packsFor(item)} base={item.uom_code} />}
                     </td>
                     <td className="narrow pricecell">
                       <input type="number" min="0" step="any" value={l.unitPrice}
                         onChange={(e) => setLine(l.key, { unitPrice: e.target.value })}
                         aria-label={t("colExpectedPrice")} />
+                      <PerUnit item={item && { ...item, packs: packsFor(item) }} uomId={l.uomId} />
                     </td>
                     <td className="r">{fmt(amount(l))}</td>
                     <td className="tight">

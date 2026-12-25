@@ -13,7 +13,8 @@ import { priceLines, type VolumeBand } from "@/lib/discount";
 import { applyOffers, type Offer } from "@/lib/offers";
 import { ItemPicker } from "./item-picker";
 import { AddItemsBar, type Pick } from "./add-items-bar";
-import { UnitToggle, LineUnit, priceInUnit, startLine, listPrice, type Pack } from "./unit-toggle";
+import { UnitToggle, LineUnit, PerUnit, priceInUnit, startLine, listPrice, type Pack } from "./unit-toggle";
+import { PackLadder } from "./pack-sizes";
 import { PartnerPicker } from "./partner-picker";
 import Link from "next/link";
 import { AwaitingOrders, AlreadyAwaited } from "./awaiting-orders";
@@ -1594,6 +1595,7 @@ export function SalesVoucher({
                           ? { background: "var(--line-soft)", cursor: "not-allowed" }
                           : undefined}
                         onChange={(e) => setLine(l.key, { unitPrice: e.target.value })} />
+                      <PerUnit item={item} uomId={l.uomId} />
                     </td>
                     {anyDisc && (
                       <td className="r vc-disc" data-label="Discount">
@@ -1734,6 +1736,11 @@ export function SalesVoucher({
                           label={`Unit for ${item.code}`}
                           qty={Number(l.qty) || 0}
                         />
+                      </div>
+                    )}
+                    {(item?.packs ?? []).length > 0 && (
+                      <div className="le-field le-units">How its units fit
+                        <PackLadder base={item!.uom_code} packs={packsOf(item!).map((p) => ({ code: p.code, factor: p.factor, price: priceFor(l.itemId, p.uomId) || null }))} />
                       </div>
                     )}
                   </div>

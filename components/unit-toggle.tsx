@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { useTranslations } from "next-intl";
+import { packSteps } from "@/lib/pack-split";
 
 export type Pack = { uomId: string; code: string; factor: number; price?: number | null; barcode?: string | null; whole?: boolean };
 
@@ -23,6 +25,28 @@ export function LineUnit({ item, uomId }: { item: (HasPacks & { uom_code?: strin
   if (!item?.packs?.length) return null;
   const code = uomId ? item.packs.find((p) => p.uomId === uomId)?.code : item.uom_code;
   return code ? <span className="line-unit">{code}</span> : null;
+}
+
+/** What one of the price beside it buys, for an item that has packs: "per PKT". */
+export function PerUnit({ item, uomId }: { item: (HasPacks & { uom_code?: string }) | null | undefined; uomId?: string | null }) {
+  const t = useTranslations("packSizesUi");
+  if (!item?.packs?.length) return null;
+  const unit = (uomId && item.packs.find((p) => p.uomId === uomId)?.code) || item.uom_code;
+  return unit ? <span className="subline per-unit">{t("per", { unit })}</span> : null;
+}
+
+/** What the goods last cost, in the line's own unit: a box of 36 at 1,667 a piece is 60,000 a box. */
+export function NextCost({ item, uomId }: { item: HasPacks & { uom_code?: string; next_cost?: string | number | null }; uomId?: string | null }) {
+  const t = useTranslations("packSizesUi");
+  const cost = Number(item.next_cost) || 0;
+  if (!(cost > 0)) return <>&mdash;<span className="subline per-unit">{t("noCost")}</span></>;
+  return <>{priceInUnit(packsOf(item), null, uomId, cost).toLocaleString("en-US", { maximumFractionDigits: 2 })}<PerUnit item={item} uomId={uomId} /></>;
+}
+
+/** An item's units in one line under the unit picker: "1 BOX = 5 PKT = 30 PCS". One pack says it already. */
+export function UnitSteps({ packs, base }: { packs: { code: string; factor: string | number }[] | null | undefined; base?: string }) {
+  if (!base || (packs ?? []).length < 2) return null;
+  return <span className="subline per-unit">{packSteps(packs!.map((p) => ({ code: p.code, factor: Number(p.factor) })), base)}</span>;
 }
 
 /** A list price: per product, level and unit (0236). `uom_id` absent on old shapes means the stock unit. */

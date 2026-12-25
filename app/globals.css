@@ -12348,6 +12348,14 @@ table.dl-table.cod-parcels tbody tr:nth-child(n) > td { background: none; }
 .cod-remit-sum > div.bad dt, .cod-remit-sum > div.bad dd { color: var(--bad); }
 
 /* The unit beside a line's quantity, for an item sold in packs: 1 PACK, not "1". */
+.per-unit { display: block; font-size: 0.75rem; }
+.le-units { grid-column: 1 / -1; }
+/* Which unit a stock row is read in: a quiet select before the figure. */
+select.stk-unit { width: auto; min-height: 0; height: 1.5rem; margin-right: 6px; padding: 0 1.25rem 0 0.4rem; font-size: 0.75rem; font-weight: 500;
+  color: var(--ink-soft); border: 1px solid var(--line); border-radius: 6px; background-color: var(--surface); background-position: right 0.3rem center;
+  background-size: 11px; vertical-align: middle; }
+/* Under the figure it explains, clear of the field's own right padding. */
+.linetable :is(.pricecell, .vc-price) .per-unit { text-align: right; padding-right: 1.6rem; }
 .line-unit { display: inline-block; margin-left: 6px; font-size: 0.75rem; font-weight: 600; color: var(--muted); vertical-align: middle; }
 td:has(> .line-unit) { white-space: nowrap; }
 td:has(> .line-unit) > input, td:has(> .line-unit) > .flagged { display: inline-flex; vertical-align: middle; }

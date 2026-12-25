@@ -8,6 +8,7 @@ import { money, qty, shortDate } from "@/lib/db";
 import { getCompany } from "@/lib/queries";
 import { createReorderPoint, deleteReorderPoint } from "@/lib/actions";
 import { loadStockPosition } from "@/lib/stock-position";
+import { packsOfItems } from "@/lib/item-packs";
 import { type DataRow } from "@/components/data-table";
 import { StockTable, ParamSelect } from "@/components/stock-table";
 import { HelpHint } from "@/components/help-hint";
@@ -49,11 +50,12 @@ export default async function Stock({
   const pageNo = Math.min(pageCount, Math.max(1, Math.floor(Number(sp.page)) || 1));
   const pageRows = matched.slice((pageNo - 1) * pageSize, pageNo * pageSize);
 
+  const packs = await packsOfItems(pageRows.map(({ i }) => i.id));
   const rows: DataRow[] = pageRows.map(({ i, consignors, variant, searchText, facet, sort }) => {
     const category = i.parent_group_name ? `${i.parent_group_name} / ${i.group_name}` : i.group_name;
     const rowItem: StockRowItem = {
       id: i.id, code: i.code, name: i.name, nameMy: i.name_my, model: i.model,
-      itemGroupId: i.item_group_id, category, uomCode: i.uom_code,
+      itemGroupId: i.item_group_id, category, uomCode: i.uom_code, packs: packs.get(i.id)?.packs ?? [],
       barcode: i.barcode, brandName: i.brand_name,
       onHand: i.onHand, consignedQty: i.consignedQty, reservedQty: i.reservedQty, available: i.available,
       quarantineQty: i.quarantineQty, quarantineInOnHand: i.quarantineInOnHand,

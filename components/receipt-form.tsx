@@ -20,7 +20,8 @@ import { Building2, Package, Plus, ChevronDown, CalendarDays, Clock, Hash, Stick
 import { CurrencyRate, useFxSwitch, convertPrice, type FxOption } from "./currency-rate";
 import type { GrirCollisionLine } from "@/lib/queries";
 import { LineRemove } from "./line-remove";
-import { priceInUnit, startLine, packsOf } from "./unit-toggle";
+import { PerUnit, UnitSteps, priceInUnit, startLine, packsOf } from "./unit-toggle";
+import { PackLadder } from "./pack-sizes";
 import { Flagged } from "./cell-flag";
 import { useNotice } from "@/components/toast";
 import { useTranslations } from "next-intl";
@@ -37,7 +38,7 @@ export type OrderToReceive = {
   id: string; docNo: string; partnerId: string; locationId: string | null;
   /** What the order was placed in; the receipt prices in the same. */
   currency?: string; rate?: number;
-  lines: { lineId: string; itemId: string; qty: number; unitCost: number }[];
+  lines: { lineId: string; itemId: string; qty: number; uomId?: string | null; unitCost: number }[];
 };
 type Location = { id: string; code: string; name: string };
 type Line = {
@@ -175,7 +176,7 @@ export function ReceiptForm({
   const [lines, setLines] = useState<Line[]>(saved?.lines?.length ? saved.lines
     : order ? order.lines.map((l, i) => ({
         key: i + 1, itemId: l.itemId, qty: String(l.qty), unitCost: l.unitCost ? String(l.unitCost) : "",
-        sourceLineId: l.lineId, ordered: l.qty }))
+        ...(l.uomId ? { uomId: l.uomId } : {}), sourceLineId: l.lineId, ordered: l.qty }))
     : []);
   const [partnerId, setPartnerId] = useState<string>(saved?.partnerId ?? order?.partnerId ?? "");
   /** The line whose IMEIs are open below the table. */
@@ -331,7 +332,7 @@ export function ReceiptForm({
         const cost = ol ? ol.unitCost : billed ? billed.unitPrice : st ? st.price : 0;
         const fill: Partial<Line> = {
           itemId: p.itemId, qty: String(p.qty), unitCost: cost > 0 ? String(cost) : "",
-          ...(st?.uomId ? { uomId: st.uomId } : {}),
+          ...(ol?.uomId || st?.uomId ? { uomId: ol?.uomId || st?.uomId || undefined } : {}),
           sourceLineId: ol?.lineId ?? billed?.lineId ?? null, ...(ol ? { ordered: ol.qty } : {}),
         };
         const blank = next.find((l) => !l.itemId);
@@ -692,7 +693,7 @@ export function ReceiptForm({
                 const item = byId(l.itemId);
                 const billedLine = matchedPi?.lines.find(
                   (pl) => pl.lineId === l.sourceLineId || pl.itemId === l.itemId);
-                const qtyMismatch = matchedPi && billedLine && Number(l.qty) !== billedLine.qty;
+                const qtyMismatch = matchedPi && billedLine && Math.abs(Number(l.qty) * (packsOf(item).find((p) => p.uomId === l.uomId)?.factor ?? 1) - billedLine.qty) > 0.0001;
                 const picking = !l.itemId;
                 const n = entered(l);
                 const q = Number(l.qty) || 0;
@@ -751,7 +752,7 @@ export function ReceiptForm({
                         {(item?.packs ?? []).length > 0 ? (
                           <select value={l.uomId ?? ""} onChange={(e) => setLine(l.key, {
                               uomId: e.target.value,
-                              ...(billedLine || !l.unitCost ? {} : {
+                              ...(!l.unitCost ? {} : {
                                 unitCost: String(priceInUnit(packsOf(item), l.uomId, e.target.value || null, Number(l.unitCost) || 0)) }),
                             })}
                             aria-label={tx("unitFor", { code: item?.code ?? tx("line") })}>
@@ -763,6 +764,7 @@ export function ReceiptForm({
                         ) : (
                           <span className="subline">{item?.uom_code ?? "—"}</span>
                         )}
+                        <UnitSteps packs={item?.packs} base={item?.uom_code} />
                       </td>
                       <td className="narrow pricecell">
                         {/* The bill is the cost of these goods, so it is not
@@ -776,6 +778,7 @@ export function ReceiptForm({
                             title={billedLine ? tx("billedAt", { price: fmt(billedLine.unitPrice), doc: matchedPi?.doc_no ?? "" }) : undefined}
                             style={billedLine ? { background: "var(--ground)", cursor: "not-allowed" } : undefined} />
                         </Flagged>
+                        <PerUnit item={item} uomId={l.uomId} />
                       </td>
                       <td>
                         {item?.identity === "OPTIONAL" && (
@@ -909,6 +912,11 @@ export function ReceiptForm({
                   <button type="button" className="le-x" aria-label={tx("close")} onClick={close}><X size={18} /></button>
                 </header>
                 <div className="le-body">
+                  {(item?.packs ?? []).length > 0 && (
+                    <div className="le-field">{tx("unitsOfItem")}
+                      <PackLadder base={item!.uom_code} packs={packsOf(item).map((p) => ({ code: p.code, factor: p.factor }))} />
+                    </div>
+                  )}
                   <section className="le-sec">
                     <label className="le-check">
                       <input type="checkbox" checked={!!l.reject}

@@ -7,6 +7,7 @@ import { stockMoved } from "@/lib/category-tracking";
 import { sql } from "@/lib/db";
 import { getCompany, getStockMovements } from "@/lib/queries";
 import { PackLadder } from "@/components/pack-sizes";
+import { UnitStock } from "@/components/unit-stock";
 import { VariantTags, asVariant } from "@/components/variant-tags";
 import { ItemThumb } from "@/components/item-thumb";
 import { HelpHint } from "@/components/help-hint";
@@ -88,12 +89,12 @@ export default async function ItemPage({
      stock is its variants' stock, added up per warehouse. */
   const isModel = item.variant_count > 0;
   const [packs, prices, stock, movements, variants] = await Promise.all([
-    sql`select u.code, u.name_my as my, iu.factor, iu.sale_price,
+    sql`select u.code, u.name_my as my, iu.factor, iu.sale_price, iu.standard,
                (select bu.name_my from item bi join uom bu on bu.id = bi.base_uom_id where bi.id = ${id}) as base_my
           from v_item_pack iu
           join uom u on u.id = iu.uom_id
          where iu.item_id = ${id} order by iu.factor` as unknown as Promise<
-      Array<{ code: string; my: string | null; factor: string; sale_price: string | null; base_my: string | null }>>,
+      Array<{ code: string; my: string | null; factor: string; standard: boolean; sale_price: string | null; base_my: string | null }>>,
     // The price standing today at each level — a future-dated price is
     // real but not yet the answer, so it is not shown as one.
     isModel ? Promise.resolve([]) : sql`select pl.name as level, pl.sort_order, ip.price, u.code as uom_code,
@@ -238,6 +239,8 @@ export default async function ItemPage({
                     ))}
                   </tbody>
                 </table>
+                <UnitStock qty={onHand} base={item.uom_code} labels={{ unit: t("unit"), size: t("unitHolds"), left: t("unitOnHand") }}
+                  packs={isModel ? [] : packs.filter((p) => !p.standard).map((p) => ({ code: p.code, factor: Number(p.factor) }))} />
               </div>
             )}
           </div>
