@@ -580,7 +580,7 @@ export function OpeningSetup({
   const faRows = (fa?.assets ?? []).map((a) => ({ a, at: assetAtCutover(a, cutover) }));
   const faIn = faRows.flatMap((r) => (r.at.kind === "in" ? [{ a: r.a, acc: r.at.accumulated }] : []));
   const faProblems = faRows.flatMap((r) => (r.at.kind === "problem" ? [{ a: r.a, problem: r.at.problem }] : []));
-  const faLater = faRows.filter((r) => r.at.kind === "later").length;
+  const faLater = faRows.flatMap((r) => (r.at.kind === "later" ? [r.a] : []));
   const faCost = faIn.reduce((s, r) => s + r.a.cost, 0);
   const faAcc = faIn.reduce((s, r) => s + r.acc, 0);
   const faNbv = faCost - faAcc;
@@ -1122,7 +1122,7 @@ export function OpeningSetup({
           <FaCard href="/fixed-assets/register" label="Open the asset register">
             <span className="fpx-label">Bought before {nice(cutover)}</span>
             <span><b className="fpx-num">{faIn.length}</b>
-              <span className="fpx-sub">{groups.size} group{groups.size === 1 ? "" : "s"}{faLater ? ` · ${faLater} bought from ${nice(cutover)} on, posted as purchases` : ""}</span></span>
+              <span className="fpx-sub">{groups.size} group{groups.size === 1 ? "" : "s"}{faLater.length ? ` · ${faLater.length} bought from ${nice(cutover)} on, not in this opening` : ""}</span></span>
           </FaCard>
           <FaCard href="/fixed-assets/register" label="Open the asset register">
             <span className="fpx-label">Cost</span>
@@ -1153,13 +1153,17 @@ export function OpeningSetup({
           </div>
         )}
 
-        {(faProblems.length > 0 || faDrafts.length > 0) && (
+        {(faProblems.length > 0 || faDrafts.length > 0 || faLater.length > 0) && (
           <ul className="ob-fa-issues">
             {faProblems.map(({ a, problem }) => (
               <li key={a.id} className="bad"><Link href={`/fixed-assets/${a.id}`}>{a.code} · {a.name}</Link>: {problem}. Correct it in the register.</li>
             ))}
             {faDrafts.map((d) => (
               <li key={d.id}><Link href={`/fixed-assets/${d.id}`}>{d.code} · {d.name}</Link> is a draft. Give it a date in service and activate it to bring it in.</li>
+            ))}
+            {faLater.map((a) => (
+              <li key={a.id}><Link href={`/fixed-assets/${a.id}`}>{a.code} · {a.name}</Link> is not in this opening: the register says it was bought on {nice(a.acquired)}.
+                If the shop had it before {nice(cutover)}, <Link href={`/fixed-assets/${a.id}/edit`}>correct its bought date</Link>. If not, post its purchase.</li>
             ))}
           </ul>
         )}
