@@ -915,7 +915,7 @@ async function assertOrderTerms(
   tx: TransactionSql,
   companyId: string,
   lines: ReadonlyArray<{
-    itemId: string; qty: number; unitPrice: number; sourceLineId?: string | null;
+    itemId: string; qty: number; unitPrice: number; uomId?: string | null; sourceLineId?: string | null;
   }>,
 ): Promise<void> {
   const named = lines.filter((l) => l.sourceLineId);
@@ -951,13 +951,14 @@ async function assertOrderTerms(
   // and that last only where the item is on one line and cannot be mistaken.
   const rows = await tx`
     select ol.id as named_line,
-           cur.id as current_line, cur.item_id, cur.base_qty as ordered, cur.unit_price,
+           cur.id as current_line, cur.item_id, cur.base_qty as ordered,
+           cur.unit_price / coalesce(nullif(cur.conversion_factor, 0), 1) as per_base, i.base_uom_id,
            live.doc_no
       from document_line ol
       join document o on o.id = ol.document_id
       join document live on live.id = fn_current_document(o.id)
       join lateral (
-            select dl.id, dl.item_id, dl.base_qty, dl.unit_price,
+            select dl.id, dl.item_id, dl.base_qty, dl.unit_price, dl.conversion_factor,
                    case when dl.id = fn_current_line(ol.id) then 0
                         when dl.id = ol.id then 1
                         when dl.line_no = ol.line_no and dl.item_id = ol.item_id then 2
@@ -981,6 +982,7 @@ async function assertOrderTerms(
              order by rank, dl.line_no
              limit 1
       ) cur on true
+      join item i on i.id = cur.item_id
      where ol.id = any(${named.map((l) => l.sourceLineId as string)})
        and o.company_id = ${companyId}
        and o.doc_type in ('PURCHASE_ORDER', 'SALES_ORDER')`;
@@ -1017,15 +1019,19 @@ async function assertOrderTerms(
       );
     }
 
-    if (Math.abs(Number(ol.unit_price) - l.unitPrice) > 0.0001) {
+    // Ordered by the carton and billed by the piece, or the other way round:
+    // the agreed price is put in this line's unit, and quantities in pieces.
+    const { factor } = await packFactor(tx, l.itemId, l.uomId, ol.base_uom_id as string);
+    const agreed = round4(Number(ol.per_base) * factor);
+    if (Math.abs(agreed - l.unitPrice) > 0.0001) {
       throw new Error(
-        `Line ${i + 1}: ${ol.doc_no} agreed ${Number(ol.unit_price)}, not ${l.unitPrice}. `
+        `Line ${i + 1}: ${ol.doc_no} agreed ${agreed}, not ${l.unitPrice}. `
         + `Correct the order if the price has changed — it is where the price was agreed.`
       );
     }
 
     wanted.set(ol.current_line as string,
-      round4((wanted.get(ol.current_line as string) ?? 0) + l.qty));
+      round4((wanted.get(ol.current_line as string) ?? 0) + l.qty * factor));
   }
 
   for (const [currentLine, qty] of wanted) {
@@ -3270,7 +3276,9 @@ async function _postDelivery(tx: TransactionSql, input: FulfillmentInput) {
       // typed in another. Both sides are weighed in the item's own unit.
       const [src] = line.sourceLineId
         ? await tx`select unit_price / coalesce(nullif(conversion_factor, 0), 1) as price
-                     from document_line where id = ${line.sourceLineId}`
+                     from document_line
+                    where id = ${line.sourceLineId} and item_id = ${line.itemId}
+                      and document_id = ${input.sourceDocumentId ?? null}`
         : [undefined];
       const price = Number(src?.price ?? 0);
       const [item] = await tx`select base_uom_id from item where id = ${line.itemId}`;

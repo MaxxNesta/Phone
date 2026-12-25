@@ -59,6 +59,19 @@ try {
     check("billed goods are owed once", after.o === 108000 && after.u === 0, JSON.stringify(after));
     await refused("nothing is left to bill", /left to bill/, (x) => bill(1, x, null, 750));
 
+    // Straight from the order, with no delivery in between.
+    await tx`update business_partner set credit_limit = null where id = ${cust.id}`;
+    const so2 = await P.postSalesOrder({ ...b, partnerId: cust.id, lines: [{ itemId: item.id, qty: 2, uomId: ctn, unitPrice: 9000 }] }, tx);
+    const ol2 = await line(so2.id);
+    const direct = (qty: number, uomId: string | null, unitPrice: number, x: typeof tx) => P.postSalesInvoice({ ...b, partnerId: cust.id, dueDate: day, paymentType: "CREDIT", toDeliver: true,
+      lines: [{ itemId: item.id, qty, uomId, unitPrice, sourceLineId: ol2 }] }, x);
+    await refused("from the order: a carton price on pieces is refused", /agreed 750/, (x) => direct(24, null, 9000, x));
+    await refused("from the order: 3 cartons when 2 were ordered are refused", /./, (x) => direct(3, ctn, 9000, x));
+    await direct(12, null, 750, tx);
+    await refused("from the order: 2 more cartons when 1 is left are refused", /./, (x) => direct(2, ctn, 9000, x));
+    await direct(1, ctn, 9000, tx);
+    check("from the order: 12 pieces and then 1 carton bill it exactly", true);
+
     const later = await P.postSalesInvoice({ ...b, partnerId: cust.id, dueDate: day, paymentType: "CREDIT", toDeliver: true, allowOverCreditLimit: true, creditOverrideReason: "probe",
       lines: [{ itemId: item.id, qty: 2, uomId: ctn, unitPrice: 9000 }] }, tx);
     const ll = await line(later.id);
