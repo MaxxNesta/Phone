@@ -35,27 +35,113 @@ export function packSteps(packs: PackSize[], base: string): string | null {
   return [`1 ${top.code}`, ...steps.map((p) => `${n(p.per)} ${p.code}`), `${n(top.factor)} ${base}`].join(" = ");
 }
 
-/** What is left of one purchase, in pieces, and the pack it was bought in: 1 by the piece, null when nobody said. */
-export type LotLeft = { qty: number; factor: number | null };
+/**
+ * One thing that happened to a shelf, oldest first. MOVE: pieces in or out, in
+ * the pack they were counted in: 1 is by the piece, null is nobody said. OPEN:
+ * packs opened into a smaller unit. PACK: packs made from what was smaller.
+ */
+export type ShelfEvent =
+  | { kind: "MOVE"; qty: number; factor: number | null }
+  | { kind: "OPEN"; qty: number; factor: number; into: number }
+  | { kind: "PACK"; qty: number; factor: number };
+
+const EPS = 1e-6;
+const round = (n: number) => Math.round(n * 10000) / 10000;
 
 /**
- * Stock in one figure per unit, as it was bought: 2 cartons, 3 boxes and 10
- * pieces stay that, not regrouped into 3 cartons. An opened carton shows as
- * the boxes and pieces left in it. The figures always add up to the pieces.
+ * How the stock stands on the shelf, one figure per unit. Goods arrive in the
+ * unit they were counted in. Goods leave from that unit and what is smaller;
+ * when that is not enough the next pack up is opened one step: 3 pieces out of
+ * 5 boxes leave 4 boxes, 5 packs and 2 pieces. Loose stock always goes before
+ * a pack is opened. The figures add up to the pieces, whatever happened.
+ * `onStep` is given the shelf before and after each event.
  */
-export function unitCounts(lots: LotLeft[], packs: PackSize[], base: string): Record<string, number> {
-  const bySize = packs.filter((p) => p.factor > 1).sort((a, b) => b.factor - a.factor);
-  const out: Record<string, number> = {};
-  const add = (code: string, n: number) => { if (n) out[code] = Math.round(((out[code] ?? 0) + n) * 10000) / 10000; };
-  for (const lot of lots) {
-    let left = lot.qty;
-    for (const p of bySize) {
-      if (lot.factor !== null && p.factor > lot.factor) continue;
-      const n = Math.max(0, Math.floor(left / p.factor + 1e-9));
-      add(p.code, n);
-      left -= n * p.factor;
+export function shelfUnits<E extends ShelfEvent>(events: E[], packs: PackSize[], base: string,
+  onStep?: (e: E, before: Record<string, number>, after: Record<string, number>) => void): Record<string, number> {
+  // Biggest first; the piece is last.
+  const units = [...packs.filter((p) => p.factor > 1).sort((a, b) => b.factor - a.factor), { code: base, factor: 1 }];
+  const last = units.length - 1;
+  const have = units.map(() => 0);
+  const at = (factor: number | null) => {
+    if (factor === null) return 0;
+    const i = units.findIndex((u) => Math.abs(u.factor - factor) < EPS);
+    return i < 0 ? 0 : i;
+  };
+  /** Puts pieces down as whole packs from unit `from` on, the rest loose. */
+  const put = (pieces: number, from: number) => {
+    let left = pieces;
+    for (let i = from; i < last; i++) {
+      const n = Math.max(0, Math.floor(left / units[i].factor + EPS));
+      have[i] += n;
+      left = round(left - n * units[i].factor);
     }
-    add(base, left);
+    have[last] = round(have[last] + left);
+  };
+  /** Takes pieces from unit `from` and smaller, opening the next pack up when they run out. */
+  const take = (pieces: number, from: number) => {
+    let need = pieces;
+    for (;;) {
+      for (let i = from; i <= last && need > EPS; i++) {
+        const n = i === last ? Math.min(Math.max(have[i], 0), need) : Math.min(have[i], Math.floor(need / units[i].factor + EPS));
+        have[i] = round(have[i] - n);
+        need = round(need - n * units[i].factor);
+      }
+      if (need <= EPS) return;
+      let open = last - 1;
+      while (open >= 0 && have[open] < 1) open--;
+      // Sold ahead of its receipt: below zero stays in pieces.
+      if (open < 0) { have[last] = round(have[last] - need); return; }
+      const n = Math.min(have[open], Math.max(1, Math.floor(need / units[open].factor + EPS)));
+      have[open] -= n;
+      put(n * units[open].factor, open + 1);
+    }
+  };
+  const counts = () => Object.fromEntries(units.map((u, k) => [u.code, have[k]] as const).filter(([, n]) => n !== 0));
+  const apply = (e: ShelfEvent) => {
+    const i = at(e.factor);
+    if (e.kind === "MOVE") {
+      if (e.qty < 0) return take(-e.qty, i);
+      // A receipt settles what was sold ahead of it first.
+      const owed = Math.min(e.qty, Math.max(0, -have[last]));
+      have[last] = round(have[last] + owed);
+      put(round(e.qty - owed), i);
+    } else if (Math.abs(units[i].factor - e.factor) > EPS || i === last) {
+      return; // The pack has been resized or removed since.
+    } else if (e.kind === "OPEN") {
+      const n = Math.min(have[i], e.qty);
+      const into = Math.max(i + 1, at(e.into));
+      have[i] -= n;
+      for (let k = 0; k < n; k++) put(units[i].factor, into);
+    } else {
+      const loose = have.slice(i + 1).reduce((sum, h, k) => sum + Math.max(h, 0) * units[i + 1 + k].factor, 0);
+      const n = Math.min(e.qty, Math.floor(loose / units[i].factor + EPS));
+      if (n > 0) { take(n * units[i].factor, i + 1); have[i] += n; }
+    }
+  };
+  for (const e of events) {
+    const before = onStep && counts();
+    apply(e);
+    if (onStep) onStep(e, before!, counts());
   }
-  return out;
+  return counts();
+}
+
+/** Counts per unit in words, biggest first: "4 BOX · 7 PKT". */
+export function unitsText(counts: Record<string, number>, packs: PackSize[], base: string): string {
+  const order = [...packs].sort((a, b) => b.factor - a.factor).map((p) => p.code);
+  return [...order, base].filter((u) => counts[u])
+    .map((u) => `${counts[u].toLocaleString("en-US", { maximumFractionDigits: 2 })} ${u}`).join(" · ") || `0 ${base}`;
+}
+
+/** The shelf after one more step, from what it holds now: the preview, and what saving it will do. */
+export function convertUnits(now: Record<string, number>, step: Exclude<ShelfEvent, { kind: "MOVE" }>, packs: PackSize[], base: string) {
+  const stock: ShelfEvent[] = [...packs.map((p) => ({ code: p.code, factor: p.factor })), { code: base, factor: 1 }]
+    .filter((u) => now[u.code]).map((u) => ({ kind: "MOVE", qty: now[u.code] * u.factor, factor: u.factor }));
+  return shelfUnits([...stock, step], packs, base);
+}
+
+/** How many of a pack could be made from what is smaller than it. */
+export function canPack(now: Record<string, number>, factor: number, packs: PackSize[], base: string): number {
+  const loose = packs.filter((p) => p.factor < factor).reduce((n, p) => n + Math.max(0, now[p.code] ?? 0) * p.factor, Math.max(0, now[base] ?? 0));
+  return Math.floor(loose / factor + EPS);
 }

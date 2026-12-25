@@ -85,7 +85,7 @@ export default async function Stock({
     };
     return {
       key: i.id, searchText, facet, sort,
-      node: <StockRow item={rowItem} columnCount={STOCK_COLUMNS} unitColumns={unitColumns} showExpiry={anyExpiry} showConsigned={anyConsigned} showStatus={!inPacks} />,
+      node: <StockRow item={rowItem} columnCount={STOCK_COLUMNS} unitColumns={unitColumns} showExpiry={anyExpiry} showConsigned={anyConsigned} showStatus={!inPacks} canConvert={inPacks && can(user, "inventory.manage")} />,
     };
   });
 

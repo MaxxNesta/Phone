@@ -62,6 +62,8 @@ try {
     await refused("a batch with too few left is refused by name", /Batch NEAR has only 88 left here, not 90/, (x) => sell(x, [{ qty: 90, batches: [near(90)] }]));
     await refused("a batch nobody has is refused", /Batch GONE has only 0 left/, (x) => sell(x, [{ qty: 1, batches: [{ batchNo: "GONE", expiryDate: null, qty: 1 }] }]));
     await refused("batches must add up to the line: 2 cartons are 24 pieces", /do not add up/, (x) => sell(x, [{ qty: 2, uomId: ctn, batches: [far(2)] }]));
+    await refused("a thousand crumbs of a batch nobody has cannot stand in for a line", /Batch GONE has only 0 left/, (x) => sell(x, [{ qty: 0.1, batches: Array.from({ length: 1000 }, () => ({ batchNo: "GONE", expiryDate: null, qty: 0.0001 })) }]));
+    await refused("a crumb too small to count is refused", /no quantity/, (x) => sell(x, [{ qty: 1, batches: [near(1), near(0.00001)] }]));
     await refused("two lines cannot take the same last units", /Batch NEAR has only 28 left here/, (x) => sell(x, [{ qty: 60, batches: [near(60)] }, { qty: 40, batches: [near(40)] }]));
 
     const dv = await P.postDelivery({ ...b, partnerId: cust.id, lines: [{ itemId: item.id, qty: 5, batches: [far(5)] }] }, tx);

@@ -8,6 +8,7 @@ import { stockUnits, stockMoves, stockCost, type StockUnit, type StockMove, type
 import type { PackSize } from "@/lib/pack-split";
 import { ExpiryBar } from "@/components/expiry-pill";
 import { UnitStock, UnitQty, UnitCost } from "@/components/unit-stock";
+import { UnitConvertButton } from "@/components/unit-convert";
 
 /**
  * One sellable item's stock position — a variant, or an item that has none —
@@ -80,8 +81,8 @@ export function StockStatus({ s }: { s: StockRowItem["status"] }) {
   </span>;
 }
 
-export function StockRow({ item, columnCount, unitColumns, showExpiry, showConsigned, showStatus }:
-  { item: StockRowItem; columnCount: number; unitColumns: string[]; showExpiry: boolean; showConsigned: boolean; showStatus: boolean }) {
+export function StockRow({ item, columnCount, unitColumns, showExpiry, showConsigned, showStatus, canConvert }:
+  { item: StockRowItem; columnCount: number; unitColumns: string[]; showExpiry: boolean; showConsigned: boolean; showStatus: boolean; canConvert: boolean }) {
   const quarantine = (item.quarantineQty ?? 0) > 0 && (
     <div className="subline" title="Defective units held in the quarantine bin. Not available for sale.">
       {item.quarantineInOnHand ? "incl. " : "+ "}{qty(item.quarantineQty ?? 0)} in quarantine
@@ -157,6 +158,7 @@ export function StockRow({ item, columnCount, unitColumns, showExpiry, showConsi
                     className={tab === k ? "seg on" : "seg"} onClick={() => setTab(k)}>{label}</button>
                 ))}
               </div>
+              {canConvert && item.packs.length > 0 && item.onHand > 0 && <UnitConvertButton itemId={item.id} name={item.name} />}
               <Link href={`/items/${item.id}`} className="stk-open">Open product</Link>
             </div>
             {tab === "details" && <Details item={item} parts={parts} avg={avg} />}

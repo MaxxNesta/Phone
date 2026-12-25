@@ -127,6 +127,7 @@ const SWITCHED: { prefix: string; on: (c: HasFeatures) => boolean; home: string 
   { prefix: "/sales/consignment", on: consignmentOn, home: "/sales" },
   { prefix: "/inventory/consignment", on: consignmentOn, home: "/inventory" },
   { prefix: "/payables/hundi", on: hundiOn, home: "/payables" },
+  { prefix: "/inventory/open-pack", on: unitPacksOn, home: "/inventory" },
 ];
 export function switchRefusal(path: string, company: HasFeatures): string | null {
   if (crmOnly(company) && !CRM_ONLY_OPEN.some((p) => path === p || path.startsWith(p + "/"))) return "/crm";

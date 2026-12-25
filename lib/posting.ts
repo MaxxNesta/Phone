@@ -1669,11 +1669,9 @@ async function planFifoConsumption(
   let totalCost = 0;
 
   if (picks?.length) {
-    if (Math.abs(picks.reduce((n, p) => n + p.qty, 0) - qty) > 0.0001) {
-      throw new Error("The batches chosen do not add up to the quantity on the line. Choose them again.");
-    }
     for (const p of picks) {
       let want = round4(p.qty);
+      if (!(want > 0)) throw new Error("A batch was chosen with no quantity. Choose the batches again.");
       for (const lot of lots) {
         if (want <= 0) break;
         if ((lot.batch_no ?? null) !== (p.batchNo ?? null) || (lot.expiry_date ?? null) !== (p.expiryDate ?? null)) continue;
@@ -1684,12 +1682,14 @@ async function planFifoConsumption(
         totalCost += take * Number(lot.unit_cost);
         want = round4(want - take);
       }
-      if (want > 0.0001) {
+      if (want > 0) {
         throw new Error(`Batch ${p.batchNo ?? "(no number)"} has only ${round4(p.qty - want)} left here, not ${round4(p.qty)}. `
           + "Open the line's batches and choose again.");
       }
     }
-    need = 0;
+    // Held to what was drawn, not to what each choice claimed: small shortfalls could add up.
+    need = round4(qty - draws.reduce((n, d) => n + d.qty, 0));
+    if (need !== 0) throw new Error("The batches chosen do not add up to the quantity on the line. Choose them again.");
   }
 
   for (const lot of lots) {

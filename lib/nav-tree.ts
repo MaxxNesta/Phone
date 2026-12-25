@@ -90,7 +90,7 @@ export function buildNav({ company, user, linked, t, en }: {
       key: "inventory", label: t("inventory"), en: en("inventory"), icon: "inventory", match: ["/inventory", "/items/stock"],
       groups: [
         group(null, [it("summary", "/inventory", true), it("stock", "/items/stock"), when(serials, it("imeiTracking", "/inventory/phones")),
-          it("stockMovements", "/inventory/movements")]),
+          it("stockMovements", "/inventory/movements"), when(unitPacksOn(company), it("openPack", "/inventory/open-pack"))]),
         group("stockWork", [when(may("inventory.manage") && (company?.warehouses ?? 0) > 1, it("stockTransfers", "/inventory/transfer")),
           when(may("inventory.count"), it("stockCounts", "/inventory/counts")),
           when(may("inventory.manage"), it("stockCount", "/inventory/adjustments")),
