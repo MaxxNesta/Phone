@@ -95,7 +95,7 @@ await sql.begin(async (tx) => {
       for (const [l, u, p] of [["WHOLE", CTN, carton], ["WHOLE", base, Math.round(carton / per)], ["RETAIL", base, piece], ["RETAIL", CTN, piece * per]] as const)
         await tx`insert into item_price (company_id, item_id, price_level_id, uom_id, currency, price, valid_from) values (${co.id}, ${id}, ${level[l]}, ${u}, 'MMK', ${p}, '2026-10-01')`;
     }
-    if (BOX[code]) {
+    if (BOX[code] && !(await tx`select 1 from item_uom where item_id = ${id} and uom_id = ${BX}`).length) {
       const n = BOX[code];
       await tx`insert into item_uom (company_id, item_id, uom_id, factor) values (${co.id}, ${id}, ${BX}, ${n})`;
       for (const [l, p] of [["WHOLE", (carton / per) * n], ["RETAIL", piece * n]] as const)
