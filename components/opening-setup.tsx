@@ -6,7 +6,8 @@ import Link from "next/link";
 import { ArrowUpRight, Check, ChevronLeft, ChevronRight, Landmark, Sparkles, TriangleAlert, Upload } from "lucide-react";
 import { money } from "@/lib/format";
 import type { ActionResult } from "@/lib/actions";
-import { openingImeisTaken, saveOpeningDraft } from "@/lib/actions";
+import { checkOpeningPrices, openingImeisTaken, saveOpeningDraft } from "@/lib/actions";
+import type { PriceTo } from "@/lib/opening-prices";
 import { imeiProblem } from "@/lib/imei";
 import { useNotice } from "@/components/toast";
 import { PartnerPicker } from "@/components/partner-picker";
@@ -37,6 +38,8 @@ type StockRow = {
   units?: string;
   /** Pasted by a name two items share: the ones to choose from. */
   choices?: string[];
+  /** The sheet's selling price: saved as the branch's price when the opening posts. */
+  salePrice?: string;
 };
 type Phone = { serial: string; imei2: string; cost: string };
 type PartnerRow = {
@@ -240,7 +243,7 @@ function PasteArea({ columns, onAdd, done, also, asIs, quiet = [] }: {
                 <th className="tight">#</th>
                 {shownCols.map(({ c, i }) => (
                   // Quantity is a few digits and money a dozen: the room goes to names and IMEIs.
-                  <th key={c} className={/^Quantity/.test(c) ? "ob-qty" : /^(Amount|Debit|Credit|Unit cost)/.test(c) ? "ob-money" : undefined}>
+                  <th key={c} className={/^Quantity/.test(c) ? "ob-qty" : /^(Amount|Debit|Credit|Unit cost|Selling price)/.test(c) ? "ob-money" : undefined}>
                     {c}{found?.sources[i] && <span className="ob-from">from {found.sources[i]}</span>}
                   </th>
                 ))}
@@ -260,7 +263,7 @@ function PasteArea({ columns, onAdd, done, also, asIs, quiet = [] }: {
                             onChange: (e: React.ChangeEvent<HTMLInputElement>) => write(grid.map((x, i) => (i !== ri ? x : columns.map((_, j) => (j === ci ? e.target.value.replace(/[\t\r\n]/g, " ") : x[j] ?? ""))))),
                           };
                           // Money columns with commas; codes, IMEIs and quantities as typed.
-                          return /^(Amount|Debit|Credit|Unit cost)/.test(c) ? <Money {...cell} className="r" />
+                          return /^(Amount|Debit|Credit|Unit cost|Selling price)/.test(c) ? <Money {...cell} className="r" />
                             : <input {...cell} className={/^Quantity/.test(c) ? "r" : undefined} inputMode={/^Quantity/.test(c) ? "decimal" : undefined} />;
                         })()}
                       </td>
@@ -623,7 +626,24 @@ export function OpeningSetup({
     + (wantRest ? faIn.length + otherRows.length + hundiRows.length + ntRows.length + (profitNet ? 1 : 0) : 0);
 
   // Each part sends only its own lines and keeps only its own draft (0287).
+  // The sheet's selling prices, one per product, checked against what the branch charges when the review opens.
+  const sheetPrices = useMemo(() => (wantStock ? [...new Map(stock.filter((r) => r.itemId && n(r.qty) > 0 && n(r.salePrice) > 0)
+    .map((r) => [r.itemId, n(r.salePrice)] as const).reverse())] : []).map(([itemId, price]) => ({ itemId, price })), [stock, wantStock]);
+  const [priceCheck, setPriceCheck] = useState<Awaited<ReturnType<typeof checkOpeningPrices>> | "failed">(null);
+  const [priceTo, setPriceTo] = useState<PriceTo | null>(null);
+  const checkPrices = step === REVIEW && sheetPrices.length > 0;
+  useEffect(() => {
+    if (!checkPrices) return;
+    let off = false;
+    setPriceCheck(null);
+    checkOpeningPrices(branchId, sheetPrices).then((r) => {
+      if (off) return;
+      setPriceCheck(r ?? "failed"); setPriceTo((was) => (r ? (was && r.to.includes(was) ? was : r.to[0]) : "NONE"));
+    }).catch(() => { if (!off) { setPriceCheck("failed"); setPriceTo("NONE"); } });
+    return () => { off = true; };
+  }, [checkPrices, sheetPrices, branchId]);
   const payload = {
+    prices: sheetPrices.length && priceTo && priceTo !== "NONE" ? { to: priceTo, list: sheetPrices } : null,
     part: part === "ADD" ? undefined : part,
     cutoverDate: cutover,
     stock: (wantStock ? stockRows : []).map((r) => ({
@@ -1219,7 +1239,7 @@ export function OpeningSetup({
               </label>
             )}
             <PasteArea done={() => setMode("rows")} asIs="stock"
-              also={<>Also read as they are, <strong>with their heading row</strong>: the old system&rsquo;s <strong>Stock Status report</strong> (Code … Balance … Pur. Price) first, then the <strong>IMEI list</strong> (Code … Serial Number, IMEI (1), IMEI (2)), which fills the phones&rsquo; empty IMEI places and adds no stock.</>}
+              also={<>Also read as they are, <strong>with their heading row</strong>: the old system&rsquo;s <strong>Stock Status report</strong> (Code … Balance … Pur. Price … Sale Price) first, then the <strong>IMEI list</strong> (Code … Serial Number, IMEI (1), IMEI (2)), which fills the phones&rsquo; empty IMEI places and adds no stock.</>}
               columns={STOCK_COLUMNS} quiet={shelves.length > 1 ? [] : ["Warehouse code"]}
               onAdd={(text) => {
                 const r = parseStockPaste(text, stocked, locations, pasteLoc || firstLoc, variants);
@@ -1267,12 +1287,17 @@ export function OpeningSetup({
                 }
                 const { add: fresh, skipped, atOther } = newStockRows(stock, r.rows, isPhone);
                 merge(setStock, (x) => !x.itemId && !x.choices, fresh);
+                // A row already there from before its selling price was read takes it now; nothing else on it changes.
+                const price = new Map(skipped.filter((x) => x.itemId && x.salePrice).map((x) => [x.itemId, x.salePrice]));
+                if (price.size) setStock((rs) => rs.map((x) => (!x.salePrice && price.has(x.itemId) ? { ...x, salePrice: price.get(x.itemId) } : x)));
+                const priced = r.rows.filter((x) => x.salePrice).length;
                 const joined = (r as { joined?: number }).joined ?? 0;
                 const codes = (rs: { itemId: string }[]) => {
                   const c = [...new Set(rs.map((x) => itemOf(x.itemId)?.code ?? "a row waiting for its choice"))];
                   return `${c.slice(0, 3).join(", ")}${c.length > 3 ? ` and ${(c.length - 3).toLocaleString("en-US")} more` : ""}`;
                 };
                 return { errors: r.errors, added: fresh.length, existed: skipped.length, notes: [
+                  priced ? `${priced.toLocaleString("en-US")} selling price${s_(priced)} read. Check them on the last step, before you post` : "",
                   joined && fresh.length ? `${joined.toLocaleString("en-US")} repeated row${s_(joined)} added to the same product's quantity` : "",
                   atOther.length ? `${codes(atOther)}: already on the list at another cost, so added as another line. If the cost was corrected here, remove the extra line` : "",
                   skipped.length ? `${codes(skipped)}: already on the list. To add more, change the quantity there` : "",
@@ -1569,6 +1594,45 @@ export function OpeningSetup({
               : <>Posted on {nice(asAt)}. It is not counted as sales or purchases.
                 After posting, no document can be dated before {nice(cutover)}.</>}
           </p>
+          {sheetPrices.length > 0 && (
+            <div className="ob-prices">
+              <strong>Selling prices on your sheet</strong>
+              {priceCheck === null ? <p className="hint" role="status">Checking {sheetPrices.length.toLocaleString("en-US")} prices…</p>
+              : priceCheck === "failed" ? <p className="hint" role="status">The prices could not be checked, so they will not be saved. Open another step and come back to try again, or set them in Price levels after posting.</p>
+              : priceCheck.changes.length === 0 ? <p className="hint" role="status">All {sheetPrices.length.toLocaleString("en-US")} are what {priceCheck.branch} charges now. Nothing to change.</p>
+              : (
+                <>
+                  <p className="hint">{priceCheck.changes.length.toLocaleString("en-US")} of {sheetPrices.length.toLocaleString("en-US")} differ from what {priceCheck.branch} charges now.</p>
+                  {priceCheck.to.length > 1 ? (
+                    <label>Save them to{" "}
+                      <select value={priceTo ?? ""} onChange={(e) => setPriceTo(e.target.value as PriceTo)}>
+                        {priceCheck.to.map((t) => (
+                          <option key={t} value={t}>
+                            {t === "OWN" ? (priceCheck.level ? `${priceCheck.level} price list` : `A new price list for ${priceCheck.branch} only`)
+                              : t === "SALE" ? (many || branchId ? "The company sale price (also changes branches without their own price)" : "The sale price") : "Nowhere: keep the prices as they are"}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ) : <p className="hint">Only a company-wide administrator saves selling prices: they are kept with this draft for when one posts it.</p>}
+                  <details>
+                    <summary>{priceCheck.changes.length === 1 ? "See the price" : `See the ${priceCheck.changes.length.toLocaleString("en-US")} prices, biggest difference first`}</summary>
+                    <div className="tablewrap ob-preview">
+                      <table className="ob-table">
+                        <thead><tr><th>Item</th><th className="r">Now</th><th className="r">Your sheet</th></tr></thead>
+                        <tbody>
+                          {priceCheck.changes.slice(0, 300).map((c) => (
+                            <tr key={c.itemId}><td>{c.code} · {c.name}</td><td className="r m">{c.now == null ? "No price" : money(c.now)}</td><td className="r m">{money(c.price)}</td></tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                    {priceCheck.changes.length > 300 && <p className="page-sub">The first 300 are shown.</p>}
+                  </details>
+                </>
+              )}
+            </div>
+          )}
           {confirming && (
             <div className="alert" style={{ marginTop: "0.75rem" }}>
               <TriangleAlert size={15} aria-hidden="true" />
@@ -1666,7 +1730,7 @@ export function OpeningSetup({
           ) : confirming ? (
             <>
               <button type="button" className="ghost" disabled={pending} onClick={() => setConfirming(false)}>Go back and check</button>
-              <button type="submit" disabled={pending || lineCount === 0 || blocking}>
+              <button type="submit" disabled={pending || lineCount === 0 || blocking || (checkPrices && !priceCheck)}>
                 {pending ? "Posting…" : part === "ADD" ? "Confirm and add" : "Confirm and post"}
               </button>
             </>

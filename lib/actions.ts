@@ -60,6 +60,7 @@ import { postOnce, alreadyPosted } from "./idempotency";
 import { serverT } from "./i18n-server";
 import { priceFacts, priceProblem, withVoucher } from "./price-guard";
 import { managesPriceLists, notMyPriceLists } from "./price-rights";
+import { openingPriceChanges, openingPriceTargets, saveOpeningPrices, type PriceChange, type PriceTo, type SheetPrice } from "./opening-prices";
 import { earnPoints } from "./members";
 import { resolveTenders, stampReceipt } from "./payment-channels";
 import { postReturnWithRefund, refundReturn, dryRun, type RefundSpec, type MoneyPreview } from "./refund";
@@ -9083,7 +9084,7 @@ export async function createOpeningBatch(_prev: unknown, fd: FormData): Promise<
   // A branch admin prepares their branch's opening; the owner or a company-wide admin posts it (owner 2026-12-19).
   if (me.branchId) return { error: "The owner posts a branch's opening. Save your draft; they review and post it." };
   let id: string;
-  let part: "STOCK" | "BALANCES" | null = null, back = "";
+  let part: "STOCK" | "BALANCES" | null = null, back = "", priced = 0;
   try {
     const co = await companyId();
     const raw = str(fd, "payload");
@@ -9102,6 +9103,7 @@ export async function createOpeningBatch(_prev: unknown, fd: FormData): Promise<
       draft?: unknown;
       branchId?: string | null;
       part?: string;
+      prices?: { to: PriceTo; list: SheetPrice[] } | null;
     };
     try {
       parsed = JSON.parse(raw);
@@ -9134,9 +9136,13 @@ export async function createOpeningBatch(_prev: unknown, fd: FormData): Promise<
       for (const [r] of partnerRows) r.locationId ??= branches[0].id as string;
     }
 
-    const r = await postOpeningBatch({
+    // The sheet's selling prices go in with the stock or not at all; only a company-wide administrator sets them.
+    const prices = parsed.prices && managesPriceLists(me) && ["OWN", "SALE"].includes(parsed.prices.to) ? parsed.prices : null;
+    const cutoverDate = parsed.cutoverDate, branchId = parsed.branchId || null;
+    const r = await sql.begin(async (tx) => {
+     const posted = await postOpeningBatch({
       companyId: co,
-      cutoverDate: parsed.cutoverDate,
+      cutoverDate,
       memo: "Opening balances",
       stock: parsed.stock ?? [],
       receivables: (parsed.receivables ?? []) as never,
@@ -9147,8 +9153,11 @@ export async function createOpeningBatch(_prev: unknown, fd: FormData): Promise<
       profitToDate: parsed.profitToDate ?? null,
       fixedAssets: parsed.fixedAssets === true,
       draft: parsed.draft ?? null,
-      branchId: parsed.branchId || null,
+      branchId,
       part: openingPart(parsed.part) ?? "ALL",
+     }, tx);
+     if (prices) priced = await saveOpeningPrices(tx, co, branchId, prices.to, Array.isArray(prices.list) ? prices.list : [], cutoverDate);
+     return posted;
     });
     id = r.documents[0]?.id ?? "";
     part = openingPart(parsed.part);
@@ -9159,8 +9168,19 @@ export async function createOpeningBatch(_prev: unknown, fd: FormData): Promise<
   financeRevalidate();
   revalidatePath("/", "layout");
   // One part posted: back to the branch's opening, where the other part waits (0287).
-  if (part) redirectWithToast(`/finance/opening${back ? `?branch=${back}` : ""}`, part === "STOCK" ? "Stock opening posted" : "Balances opening posted");
+  if (part) redirectWithToast(`/finance/opening${back ? `?branch=${back}` : ""}`, part === "STOCK" ? `Stock opening posted${priced ? `. ${priced.toLocaleString("en-US")} selling price${priced === 1 ? "" : "s"} saved` : ""}` : "Balances opening posted");
   redirectWithToast(id ? `/documents/${id}` : "/finance/opening", "Opening balances posted");
+}
+
+/** Before posting: which of the sheet's selling prices differ from what the branch charges, and where they may be saved. */
+export async function checkOpeningPrices(branchId: string | null, list: SheetPrice[]) {
+  const me = await requirePermission("accounting.post");
+  const co = await companyId();
+  const branch = await openingPriceTargets(sql, co, me.branchId ?? (branchId && isUuid(branchId) ? branchId : null));
+  if (!branch) return null;
+  const rows = (Array.isArray(list) ? list.slice(0, 20_000) : []).filter((x) => isUuid(String(x?.itemId))).map((x) => ({ itemId: x.itemId, price: Number(x.price) }));
+  return { branch: branch.name, level: branch.levelName, to: managesPriceLists(me) ? branch.to : (["NONE"] as PriceTo[]),
+    changes: (await openingPriceChanges(sql, co, branch.levelId, rows)) as PriceChange[] };
 }
 
 /** STOCK or BALANCES, as the screen sends it (0287); anything else is an opening of both. */

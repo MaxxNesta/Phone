@@ -6241,6 +6241,11 @@ button.danger-solid:hover { opacity: 0.9; }
 .ob-review dt, .ob-review dd { margin: 0; }
 .ob-review dd:nth-of-type(odd) { color: color-mix(in srgb, var(--ink) 62%, transparent); font-size: 13px; }
 .ob-review .m { text-align: right; font-variant-numeric: tabular-nums; }
+.ob-prices { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line-soft); }
+.ob-prices p { margin: 0; }
+.ob-prices label { max-width: 480px; }
+.ob-prices select { width: 100%; }
+.ob-prices details { min-width: 0; }
 .ob-review .ob-total { font-weight: 600; padding-top: 10px; border-top: 1px solid var(--line-soft); }
 .ob-rail { display: grid; gap: 14px; }
 .ob-card { background: var(--surface); border-radius: 18px; box-shadow: 0 0 0 1px var(--line-soft); padding: 18px; }

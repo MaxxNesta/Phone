@@ -63,15 +63,17 @@ function itemFinder<T extends Named>(list: T[]) {
   };
 }
 
+/** "Sale Price", "Selling Price", spaces aside; never "Sale Total Amount". */
+const SALE = /^(unit)?(sales?|selling|retail)\.?price$|^ရောင်း(စျေး|ဈေး)(နှုန်း)?$/i;
 /** Headings of a shop's own stock sheet, English or Myanmar, spaces and joiners aside. */
 const HEAD: [keyof StockHead, RegExp][] = [
   ["code", /^(item|stock|product)?(code|id|no\.?)$|^sku$/], ["barcode", /^barcode(no\.?)?$|^al(ias)?code$|^ean$|^upc$/],
   ["name", /^(item|stock|product)?name$|^description$|^item$|^product$|^အမည်$/], ["qty", /^qty$|^quantity$|^balance$|^onhand$|^အရေအတွက်$/],
   ["cost", /^(unit)?cost(price)?$|^pur(chase)?\.?price$|^ဝယ်(စျေး|ဈေး)(နှုန်း)?$/], ["imei", /^imei\(?1?\)?$/], ["imei2", /^imei\(?2\)?$/],
-  ["serial", /^serial(no\.?|number)?$/], ["warehouse", /^warehouse(code)?$/]];
-type StockHead = { code?: number; barcode?: number; name?: number; qty?: number; cost?: number; imei?: number; imei2?: number; serial?: number; warehouse?: number };
+  ["serial", /^serial(no\.?|number)?$/], ["warehouse", /^warehouse(code)?$/], ["sale", SALE]];
+type StockHead = { code?: number; barcode?: number; name?: number; qty?: number; cost?: number; imei?: number; imei2?: number; serial?: number; warehouse?: number; sale?: number };
 /** The columns of the stock paste, in the order parseStockPaste reads them. */
-export const STOCK_COLUMNS = ["Item code", "Quantity", "Unit cost", "IMEI", "IMEI 2", "Serial number", "Warehouse code", "Item name"];
+export const STOCK_COLUMNS = ["Item code", "Quantity", "Unit cost", "IMEI", "IMEI 2", "Serial number", "Warehouse code", "Item name", "Selling price"];
 
 /**
  * A sheet with an Item code or Barcode heading and a quantity, put in the
@@ -86,7 +88,7 @@ export function stockByHeadings(list: string[][]): { text: string; sources: (str
     list[h].forEach((c, i) => { const f = plain(c) === "no" || plain(c) === "no." ? undefined : HEAD.find(([k, re]) => at[k] === undefined && re.test(plain(c))); if (f) at[f[0]] = i; });
     if ((at.code === undefined && at.barcode === undefined) || at.qty === undefined) continue;
     const get = (r: string[], i?: number) => (i === undefined ? "" : String(r[i] ?? "").replace(/[\t\r\n]+/g, " ").trim());
-    const order = [undefined, at.qty, at.cost, at.imei, at.imei2, at.serial, at.warehouse, at.name];
+    const order = [undefined, at.qty, at.cost, at.imei, at.imei2, at.serial, at.warehouse, at.name, at.sale];
     const said = (i?: number) => (i === undefined ? null : get(list[h], i));
     const text = list.slice(h + 1).filter((r) => r.some((c) => String(c ?? "").trim()))
       .map((r) => order.map((i, k) => (k ? get(r, i) : get(r, at.code) || get(r, at.barcode))).join("\t")).join("\n");
@@ -147,9 +149,13 @@ export function parsePartnerPaste(text: string, partners: Named[], branches: Nam
 
 export type PastedStock = { itemId: string; locationId: string; qty: string; unitCost: string;
   phones?: { serial: string; imei2: string; cost: string }[];
+  /** The sheet's selling price, when it has one: the branch's price, never part of the stock value. */
+  salePrice?: string;
   /** The name matched more than one item: itemId stays blank until one is chosen. */
   choices?: string[] };
 
+/** A selling price above zero, or nothing: a blank or unreadable one never holds the stock row back. */
+const sold = (s?: string) => { const a = parseAmount(s ?? ""); return a && a > 0 ? { salePrice: String(a) } : {}; };
 /** Every IMEI-looking number in a cell: one, or several the old system joined with commas. */
 const numbersIn = (s: string) => s.split(/[\s,;/]+/).filter(Boolean);
 /** A row holding only IMEIs or serial numbers: the units of the item row above it. */
@@ -170,7 +176,7 @@ function imeiOnly(c: string[]): { serial: string; imei2: string }[] | null {
 
 /**
  * Stock: item code (or barcode) | quantity | unit cost | IMEI | IMEI 2 | serial number |
- * warehouse code (optional) | item name (optional, only to settle a code two products share). The serial number is the unit's when it has no
+ * warehouse code (optional) | item name (optional, only to settle a code two products share) | selling price (optional). The serial number is the unit's when it has no
  * IMEI (Wi-Fi tablets, watches, Macs; owner 2026-12-19). A phone is one row per handset with its IMEI (quantity 1 or
  * blank), or one item row with its quantity and the IMEIs on the rows under
  * it (2026-12-16, the old system's layout; several to a cell is fine). The
@@ -209,7 +215,7 @@ export function parseStockPaste(text: string, items: (Named & { tracks_serial?: 
   }
   for (const { line, c, under } of groups) {
     const fail = (text: string) => { errors.push({ line, text }); for (const u of under) errors.push({ line: u.line, text: "an IMEI of the item row above" }); };
-    const [code = "", qty = "", cost = "", imeiCol = "", imei2 = "", sn = "", wh = "", named = ""] = c;
+    const [code = "", qty = "", cost = "", imeiCol = "", imei2 = "", sn = "", wh = "", named = "", sale = ""] = c;
     // shortcut: a serial beside an IMEI is not kept (the IMEI names the phone); add device serials when wanted.
     const imei = imeiCol || sn.replace(/\s/g, "");
     const r = find(code, named); const it = r.hit;
@@ -228,13 +234,13 @@ export function parseStockPaste(text: string, items: (Named & { tracks_serial?: 
         const q = parseAmount(qty);
         if (!q) { fail(`${it!.code} is tracked by IMEI: give its quantity, or list its IMEIs under it`); continue; }
         out.push({ itemId: it!.id, locationId, qty: String(q), unitCost: String(unitCost),
-          phones: Array.from({ length: Math.min(5000, Math.floor(q)) }, () => ({ serial: "", imei2: "", cost: "" })) });
+          phones: Array.from({ length: Math.min(5000, Math.floor(q)) }, () => ({ serial: "", imei2: "", cost: "" })), ...sold(sale) });
         continue;
       }
       const said = qty ? parseAmount(qty) : null;
       if (said != null && said !== list.length) { fail(`${code}: quantity ${said} but ${list.length} IMEI${list.length === 1 ? "" : "s"}`); continue; }
       const k = `${it?.id ?? `?${key(code)}`}|${locationId}`;
-      const row = phones.get(k) ?? { itemId: it?.id ?? "", locationId, qty: "0", unitCost: String(unitCost), phones: [], ...choice };
+      const row = phones.get(k) ?? { itemId: it?.id ?? "", locationId, qty: "0", unitCost: String(unitCost), phones: [], ...choice, ...sold(sale) };
       if (!phones.has(k)) { phones.set(k, row); out.push(row); }
       // The row's cost is the first phone's; a phone that differs keeps its own.
       for (const p of list) row.phones!.push({ ...p, cost: String(unitCost) === row.unitCost ? "" : String(unitCost) });
@@ -244,7 +250,7 @@ export function parseStockPaste(text: string, items: (Named & { tracks_serial?: 
     if (under.length) { fail(`${it!.code} is not tracked by IMEI, but IMEIs are listed under it`); continue; }
     const q = parseAmount(qty);
     if (!q) { fail(`quantity “${qty}” is not a number`); continue; }
-    out.push({ itemId: it?.id ?? "", locationId, qty: String(q), unitCost: String(unitCost), ...choice });
+    out.push({ itemId: it?.id ?? "", locationId, qty: String(q), unitCost: String(unitCost), ...choice, ...sold(sale) });
   }
   return { ...addTogether(out), errors: errors.sort((x, y) => x.line - y.line) };
 }
@@ -261,6 +267,7 @@ function addTogether(list: PastedStock[]): { rows: PastedStock[]; joined: number
     if (!r.itemId) return true;   // still to be chosen by a person
     const k = [r.itemId, r.locationId, r.phones ? "phones" : Number(r.unitCost)].join("|"), to = first.get(k);
     if (!to) { first.set(k, r); return true; }
+    to.salePrice ??= r.salePrice;
     to.qty = String(Number((Number(to.qty) + Number(r.qty)).toFixed(4)));
     if (r.phones) to.phones!.push(...r.phones.map((p) => { const cost = p.cost || r.unitCost; return { ...p, cost: Number(cost) === Number(to.unitCost) ? "" : cost }; }));
     return false;
@@ -392,7 +399,8 @@ function reportColumns(list: { c: string[] }[]) {
     const at = (re: RegExp) => c.findIndex((x) => re.test(x));
     // "Balance" is the report's own word; a plain Code | Qty | Cost sheet keeps the fixed columns (and its IMEI rows).
     const code = at(/^code$/i), qty = at(/^balance$/i);
-    if (code >= 0 && qty >= 0 && code !== qty) return { code, qty, cost: at(/^(pur\.?\s*price|purchase price|unit cost|cost)$/i), desc: at(/^description$/i) };
+    if (code >= 0 && qty >= 0 && code !== qty) return { code, qty, cost: at(/^(pur\.?\s*price|purchase price|unit cost|cost)$/i), desc: at(/^description$/i),
+      sale: c.findIndex((x) => SALE.test(x.replace(/\s+/g, ""))) };
   }
   return null;
 }
@@ -424,7 +432,7 @@ function parseStockReport(list: { line: number; c: string[] }[], at: NonNullable
     const phones = r.hit?.tracks_serial
       ? Array.from({ length: Math.min(5000, Math.floor(q.amount)) }, () => ({ serial: "", imei2: "", cost: "" })) : undefined;
     out.push({ itemId: r.hit?.id ?? "", locationId: defaultLoc, qty: String(q.amount), unitCost: String(cost),
-      ...(phones ? { phones } : {}), ...(r.choices ? { choices: r.choices.map((x) => x.id) } : {}) });
+      ...(phones ? { phones } : {}), ...(at.sale >= 0 ? sold(c[at.sale]) : {}), ...(r.choices ? { choices: r.choices.map((x) => x.id) } : {}) });
   }
   return { ...addTogether(out), errors };
 }

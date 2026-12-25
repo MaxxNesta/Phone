@@ -177,6 +177,12 @@ assert.match(sh.errors[0].text, /not in Products yet/);
   ].join("\n"), its, br, "b1");
   assert.deepEqual(sheet.rows.map((r) => [r.itemId, r.qty, r.unitCost]), [["c1", "21", "3000"], ["c2", "16", "3000"]]);
   assert.equal(sheet.errors.length, 0);
+  assert.deepEqual(sheet.rows.map((r) => r.salePrice), ["10000", "10000"], "Selling Price is read, for the branch's price (2026-12-25)");
+  // Pyin Oo Lwin's headings; a blank, zero or unreadable price never holds the stock back; the total beside it is not the price.
+  const pol = parseStockPaste([T("No", "Code", "Description", "Balance", "Pur Price", "Pur Total Amount", "Sale Total Amount", "Sale Price"),
+    T("1", "CB1001", "TURO3(Mi)", "2", "3000", "6000", "20000", "10,000"), T("2", "CB1001", "TURO3(Mi)", "1", "3000", "3000", "", ""),
+    T("3", "CB1002", "N13PRO 4G(Mi)", "1", "3000", "3000", "0", "ask")].join("\n"), its, br, "b1");
+  assert.deepEqual([pol.errors.length, pol.rows.map((r) => [r.qty, r.salePrice])], [0, [["3", "10000"], ["1", undefined]]]);
 }
 // Their IMEI list: one row a handset; fills places, adds no stock; a row with no IMEI is said, not added.
 {
@@ -245,10 +251,11 @@ console.log("opening paste: serial column ok");
     ["3", "3", "IT005", "City200(4+128)", "351315254648089", "", "Itel", "1", "570000", "659900"],
     ["4", "4", "U99999", "ATOM Sim", "", "", "Bill+Sim Card", "2", "3500", "5000"]];
   const k = stockByHeadings(sheet)!;
-  assert.deepEqual(k.sources, ["Barcode", "အရေ အတွက်", "ဝယ်စျေး", "IMEI 1", "IMEI 2", null, null, "အမည်"]);
-  assert.deepEqual(k.unused, ["စဉ်", "အမျိုးအစား", "ရောင်းစျေး"]);
+  assert.deepEqual(k.sources, ["Barcode", "အရေ အတွက်", "ဝယ်စျေး", "IMEI 1", "IMEI 2", null, null, "အမည်", "ရောင်းစျေး"]);
+  assert.deepEqual(k.unused, ["စဉ်", "အမျိုးအစား"]);
   const r = parseStockPaste(k.text, its, br, "b1");
   assert.deepEqual(r.rows.map((x) => [x.itemId, x.qty, x.choices?.length ?? 0]), [["p1", "11", 0], ["c2", "2", 0]], "by barcode; two pieces of one phone on one line");
+  assert.deepEqual(r.rows.map((x) => x.salePrice), ["5000", "659900"], "the sheet's selling price comes along (2026-12-25)");
   assert.equal(r.errors.length, 1); assert.match(r.errors[0].text, /U99999.*ATOM Sim.*not in Products yet/, "a code not here is said, never matched by its name");
   // No code anywhere: the name still works, and a shared one is asked.
   assert.equal(parseStockPaste("ATOM Sim\t1\t100", its, br, "b1").rows[0].choices?.length, 2);
