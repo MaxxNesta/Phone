@@ -1486,6 +1486,12 @@ export async function getOpenDeliveries(companyId: string, limit: number | null 
   const share = await sharedSourceLines(
     companyId, "DELIVERY", docs.map((d: any) => d.billed_by_id));
 
+  // What each already counts for against its customer's credit limit, so a bill
+  // for it is not counted on top.
+  const exposed = new Map((await sql`
+    select document_id, value::float as value from v_unbilled_delivery where document_id = any(${ids})`)
+    .map((r) => [r.document_id as string, r.value as number]));
+
   // The phones on each delivery line that no invoice has billed yet, so the
   // invoice can say which ones it bills and each is costed at what it cost.
   const unbilledUnits = await sql`
@@ -1537,7 +1543,7 @@ export async function getOpenDeliveries(companyId: string, limit: number | null 
         }))
         .filter((l) => l.qty > 0);
 
-      return { ...d, lines: open };
+      return { ...d, exposed: exposed.get(d.id) ?? 0, lines: open };
     })
     // Fully billed — including a delivery raised to fulfil an invoice that
     // covered everything on it.
@@ -2581,6 +2587,8 @@ export async function getOpenSalesOrders(companyId: string) {
            -- unit the order was written in is shown beside it.
            ol.entered_qty as entered_qty, ol.conversion_factor as conversion_factor,
            eu.code as entered_uom_code,
+           -- Null when the item no longer has that pack: it goes out in pieces.
+           pk.uom_id as pack_uom_id,
            ol.base_qty as ordered_qty,
            coalesce(d.delivered_qty, 0) as delivered_qty,
            ol.base_qty - coalesce(d.delivered_qty, 0) - coalesce(fl.linked_qty, 0) as remaining_qty
@@ -2589,6 +2597,8 @@ export async function getOpenSalesOrders(companyId: string) {
       join item i on i.id = ol.item_id
       join uom u on u.id = i.base_uom_id
       left join uom eu on eu.id = ol.entered_uom_id
+      left join v_item_pack pk on pk.item_id = ol.item_id and pk.uom_id = ol.entered_uom_id
+                              and pk.factor = ol.conversion_factor
       join business_partner p on p.id = o.partner_id
       left join location l on l.id = o.location_id
       left join (

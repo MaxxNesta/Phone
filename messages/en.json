@@ -4333,6 +4333,8 @@
     "colItem": "Item",
     "colSource": "Stock source",
     "colOnHand": "On hand",
+    "colUnit": "Unit",
+    "unitFor": "Unit for {code}",
     "colDeliver": "Deliver",
     "colFree": "Free",
     "companyOwned": "Company-owned",

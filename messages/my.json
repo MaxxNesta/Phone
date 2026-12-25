@@ -4333,6 +4333,8 @@
     "colItem": "ပစ္စည်း",
     "colSource": "လက်ကျန် ရင်းမြစ်",
     "colOnHand": "လက်ကျန်",
+    "colUnit": "Unit",
+    "unitFor": "{code} အတွက် Unit",
     "colDeliver": "ပို့မည်",
     "colFree": "အခမဲ့",
     "companyOwned": "ကုမ္ပဏီပိုင်",

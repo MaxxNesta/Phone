@@ -73,6 +73,8 @@ type OpenDelivery = {
   id: string; doc_no: string; doc_date: string; partner_id: string; location_id: string;
   /** The sales order this delivery was raised from, when it came from one. */
   source_no?: string | null;
+  /** What it already counts for against the customer's credit limit. */
+  exposed?: number;
   lines: MatchLine[];
 };
 
@@ -489,7 +491,8 @@ export function SalesVoucher({
     setBillPart(false);
     const d = (deliveries ?? []).find((x) => x.id === id);
     if (!d) return;
-    setCustomerId(d.partner_id);
+    // Choosing the customer also sets their terms: credit or cash, and the due date.
+    if (d.partner_id !== customerId) pickCustomer(d.partner_id);
     setLocationId(d.location_id);
     setToDeliver(false); // stock already left — "deliver later" no longer applies
     setFulfilMode("match");
@@ -885,8 +888,10 @@ export function SalesVoucher({
   const creditLimit = standing ? Number(standing.credit_limit) : null;
   const exposure = standing ? Number(standing.exposure) : 0;
   const onAccount = Math.max(0, total - cashAmount);
-  const wouldOwe = exposure + onAccount;
-  const overLimit = creditLimit !== null && onAccount > 0 && wouldOwe > creditLimit;
+  // Goods this invoice bills off a delivery are in the exposure already.
+  const addsToCredit = Math.max(0, onAccount - Number(openDeliveries.find((d) => d.id === matchedDeliveryId)?.exposed ?? 0));
+  const wouldOwe = exposure + addsToCredit;
+  const overLimit = creditLimit !== null && addsToCredit > 0 && wouldOwe > creditLimit;
   const totalFree = lines.reduce((s, l) => s + freeQty(l), 0);
   const totalBeforeDiscount = r(lines.reduce((s, l) => s + beforeDiscount(l), 0));
   const totalDiscount = r(lines.reduce((s, l) => s + discountOn(l), 0));
@@ -2230,7 +2235,7 @@ export function SalesVoucher({
           {Number(standing?.unbilled_deliveries ?? 0) > 0 && (
             <> (including {fmt(Number(standing?.unbilled_deliveries ?? 0))} delivered and unbilled)</>
           )}
-          . On account this sale adds {fmt(onAccount)}, leaving{" "}
+          . On account this sale adds {fmt(addsToCredit)}, leaving{" "}
           {fmt(wouldOwe)} — {fmt(wouldOwe - (creditLimit as number))} over.
           <div style={{ marginTop: "0.6rem" }}>
             Take payment now to bring it under, or approve going over:{" "}

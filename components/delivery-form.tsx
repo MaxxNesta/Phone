@@ -9,6 +9,7 @@ import { NegativeStockConfirm, type Shortfall } from "./negative-stock-confirm";
 import { StockSourceDialog, poolsFor, type OwnershipSplit } from "./stock-source";
 import { PartnerPicker } from "./partner-picker";
 import { LineRemove } from "./line-remove";
+import { UnitToggle } from "./unit-toggle";
 import { useNotice } from "@/components/toast";
 import { useTranslations } from "next-intl";
 import { HelpHint } from "@/components/help-hint";
@@ -24,10 +25,13 @@ type OpenOrderLine = {
   order_id: string; order_no: string; partner_id: string; location_id: string;
   line_id: string; item_id: string; item_code: string; item_name: string;
   remaining_qty: string;
+  pack_uom_id?: string | null; conversion_factor?: string | number | null;
 };
 
 type Line = {
   key: number; itemId: string; qty: string;
+  /** The unit both quantities are in. Empty is the item's own. */
+  uomId?: string;
   focQty: string; focReasonId: string;
   /** "OWNED" or a consignor's id. Which shelf these goods actually came off
    *  — the warehouse cannot tell you, and the accounts differ entirely. */
@@ -138,11 +142,12 @@ export function DeliveryForm({
     setLines((ls) => {
       let next = [...ls];
       for (const p of picks) {
-        const at = next.find((l) => l.itemId === p.itemId);
+        const unit = p.uomId ?? "";
+        const at = next.find((l) => l.itemId === p.itemId && (l.uomId ?? "") === unit);
         if (at) { next = next.map((l) => l === at ? { ...l, qty: String((Number(l.qty) || 0) + p.qty) } : l); continue; }
         const blank = next.find((l) => !l.itemId);
-        next = blank ? next.map((l) => l === blank ? { ...l, itemId: p.itemId, qty: String(p.qty) } : l)
-          : [...next, { key: Math.max(0, ...next.map((l) => l.key)) + 1, itemId: p.itemId, qty: String(p.qty), focQty: "", focReasonId: "", source: "OWNED" }];
+        next = blank ? next.map((l) => l === blank ? { ...l, itemId: p.itemId, uomId: unit, qty: String(p.qty) } : l)
+          : [...next, { key: Math.max(0, ...next.map((l) => l.key)) + 1, itemId: p.itemId, uomId: unit, qty: String(p.qty), focQty: "", focReasonId: "", source: "OWNED" }];
       }
       return next;
     });
@@ -172,10 +177,16 @@ export function DeliveryForm({
     const [, o] = found;
     setPartnerId(o.lines[0].partner_id);
     setLocationId(o.lines[0].location_id);
-    setLines(o.lines.map((l, i) => ({
-      key: i + 1, itemId: l.item_id, qty: String(Number(l.remaining_qty)),
-      focQty: "", focReasonId: "", source: "OWNED", sourceLineId: l.line_id,
-    })));
+    setLines(o.lines.map((l, i) => {
+      // In the order's unit when what is left makes whole packs of it.
+      const packs = Number(l.remaining_qty) / (Number(l.conversion_factor) || 1);
+      const whole = !!l.pack_uom_id && Math.abs(packs - Math.round(packs)) < 0.000001;
+      return {
+        key: i + 1, itemId: l.item_id, uomId: whole ? l.pack_uom_id! : "",
+        qty: String(whole ? Math.round(packs) : Number(l.remaining_qty)),
+        focQty: "", focReasonId: "", source: "OWNED", sourceLineId: l.line_id,
+      };
+    }));
   }
 
   // What each item has on hand at the chosen warehouse, split by owner. The
@@ -195,7 +206,10 @@ export function DeliveryForm({
 
   const [sourceFor, setSourceFor] = useState<number | null>(null);
 
-  const issuing = (l: Line) => (Number(l.qty) || 0) + (Number(l.focQty) || 0);
+  const packsOf = (itemId: string) => (byId(itemId)?.packs ?? []).map((p) => ({ uomId: p.uomId, code: p.code, factor: Number(p.factor) }));
+  const factorOf = (l: Line) => packsOf(l.itemId).find((p) => p.uomId === l.uomId)?.factor ?? 1;
+  /** In the item's own unit, as the shelf is counted. */
+  const issuing = (l: Line) => ((Number(l.qty) || 0) + (Number(l.focQty) || 0)) * factorOf(l);
 
   // Only owned stock can be issued short. Consigned stock is somebody else's
   // and the negative-stock confirmation does not apply to it: you cannot
@@ -238,14 +252,14 @@ export function DeliveryForm({
       const out: unknown[] = [];
       if (l.itemId && Number(l.qty) > 0) {
         out.push({
-          itemId: l.itemId, qty: Number(l.qty), sourceLineId: l.sourceLineId ?? null,
+          itemId: l.itemId, qty: Number(l.qty), uomId: l.uomId || null, sourceLineId: l.sourceLineId ?? null,
           source: l.source === "OWNED" ? "OWNED" : "CONSIGNMENT",
           consignorId: l.source === "OWNED" ? null : l.source,
         });
       }
       if (l.itemId && Number(l.focQty) > 0) {
         out.push({
-          itemId: l.itemId, qty: Number(l.focQty),
+          itemId: l.itemId, qty: Number(l.focQty), uomId: l.uomId || null,
           // Flagged as well as reasoned, so the server can tell a free line
           // that lost its reason from an ordinary one.
           free: true,
@@ -362,6 +376,7 @@ export function DeliveryForm({
                 <th>{t("colSource")}</th>
                 <th className="r">{t("colOnHand")}</th>
                 <th className="r">{t("colDeliver")}</th>
+                <th>{t("colUnit")}</th>
                 {focReasons.length > 0 && <th className="r">{t("colFree")}</th>}
                 <th />
               </tr>
@@ -376,7 +391,7 @@ export function DeliveryForm({
                       <ItemPicker
                         mode="sales" items={items} categories={categories} uoms={uoms}
                         value={l.itemId}
-                        onPick={(id) => setLine(l.key, { itemId: id })}
+                        onPick={(id) => setLine(l.key, { itemId: id, uomId: "" })}
                         onCreated={(it) => { setItems((xs) => [...xs, it]); }}
                       />
                     </td>
@@ -418,6 +433,13 @@ export function DeliveryForm({
                       <input type="number" min="0" step="any" value={l.qty} aria-label={t("deliverQty")}
                              onChange={(e) => setLine(l.key, { qty: e.target.value })} />
                     </td>
+                    <td>
+                      {item && (
+                        <UnitToggle base={{ uomId: item.base_uom_id ?? "", code: item.uom_code }} packs={packsOf(item.id)}
+                          value={l.uomId ?? ""} onChange={(id) => setLine(l.key, { uomId: id ?? "" })}
+                          label={t("unitFor", { code: item.code })} qty={(Number(l.qty) || 0) + (Number(l.focQty) || 0)} />
+                      )}
+                    </td>
                     {focReasons.length > 0 && (
                       <td className="focqty">
                         <input type="number" min="0" step="any" value={l.focQty} placeholder="0"
@@ -455,7 +477,7 @@ export function DeliveryForm({
                 const { taken, short } = drawFor(l.itemId, issuing(l));
                 return (
                   <tr key={`draw-${l.key}`} className="batchrow">
-                    <td colSpan={focReasons.length > 0 ? 6 : 5}>
+                    <td colSpan={focReasons.length > 0 ? 7 : 6}>
                       <span className="batchrow-label">{t("willTake", { code: item.code })}</span>
                       {taken.length === 0 ? (
                         <span className="hint">{t("nothingHere")}</span>
