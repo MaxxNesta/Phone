@@ -50,14 +50,15 @@ export default async function EditAsset({ params }: { params: Promise<{ id: stri
                  quantity: trimDecimal(a.quantity), depreciation_start: a.depreciation_start ?? "",
                  opening_accumulated: a.opening_accumulated ? trimDecimal(a.opening_accumulated) : "", opening_through: a.opening_through ?? "" }} />
       {(a.status === "ACTIVE" || a.status === "INACTIVE") && (() => {
-        // A new life or residual from a month on: its own section and its own save, apart from the record above.
+        // A new life or residual from a month on, with its own save. Closed until asked for: people corrected a date
+        // above, pressed this save, and the date was lost (2026-12-25).
         const rows = s?.rows ?? [];
         const lastPosted = rows.filter((r) => r.state === "POSTED").at(-1)?.month;
         const latest = (estimates as any[]).at(-1);
         const monthLong = (m: string) => new Date(`${m}-01T00:00:00Z`).toLocaleString("en-GB", { month: "short", year: "numeric", timeZone: "UTC" });
         return (
-          <section className="ie-card fa-estimate-card">
-            <h3>Change of estimate</h3>
+          <details className="ie-card fa-estimate-card">
+            <summary><h3>Change of estimate</h3><span className="ie-note">Only for a new life or residual from a later month. Dates and cost are saved above.</span></summary>
             <EstimateForm action={changeEstimate} assetId={a.id} life={latest?.useful_life_months ?? a.useful_life_months}
               residual={String(Number(latest?.residual ?? a.residual_value))}
               from={lastPosted ? addMonths(lastPosted, 1) : (rows[0]?.month ?? thisMonth())} />
@@ -66,7 +67,7 @@ export default async function EditAsset({ params }: { params: Promise<{ id: stri
                 <li key={e.m}><strong>From {monthLong(e.m)}</strong>: {e.useful_life_months} months, residual {Number(e.residual).toLocaleString("en-US")}<span>{e.reason}</span></li>))}
               </ul>
             )}
-          </section>
+          </details>
         );
       })()}
       <section className="ie-card fa-status-card">

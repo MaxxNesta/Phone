@@ -8271,6 +8271,9 @@ tr[data-saved] > td { background: color-mix(in srgb, var(--fa-blue) 6%, transpar
 .fa-pill.exception { color: var(--fa-red); background: color-mix(in srgb, var(--fa-red) 10%, transparent); }
 .fa-jlink { display: inline-block; margin-right: 6px; color: var(--link); text-decoration: none; font-size: var(--t-sm); }
 .fa-jlink:hover { text-decoration: underline; }
+.fa-estimate-card summary { cursor: pointer; min-height: 44px; align-content: center; }
+.fa-estimate-card summary h3 { display: inline; margin: 0 var(--s2) 0 4px; }
+.fa-estimate-card[open] summary { margin-bottom: var(--s2); }
 .fa-estimate .ie-grid4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .fa-estimate-go { display: grid; gap: var(--s2); margin-top: var(--s2); }
 .fa-estimate-go .ie-btn { justify-self: start; }

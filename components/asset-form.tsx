@@ -261,8 +261,8 @@ export function AssetForm({ action, value, categories, branches, pinned, company
       <footer className="ie-bar">
         {heading && <Link className="ie-btn" href="/fixed-assets/register"><ArrowLeft size={15} aria-hidden="true" /> Back to register</Link>}
         <span className="ie-bar-note" />
-        <button type="submit" name="intent" value="save" className="ie-btn" disabled={pending}>
-          {isDraft ? "Save as draft" : "Save"}</button>
+        <button type="submit" name="intent" value="save" className={`ie-btn${isDraft ? "" : " primary"}`} disabled={pending}>
+          {isDraft ? "Save as draft" : pending ? "Saving…" : "Save changes"}</button>
         {isDraft && (
           <button type="submit" name="intent" value="activate" className="ie-btn primary" disabled={pending || !v.in_service_date}
             title={v.in_service_date ? "Depreciation starts from its in-service date" : "Enter the in-service date first"}>

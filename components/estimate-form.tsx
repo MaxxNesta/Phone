@@ -25,7 +25,7 @@ export function EstimateForm({ action, assetId, from, life, residual }: {
       </div>
       <div className="fa-estimate-go">
         <span className="ie-note">Prospective: months already on the ledger are not changed. The rest of the life absorbs the difference.</span>
-        <button className="ie-btn primary" disabled={pending}>{pending ? "Saving…" : "Save change of estimate"}</button>
+        <button className="ie-btn" disabled={pending}>{pending ? "Saving…" : "Save change of estimate"}</button>
       </div>
     </form>
   );
