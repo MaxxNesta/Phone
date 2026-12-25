@@ -7,6 +7,8 @@ import { money } from "@/lib/format";
 import { bucketOf, type AgingLot, type Pace } from "@/lib/aging-rules";
 import { AgingStrip, AgingMix, downloadCsv } from "@/components/aging-strip";
 import { AutoApply } from "@/components/auto-apply";
+import { UnitChoice, useUnitText } from "@/components/unit-stock";
+import type { PackSize } from "@/lib/pack-split";
 
 import { SearchSelect } from "@/components/search-select";
 /** One variant at one branch, as agingReport gives it. */
@@ -15,6 +17,8 @@ export type StockAgingRow = {
   category: string; branch: string; units: number; value: number; units4: number[]; value4: number[];
   avgAge: number; oldest: number; sold30: number; sold90: number; pace: Pace; cover: number | null;
   thresholds: [number, number, number]; lots: AgingLot[];
+  /** What it is counted and packed in, in a shop that trades in packs. */
+  base?: string; packs?: PackSize[];
 };
 
 // The ramp the AR/AP bands use: the same debt, or the same stock, later.
@@ -41,13 +45,15 @@ type Group = { key: string; model: string; brand: string | null; variants: Stock
  */
 type Option = { id: string; name: string };
 
-export function StockAgingBoard({ rows, labels, ranges, seeCost, pace, multiBranch, categories, branches, category, branch }: {
+export function StockAgingBoard({ rows, labels, ranges, seeCost, pace, multiBranch, categories, branches, category, branch, inPacks }: {
   rows: StockAgingRow[];
   labels: [string, string, string, string];
   ranges: string[];
   seeCost: boolean;
   pace: { fastDays: number; slowDays: number };
   multiBranch: boolean;
+  /** Bottles, pieces and cartons do not add up: each product is said in its own unit, and a total counts products. */
+  inPacks: boolean;
   /** The server filters, shown in the table head: a change reloads the page. */
   categories: Option[]; branches: Option[]; category: string; branch: string;
 }) {
@@ -66,15 +72,28 @@ export function StockAgingBoard({ rows, labels, ranges, seeCost, pace, multiBran
   const [open, setOpen] = useState<Set<string>>(() => new Set());
   const toggle = (id: string) => setOpen((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
+  const unitText = useUnitText();
   const m4 = (r: { units4: number[]; value4: number[] }) => (byValue ? r.value4 : r.units4);
-  const fmt = (v: number) => (byValue ? money(v) : n0(v));
-  const totals = [0, 1, 2, 3].map((b) => rows.reduce((t, r) => t + m4(r)[b], 0));
-  const units4 = [0, 1, 2, 3].map((b) => rows.reduce((t, r) => t + r.units4[b], 0));
+  /** A count of one product, or of products that share a unit; the plain number where units are not used. */
+  const cnt = (v: number, of: StockAgingRow[]) => {
+    const a = of[0];
+    if (!inPacks || !a?.base || of.some((r) => r.base !== a.base)) return n0(v);
+    const same = of.every((r) => JSON.stringify(r.packs) === JSON.stringify(a.packs));
+    return unitText(v, same ? a.packs ?? [] : [], a.base);
+  };
+  const cell = (v: number, of: StockAgingRow[]) => (byValue ? money(v) : cnt(v, of));
+  const products = (rs: StockAgingRow[]) => new Set(rs.map((r) => r.id)).size;
+  const nProducts = (n: number) => `${n0(n)} product${n === 1 ? "" : "s"}`;
+  const counts4 = [0, 1, 2, 3].map((b) => (inPacks ? products(rows.filter((r) => r.units4[b] > 0)) : rows.reduce((t, r) => t + r.units4[b], 0)));
+  const countText = (n: number) => (inPacks ? nProducts(n) : `${n0(n)} units`);
+  const totals = byValue || !inPacks ? [0, 1, 2, 3].map((b) => rows.reduce((t, r) => t + m4(r)[b], 0)) : counts4;
   const value4 = [0, 1, 2, 3].map((b) => rows.reduce((t, r) => t + r.value4[b], 0));
   const grand = totals.reduce((t, v) => t + v, 0);
   const units = rows.reduce((t, r) => t + r.units, 0);
   const avgAge = units ? Math.round(rows.reduce((t, r) => t + r.avgAge * r.units, 0) / units) : 0;
-  const pct = (v: number) => (grand > 0 ? Math.round((v / grand) * 100) : 0);
+  // A product can hold stock in two groups, so shares of a product count are of all products.
+  const whole = inPacks && !byValue ? products(rows) : grand;
+  const pct = (v: number) => (whole > 0 ? Math.round((v / whole) * 100) : 0);
   const noSale = rows.filter((r) => r.pace === "NONE").length;
   const cut = rows[0]?.thresholds ?? [30, 60, 90];
 
@@ -100,9 +119,9 @@ export function StockAgingBoard({ rows, labels, ranges, seeCost, pace, multiBran
   const label = (i: number) => labels[i];
 
   const exportCsv = () => downloadCsv("inventory-aging.csv",
-    ["Model", "Variant", "Code", "Branch", "Units", ...(seeCost ? ["Value"] : []), ...labels.map((l) => `${l} (units)`),
+    ["Model", "Variant", "Code", "Branch", "Units", ...(inPacks ? ["Unit", "In packs"] : []), ...(seeCost ? ["Value"] : []), ...labels.map((l) => `${l} (units)`),
       "Average age", "Oldest", "Sold 30d", "Sold 90d", "Pace"],
-    kept.map((r) => [r.model, r.variant ?? "", r.code, r.branch, n0(r.units), ...(seeCost ? [Math.round(r.value)] : []),
+    kept.map((r) => [r.model, r.variant ?? "", r.code, r.branch, n0(r.units), ...(inPacks ? [r.base ?? "", cnt(r.units, [r])] : []), ...(seeCost ? [Math.round(r.value)] : []),
       ...r.units4.map(n0), r.avgAge, r.oldest, r.sold30, r.sold90, PACE_LABEL[r.pace]]));
 
   const paceCell = (r: { pace: Pace; cover: number | null }) => (
@@ -110,14 +129,15 @@ export function StockAgingBoard({ rows, labels, ranges, seeCost, pace, multiBran
       {PACE_LABEL[r.pace]}{r.cover !== null ? ` · ${r.cover} d` : ""}
     </span>
   );
-  const groupCells = (parts: number[]) => RAMP.map((c, i) => (
+  const groupCells = (parts: number[], of: StockAgingRow[]) => RAMP.map((c, i) => (
     <td key={i} className={`r ax-band ax-num${pick === i ? " on" : ""}`} style={{ ["--t" as string]: parts[i] && i > 0 ? c.ink : undefined }}>
-      {parts[i] ? fmt(parts[i]) : <span className="ax-nil">—</span>}
+      {parts[i] ? cell(parts[i], of) : <span className="ax-nil">—</span>}
     </td>
   ));
-  const amountCell = (u: number, v: number, age: string) => (
-    <td className="r ax-num ax-total">{byValue ? money(v) : n0(u)}
-      {byValue && <small>{n0(u)} unit{Math.round(u) === 1 ? "" : "s"}</small>}
+  const amountCell = (u: number, v: number, age: string, of: StockAgingRow[]) => (
+    <td className="r ax-num ax-total">{cell(byValue ? v : u, of)}
+      {byValue && <small>{inPacks ? cnt(u, of) : `${n0(u)} unit${Math.round(u) === 1 ? "" : "s"}`}</small>}
+      {!byValue && inPacks && of[0]?.packs?.length && cnt(u, of) !== `${n0(u)} ${of[0].base}` ? <small>= {n0(u)} {of[0].base}</small> : null}
       <small className="ax-narrow">{age}</small>
     </td>
   );
@@ -127,12 +147,12 @@ export function StockAgingBoard({ rows, labels, ranges, seeCost, pace, multiBran
       <section className="card ax-top">
         <div className="ax-sum">
           <div className="ax-sum-main">
-            <span className="page-sub">{byValue ? "Stock on hand at cost" : "Units on hand"}</span>
-            <span className="ax-big">{byValue ? money(grand) : n0(units)}<small>{byValue ? "MMK" : "units"}</small></span>
+            <span className="page-sub">{byValue ? "Stock on hand at cost" : inPacks ? "Products on hand" : "Units on hand"}</span>
+            <span className="ax-big">{byValue ? money(grand) : n0(inPacks ? products(rows) : units)}<small>{byValue ? "MMK" : inPacks ? "products" : "units"}</small></span>
           </div>
           <div className="ax-facts">
             <span><small>Average age</small><b>{avgAge} days</b></span>
-            <span><small>Over {cut[2]} days</small><b className={totals[3] > 0 ? "bad" : undefined}>{byValue ? money(totals[3]) : `${n0(units4[3])} units`}</b> <small>{pct(totals[3])}%</small></span>
+            <span><small>Over {cut[2]} days</small><b className={totals[3] > 0 ? "bad" : undefined}>{byValue ? money(totals[3]) : countText(counts4[3])}</b> <small>{pct(totals[3])}%</small></span>
             <span><small>No sale in 90 days</small><b>{noSale} item{noSale === 1 ? "" : "s"}</b></span>
           </div>
           <div className="ax-sum-tools">
@@ -145,12 +165,13 @@ export function StockAgingBoard({ rows, labels, ranges, seeCost, pace, multiBran
               <button type="button" className={`seg${!byValue ? " on" : ""}`} aria-pressed={!byValue} onClick={() => setByValue(false)}>By units</button>
             </div>
           )}
+          <UnitChoice />
           </div>
         </div>
         <AgingStrip label="Age groups" pick={pick === null ? null : String(pick)} onPick={(k) => setPick(k === null ? null : Number(k))}
           bands={[0, 1, 2, 3].map((i) => ({ key: String(i), label: label(i), range: ranges[i], band: RAMP[i].band, ink: RAMP[i].ink,
-            amount: totals[i], value: byValue ? money(totals[i]) : `${n0(totals[i])} units`,
-            note: `${pct(totals[i])}% · ${byValue ? `${n0(units4[i])} units` : seeCost ? `${money(value4[i])} MMK` : `${n0(totals[i])} units`}` }))} />
+            amount: totals[i], value: byValue ? money(totals[i]) : countText(totals[i]),
+            note: `${pct(totals[i])}% · ${byValue ? countText(counts4[i]) : seeCost ? `${money(value4[i])} MMK` : countText(totals[i])}` }))} />
       </section>
 
       {/* What the words mean, with the shop's own cut-offs in them: the voucher pages' help dialog. */}
@@ -263,10 +284,10 @@ export function StockAgingBoard({ rows, labels, ranges, seeCost, pace, multiBran
                           </span>
                         </span>
                       </td>
-                      {groupCells(g4)}
-                      {amountCell(gu, sum(vs, (r) => r.value), `avg ${gAvg} d`)}
+                      {groupCells(g4, vs)}
+                      {amountCell(gu, sum(vs, (r) => r.value), `avg ${gAvg} d`, vs)}
                       <td className={`r ax-band ax-late${gAvg > cut[2] ? " bad" : ""}`}>avg {gAvg} d<small>oldest {gOld} d</small></td>
-                      <td className="r ax-band ax-num">{n0(sum(vs, (r) => r.sold30))} / {n0(sum(vs, (r) => r.sold90))}</td>
+                      <td className="r ax-band ax-num">{n0(sum(vs, (r) => r.sold30))} / {n0(sum(vs, (r) => r.sold90))}{inPacks && vs.every((r) => r.base === vs[0].base) && <small>{vs[0].base}</small>}</td>
                       <td className="r ax-band">{one ? paceCell(vs[0]) : <span className="ax-nil">—</span>}</td>
                     </tr>
                     {isOpen && vs.map((r) => {
@@ -287,10 +308,10 @@ export function StockAgingBoard({ rows, labels, ranges, seeCost, pace, multiBran
                                 </span>
                               </span>
                             </td>
-                            {groupCells(m4(r))}
-                            {amountCell(r.units, r.value, `avg ${r.avgAge} d`)}
+                            {groupCells(m4(r), [r])}
+                            {amountCell(r.units, r.value, `avg ${r.avgAge} d`, [r])}
                             <td className={`r ax-band ax-late${r.avgAge > r.thresholds[2] ? " bad" : ""}`}>avg {r.avgAge} d<small>oldest {r.oldest} d</small></td>
-                            <td className="r ax-band ax-num">{n0(r.sold30)} / {n0(r.sold90)}</td>
+                            <td className="r ax-band ax-num">{n0(r.sold30)} / {n0(r.sold90)}{inPacks && <small>{r.base}</small>}</td>
                             <td className="r ax-band">{paceCell(r)}</td>
                           </tr>
                           {vOpen && lots.map((l, li) => {
@@ -306,8 +327,8 @@ export function StockAgingBoard({ rows, labels, ranges, seeCost, pace, multiBran
                                     <span className="ax-tag ax-narrow" style={{ ["--b" as string]: RAMP[b].band, ["--t" as string]: RAMP[b].ink }}>{label(b)}</span>
                                   </span>
                                 </td>
-                                {groupCells(parts)}
-                                {amountCell(l.units, l.value, `${l.age} days`)}
+                                {groupCells(parts, [r])}
+                                {amountCell(l.units, l.value, `${l.age} days`, [r])}
                                 <td className={`r ax-band ax-late${l.age > r.thresholds[2] ? " bad" : ""}`}>{l.age} days</td>
                                 <td className="r ax-band"><span className="ax-nil">—</span></td>
                                 <td className="r ax-band"><span className="ax-nil">—</span></td>
@@ -328,7 +349,7 @@ export function StockAgingBoard({ rows, labels, ranges, seeCost, pace, multiBran
         </div>
         <div className="ax-foot">
           <span className="page-sub">{pick !== null ? `${label(pick)} total` : "Total on hand"}</span>
-          <strong className="ax-num">{byValue ? `${money(footTotal)} MMK` : `${n0(footTotal)} units`}</strong>
+          <strong className="ax-num">{byValue ? `${money(footTotal)} MMK` : inPacks ? nProducts(products(kept)) : `${n0(footTotal)} units`}</strong>
         </div>
       </section>
     </>

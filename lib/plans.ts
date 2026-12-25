@@ -297,6 +297,7 @@ const PATH_GATES: Array<[string, { feature: Feature } | { module: Module }]> = [
   ["/finance/inventory-cogs", { feature: "financial_statements" }],
   ["/finance/aging", { feature: "ar_ap_aging" }],
   ["/reports/phone-stock", { feature: "inventory_aging" }],
+  ["/reports/expiry", { feature: "inventory_aging" }],
   ["/sales/reports", { feature: "sales_report" }],
   ["/reports/price-history", { feature: "price_history" }],
   ["/reports/supply-chain", { feature: "supply_chain" }],

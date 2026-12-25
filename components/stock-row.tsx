@@ -6,7 +6,8 @@ import { ChevronRight, Users } from "lucide-react";
 import { type VariantPart } from "@/components/variant-tags";
 import { stockUnits, stockMoves, stockCost, type StockUnit, type StockMove, type StockCost } from "@/lib/stock-detail";
 import type { PackSize } from "@/lib/pack-split";
-import { UnitStock, UnitQty, UnitSelect, biggestUnit } from "@/components/unit-stock";
+import { ExpiryPill } from "@/components/expiry-pill";
+import { UnitStock, UnitQty } from "@/components/unit-stock";
 
 /**
  * One sellable item's stock position — a variant, or an item that has none —
@@ -35,6 +36,10 @@ export type StockRowItem = {
   packs: PackSize[];
   /** On hand per unit, as it was bought; null where the page shows no unit columns. */
   units: Record<string, number> | null;
+  /** The expiry report on this product; null for a person who may not open it. */
+  expiryHref: string | null;
+  /** The first of it to expire; null when nothing here has a date. */
+  expiry: { days: number; date: string; qty: number; more: number } | null;
   barcode: string | null; brandName: string | null;
   onHand: number; consignedQty: number; reservedQty: number; available: number;
   incomingQty: number; projected: number; valueOnHand: number;
@@ -75,10 +80,15 @@ export function StockStatus({ s }: { s: StockRowItem["status"] }) {
   </span>;
 }
 
-export function StockRow({ item, columnCount, unitColumns, showConsigned }:
-  { item: StockRowItem; columnCount: number; unitColumns: string[]; showConsigned: boolean }) {
-  const [unit, setUnit] = useState(() => (item.units ? item.uomCode : biggestUnit(item.packs, item.uomCode)));
-  const inUnit = (n: number) => <UnitQty qty={n} packs={item.packs} base={item.uomCode} unit={unit} />;
+export function StockRow({ item, columnCount, unitColumns, showExpiry, showConsigned }:
+  { item: StockRowItem; columnCount: number; unitColumns: string[]; showExpiry: boolean; showConsigned: boolean }) {
+  const quarantine = (item.quarantineQty ?? 0) > 0 && (
+    <div className="subline" title="Defective units held in the quarantine bin. Not available for sale.">
+      {item.quarantineInOnHand ? "incl. " : "+ "}{qty(item.quarantineQty ?? 0)} in quarantine
+    </div>
+  );
+  const nextExpiry = item.expiry && <ExpiryPill days={item.expiry.days} date={item.expiry.date} more={item.expiry.more} note={`${qty(item.expiry.qty)} ${item.uomCode}`} />;
+  const inUnit = (n: number) => <UnitQty qty={n} packs={item.packs} base={item.uomCode} />;
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<"details" | "warehouses" | "units" | "moves">("details");
   const parts = item.variant ?? [];
@@ -109,17 +119,14 @@ export function StockRow({ item, columnCount, unitColumns, showConsigned }:
             </span>
           </button>
         </td>
+        {/* On hand: a figure per unit where the shop trades in packs, one figure where it does not. */}
         {unitColumns.map((code) => (
-          <td key={code} className="r stk-unitcol">{item.units?.[code] ? qty(item.units[code]) : DASH}</td>
+          <td key={code} className={`r stk-unitcol stk-onhand${code !== item.uomCode && item.units?.[code] ? "" : " stk-none"}`}>{code !== item.uomCode && item.units?.[code] ? qty(item.units[code]) : DASH}</td>
         ))}
-        <td className="r stk-onhand">
-          <UnitSelect packs={item.packs} base={item.uomCode} value={unit} onChange={setUnit} label={`Show ${item.name} in`} />
-          {inUnit(item.onHand)}
-          {(item.quarantineQty ?? 0) > 0 && (
-            <div className="subline" title="Defective units held in the quarantine bin. Not available for sale.">
-              {item.quarantineInOnHand ? "incl. " : "+ "}{qty(item.quarantineQty ?? 0)} in quarantine
-            </div>
-          )}
+        <td className={`r stk-onhand${unitColumns.length > 0 && !item.units?.[item.uomCode] ? " stk-none" : ""}`}>
+          {unitColumns.length === 0 ? inUnit(item.onHand)
+            : item.units?.[item.uomCode] ? <>{qty(item.units[item.uomCode])} <span className="uq">{item.uomCode}</span></> : DASH}
+          {quarantine}
         </td>
         {showConsigned && (
           <td className="r">{item.consignedQty > 0
@@ -131,6 +138,7 @@ export function StockRow({ item, columnCount, unitColumns, showConsigned }:
         <td className="r" style={{ fontWeight: 600 }}>{inUnit(item.available)}</td>
         {item.showCost && <td className="r">{avg === null ? DASH : money(avg)}</td>}
         {item.showCost && <td className="r">{money(item.valueOnHand)}</td>}
+        {showExpiry && <td>{!nextExpiry ? DASH : item.expiryHref ? <Link href={item.expiryHref} className="stk-explink">{nextExpiry}</Link> : nextExpiry}</td>}
         <td><StockStatus s={item.status} /></td>
       </tr>
 

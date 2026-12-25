@@ -1,6 +1,6 @@
 import { can, permissionForPath, seesMainDashboard, type Permission, type SessionUser } from "./auth-core";
 import { hasModule, pathRefusal, planIncludes, type Plan } from "./plans";
-import { consignmentOn, hundiOn, ordersAndDeliveriesOn, serialTrackingOn, switchRefusal } from "./features";
+import { consignmentOn, hundiOn, ordersAndDeliveriesOn, serialTrackingOn, switchRefusal, unitPacksOn } from "./features";
 import type { getCompany } from "./queries";
 
 /**
@@ -156,7 +156,7 @@ export function buildNav({ company, user, linked, t, en }: {
           when(may("sales.view"), it("discountsGiven", "/sales/discounts-given")), when(plan("price_history"), it("priceHistory", "/reports/price-history"))] : []),
         group("purchasingReports", mod("purchases") && may("purchase.view") ? [it("discountsReceived", "/purchases/discounts-received"),
           when(plan("supplier_performance"), it("supplierPerformance", "/purchases/supplier-performance")), when(plan("supply_chain"), it("supplyChain", "/reports/supply-chain"))] : []),
-        group("inventoryReports", mod("inventory") && plan("inventory_aging") ? [it("stockAging", "/reports/phone-stock")] : []),
+        group("inventoryReports", mod("inventory") && plan("inventory_aging") ? [it("stockAging", "/reports/phone-stock"), when(unitPacksOn(company), it("stockExpiry", "/reports/expiry"))] : []),
         group("financeReports", may("accounting.view") && mod("accounting") ? [when(plan("ar_ap_aging"), it("arApAging", "/finance/aging")),
           when(plan("financial_ratios"), it("financialRatios", "/reports/financial-ratios"))] : []),
         group("auditReports", [when(may("users.manage"), it("auditTrail", "/reports/audit")), when(may("accounting.view"), it("voidsCorrections", "/reports/voids"))]),

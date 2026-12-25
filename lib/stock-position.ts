@@ -263,6 +263,23 @@ export async function loadStockPosition(company: Company, sp: Record<string, str
       .sort((a, b) => a.code.localeCompare(b.code));
   };
 
+  /** The first date anything of this item on hand here expires, how much of it, and how many more dates follow. */
+  const nearestExpiry = (itemId: string) => {
+    const dated = (batchesByItem.get(itemId) ?? []).filter((b) => b.days_left !== null && Number(b.qty) > 0
+      && (allLocations || b.location_id === selectedLocationId));
+    if (!dated.length) return null;
+    const days = Math.min(...dated.map((b) => Number(b.days_left)));
+    const first = dated.filter((b) => Number(b.days_left) === days);
+    return { days, date: first[0].expiry_date as string, qty: first.reduce((s, b) => s + Number(b.qty), 0),
+             more: new Set(dated.map((b) => b.days_left)).size - 1 };
+  };
+  const expiryBand = (itemId: string) => {
+    const e = nearestExpiry(itemId);
+    return !e ? "" : e.days <= 30 ? "SOON" : e.days <= 90 ? "D90" : "OVER";
+  };
+  const anyExpiry = stocked.some((i) => nearestExpiry(i.id) !== null);
+  const expiringSoon = stocked.filter((i) => expiryBand(i.id) === "SOON").length;
+
   const anyConsigned = stocked.some((i) => i.consignedQty > 0);
   const multiBrand = (await getBrandsInUse(company.id)).length > 1;
 
@@ -284,6 +301,7 @@ export async function loadStockPosition(company: Company, sp: Record<string, str
         category: i.parent_group_name ?? i.group_name,
         ownership: consignors.length > 0 ? "consigned" : "owned",
         brand: i.brand_name ?? "",
+        expiry: expiryBand(i.id),
       } as Record<string, string>,
       sort: {
         name: `${i.model} ${(variant ?? []).map((v) => v.o).join(" ")}`,
@@ -291,6 +309,7 @@ export async function loadStockPosition(company: Company, sp: Record<string, str
         onHand: i.onHand, consignedQty: i.consignedQty, reservedQty: i.reservedQty, available: i.available,
         avg_cost: i.onHand > 0 ? i.valueOnHand / i.onHand : 0,
         value_on_hand: i.valueOnHand,
+        expiry: nearestExpiry(i.id)?.days ?? 1e9,
         status: i.status === "OUT" ? 0 : i.status === "LOW" ? 1 : 2,
       } as Record<string, string | number>,
     };
@@ -307,5 +326,5 @@ export async function loadStockPosition(company: Company, sp: Record<string, str
     const k = typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y));
     return sortDir === "asc" ? k : -k;
   });
-  return { incoming, reserved, alerts, lowStock, points, setByHand, reorderPoints, reorderableLocations, selectedLocationId, allLocations, visible, totalValue, totalOnHand, warehousesOf, photoSrcOf, batchesByItem, anyConsigned, multiBrand, stocked, matched, chosen, sortKey, sortDir, hasVariants, views, mode, variantStock, expiryBands };
+  return { incoming, reserved, alerts, lowStock, points, setByHand, reorderPoints, reorderableLocations, selectedLocationId, allLocations, visible, totalValue, totalOnHand, warehousesOf, photoSrcOf, batchesByItem, anyConsigned, multiBrand, stocked, matched, chosen, sortKey, sortDir, hasVariants, views, mode, variantStock, expiryBands, nearestExpiry, anyExpiry, expiringSoon };
 }

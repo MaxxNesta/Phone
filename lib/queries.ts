@@ -4789,33 +4789,66 @@ export async function getStockBatches(companyId: string) {
  */
 export async function getExpiryBands(companyId: string, locs: string[] | null = null) {
   return sql`
-    with lots as (
-      select l.item_id, l.expiry_date,
-             (l.expiry_date - fn_shop_today()) as days_left,
-             (l.qty_received
-              - coalesce((select sum(c.qty) from stock_lot_consumption c
-                           where c.lot_id = l.id), 0)) as qty,
-             l.unit_cost
-        from stock_lot l
-        join item i on i.id = l.item_id
-       where l.company_id = ${companyId}
-         ${locs ? sql`and l.location_id = any(${locs})` : sql``}
-         and i.tracks_batch and i.tracks_expiry
-         and l.expiry_date is not null
-    )
-    select case
-             when days_left < 0  then 'EXPIRED'
-             when days_left <= 30 then 'D0_30'
-             when days_left <= 60 then 'D31_60'
-             when days_left <= 90 then 'D61_90'
-             else 'OVER_90'
-           end                                   as band,
-           count(*)::int                         as batches,
-           sum(qty)                              as qty,
-           sum(qty * unit_cost)                  as value
-      from lots
-     where qty > 0.0001
+    select ${expiryBand()} as band, count(*)::int as batches,
+           sum(o.qty_remaining) as qty, sum(o.qty_remaining * o.unit_cost) as value
+      from v_stock_lot_open o join item i on i.id = o.item_id
+     where o.company_id = ${companyId} and i.tracks_batch and i.tracks_expiry and o.expiry_date is not null
+       ${locs ? sql`and o.location_id = any(${locs})` : sql``}
      group by 1`;
+}
+
+/** An open layer's shelf-life band; `o` is v_stock_lot_open. */
+const expiryBand = () => sql`case
+  when o.expiry_date < fn_shop_today() then 'EXPIRED' when o.expiry_date <= fn_shop_today() + 30 then 'D0_30'
+  when o.expiry_date <= fn_shop_today() + 60 then 'D31_60' when o.expiry_date <= fn_shop_today() + 90 then 'D61_90' else 'OVER_90' end`;
+
+export type ExpiringLot = {
+  lot_id: string; item_id: string; code: string; name: string; category: string; batch_no: string | null;
+  expiry_date: string; days_left: number; qty: number; value: number; warehouse: string;
+  receipt_id: string | null; receipt_no: string | null; receipt_type: string | null; received: string | null;
+  supplier: string | null; bills: { id: string; no: string }[];
+};
+
+/**
+ * The same layers one by one, with the paper each came in on. Goods moved
+ * between warehouses, returned or counted in sit on a layer of their own: they
+ * name the receipt their batch first came in on, where there is one. The
+ * purchase invoice is found from either side, as a bill may be entered before
+ * its receipt or after it.
+ */
+export async function getExpiringStock(companyId: string, locs: string[] | null, band: string | null) {
+  return await sql`
+    select o.lot_id, i.id as item_id, i.code, i.name, coalesce(gp.name, g.name) as category, o.batch_no,
+           to_char(o.expiry_date, 'YYYY-MM-DD') as expiry_date, (o.expiry_date - fn_shop_today())::int as days_left,
+           o.qty_remaining::float as qty, (o.qty_remaining * o.unit_cost)::float as value, loc.name as warehouse,
+           d.id as receipt_id, d.doc_no as receipt_no, d.doc_type as receipt_type, to_char(d.posting_date, 'YYYY-MM-DD') as received,
+           bp.name as supplier, coalesce(b.bills, '[]'::json) as bills
+      from v_stock_lot_open o
+      join item i on i.id = o.item_id
+      join item_group g on g.id = i.item_group_id left join item_group gp on gp.id = g.parent_id
+      join location loc on loc.id = o.location_id
+      join stock_lot l on l.id = o.lot_id
+      left join stock_movement m on m.id = l.stock_movement_id
+      left join document md on md.id = m.document_id
+      left join lateral (
+        select m1.document_id, m1.document_line_id
+          from stock_lot l1 join stock_movement m1 on m1.id = l1.stock_movement_id
+          join document d1 on d1.id = m1.document_id and d1.doc_type = 'GOODS_RECEIPT' and d1.status = 'POSTED'
+         where md.doc_type is distinct from 'GOODS_RECEIPT'
+           and l1.company_id = o.company_id and l1.item_id = o.item_id and l1.batch_no = o.batch_no and l1.expiry_date = o.expiry_date
+         order by l1.received_date, l1.id limit 1) f on true
+      left join document d on d.id = coalesce(f.document_id, m.document_id)
+      left join document_line r on r.id = coalesce(f.document_line_id, m.document_line_id)
+      left join business_partner bp on bp.id = d.partner_id
+      left join lateral (
+        select json_agg(json_build_object('id', x.id, 'no', x.doc_no) order by x.doc_no) as bills
+          from (select distinct bd.id, bd.doc_no from document_line bl join document bd on bd.id = bl.document_id
+                 where (bl.source_line_id = r.id or bl.id = r.source_line_id)
+                   and bd.doc_type = 'PURCHASE_INVOICE' and bd.status = 'POSTED') x) b on true
+     where o.company_id = ${companyId} and i.tracks_batch and i.tracks_expiry and o.expiry_date is not null
+       ${locs ? sql`and o.location_id = any(${locs})` : sql``}
+       ${band ? sql`and ${expiryBand()} = ${band}` : sql``}
+     order by o.expiry_date, i.name` as unknown as ExpiringLot[];
 }
 
 /**

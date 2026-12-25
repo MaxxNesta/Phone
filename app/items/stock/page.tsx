@@ -9,10 +9,11 @@ import { getCompany } from "@/lib/queries";
 import { createReorderPoint, deleteReorderPoint } from "@/lib/actions";
 import { loadStockPosition } from "@/lib/stock-position";
 import { unitPacksOn } from "@/lib/features";
-import { packsOfItems, lotsOfItems } from "@/lib/item-packs";
-import { unitCounts, type LotLeft } from "@/lib/pack-split";
+import { packsOfItems, packUnits, onHandInUnits } from "@/lib/item-packs";
+import { opensPath } from "@/lib/nav-tree";
 import { type DataRow } from "@/components/data-table";
 import { StockTable, ParamSelect } from "@/components/stock-table";
+import { UnitScope, UnitChoice } from "@/components/unit-stock";
 import { HelpHint } from "@/components/help-hint";
 import { StockRow, type StockRowItem } from "@/components/stock-row";
 import { VariantStock } from "@/components/variant-stock";
@@ -40,9 +41,13 @@ export default async function Stock({
   const company = await getCompany();
   if (!company) return <div className="empty">{c("noCompany")}</div>;
   // Cost and value only for those who may see cost: left out of the data, not just the columns.
-  const seeCost = can(await currentUser(), "cost.view");
+  const user = await currentUser();
+  const seeCost = can(user, "cost.view");
   // Low-stock alerts and reorder points: Standard and Advanced (2026-11-25).
-  const { incoming, reserved, alerts, lowStock, points, setByHand, reorderPoints, reorderableLocations, selectedLocationId, allLocations, visible, totalValue, totalOnHand, warehousesOf, photoSrcOf, batchesByItem, anyConsigned, multiBrand, stocked, matched, chosen, sortKey, sortDir, hasVariants, views, mode, variantStock, expiryBands } = await loadStockPosition(company, sp, seeCost);
+  const { incoming, reserved, alerts, lowStock, points, setByHand, reorderPoints, reorderableLocations, selectedLocationId, allLocations, visible, totalValue, totalOnHand, warehousesOf, photoSrcOf, batchesByItem, anyConsigned, multiBrand, stocked, matched, chosen, sortKey, sortDir, hasVariants, views, mode, variantStock, expiryBands, nearestExpiry, expiringSoon, ...position } = await loadStockPosition(company, sp, seeCost);
+  // Units and expiry columns belong to a shop that trades in packs (unit_packs); a phone shop keeps its page as it was.
+  const inPacks = unitPacksOn(company);
+  const anyExpiry = inPacks && position.anyExpiry;
   const STATUS = { IN: tx("inStock"), LOW: c("lowStock"), OUT: c("outOfStock") } as const;
   // Every matching row, in this sort, not just the page: the export reads the same filters.
   const exportQs = new URLSearchParams(Object.entries(sp).filter(([k, v]) => v && k !== "page" && k !== "size") as [string, string][]).toString();
@@ -52,29 +57,17 @@ export default async function Stock({
   const pageRows = matched.slice((pageNo - 1) * pageSize, pageNo * pageSize);
 
   const packs = await packsOfItems(matched.map(({ i }) => i.id));
-  // A column per unit, biggest pack first and the piece last, where the shop buys and sells in packs.
-  const size = new Map<string, number>();
-  for (const { packs: ps } of packs.values()) for (const p of ps) size.set(p.code, Math.max(size.get(p.code) ?? 0, p.factor));
-  const unitColumns = unitPacksOn(company) && size.size > 0
-    ? [...[...size].sort((a, b) => b[1] - a[1]).map(([code]) => code), ...new Set(matched.map(({ i }) => i.uom_code))]
-        .filter((code, n, all) => all.indexOf(code) === n) : [];
-  const lots = new Map<string, LotLeft[]>();
-  if (unitColumns.length) for (const l of await seenRows(await lotsOfItems(pageRows.filter(({ i }) => packs.has(i.id)).map(({ i }) => i.id)))) {
-    if (allLocations || l.location_id === selectedLocationId) lots.set(l.item_id, [...(lots.get(l.item_id) ?? []), l]);
-  }
-  /** Read from the purchases while they account for all of it; stock sold ahead of its receipt is split from the total. */
-  const inUnits = (id: string, onHand: number, base: string) => {
-    const own = lots.get(id) ?? [];
-    const all = Math.abs(own.reduce((s, l) => s + l.qty, 0) - onHand) < 0.001;
-    return unitCounts(all ? own : [{ qty: onHand, factor: null }], packs.get(id)?.packs ?? [], base);
-  };
-  const STOCK_COLUMNS = (anyConsigned ? 10 : 9) + unitColumns.length;
+  // A column per pack, biggest first, and one for what is loose in the product's own unit, where the shop trades in packs.
+  const unitColumns = inPacks ? packUnits(packs) : [];
+  const inUnits = unitColumns.length ? await onHandInUnits(pageRows.map(({ i }) => ({ id: i.id, qty: i.onHand })), packs, (loc) => allLocations || loc === selectedLocationId) : null;
+  const canReport = inPacks && opensPath("/reports/expiry", user, company);
+  const STOCK_COLUMNS = (anyConsigned ? 10 : 9) + unitColumns.length + (anyExpiry ? 1 : 0);
   const rows: DataRow[] = pageRows.map(({ i, consignors, variant, searchText, facet, sort }) => {
     const category = i.parent_group_name ? `${i.parent_group_name} / ${i.group_name}` : i.group_name;
     const rowItem: StockRowItem = {
       id: i.id, code: i.code, name: i.name, nameMy: i.name_my, model: i.model,
       itemGroupId: i.item_group_id, category, uomCode: i.uom_code, packs: packs.get(i.id)?.packs ?? [],
-      units: unitColumns.length ? inUnits(i.id, i.onHand, i.uom_code) : null,
+      units: inUnits?.get(i.id) ?? null,
       barcode: i.barcode, brandName: i.brand_name,
       onHand: i.onHand, consignedQty: i.consignedQty, reservedQty: i.reservedQty, available: i.available,
       quarantineQty: i.quarantineQty, quarantineInOnHand: i.quarantineInOnHand,
@@ -82,7 +75,7 @@ export default async function Stock({
       lastCost: seeCost ? i.last_purchase_price : null, lastCostDocNo: seeCost ? i.last_purchase_doc_no : null,
       lastCostDocId: seeCost ? i.last_purchase_document_id : null,
       lastCostDate: seeCost && i.last_purchase_date ? shortDate(i.last_purchase_date) : null,
-      consignors, warehouses: warehousesOf(i.id), variant, photoSrc: photoSrcOf(i),
+      consignors, warehouses: warehousesOf(i.id), expiry: nearestExpiry(i.id), expiryHref: canReport ? `/reports/expiry?q=${encodeURIComponent(i.code)}` : null, variant, photoSrc: photoSrcOf(i),
       tracksBatch: !!i.tracks_batch, tracksExpiry: !!i.tracks_batch && !!i.tracks_expiry,
       tracksSerial: !!i.tracks_serial || i.identity === "OPTIONAL", status: i.status,
       batches: (batchesByItem.get(i.id) ?? []).map((b) => ({
@@ -92,7 +85,7 @@ export default async function Stock({
     };
     return {
       key: i.id, searchText, facet, sort,
-      node: <StockRow item={rowItem} columnCount={STOCK_COLUMNS} unitColumns={unitColumns} showConsigned={anyConsigned} />,
+      node: <StockRow item={rowItem} columnCount={STOCK_COLUMNS} unitColumns={unitColumns} showExpiry={anyExpiry} showConsigned={anyConsigned} />,
     };
   });
 
@@ -114,6 +107,7 @@ export default async function Stock({
       )}
       <ParamSelect param="zeros" label={tx("stock")} keep={keep} value={showZeros ? "1" : ""}
         options={[{ value: "", label: tx("inStock") }, { value: "1", label: tx("allItems") }]} />
+      <UnitChoice />
     </>
   );
   const viewSwitch = hasVariants && (
@@ -172,15 +166,16 @@ export default async function Stock({
           {([["", tx("allItems"), stocked.filter((i) => i.onHand !== 0).length],
              ["IN", STATUS.IN, stocked.filter((i) => i.status === "IN" && i.onHand !== 0).length],
              ...(alerts ? [["LOW", STATUS.LOW, stocked.filter((i) => i.status === "LOW").length] as const] : []),
-             ["OUT", STATUS.OUT, stocked.filter((i) => i.status === "OUT").length]] as const).map(([key, label, n]) => {
+             ["OUT", STATUS.OUT, stocked.filter((i) => i.status === "OUT").length],
+             ...(anyExpiry ? [["SOON", tx("expSoon"), expiringSoon] as const] : [])] as const).map(([key, label, n]) => {
             const q = new URLSearchParams();
             if (!allLocations) q.set("location", selectedLocationId);
             if (key === "OUT" || (key === "" && showZeros)) q.set("zeros", "1");
-            if (key) q.set("f_status", key);
-            const on = mode === "list" && (chosen.status ?? "") === key;
+            if (key) q.set(key === "SOON" ? "f_expiry" : "f_status", key);
+            const on = mode === "list" && (key === "SOON" ? chosen.expiry === "SOON" : (chosen.status ?? "") === key && !(key === "" && chosen.expiry));
             return (
               <Link key={key || "all"} scroll={false} href={`/items/stock${q.size ? `?${q}` : ""}`}
-                    className={`stk-tile${on ? " on" : ""}${key === "OUT" && n > 0 ? " bad" : key === "LOW" && n > 0 ? " warn" : ""}`}
+                    className={`stk-tile${on ? " on" : ""}${key === "OUT" && n > 0 ? " bad" : (key === "LOW" || key === "SOON") && n > 0 ? " warn" : ""}`}
                     aria-current={on || undefined}>
                 <span>{label}</span><b>{n.toLocaleString("en-US")}</b>
               </Link>
@@ -190,7 +185,7 @@ export default async function Stock({
       </section>
 
       {mode === "list" && (
-      <section>
+      <UnitScope units={unitColumns}><section>
         <div className="card">
           <div className="card-head">
             <h2>{t("stk.position")}</h2>
@@ -215,6 +210,8 @@ export default async function Stock({
             filters={[
               { key: "status", allLabel: tx("allStatus"), label: c("status"),
                 options: ((alerts ? ["IN", "LOW", "OUT"] : ["IN", "OUT"]) as ("IN" | "LOW" | "OUT")[]).map((s) => ({ value: s, label: STATUS[s] })) },
+              ...(anyExpiry ? [{ key: "expiry", allLabel: tx("allExpiry"), label: tx("expiry"),
+                options: [{ value: "SOON", label: tx("expSoon") }, { value: "D90", label: tx("exp90") }, { value: "OVER", label: tx("expOver") }] }] : []),
               { key: "category", allLabel: tx("allCategories"), label: c("category"), more: true,
                 options: facetOptions(visible.map((i) => i.parent_group_name ?? i.group_name)) },
               ...(multiBrand ? [{ key: "brand", allLabel: tx("allBrands"), label: c("brand"), more: true,
@@ -226,8 +223,9 @@ export default async function Stock({
               { key: "expand", label: "" },
               { key: "code", label: "Item code", sortable: true },
               { key: "name", label: c("product"), sortable: true },
-              ...unitColumns.map((code) => ({ key: `uom:${code}`, label: code, align: "r" as const })),
-              { key: "onHand", label: t("onHand"), sortable: true, align: "r" },
+              ...unitColumns.map((code) => ({ key: `uom:${code}`, label: code, align: "r" as const, group: t("onHand") })),
+              unitColumns.length ? { key: "loose", label: tx("loose"), align: "r" as const, group: t("onHand") }
+                : { key: "onHand", label: t("onHand"), sortable: true, align: "r" as const },
               ...(anyConsigned
                 ? [{ key: "consignedQty", label: t("stk.consigned"), sortable: true, align: "r" as const }]
                 : []),
@@ -235,6 +233,7 @@ export default async function Stock({
               { key: "available", label: t("stk.colAvailable"), sortable: true, align: "r" },
               ...(seeCost ? [{ key: "avg_cost", label: tx("avgCost"), sortable: true, align: "r" as const },
                 { key: "value_on_hand", label: t("stk.colValue"), sortable: true, align: "r" as const }] : []),
+              ...(anyExpiry ? [{ key: "expiry", label: tx("expiry"), sortable: true }] : []),
               { key: "status", label: c("status"), sortable: true },
             ]}
             footerCells={{
@@ -243,7 +242,7 @@ export default async function Stock({
             }}
           />
         </div>
-      </section>
+      </section></UnitScope>
       )}
 
       {mode !== "list" && (
@@ -272,7 +271,8 @@ export default async function Stock({
       )}
 
       {/* Only for a company that actually holds perishable stock. */}
-      {expiryBands.length > 0 && <ExpiryBands bands={expiryBands} />}
+      {expiryBands.length > 0 && <ExpiryBands bands={expiryBands} seeCost={seeCost}
+        {...(canReport ? { report: "/reports/expiry", href: (b: string) => `/reports/expiry?band=${b}` } : {})} />}
 
       {alerts && <div className="grid2 stk-below">
         <div className="card">

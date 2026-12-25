@@ -86,6 +86,7 @@
     "reports": "အစီရင်ခံစာများ",
     "salesMargin": "အရောင်းနှင့် အမြတ်",
     "stockAging": "လက်ကျန်နှင့် ကြာချိန်",
+    "stockExpiry": "သက်တမ်းကုန်ရက်",
     "salesReportDetailed": "အရောင်း အစီရင်ခံစာ (အသေးစိတ်)",
     "priceHistory": "ဈေးနှုန်း မှတ်တမ်း",
     "supplyChain": "ကုန်စီးဆင်းမှု",
@@ -1978,6 +1979,7 @@
       "removing": "ဖယ်ရှားနေသည်…"
     },
     "life": {
+      "open": "သက်တမ်း Report ဖွင့်ရန်",
       "title": "သက်တမ်း",
       "atRisk": "သက်တမ်းကုန်ပြီး သို့မဟုတ် ၃၀ ရက်အတွင်း ကုန်မည်",
       "allFine": "လက်ကျန်အားလုံးတွင် ရက် ၃၀ ကျော် ကျန်သည်",
@@ -5724,7 +5726,6 @@
     "countOne": "အဝင်အထွက် 1 ခု"
   },
   "inventoryUi": {
-    "showIn": "{name} ကို ပြမည့် Unit",
     "other": "အခြား",
     "otherCategories": "အခြား အမျိုးအစား {n} ခု",
     "otherN": "အခြား {n}",
@@ -5824,7 +5825,59 @@
   "productsUi": {
     "import": "တင်သွင်းရန်"
   },
+  "expiryReport": {
+    "title": "သက်တမ်းကုန်မည့် ပစ္စည်းများ",
+    "sub": "သက်တမ်းကုန်ရက်ပါသော လက်ကျန် Batch အားလုံး၊ အစောဆုံးကုန်မည့်အရာ အရင်၊ ဝင်လာသည့် Goods Receipt နှင့် Purchase Invoice ပါ ပြသည်။",
+    "allBranches": "ဆိုင်ခွဲ အားလုံး",
+    "batches": "Batch များ",
+    "batchesIn": "Batch များ · {band}",
+    "showAll": "အားလုံး ပြရန်",
+    "empty": "သက်တမ်းကုန်ရက်ပါသော ပစ္စည်း မရှိပါ",
+    "search": "ပစ္စည်း၊ Batch၊ Supplier၊ စာရွက်စာတမ်း ရှာရန်…",
+    "allCategories": "အမျိုးအစား အားလုံး",
+    "allSuppliers": "Supplier အားလုံး",
+    "allWarehouses": "ဂိုဒေါင် အားလုံး",
+    "supplier": "Supplier",
+    "warehouse": "ဂိုဒေါင်",
+    "batch": "Batch",
+    "expiry": "သက်တမ်းကုန်ရက်",
+    "left": "လက်ကျန်",
+    "value": "တန်ဖိုး (MMK)",
+    "receivedAs": "ဝင်လာသည့်စာရွက်",
+    "bill": "Purchase invoice",
+    "days": "ကျန်ရက်",
+    "unit": "Unit",
+    "inPacks": "In packs",
+    "receivedOn": "ဝင်သည့်ရက်",
+    "band": {
+      "EXPIRED": "သက်တမ်းကုန်ပြီး",
+      "D0_30": "ရက် ၃၀ အတွင်း",
+      "D31_60": "၃၁–၆၀ ရက်",
+      "D61_90": "၆၁–၉၀ ရက်",
+      "OVER_90": "ရက် ၉၀ ကျော်"
+    },
+    "type": {
+      "GOODS_RECEIPT": "Goods receipt",
+      "PURCHASE_INVOICE": "Purchase invoice",
+      "OPENING_BALANCE": "Opening stock",
+      "OPENING_STOCK": "Opening stock",
+      "STOCK_ADJUSTMENT": "Stock adjustment",
+      "STOCK_TRANSFER": "Transfer",
+      "SALES_RETURN": "Customer return",
+      "OTHER": "Other"
+    }
+  },
   "itemsStock": {
+    "loose": "အလွတ်",
+    "expiry": "သက်တမ်းကုန်ရက်",
+    "allExpiry": "သက်တမ်း အားလုံး",
+    "expSoon": "ရက် ၃၀ အတွင်း သက်တမ်းကုန်မည်",
+    "exp90": "၃၁–၉၀ ရက်အတွင်း",
+    "expOver": "ရက် ၉၀ ကျော်",
+    "expiredAgo": "သက်တမ်းကုန်ပြီး {n} ရက်",
+    "expiresToday": "ယနေ့ သက်တမ်းကုန်မည်",
+    "daysLeft": "{n} ရက် ကျန်",
+    "moreDates": "နောက်ထပ် {n} ရက်စွဲ",
     "inStock": "လက်ကျန်ရှိ",
     "stock": "လက်ကျန်",
     "allItems": "ပစ္စည်း အားလုံး",
@@ -6381,6 +6434,9 @@
     "toAny": "မည်သည့်ဂိုဒေါင်သို့မဆို"
   },
   "packSizesUi": {
+    "showIn": "လက်ကျန် ပြမည့် Unit",
+    "inBase": "အခြေခံ Unit ဖြင့်",
+    "inUnit": "{unit} ဖြင့်",
     "noCost": "ကုန်ကျစရိတ် မရှိသေး",
     "per": "{unit} တစ်ခုလျှင်",
     "countedIn": "ရေတွက်သည့် Unit",

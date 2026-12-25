@@ -86,6 +86,7 @@
     "reports": "Reports",
     "salesMargin": "Sales & margin",
     "stockAging": "Stock & aging",
+    "stockExpiry": "Stock expiry",
     "salesReportDetailed": "Sales report (detailed)",
     "priceHistory": "Price history",
     "supplyChain": "Supply chain",
@@ -1978,6 +1979,7 @@
       "removing": "Removing…"
     },
     "life": {
+      "open": "Open expiry report",
       "title": "Shelf life",
       "atRisk": "expired or expiring within 30 days",
       "allFine": "All stock has more than 30 days left",
@@ -5724,7 +5726,6 @@
     "countOne": "1 movement"
   },
   "inventoryUi": {
-    "showIn": "Show {name} in",
     "other": "Other",
     "otherCategories": "Other {n, plural, one {# category} other {# categories}}",
     "otherN": "Other {n}",
@@ -5824,7 +5825,59 @@
   "productsUi": {
     "import": "Import"
   },
+  "expiryReport": {
+    "title": "Stock expiry",
+    "sub": "Every batch on hand with an expiry date, soonest first, and the receipt and purchase invoice it came in on.",
+    "allBranches": "All branches",
+    "batches": "Batches",
+    "batchesIn": "Batches · {band}",
+    "showAll": "Show all",
+    "empty": "No stock with an expiry date here",
+    "search": "Search product, batch, supplier, document…",
+    "allCategories": "All categories",
+    "allSuppliers": "All suppliers",
+    "allWarehouses": "All warehouses",
+    "supplier": "Supplier",
+    "warehouse": "Warehouse",
+    "batch": "Batch",
+    "expiry": "Expiry",
+    "left": "Left",
+    "value": "Value (MMK)",
+    "receivedAs": "Received",
+    "bill": "Purchase invoice",
+    "days": "Days left",
+    "unit": "Unit",
+    "inPacks": "In packs",
+    "receivedOn": "Received on",
+    "band": {
+      "EXPIRED": "Expired",
+      "D0_30": "Within 30 days",
+      "D31_60": "31–60 days",
+      "D61_90": "61–90 days",
+      "OVER_90": "Over 90 days"
+    },
+    "type": {
+      "GOODS_RECEIPT": "Goods receipt",
+      "PURCHASE_INVOICE": "Purchase invoice",
+      "OPENING_BALANCE": "Opening stock",
+      "OPENING_STOCK": "Opening stock",
+      "STOCK_ADJUSTMENT": "Stock adjustment",
+      "STOCK_TRANSFER": "Transfer",
+      "SALES_RETURN": "Customer return",
+      "OTHER": "Other"
+    }
+  },
   "itemsStock": {
+    "loose": "Loose",
+    "expiry": "Expiry",
+    "allExpiry": "Any expiry",
+    "expSoon": "Expiring in 30 days",
+    "exp90": "In 31–90 days",
+    "expOver": "After 90 days",
+    "expiredAgo": "Expired {n, plural, one {# day} other {# days}} ago",
+    "expiresToday": "Expires today",
+    "daysLeft": "{n, plural, one {# day} other {# days}} left",
+    "moreDates": "+{n, plural, one {# date} other {# dates}}",
     "inStock": "In stock",
     "stock": "Stock",
     "allItems": "All items",
@@ -6381,6 +6434,9 @@
     "toAny": "To any warehouse"
   },
   "packSizesUi": {
+    "showIn": "Show stock in",
+    "inBase": "In base units",
+    "inUnit": "In {unit}",
     "noCost": "no cost yet",
     "per": "per {unit}",
     "countedIn": "Counted in",

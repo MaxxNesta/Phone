@@ -13,6 +13,8 @@ export type Column = {
   label: string;
   sortable?: boolean;
   align?: "r";
+  /** A heading shared with the columns beside it: "On hand" over CTN, BOX and loose. */
+  group?: string;
 };
 
 /** One dropdown above the table: pick a value and only rows carrying it stay. */
@@ -518,7 +520,8 @@ export function DataTable({
           <thead>
             <tr>
               {columns.map((c) => (
-                <th key={c.key} className={c.align === "r" ? "r" : undefined}>
+                <th key={c.key} className={[c.align === "r" && "r", c.group && "th-grp"].filter(Boolean).join(" ") || undefined}>
+                  {c.group && <span className="th-grp-name">{visibleColumns.find((v) => v.group === c.group) === c ? c.group : <span className="sr-only">{c.group}</span>}</span>}
                   {c.sortable ? (
                     <button type="button" className="sortbtn" onClick={() => toggleSort(c.key)}>
                       {c.label}

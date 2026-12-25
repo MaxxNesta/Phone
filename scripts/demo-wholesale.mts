@@ -37,6 +37,8 @@ const ITEMS: Row[] = [
 ];
 // Pieces in a box, for the products also sold by the box.
 const BOX: Record<string, number> = { DR004: 6, DR005: 10, SN003: 12, HM004: 12 };
+// The one thing a customer picks up, where that is not a piece.
+const BASE: Record<string, "BTL" | "CAN"> = { DR001: "BTL", DR002: "BTL", DR003: "CAN", DR004: "CAN" };
 const SUPPLIERS: [string, string, number, string[]][] = [
   ["S001", "Golden Spring Beverages", 30, ["DR001", "DR002", "DR003", "DR004", "DR005"]],
   ["S002", "Shwe Kabar Foods", 30, ["SN001", "SN002", "SN003", "SN004"]],
@@ -71,6 +73,7 @@ await sql.begin(async (tx) => {
   const [PCS, CTN] = [await uom("PCS"), await uom("CTN")];
   await tx`insert into uom (company_id, code, name, name_my, whole_numbers) values (${co.id}, 'BOX', 'Box', 'ဘူး', true) on conflict (company_id, code) do nothing`;
   const BX = await uom("BOX");
+  await tx`insert into uom (company_id, code, name, name_my, whole_numbers) values (${co.id}, 'BTL', 'Bottle', 'ပုလင်း', true), (${co.id}, 'CAN', 'Can', 'သံဘူး', true) on conflict (company_id, code) do nothing`;
   const main = await idOf(tx`select id from location where company_id = ${co.id} and code = 'MAIN'`);
   const wh = await idOf(tx`select id from location where company_id = ${co.id} and code = 'MAIN-WH'`);
   const acct = (code: string) => idOf(tx`select id from account where company_id = ${co.id} and code = ${code}`);
@@ -83,12 +86,13 @@ await sql.begin(async (tx) => {
     const [code, name, group, per, carton, piece, , dated] = row;
     const [had] = await tx`select id from item where company_id = ${co.id} and code = ${code}`;
     let id = had?.id as string;
+    const base = BASE[code] ? await uom(BASE[code]) : PCS;
     if (!id) {
       const g = await idOf(tx`select id from item_group where company_id = ${co.id} and code = ${group}`);
       id = await idOf(tx`insert into item (company_id, item_group_id, code, name, base_uom_id, serial, is_stocked, identity, tracks_batch, tracks_expiry, code_is_manual)
-        values (${co.id}, ${g}, ${code}, ${name}, ${PCS}, ${code}, true, 'NONE', ${dated}, ${dated}, true) returning id`);
+        values (${co.id}, ${g}, ${code}, ${name}, ${base}, ${code}, true, 'NONE', ${dated}, ${dated}, true) returning id`);
       await tx`insert into item_uom (company_id, item_id, uom_id, factor) values (${co.id}, ${id}, ${CTN}, ${per})`;
-      for (const [l, u, p] of [["WHOLE", CTN, carton], ["WHOLE", PCS, Math.round(carton / per)], ["RETAIL", PCS, piece], ["RETAIL", CTN, piece * per]] as const)
+      for (const [l, u, p] of [["WHOLE", CTN, carton], ["WHOLE", base, Math.round(carton / per)], ["RETAIL", base, piece], ["RETAIL", CTN, piece * per]] as const)
         await tx`insert into item_price (company_id, item_id, price_level_id, uom_id, currency, price, valid_from) values (${co.id}, ${id}, ${level[l]}, ${u}, 'MMK', ${p}, '2026-10-01')`;
     }
     if (BOX[code]) {

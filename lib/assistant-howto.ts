@@ -73,6 +73,7 @@ export const HOWTO: GuideSection[] = [
   ]),
   sec("h6", "Stock work and IMEI 360", "Check stock, find a phone by IMEI, stock transfers, stock counts, adjustments, negative stock, IMEI 360 page", [
     "- Inventory > Stock: what is on hand, per branch.",
+    "- Goods with an expiry date: Reports > Stock expiry lists every batch by time left (expired, 30, 60, 90 days), with the goods receipt and purchase invoice it came in on. The Expiry column on Inventory > Stock opens it for one product.",
     "- IMEI / Serial Tracking finds any phone by IMEI; its IMEI 360 page shows supplier, purchase invoice, receipt, where it is kept, the sale and the customer. A phone from the opening balance shows Opening stock and Before the app instead of a supplier and purchase invoice.",
     "- Inventory > Stock transfers: move goods between branches or warehouses.",
     "- Inventory > Stock counts: count the shelf; the app shows the difference.",

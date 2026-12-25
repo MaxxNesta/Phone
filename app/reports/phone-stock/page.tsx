@@ -7,6 +7,10 @@ import { sql } from "@/lib/db";
 import { agingReport, bucketRanges } from "@/lib/aging";
 import { money } from "@/lib/format";
 import { StockAgingBoard } from "@/components/stock-aging-board";
+import { UnitScope } from "@/components/unit-stock";
+import { packsOfItems, packUnits } from "@/lib/item-packs";
+import { unitPacksOn } from "@/lib/features";
+import { getCompany } from "@/lib/queries";
 
 export const metadata = { title: "Inventory Aging" };
 
@@ -41,6 +45,10 @@ export default async function InventoryAging({ searchParams }: { searchParams: P
   const oldUnits = rows.reduce((s, r) => s + r.units4[3], 0);
   const oldValue = rows.reduce((s, r) => s + r.value4[3], 0);
   const multiBranch = branches.length > 1;
+  const inPacks = unitPacksOn(await getCompany());
+  const packs = inPacks ? await packsOfItems([...new Set(rows.map((r) => r.id))]) : null;
+  const units = packs ? packUnits(packs) : [];
+  const each = (id: string) => packs?.get(id)?.base ?? "units";
 
   // Three plain sentences the table would take a minute to say.
   const slowest = [...rows].filter((r) => r.units > 0).sort((a, b) => b.avgAge - a.avgAge)[0];
@@ -48,7 +56,7 @@ export default async function InventoryAging({ searchParams }: { searchParams: P
   const insights = [
     slowest && slowest.avgAge > rules.thresholds[1] && {
       icon: <Smartphone size={18} aria-hidden="true" />,
-      text: <><strong>{n0(slowest.units)} units of {slowest.model}</strong>{slowest.variant ? ` (${slowest.variant})` : ""} have been held for an average of <strong>{slowest.avgAge} days</strong>, with {n0(slowest.sold30)} sold in the past 30 days.</>,
+      text: <><strong>{n0(slowest.units)} {each(slowest.id)} of {slowest.model}</strong>{slowest.variant ? ` (${slowest.variant})` : ""} have been held for an average of <strong>{slowest.avgAge} days</strong>, with {n0(slowest.sold30)} sold in the past 30 days.</>,
       href: `/items/${slowest.id}`,
     },
     healthy && {
@@ -58,7 +66,7 @@ export default async function InventoryAging({ searchParams }: { searchParams: P
     },
     oldUnits > 0 && {
       icon: <AlertTriangle size={18} aria-hidden="true" />,
-      text: <><strong>{n0(oldUnits)} units{seeCost ? ` (${money(oldValue)} MMK)` : ""}</strong> are {labels[3].toLowerCase()}, over {rules.thresholds[2]} days. Consider a promotion or a price change.</>,
+      text: <><strong>{inPacks ? `${new Set(rows.filter((r) => r.units4[3] > 0).map((r) => r.id)).size} products` : `${n0(oldUnits)} units`}{seeCost ? ` (${money(oldValue)} MMK)` : ""}</strong> {inPacks ? "hold stock that is" : "are"} {labels[3].toLowerCase()}, over {rules.thresholds[2]} days. Consider a promotion or a price change.</>,
       href: `/reports/phone-stock`,
     },
   ].filter(Boolean) as { icon: React.ReactNode; text: React.ReactNode; href: string }[];
@@ -68,7 +76,7 @@ export default async function InventoryAging({ searchParams }: { searchParams: P
     key: r.key, id: r.id, code: r.code, model: r.model, variant: r.variant, brand: r.brand, category: r.category,
     branch: r.branch, units: r.units, value: seeCost ? r.value : 0, units4: r.units4, value4: seeCost ? r.value4 : [0, 0, 0, 0],
     avgAge: r.avgAge, oldest: r.oldest, sold30: r.sold30, sold90: r.sold90, pace: r.pace, cover: r.cover,
-    thresholds: r.thresholds, lots: r.lots.map((l) => ({ ...l, value: seeCost ? l.value : 0 })),
+    thresholds: r.thresholds, ...(packs?.get(r.id) ?? {}), lots: r.lots.map((l) => ({ ...l, value: seeCost ? l.value : 0 })),
   }));
   return (
     <>
@@ -83,10 +91,10 @@ export default async function InventoryAging({ searchParams }: { searchParams: P
         )}
       </div>
 
-      <StockAgingBoard rows={boardRows} labels={labels} ranges={ranges} seeCost={seeCost} pace={pace} multiBranch={multiBranch}
+      <UnitScope units={units} start={units[0]}><StockAgingBoard inPacks={inPacks} rows={boardRows} labels={labels} ranges={ranges} seeCost={seeCost} pace={pace} multiBranch={multiBranch}
         categories={(groups as any[]).map((g) => ({ id: String(g.id), name: String(g.name) }))}
         branches={(branches as any[]).map((b) => ({ id: String(b.id), name: String(b.name) }))}
-        category={sp.category ?? ""} branch={sp.branch ?? ""} />
+        category={sp.category ?? ""} branch={sp.branch ?? ""} /></UnitScope>
 
       {insights.length > 0 && (
         <section className="card ag-insights">

@@ -1,4 +1,6 @@
 import { money } from "@/lib/format";
+import Link from "next/link";
+import { ArrowRight } from "lucide-react";
 import { getTranslations } from "next-intl/server";
 
 /**
@@ -27,16 +29,27 @@ export const EXPIRY_BANDS = [
 
 type Row = { band: string; batches: number; qty: string; value: string };
 
-export async function ExpiryBands({ bands }: { bands: Row[] }) {
+export async function ExpiryBands({ bands, seeCost, href, on, report }: {
+  bands: Row[];
+  /** Without it the card counts batches: what stock cost is not for everyone. */
+  seeCost: boolean;
+  /** Where a band leads: the report's list of what is in it. */
+  href?: (band: string) => string;
+  /** The band the page is showing. */
+  on?: string | null;
+  /** The report itself, for a card on another page. */
+  report?: string;
+}) {
   const t = await getTranslations("inventory");
   const by = new Map(bands.map((b) => [b.band, b]));
   const rows = EXPIRY_BANDS.map((b) => ({
     ...b,
     label: t(`life.${b.band}`),
-    value: Number(by.get(b.band)?.value ?? 0),
+    value: Number((seeCost ? by.get(b.band)?.value : by.get(b.band)?.batches) ?? 0),
     batches: Number(by.get(b.band)?.batches ?? 0),
   }));
   const total = rows.reduce((t, r) => t + r.value, 0);
+  const fig = (n: number) => (seeCost ? money(n) : t("life.nBatches", { n }));
   const atRisk = rows
     .filter((r) => r.band === "EXPIRED" || r.band === "D0_30")
     .reduce((t, r) => t + r.value, 0);
@@ -48,13 +61,14 @@ export async function ExpiryBands({ bands }: { bands: Row[] }) {
         <span className="page-sub">
           {atRisk > 0 ? (
             <>
-              <strong style={{ color: "var(--bad)" }}>{money(atRisk)}</strong>
+              <strong style={{ color: "var(--bad)" }}>{fig(atRisk)}</strong>
               {" "}{t("life.atRisk")}
             </>
           ) : (
             <>{t("life.allFine")}</>
           )}
         </span>
+        {report && <Link href={report} className="inv-go-link">{t("life.open")} <ArrowRight size={14} aria-hidden="true" /></Link>}
       </div>
 
       <div className="card-body">
@@ -63,7 +77,7 @@ export async function ExpiryBands({ bands }: { bands: Row[] }) {
             className="agingbar"
             role="img"
             aria-label={rows.filter((r) => r.value > 0)
-              .map((r) => `${r.label} ${money(r.value)}`).join(", ")}
+              .map((r) => `${r.label} ${fig(r.value)}`).join(", ")}
           >
             {rows.filter((r) => r.value > 0).map((r) => (
               <span key={r.band} className="agingbar-seg"
@@ -76,18 +90,18 @@ export async function ExpiryBands({ bands }: { bands: Row[] }) {
 
         <dl className="aginglist">
           {rows.map((r) => (
-            <div key={r.band}>
+            <div key={r.band} className={on === r.band ? "on" : undefined}>
               <dt>
                 <span className="agingdot" style={{ background: r.colour }} aria-hidden="true" />
-                {r.label}
+                {href && r.batches > 0 ? <Link href={href(r.band)} aria-current={on === r.band || undefined} scroll={false}>{r.label}</Link> : r.label}
               </dt>
               <dd>
                 <span className="aging-amt"
                       style={{ color: r.value > 0 ? r.ink : "var(--muted)" }}>
-                  {r.value > 0 ? money(r.value) : "—"}
+                  {r.value > 0 ? fig(r.value) : "—"}
                 </span>
                 <span className="aging-pct">
-                  {r.batches > 0
+                  {seeCost && r.batches > 0
                     ? t("life.nBatches", { n: r.batches })
                     : ""}
                 </span>

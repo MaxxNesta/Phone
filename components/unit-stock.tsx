@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
+import { useTranslations } from "next-intl";
 import { packSplit, type PackSize } from "@/lib/pack-split";
 
 /** The same stock counted in each of the item's units: all boxes, or all packs, or all pieces. */
@@ -22,35 +23,50 @@ export function UnitStock({ qty, packs, base, labels }: {
   );
 }
 
-/** The unit a row starts in: the biggest pack, else pieces. */
-export const biggestUnit = (packs: PackSize[], base: string) =>
-  packs.reduce((top, p) => (p.factor > top.factor ? p : top), { code: base, factor: 1 }).code;
+/** The unit a page's stock is read in, chosen once above the table: "" is each product's own base unit. */
+const UnitContext = createContext<{ unit: string; units: string[]; setUnit: (u: string) => void }>({ unit: "", units: [], setUnit: () => {} });
 
-/** A stock figure in the chosen unit, with the same figure in pieces under it: "1 BOX", "= 6 PCS". */
-export function UnitQty({ qty, packs, base, unit }: { qty: number; packs: PackSize[]; base: string; unit: string }) {
-  const pieces = `${qty.toLocaleString("en-US", { maximumFractionDigits: 2 })} ${base}`;
-  const top = packs.find((p) => p.code === unit);
-  if (!packs.length) return <>{qty.toLocaleString("en-US", { maximumFractionDigits: 2 })}</>;
-  if (!top || !(qty > 0)) return <>{pieces}</>;
-  return <>{packSplit(qty, packs.filter((p) => p.factor <= top.factor), base) ?? `0 ${top.code}`}<div className="subline">= {pieces}</div></>;
+/** Gives everything inside it one choice of unit. `units` are the packs the page has, biggest first. */
+export function UnitScope({ units, start = "", children }: { units: string[]; start?: string; children: ReactNode }) {
+  const [unit, setUnit] = useState(start);
+  const value = useMemo(() => ({ unit, units, setUnit }), [unit, units]);
+  return <UnitContext.Provider value={value}>{children}</UnitContext.Provider>;
 }
 
-/** Which unit to read a row's stock in. Nothing to choose for an item sold only by the piece. */
-export function UnitSelect({ packs, base, value, onChange, label }: {
-  packs: PackSize[]; base: string; value: string; onChange: (code: string) => void; label: string;
-}) {
-  if (!packs.length) return null;
+/** The choice itself, for the table's bar. Nothing to choose in a shop that sells only by the piece. */
+export function UnitChoice() {
+  const t = useTranslations("packSizesUi");
+  const { unit, units, setUnit } = useContext(UnitContext);
+  if (!units.length) return null;
   return (
-    <select className="stk-unit" value={value} onChange={(e) => onChange(e.target.value)} aria-label={label}>
-      {[...packs].sort((a, b) => b.factor - a.factor).map((p) => <option key={p.code} value={p.code}>{p.code}</option>)}
-      <option value={base}>{base}</option>
+    <select className={`dt-filter${unit ? " dt-filter-on" : ""}`} value={unit} onChange={(e) => setUnit(e.target.value)} aria-label={t("showIn")}>
+      <option value="">{t("inBase")}</option>
+      {units.map((u) => <option key={u} value={u}>{t("inUnit", { unit: u })}</option>)}
     </select>
   );
 }
 
-/** One stock figure with its own unit select, for a page rendered on the server. */
-export function StockIn({ qty, packs, base, label }: { qty: number; packs: PackSize[]; base: string; label: string }) {
-  const [unit, setUnit] = useState(() => biggestUnit(packs, base));
-  return <><UnitSelect packs={packs} base={base} value={unit} onChange={setUnit} label={label} />
-    <UnitQty qty={qty} packs={packs} base={base} unit={unit} /></>;
+/** The same figure on one line, for a table that has its own layout: "9 CTN · 4 BTL". */
+export function useUnitText() {
+  const { unit } = useContext(UnitContext);
+  return (qty: number, packs: PackSize[], base: string) => {
+    const top = packs.find((p) => p.code === unit);
+    return (top && qty > 0 && packSplit(qty, packs.filter((p) => p.factor <= top.factor), base))
+      || `${qty.toLocaleString("en-US", { maximumFractionDigits: 2 })} ${base}`;
+  };
+}
+
+/**
+ * A stock figure in the page's unit: "94 PCS" for noodles and "60 BTL" for
+ * water in their base units; in boxes, "1 BOX" with "= 6 PCS" under it. A
+ * product with no such pack stays in its base unit.
+ */
+export function UnitQty({ qty, packs, base }: { qty: number; packs: PackSize[]; base: string }) {
+  const { unit, units } = useContext(UnitContext);
+  const n = qty.toLocaleString("en-US", { maximumFractionDigits: 2 });
+  if (!units.length) return <>{n}</>;
+  const pieces = <>{n} <span className="uq">{base}</span></>;
+  const top = packs.find((p) => p.code === unit);
+  if (!top || !(qty > 0)) return pieces;
+  return <>{packSplit(qty, packs.filter((p) => p.factor <= top.factor), base) ?? `0 ${top.code}`}<div className="subline">= {pieces}</div></>;
 }

@@ -1,14 +1,23 @@
 import { sql } from "@/lib/db";
-import type { PackSize } from "@/lib/pack-split";
+import { seenRows } from "./branch-scope";
+import { unitCounts, type LotLeft, type PackSize } from "@/lib/pack-split";
 
-/** The packs set on each of these items (not the shop's standard units), in one read. */
+/** Each item's base unit and the packs set on it (not the shop's standard units), in one read. */
 export async function packsOfItems(ids: string[]): Promise<Map<string, { base: string; packs: PackSize[] }>> {
   const rows = ids.length ? await sql`
-    select x.item_id, bu.code as base, json_agg(json_build_object('code', u.code, 'factor', x.factor::float) order by x.factor desc) as packs
-      from item_uom x join uom u on u.id = x.uom_id
-      join item i on i.id = x.item_id join uom bu on bu.id = i.base_uom_id
-     where x.item_id = any(${ids}) group by x.item_id, bu.code` : [];
+    select i.id as item_id, bu.code as base,
+           coalesce(json_agg(json_build_object('code', u.code, 'factor', x.factor::float) order by x.factor desc) filter (where u.id is not null), '[]'::json) as packs
+      from item i join uom bu on bu.id = i.base_uom_id
+      left join item_uom x on x.item_id = i.id left join uom u on u.id = x.uom_id
+     where i.id = any(${ids}) group by i.id, bu.code` : [];
   return new Map(rows.map((r) => [r.item_id as string, { base: r.base as string, packs: r.packs as PackSize[] }]));
+}
+
+/** The pack units these items use, biggest first. */
+export function packUnits(packs: Map<string, { packs: PackSize[] }>): string[] {
+  const size = new Map<string, number>();
+  for (const { packs: ps } of packs.values()) for (const p of ps) size.set(p.code, Math.max(size.get(p.code) ?? 0, p.factor));
+  return [...size].sort((a, b) => b[1] - a[1]).map(([code]) => code);
 }
 
 /**
@@ -30,4 +39,21 @@ export async function lotsOfItems(ids: string[]) {
       left join document_line b on b.id = r.source_line_id
      where o.item_id = any(${ids}) and o.qty_remaining > 0` : []) as unknown as
     { item_id: string; location_id: string; qty: number; factor: number | null }[];
+}
+
+/**
+ * On hand per unit, as it was bought, at the places asked for: read from the
+ * purchases while they account for all of it. Stock sold ahead of its receipt
+ * is split from the total instead.
+ */
+export async function onHandInUnits(rows: { id: string; qty: number }[], packs: Map<string, { base: string; packs: PackSize[] }>, at: (locationId: string) => boolean) {
+  const lots = new Map<string, LotLeft[]>();
+  for (const l of await seenRows(await lotsOfItems(rows.filter((r) => packs.get(r.id)?.packs.length).map((r) => r.id)))) {
+    if (at(l.location_id)) lots.set(l.item_id, [...(lots.get(l.item_id) ?? []), l]);
+  }
+  return new Map(rows.map((r) => {
+    const own = lots.get(r.id) ?? [], p = packs.get(r.id);
+    const all = Math.abs(own.reduce((s, l) => s + l.qty, 0) - r.qty) < 0.001;
+    return [r.id, unitCounts(all ? own : [{ qty: r.qty, factor: null }], p?.packs ?? [], p?.base ?? "")];
+  }));
 }
