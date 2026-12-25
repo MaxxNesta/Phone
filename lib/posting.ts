@@ -1222,7 +1222,7 @@ export type AmendIdentity = { docNo: string; version: number };
 async function assertNotOverBilled(
   tx: TransactionSql,
   sourceId: string,
-  lines: ReadonlyArray<{ itemId: string; qty: number; sourceLineId?: string | null }>,
+  typed: ReadonlyArray<{ itemId: string; qty: number; uomId?: string | null; sourceLineId?: string | null }>,
   billType: "PURCHASE_INVOICE" | "SALES_INVOICE",
   /**
    * The invoice being posted, where its row already exists. The purchase side
@@ -1241,6 +1241,7 @@ async function assertNotOverBilled(
      where dl.document_id = ${sourceId}
      order by dl.line_no`;
   if (sourceLines.length === 0) return;
+  const lines = await inBaseQty(tx, typed);
 
   const prior = await tx`
     select dl.item_id, dl.base_qty as qty, dl.source_line_id
@@ -1312,7 +1313,7 @@ async function assertNotOverBilled(
 async function assertNotOverDelivered(
   tx: TransactionSql,
   invoiceId: string,
-  lines: ReadonlyArray<{ itemId: string; qty: number; sourceLineId?: string | null }>
+  typed: ReadonlyArray<{ itemId: string; qty: number; uomId?: string | null; sourceLineId?: string | null }>
 ): Promise<void> {
   const invLines = await tx`
     select dl.id, dl.item_id, dl.base_qty as qty, dl.net_amount as net,
@@ -1323,6 +1324,7 @@ async function assertNotOverDelivered(
      where dl.document_id = ${invoiceId}
      order by dl.line_no`;
   if (invLines.length === 0) return;
+  const lines = await inBaseQty(tx, typed);
 
   const prior = await tx`
     select dl.item_id, dl.base_qty as qty, dl.source_line_id
@@ -2278,6 +2280,20 @@ async function packFactor(
     throw new Error("A pack size has to hold more than nothing");
   }
   return { factor, uomId };
+}
+
+/** Lines with their quantity in the item's own unit, so cartons can be held
+ *  against a source document counted in pieces. */
+async function inBaseQty<T extends { itemId: string; qty: number; uomId?: string | null }>(
+  tx: TransactionSql, lines: ReadonlyArray<T>,
+): Promise<T[]> {
+  const out: T[] = [];
+  for (const l of lines) {
+    const [item] = l.uomId ? await tx`select base_uom_id from item where id = ${l.itemId}` : [];
+    const factor = item ? (await packFactor(tx, l.itemId, l.uomId, item.base_uom_id as string)).factor : 1;
+    out.push({ ...l, qty: round4(l.qty * factor) });
+  }
+  return out;
 }
 
 /**
@@ -3250,19 +3266,25 @@ async function _postDelivery(tx: TransactionSql, input: FulfillmentInput) {
   // Cash on delivery draws on no credit: the goods go out against payment.
   if (!billedAlready && !input.cod) {
     for (const line of input.lines) {
+      // The order's price is per unit it was typed in; the delivery may be
+      // typed in another. Both sides are weighed in the item's own unit.
       const [src] = line.sourceLineId
-        ? await tx`select unit_price from document_line where id = ${line.sourceLineId}`
+        ? await tx`select unit_price / coalesce(nullif(conversion_factor, 0), 1) as price
+                     from document_line where id = ${line.sourceLineId}`
         : [undefined];
-      const price = Number(src?.unit_price ?? 0);
+      const price = Number(src?.price ?? 0);
+      const [item] = await tx`select base_uom_id from item where id = ${line.itemId}`;
+      if (!item) throw new Error("Item not found");
+      const baseQty = line.qty * (await packFactor(tx, line.itemId, line.uomId, item.base_uom_id as string)).factor;
       // Goods with no agreed price behind them are weighed at what stock
       // costs today. That is an estimate made before the FIFO layers are
       // drawn, so it will not match to the kyat what v_customer_credit
       // reports afterwards — that reads the cost actually consumed. Both
       // answer "how much is at risk"; only one of them can be exact, and it
       // is not the one that has to run before the goods move.
-      goingOut += price > 0
-        ? line.qty * price
-        : line.qty * await estimateCurrentCost(tx, companyId, line.itemId, locationId);
+      goingOut += baseQty * (price > 0
+        ? price
+        : await estimateCurrentCost(tx, companyId, line.itemId, locationId));
     }
   }
   const creditDel = await assertCreditLimit(
@@ -4544,7 +4566,7 @@ async function _postSalesInvoice(
      stacking on it. */
   const cashAtCounter = round4(input.cashIn ?? 0);
   const alreadyExposed = input.deliveryId
-    ? Number((await tx`select gross_total from document where id = ${input.deliveryId}`)[0]?.gross_total ?? 0)
+    ? Number((await tx`select value from v_unbilled_delivery where document_id = ${input.deliveryId}`)[0]?.value ?? 0)
     : 0;
   // Cash on delivery is not trust in the customer: the goods are not handed
   // over without the money, so it does not draw on their credit limit.
@@ -12066,7 +12088,7 @@ async function currencyScale(tx: TransactionSql, companyId: string): Promise<num
  */
 async function assertAgreedPriceKept(
   tx: TransactionSql, companyId: string,
-  lines: { itemId: string; unitPrice?: number; sourceLineId?: string | null }[],
+  lines: { itemId: string; unitPrice?: number; uomId?: string | null; sourceLineId?: string | null }[],
 ) {
   for (const line of lines) {
     if (!line.sourceLineId) continue;
@@ -12076,9 +12098,10 @@ async function assertAgreedPriceKept(
     // version it answered, and the agreed price is whatever the order says
     // today.
     const [agreed] = await tx`
-      select ol.unit_price, o.doc_no
+      select ol.unit_price / coalesce(nullif(ol.conversion_factor, 0), 1) as per_base, o.doc_no, i.base_uom_id
         from document_line dl
         join document_line ol on ol.id = dl.source_line_id
+        join item i on i.id = ol.item_id
         join document o on o.id = fn_current_document(ol.document_id)
         join document_line cur on cur.document_id = o.id and cur.item_id = ol.item_id
        where dl.id = ${line.sourceLineId}
@@ -12087,7 +12110,10 @@ async function assertAgreedPriceKept(
        limit 1`;
     if (!agreed) continue;
 
-    const was = Number(agreed.unit_price);
+    // The order may be priced by the carton and the bill by the piece, so the
+    // agreed price is put in the unit this line bills in.
+    const { factor } = await packFactor(tx, line.itemId, line.uomId, agreed.base_uom_id as string);
+    const was = round4(Number(agreed.per_base) * factor);
     const now = Number(line.unitPrice ?? 0);
     if (Math.abs(now - was) > 0.0001) {
       throw new Error(

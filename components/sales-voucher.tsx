@@ -56,6 +56,8 @@ type MatchLine = {
   /** The delivery line itself, so an invoice can say which line it bills. */
   lineId: string;
   itemId: string; itemCode: string; itemName: string; qty: number;
+  /** The unit qty and orderPrice are in; null is the item's own. */
+  uomId?: string | null;
   /** What the sales order agreed, where the delivery came out of one. */
   orderPrice?: number | null;
   /** Set where the delivery gave these goods away. Billed at nothing, and
@@ -506,7 +508,7 @@ export function SalesVoucher({
         const free = !!l.focReasonId;
         const agreed = free ? 0 : (l.orderPrice ?? null);
         const p = free ? 0 : (agreed ?? priceFor(l.itemId));
-        return { key: idx + 1, itemId: l.itemId, qty: String(l.qty),
+        return { key: idx + 1, itemId: l.itemId, qty: String(l.qty), uomId: l.uomId ?? undefined,
                  unitPrice: free ? "0" : (p > 0 ? String(p) : ""),
                  discountPct: "", focQty: "",
                  focReasonId: free ? (l.focReasonId as string) : "", source: "OWNED",
@@ -548,7 +550,8 @@ export function SalesVoucher({
     setLines(rows.map((r, idx) => ({
       key: idx + 1,
       itemId: r.item_id,
-      qty: String(r.outstanding),
+      qty: String(r.bill_qty),
+      uomId: r.bill_uom_id ?? undefined,
       unitPrice: String(r.unit_price),
       discountPct: "",
       focQty: "",
@@ -559,7 +562,7 @@ export function SalesVoucher({
       orderId: r.order_id,
       orderNo: r.doc_no,
       // What the order still has to be invoiced — the ceiling on this line.
-      sourceQty: String(r.outstanding),
+      sourceQty: String(r.bill_qty),
     })));
     setReference(rows[0].doc_no);
     // The goods leave from where the order said they would.
@@ -1722,7 +1725,7 @@ export function SalesVoucher({
                             ...(l.agreedPrice != null ? {} : {
                               unitPrice: String(priceFor(l.itemId, id) || priceInUnit(packsOf(item), l.uomId, id, Number(l.unitPrice) || 0)) }),
                           })}
-                          disabled={!!l.sourceLineId}
+                          disabled={!!l.sourceLineId || l.agreedPrice != null}
                           label={`Unit for ${item.code}`}
                           qty={Number(l.qty) || 0}
                         />

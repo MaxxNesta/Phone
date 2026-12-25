@@ -1456,10 +1456,15 @@ export async function getOpenDeliveries(companyId: string, limit: number | null 
            -- whatever the list happens to say today. What was agreed is what
            -- is billed.
            ol.unit_price as order_price,
+           -- That price is per unit the order was typed in. The unit comes
+           -- along, or a carton price is charged for every piece.
+           pk.uom_id as order_uom_id, coalesce(nullif(ol.conversion_factor, 0), 1) as order_factor,
            ord.id as order_id, ord.doc_no as order_no
       from document_line dl
       join item i on i.id = dl.item_id
       left join document_line ol on ol.id = dl.source_line_id
+      left join v_item_pack pk on pk.item_id = ol.item_id and pk.uom_id = ol.entered_uom_id
+                              and pk.factor = ol.conversion_factor
       left join document ord on ord.id = ol.document_id
                             and ord.doc_type = 'SALES_ORDER'
      where dl.document_id = any(${ids})
@@ -1515,14 +1520,17 @@ export async function getOpenDeliveries(companyId: string, limit: number | null 
           itemId: l.item_id,
           itemCode: l.item_code,
           itemName: l.item_name,
-          qty: Math.round((Number(l.qty) - (gone.get(l.id) ?? 0)) * 10000) / 10000,
+          // In the order's unit where what is left makes whole packs of it,
+          // so the agreed price is billed exactly; otherwise in pieces.
+          ...inOrderUnit(Math.round((Number(l.qty) - (gone.get(l.id) ?? 0)) * 10000) / 10000,
+            l.foc_reason_id ? null : l.order_uom_id, Number(l.order_factor),
+            l.foc_reason_id ? 0 : (l.order_price === null ? null : Number(l.order_price))),
           // Free of charge, and billed as such: the line goes on the
           // invoice at nothing, so the customer's paperwork shows what
           // they were given rather than quietly omitting it. Before this
           // the reason was not even selected, so the giveaway was offered
           // at the price list like any other line.
           focReasonId: (l.foc_reason_id ?? null) as string | null,
-          orderPrice: l.foc_reason_id ? 0 : (l.order_price === null ? null : Number(l.order_price)),
           orderId: (l.order_id as string) ?? null,
           orderNo: (l.order_no as string) ?? null,
           serials: unbilledUnits.filter((u: any) => u.line_id === l.id).map((u: any) => u.serial_no as string),
@@ -2690,8 +2698,24 @@ export type AwaitingLine = {
   /** The order line itself, and the price agreed on it — what a bill raised
    *  from this order should be filled with. */
   order_line_id: string;
+  /** `outstanding` is in pieces. These two go with unit_price: the same goods
+   *  in the order's own unit when they make whole packs of it. */
+  bill_qty: number;
+  bill_uom_id: string | null;
   unit_price: number;
 };
+
+/**
+ * What is left of an order line, in pieces, turned into the unit its price is
+ * for. Part of a carton stays in pieces, at the price of one piece.
+ */
+export function inOrderUnit(qty: number, uomId: string | null, factor: number, price: number | null) {
+  const packs = qty / factor;
+  if (uomId && factor > 1 && Math.abs(packs - Math.round(packs)) < 0.000001) {
+    return { qty: Math.round(packs), uomId, orderPrice: price };
+  }
+  return { qty, uomId: null, orderPrice: price === null ? null : Math.round((price / factor) * 10000) / 10000 };
+}
 
 /**
  * Orders already out to this partner that nothing has happened to yet.
@@ -2749,7 +2773,7 @@ async function ordersStillAwaited(
            u.code as uom_code,
            v.outstanding::float as outstanding,
            ol.id as order_line_id,
-           ol.unit_price::float as unit_price
+           ol.unit_price::float as order_price, ol.uom_id as order_uom_id, ol.factor::float as order_factor
       from v_order_outstanding v
       join document o on o.id = v.order_id
       join item i on i.id = v.item_id
@@ -2759,8 +2783,11 @@ async function ordersStillAwaited(
       -- two lines at different prices this takes the first, and the reader
       -- is billing from the order in front of them either way.
       join lateral (
-            select dl.id, dl.unit_price
+            select dl.id, dl.unit_price, pk.uom_id,
+                   coalesce(nullif(dl.conversion_factor, 0), 1) as factor
               from document_line dl
+              left join v_item_pack pk on pk.item_id = dl.item_id and pk.uom_id = dl.entered_uom_id
+                                      and pk.factor = dl.conversion_factor
              where dl.document_id = v.order_id and dl.item_id = v.item_id
              order by dl.line_no
              limit 1
@@ -2779,7 +2806,10 @@ async function ordersStillAwaited(
       : sql``}
      order by o.due_date nulls last, o.posting_date, o.doc_no, i.name`;
 
-  return rows as unknown as AwaitingLine[];
+  return rows.map((r: any) => {
+    const b = inOrderUnit(Number(r.outstanding), r.order_uom_id, Number(r.order_factor), Number(r.order_price));
+    return { ...r, bill_qty: b.qty, bill_uom_id: b.uomId, unit_price: b.orderPrice };
+  }) as unknown as AwaitingLine[];
 }
 
 /**
@@ -7768,7 +7798,7 @@ export async function getSupplierMatchingVariance(
   const rows = await sql`
     with inv as (
       select d.id, d.partner_id, dl.id as line_id, dl.item_id,
-             dl.base_qty, dl.unit_price
+             dl.base_qty, dl.unit_price / coalesce(nullif(dl.conversion_factor, 0), 1) as unit_price
         from document d
         join document_line dl on dl.document_id = d.id
        where d.company_id = ${companyId}
@@ -7779,7 +7809,7 @@ export async function getSupplierMatchingVariance(
     -- What the order said, reached through whichever line the invoice names.
     ordered as (
       select inv.line_id,
-             ol.unit_price as ordered_price, ol.base_qty as ordered_qty
+             ol.unit_price / coalesce(nullif(ol.conversion_factor, 0), 1) as ordered_price, ol.base_qty as ordered_qty
         from inv
         join document_line il on il.id = inv.line_id
         join document_line ol on ol.id = il.source_line_id
@@ -8573,7 +8603,7 @@ async function matchInvoicedSales(
            to_char(d.posting_date, 'YYYY-MM') as month,
            ${dim} as key, ${code} as code, ${name} as name,
            sum(dl.base_qty) as qty,
-           sum(dl.base_qty * coalesce(dl.unit_price, 0)) as gross,
+           sum(dl.base_qty * coalesce(dl.unit_price, 0) / coalesce(nullif(dl.conversion_factor, 0), 1)) as gross,
            sum(coalesce(dl.discount_amount, 0)
              + coalesce(dl.volume_discount_amount, 0)
              + coalesce(dl.invoice_discount_amount, 0)) as discount,
@@ -8664,7 +8694,7 @@ export async function getSalesBreakdown(
     select ${dim} as key, ${code} as code, ${name} as name,
            sum(case when dl.foc_reason_id is null then dl.base_qty else 0 end) as qty,
            sum(case when dl.foc_reason_id is null then dl.base_qty else 0 end
-               * coalesce(dl.unit_price, 0)) as gross,
+               * coalesce(dl.unit_price, 0) / coalesce(nullif(dl.conversion_factor, 0), 1)) as gross,
            sum(coalesce(dl.discount_amount, 0)
              + coalesce(dl.volume_discount_amount, 0)
              + coalesce(dl.invoice_discount_amount, 0)) as discount,

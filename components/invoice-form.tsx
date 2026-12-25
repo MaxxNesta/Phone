@@ -347,12 +347,13 @@ export function InvoiceForm({
     setLines(rows.map((r, idx) => ({
       key: idx + 1,
       itemId: r.item_id,
-      qty: String(r.outstanding),
+      qty: String(r.bill_qty),
+      uomId: r.bill_uom_id ?? undefined,
       unitPrice: String(r.unit_price),
       orderLineId: r.order_line_id,
       // What the order still has to be billed — the ceiling on this line,
       // and the figure "Bill part" counts down from.
-      sourceQty: String(r.outstanding),
+      sourceQty: String(r.bill_qty),
     })));
     setReference(rows[0].doc_no);
   }

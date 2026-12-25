@@ -1,0 +1,72 @@
+// An order in cartons, delivered in pieces the way the delivery screen sends
+// it, billed at the carton price once. Rolled back, so it leaves nothing.
+//
+//   npx tsx --env-file=.env.test scripts/test-pack-billing.mts
+import postgres from "postgres";
+const url = process.env.DATABASE_URL!;
+const sql = postgres(url, { ssl: /localhost|127\.0\.0\.1/.test(url) ? false : "require", prepare: !url.includes("-pooler."), onnotice: () => {}, max: 1 });
+const P = await import("../lib/posting.ts");
+const { inOrderUnit } = await import("../lib/queries.ts");
+let bad = 0;
+const check = (label: string, ok: boolean, d: unknown = "") => { if (!ok) bad++; console.log(`  ${ok ? "PASS" : "FAIL"}  ${label}  ${d}`); };
+class Rollback extends Error {}
+
+check("144 pieces of a 12-carton is 12 cartons at the carton price", JSON.stringify(inOrderUnit(144, "c", 12, 9000)) === '{"qty":12,"uomId":"c","orderPrice":9000}');
+check("a broken carton stays in pieces at the piece price", JSON.stringify(inOrderUnit(20, "c", 12, 9000)) === '{"qty":20,"uomId":null,"orderPrice":750}');
+check("a pack since removed falls back to pieces", inOrderUnit(144, null, 12, 9000).orderPrice === 750);
+check("no price agreed stays unpriced", inOrderUnit(5, null, 1, null).orderPrice === null);
+
+try {
+  await sql.begin(async (tx) => {
+    const [co] = await tx`select id from company order by created_at limit 1`;
+    const [loc] = await tx`select id from location where company_id = ${co.id} and is_stock_location and not is_quarantine and not is_transit and is_active order by code limit 1`;
+    const [grp] = await tx`select id from item_group where company_id = ${co.id} and not purchase_only limit 1`;
+    const uoms = await tx`insert into uom (company_id, code, name) values (${co.id}, 'ZZP', 'Probe piece'), (${co.id}, 'ZZC', 'Probe carton') returning id`;
+    const [pc, ctn] = [uoms[0].id, uoms[1].id];
+    const [item] = await tx`insert into item (company_id, item_group_id, code, name, base_uom_id, serial, is_stocked, identity, code_is_manual)
+      values (${co.id}, ${grp.id}, 'CHK-PACK', 'Pack probe', ${pc}, 'CHK-PACK', true, 'NONE', true) returning id`;
+    await tx`insert into item_uom (company_id, item_id, uom_id, factor) values (${co.id}, ${item.id}, ${ctn}, 12)`;
+    const [cust] = await tx`insert into business_partner (company_id, code, name, is_customer, credit_limit) values (${co.id}, 'CHK-PC', 'Probe shop', true, 110000) returning id`;
+    const [supp] = await tx`insert into business_partner (company_id, code, name, is_supplier) values (${co.id}, 'CHK-PS', 'Probe supplier', true) returning id`;
+    const day = "2026-12-01", b = { companyId: co.id as string, locationId: loc.id as string, docDate: day };
+    await P.postGoodsReceipt({ ...b, partnerId: supp.id, lines: [{ itemId: item.id, qty: 50, uomId: ctn, unitCost: 7200 }] }, tx);
+    const line = async (id: string) => (await tx`select id from document_line where document_id = ${id}`)[0].id as string;
+    const credit = async () => { const [r] = await tx`select unbilled_deliveries::float as u, outstanding::float as o from v_customer_credit where partner_id = ${cust.id}`; return r; };
+    const refused = async (label: string, want: RegExp, f: (x: typeof tx) => Promise<unknown>) => {
+      let m = ""; try { await tx.savepoint((x) => f(x as never)); } catch (e) { m = (e as Error).message; }
+      check(label, want.test(m), m.slice(0, 130));
+    };
+
+    await refused("20 cartons sent with no order weigh 144,000 of credit, not 12,000", /adds 144,000/, (x) =>
+      P.postDelivery({ ...b, partnerId: cust.id, lines: [{ itemId: item.id, qty: 20, uomId: ctn }] }, x));
+
+    const so = await P.postSalesOrder({ ...b, partnerId: cust.id, lines: [{ itemId: item.id, qty: 12, uomId: ctn, unitPrice: 9000 }] }, tx);
+    const dv = await P.postDelivery({ ...b, partnerId: cust.id, sourceDocumentId: so.id, lines: [{ itemId: item.id, qty: 144, sourceLineId: await line(so.id) }] }, tx);
+    check("144 pieces out against 12 cartons is 108,000 of credit", (await credit()).u === 108000, (await credit()).u);
+
+    const src = await line(dv.id);
+    const bill = (qty: number, x: typeof tx, uomId: string | null = ctn, unitPrice = 9000) => P.postSalesInvoice({ ...b, partnerId: cust.id, dueDate: day, paymentType: "CREDIT",
+      deliveryId: dv.id, lines: [{ itemId: item.id, qty, uomId, unitPrice, sourceLineId: src }] }, x);
+    await refused("13 cartons cannot be billed when 12 went out", /left to bill/, (x) => bill(13, x));
+    await refused("a carton price on pieces is refused", /agreed 750 for these goods/, (x) => bill(144, x, null, 9000));
+    let part = ""; try { await tx.savepoint(async (x) => { await bill(20, x as never, null, 750); throw new Rollback(); }); } catch (e) { part = e instanceof Rollback ? "" : (e as Error).message; }
+    check("20 loose pieces bill at 750 each", part === "", part.slice(0, 130));
+    // The limit is 110,000: this passes only if billing replaces the delivery's exposure instead of adding to it.
+    const inv = await bill(12, tx);
+    const [doc] = await tx`select gross_total::float as g from document where id = ${inv.id}`;
+    check("12 cartons bill at 108,000", doc.g === 108000, doc.g);
+    const after = await credit();
+    check("billed goods are owed once", after.o === 108000 && after.u === 0, JSON.stringify(after));
+    await refused("nothing is left to bill", /left to bill/, (x) => bill(1, x, null, 750));
+
+    const later = await P.postSalesInvoice({ ...b, partnerId: cust.id, dueDate: day, paymentType: "CREDIT", toDeliver: true, allowOverCreditLimit: true, creditOverrideReason: "probe",
+      lines: [{ itemId: item.id, qty: 2, uomId: ctn, unitPrice: 9000 }] }, tx);
+    const ll = await line(later.id);
+    await refused("3 cartons cannot leave against a bill for 2", /left to deliver/, (x) =>
+      P.postDelivery({ ...b, partnerId: cust.id, sourceDocumentId: later.id, lines: [{ itemId: item.id, qty: 3, uomId: ctn, sourceLineId: ll }] }, x));
+    throw new Rollback();
+  });
+} catch (e) { if (!(e instanceof Rollback)) { bad++; console.log("  FAIL  stopped:", (e as Error).message); } }
+await sql.end();
+console.log(bad ? `\n${bad} failed` : "\nall passed");
+process.exit(bad ? 1 : 0);
