@@ -7623,6 +7623,11 @@ a.inv-export { display: inline-flex; align-items: center; gap: 6px; height: 36px
 .stk-thumb { width: 34px; height: 34px; border-radius: 7px; object-fit: cover; background: var(--line-soft); flex: none; }
 .stk-sub { display: block; font-size: var(--t-sm); color: var(--muted); }
 .stocktable td.stk-onhand { color: var(--link); font-weight: 600; }
+/* The name takes what the figures leave; each figure takes only what it needs. */
+.stocktable > thead > tr > th:nth-child(3) { width: 99%; }
+.stocktable > tbody > tr.stockrow > td:nth-child(3) { min-width: 15rem; }
+.stocktable > thead > tr > th:not(:nth-child(3)), .stocktable > tbody > tr.stockrow > td:not(:nth-child(3)) { white-space: nowrap; }
+.stocktable > tbody > tr.stockrow > td.stk-unitcol { min-width: 3.25rem; }
 
 .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
 .seg > a { padding: 0.38rem 0.75rem; font-size: var(--t-sm); color: var(--ink); text-decoration: none; }

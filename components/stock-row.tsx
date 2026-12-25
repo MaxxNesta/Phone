@@ -33,6 +33,8 @@ export type StockRowItem = {
   itemGroupId: string; category: string; uomCode: string;
   /** What a box or a pack of it holds, in pieces. */
   packs: PackSize[];
+  /** On hand per unit, as it was bought; null where the page shows no unit columns. */
+  units: Record<string, number> | null;
   barcode: string | null; brandName: string | null;
   onHand: number; consignedQty: number; reservedQty: number; available: number;
   incomingQty: number; projected: number; valueOnHand: number;
@@ -73,9 +75,9 @@ export function StockStatus({ s }: { s: StockRowItem["status"] }) {
   </span>;
 }
 
-export function StockRow({ item, columnCount, showConsigned }:
-  { item: StockRowItem; columnCount: number; showConsigned: boolean }) {
-  const [unit, setUnit] = useState(() => biggestUnit(item.packs, item.uomCode));
+export function StockRow({ item, columnCount, unitColumns, showConsigned }:
+  { item: StockRowItem; columnCount: number; unitColumns: string[]; showConsigned: boolean }) {
+  const [unit, setUnit] = useState(() => (item.units ? item.uomCode : biggestUnit(item.packs, item.uomCode)));
   const inUnit = (n: number) => <UnitQty qty={n} packs={item.packs} base={item.uomCode} unit={unit} />;
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<"details" | "warehouses" | "units" | "moves">("details");
@@ -107,6 +109,9 @@ export function StockRow({ item, columnCount, showConsigned }:
             </span>
           </button>
         </td>
+        {unitColumns.map((code) => (
+          <td key={code} className="r stk-unitcol">{item.units?.[code] ? qty(item.units[code]) : DASH}</td>
+        ))}
         <td className="r stk-onhand">
           <UnitSelect packs={item.packs} base={item.uomCode} value={unit} onChange={setUnit} label={`Show ${item.name} in`} />
           {inUnit(item.onHand)}
