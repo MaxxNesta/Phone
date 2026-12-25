@@ -343,7 +343,7 @@ export function OrderForm({
           <h2><Package size={18} aria-hidden="true" /> {t("items")}</h2>
           <button type="button" className="ghost tiny" onClick={() => document.getElementById("add-items-search")?.focus()}><Plus size={15} aria-hidden="true" /> {t("addItem")}</button>
         </div>
-        <AddItemsBar items={items} categories={categories} onAdd={addPicks}
+        <AddItemsBar items={items} categories={categories} onAdd={addPicks} units={isSales ? "line" : "buying"}
           title={isSales ? t("addBarSales") : t("addBarPurchase")}
           sub={t("addBarSub")} />
 

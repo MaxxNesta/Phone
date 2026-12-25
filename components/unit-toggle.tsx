@@ -132,8 +132,10 @@ export function priceInUnit(packs: Pack[], from: string | null | undefined, to: 
  * about cartons and becomes this line's own arithmetic: 10 CTN = 100 PCS.
  */
 export function UnitToggle({
-  base, packs, value, onChange, onAddPack, disabled, label, qty,
+  base, packs, value, onChange, onAddPack, disabled, label, qty, dropdown,
 }: {
+  /** A select however few the units, where room is short: the item popup. */
+  dropdown?: boolean;
   /** The item's own unit — always an option, always first. */
   base: { uomId: string; code: string };
   packs: Pack[];
@@ -155,7 +157,7 @@ export function UnitToggle({
     return <span className="code" style={{ color: "var(--muted)" }}>{picked.code}</span>;
   }
 
-  if (options.length > 4) {
+  if (dropdown || options.length > 4) {
     return (
       <select value={current} onChange={(e) => onChange(e.target.value || null)}
               aria-label={label ?? "Unit"}>

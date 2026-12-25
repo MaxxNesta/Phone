@@ -323,12 +323,13 @@ export function ReceiptForm({
     setLines((ls) => {
       let next = [...ls];
       for (const p of picks) {
-        const at = next.find((l) => l.itemId === p.itemId);
-        if (at) { next = next.map((l) => l === at ? { ...l, qty: String((Number(l.qty) || 0) + p.qty) } : l); continue; }
         const ol = order?.lines.find((x) => x.itemId === p.itemId);
         const billed = matchedPi?.lines.find((pl) => pl.itemId === p.itemId);
         const item = byId(p.itemId);
-        const st = !ol && !billed && item ? startLine(item, Number(item.next_cost) || 0, { buying: true }) : null;
+        const st = !ol && !billed && item ? startLine(item, Number(item.next_cost) || 0, { uomId: p.uomId, buying: true }) : null;
+        // A box and a loose piece are two lines; against an order or a bill the unit is the document's.
+        const at = next.find((l) => l.itemId === p.itemId && (!st || (l.uomId || null) === st.uomId));
+        if (at) { next = next.map((l) => l === at ? { ...l, qty: String((Number(l.qty) || 0) + p.qty) } : l); continue; }
         const cost = ol ? ol.unitCost : billed ? billed.unitPrice : st ? st.price : 0;
         const fill: Partial<Line> = {
           itemId: p.itemId, qty: String(p.qty), unitCost: cost > 0 ? String(cost) : "",
@@ -660,6 +661,7 @@ export function ReceiptForm({
           </p>
         )}
         <AddItemsBar items={offered} categories={categories} onAdd={addPicks}
+          units={order ? "fixed" : matchedPi ? "piece" : "buying"}
           create={order ? undefined : { categories, uoms, onCreated: addItem }}
           available={order ? (id) => order.lines.filter((l) => l.itemId === id).reduce((t, l) => t + l.qty, 0) : undefined}
           availLabel={order ? tx("outstanding") : undefined}

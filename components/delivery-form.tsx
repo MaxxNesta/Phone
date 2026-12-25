@@ -352,7 +352,7 @@ export function DeliveryForm({
           <button type="button" className="ghost tiny" onClick={addLine}><Plus size={15} aria-hidden="true" /> {t("addItem")}</button>
         </div>
         <AddItemsBar items={items} categories={categories} onAdd={addPicks}
-          available={onHandHere} stockToggle title={t("addTitle")}
+          available={onHandHere} stockToggle units="line" title={t("addTitle")}
           sub={t("addSub")} />
         <div className="tablewrap">
           {/* linetable, like every other voucher's line table: this one was

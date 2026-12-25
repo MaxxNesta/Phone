@@ -428,7 +428,7 @@ export function ReturnForm({
 
         {adding ? (
           <AddItemsBar items={items} categories={categories} onAdd={addPicks}
-            stockToggle={!isSales} title={isSales ? tx("addBarSales") : tx("addBarPurchase")}
+            stockToggle={!isSales} units="line" title={isSales ? tx("addBarSales") : tx("addBarPurchase")}
             sub={tx("addBarSub")} />
         ) : (
           <div className="rtn-filled">

@@ -7,10 +7,23 @@ import { asVariant } from "./variant-tags";
 import { scans } from "@/lib/barcode";
 import { useTranslations } from "next-intl";
 import { NewItemForm, type Node as CatNode, type Uom } from "./item-picker";
+import { UnitToggle, packsOf } from "./unit-toggle";
 
 import { SearchSelect } from "@/components/search-select";
 type Node = { id: string; name: string; parent_id: string | null };
 export type Pick = { itemId: string; qty: number; uomId?: string | null };
+/**
+ * What the document's lines do with a pack. "line" keeps the unit chosen;
+ * "buying" does too, starting on the unit the product is bought in; "piece"
+ * holds stock units only, so 2 cartons of 24 arrive as 48; "fixed" is an
+ * order's own line, whose unit is not open to choice.
+ */
+export type PickUnits = "line" | "buying" | "piece" | "fixed";
+/** A pick as the document can hold it. */
+export function pickFor(units: PickUnits, item: PickerItem | undefined, p: Pick): Pick {
+  const pack = units === "piece" ? packsOf(item).find((x) => x.uomId === p.uomId) : null;
+  return pack ? { itemId: p.itemId, qty: Number((p.qty * pack.factor).toFixed(4)), uomId: item!.base_uom_id ?? null } : p;
+}
 type Filters = { category: string; brand: string; model: string; opts: Record<string, string> };
 const NONE: Filters = { category: "", brand: "", model: "", opts: {} };
 
@@ -34,8 +47,9 @@ export function itemLabel(i: PickerItem) {
  * back after every add so the next scan needs no click.
  */
 export function AddItemsBar({
-  items, categories, onAdd, onEnter, available, availLabel: availLabelProp, empty: emptyProp, title, sub, stockToggle = false, create,
+  items, categories, onAdd, onEnter, available, availLabel: availLabelProp, empty: emptyProp, title, sub, stockToggle = false, create, units = "piece",
 }: {
+  units?: PickUnits;
   /** Buying: a name nothing matches can become a new product here, filed in
    *  a category, and goes straight on as a line. Left out where only what
    *  exists may be used (selling, opening stock, against an order). */
@@ -121,7 +135,7 @@ export function AddItemsBar({
 
   const add = (picks: Pick[]) => {
     if (picks.length === 0) return;
-    onAdd(picks);
+    onAdd(picks.map((p) => pickFor(units, items.find((i) => i.id === p.itemId), p)));
     setQ(""); setMsg(null); setListing(false); setShowFilters(false);
     box.current?.focus();
   };
@@ -232,7 +246,7 @@ export function AddItemsBar({
       {showFilters && filterFields}
       {browsing && (
         <Browse items={items} match={match} avail={avail} availLabel={availLabel} empty={empty} title={title} sub={sub} filters={filterFields}
-          stockToggle={stockToggle}
+          stockToggle={stockToggle} units={units}
           onClose={() => { setBrowsing(false); box.current?.focus(); }}
           onAdd={(p) => { setBrowsing(false); add(p); }} />
       )}
@@ -257,16 +271,21 @@ export function Thumb({ i }: { i: PickerItem }) {
 }
 
 /** The catalogue as a table: tick what is wanted, set how many, add them all. */
-function Browse({ items, match, avail, availLabel, empty, title, sub, filters, stockToggle, onClose, onAdd }: {
+function Browse({ items, match, avail, availLabel, empty, title, sub, filters, stockToggle, units, onClose, onAdd }: {
   items: PickerItem[]; match: (i: PickerItem, q: string) => boolean; avail: (i: PickerItem) => number;
   availLabel: string; empty: string;
-  title: string; sub?: string; filters: React.ReactNode; stockToggle: boolean;
+  title: string; sub?: string; filters: React.ReactNode; stockToggle: boolean; units: PickUnits;
   onClose: () => void; onAdd: (p: Pick[]) => void;
 }) {
   const pk = useTranslations("picker");
+  const cm = useTranslations("common");
   const [q, setQ] = useState("");
   const [inStock, setInStock] = useState(stockToggle);
   const [chosen, setChosen] = useState<Record<string, number>>({});
+  // The unit each product is counted in, where someone changed it: "" is the stock unit.
+  const [unitOf, setUnitOf] = useState<Record<string, string>>({});
+  const withUnits = units !== "fixed" && items.some((i) => (i.packs ?? []).length > 0);
+  const unitFor = (i: PickerItem) => unitOf[i.id] ?? (units === "buying" ? i.purchase_uom_id ?? "" : "");
   const rows = byRelevance(items.filter((i) => match(i, q) && (!inStock || avail(i) > 0)), q, avail);
   const shown = rows.slice(0, 200);
   const count = Object.keys(chosen).length;
@@ -314,13 +333,13 @@ function Browse({ items, match, avail, availLabel, empty, title, sub, filters, s
                       return n;
                     })} />
                 </th>
-                <th>{pk("productVariant")}</th><th>{pk("sku")}</th><th className="r">{availLabel}</th><th className="r">{pk("qty")}</th>
+                <th>{pk("productVariant")}</th><th>{pk("sku")}</th><th className="r">{availLabel}</th><th className="r">{pk("qty")}</th>{withUnits && <th>{cm("unit")}</th>}
               </tr>
             </thead>
             <tbody>
               {shown.map((i) => (
                 <tr key={i.id} data-on={i.id in chosen || undefined} onClick={(e) => {
-                  if ((e.target as HTMLElement).closest("input")) return;
+                  if ((e.target as HTMLElement).closest("input, button, select")) return;
                   toggle(i.id);
                 }}>
                   <td className="tight"><input type="checkbox" checked={i.id in chosen} onChange={() => toggle(i.id)}
@@ -329,7 +348,7 @@ function Browse({ items, match, avail, availLabel, empty, title, sub, filters, s
                     <span className="aib-name"><strong>{itemLabel(i)}</strong>
                       <small>{[i.brand, i.model].filter(Boolean).join(" / ")}</small></span></span></td>
                   <td className="m">{i.code}</td>
-                  <td className={`r aib-avail${avail(i) > 0 ? " ok" : ""}`}>{avail(i)}</td>
+                  <td className={`r aib-avail${avail(i) > 0 ? " ok" : ""}`}>{avail(i)}{withUnits && ` ${i.uom_code}`}</td>
                   <td className="r">
                     <input type="number" min={1} className="aib-qty" value={chosen[i.id] ?? ""} placeholder="0"
                       aria-label={pk("quantityOf", { name: itemLabel(i) })}
@@ -342,9 +361,15 @@ function Browse({ items, match, avail, availLabel, empty, title, sub, filters, s
                         });
                       }} />
                   </td>
+                  {withUnits && (
+                    <td><UnitToggle base={{ uomId: i.base_uom_id ?? "", code: i.uom_code }} packs={packsOf(i)}
+                      value={unitFor(i)} disabled={!i.packs?.length} dropdown
+                      label={`${cm("unit")}: ${itemLabel(i)}`}
+                      onChange={(id) => setUnitOf((u) => ({ ...u, [i.id]: id ?? "" }))} /></td>
+                  )}
                 </tr>
               ))}
-              {rows.length === 0 && <tr><td colSpan={5} className="page-sub">{q || items.length ? pk("nothingMatches") : empty}</td></tr>}
+              {rows.length === 0 && <tr><td colSpan={withUnits ? 6 : 5} className="page-sub">{q || items.length ? pk("nothingMatches") : empty}</td></tr>}
             </tbody>
           </table>
           {rows.length > shown.length && <p className="hint low">{pk("showing200", { n: rows.length })}</p>}
@@ -353,7 +378,11 @@ function Browse({ items, match, avail, availLabel, empty, title, sub, filters, s
           <span className="page-sub">{pk("nSelected", { n: count })}</span>
           <button type="button" className="btn ghost" onClick={onClose}>{pk("cancel")}</button>
           <button type="button" className="btn" disabled={count === 0}
-            onClick={() => onAdd(Object.entries(chosen).map(([itemId, qty]) => ({ itemId, qty })))}>
+            onClick={() => onAdd(Object.entries(chosen).map(([itemId, qty]) => {
+              const i = items.find((x) => x.id === itemId)!;
+              // Buying, the stock unit is said outright: left out, the line starts in the buying unit.
+              return withUnits ? { itemId, qty, uomId: unitFor(i) || (units === "buying" ? i.base_uom_id : null) } : { itemId, qty };
+            }))}>
             <Plus size={15} aria-hidden="true" /> {pk("addSelected")}
           </button>
         </footer>

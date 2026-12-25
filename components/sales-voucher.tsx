@@ -1449,7 +1449,7 @@ export function SalesVoucher({
           <>
             <AddItemsBar items={items} categories={categories}
               onAdd={(picks: Pick[]) => picks.forEach((p) => addProduct(p.itemId, p.qty, p.uomId ?? null))}
-              onEnter={scanUnit} available={onHandHere} stockToggle
+              onEnter={scanUnit} available={onHandHere} stockToggle units="line"
               title="Add items from available stock" sub="Tick several, set how many, add them together" />
             {scanMsg && <p className="hint low" role="status" style={{ padding: "0 16px" }}>{scanMsg}</p>}
           </>

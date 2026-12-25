@@ -965,7 +965,7 @@ export function InvoiceForm({
 
         <AddItemsBar items={items} categories={categories} onAdd={addPicks}
           create={isSales ? undefined : { categories, uoms, onCreated: addItem }}
-          stockToggle={isSales}
+          stockToggle={isSales} units={isSales ? "line" : "buying"}
           title={isSales ? tx("addBarSales") : tx("addBarPurchase")}
           sub={tx("addBarSub")} />
 
