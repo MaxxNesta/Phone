@@ -6744,7 +6744,10 @@ async function _postPurchaseInvoice(
       const billed: {
         receiptLineId: string; qty: number; newUnitCost: number; heldValue: number;
       }[] = [];
-      input.lines.forEach((line, i) => {
+      // The receipt is matched in base units, so a bill in cartons is too: 40
+      // cartons drew 40 pieces of 960, and the rest of the price went onto the
+      // goods a second time (2026-12-25).
+      (await inBaseQty(tx, input.lines)).forEach((line, i) => {
         if (!isStocked.get(line.itemId)) return;
         const got = draw(line.itemId, line.qty, line.sourceLineId);
         relieved += got.value;

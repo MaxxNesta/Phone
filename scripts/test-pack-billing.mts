@@ -97,6 +97,28 @@ try {
     await P.postDelivery({ ...b, partnerId: cust.id, allowNegativeStock: true, negativeStockReason: "probe", lines: [{ itemId: item2.id, qty: 1 }] } as never, tx);
     const [neg] = await tx`select provisional_unit_cost::float as c from negative_stock where item_id = ${item2.id}`;
     check("a piece sold ahead of its stock costs 600, not a carton's 7,200", neg?.c === 600, neg?.c);
+
+    // Received in cartons, billed in cartons: the same price changes nothing, and GR/IR ends at nothing.
+    const buy = async (code: string) => (await tx`insert into item (company_id, item_group_id, code, name, base_uom_id, serial, is_stocked, identity, code_is_manual)
+      values (${co.id}, ${grp.id}, ${code}, ${code}, ${pc}, ${code}, true, 'NONE', true) returning id`)[0].id as string;
+    const grir = async () => Number((await tx`select coalesce(sum(jl.base_amount), 0)::float as v from journal_line jl
+      where jl.company_id = ${co.id} and jl.account_id = fn_system_account(${co.id}, 'GRIR_CLEARING')`)[0].v);
+    const cost = async (id: string) => (await tx`select round(sum(qty_remaining * unit_cost), 2)::float as v from v_stock_lot_open where item_id = ${id}`)[0].v;
+    const start = await grir();
+    for (const [code, bills, want] of [
+      ["CHK-B1", [[10, ctn, 7200]], 72000], ["CHK-B2", [[4, ctn, 7200], [72, null, 600]], 72000],
+      ["CHK-B3", [[10, ctn, 8400]], 84000], ["CHK-B4", [[5, ctn, 8400], [5, ctn, 7200]], 78000],
+    ] as [string, [number, string | null, number][], number][]) {
+      const id = await buy(code);
+      await tx`insert into item_uom (company_id, item_id, uom_id, factor) values (${co.id}, ${id}, ${ctn}, 12)`;
+      const gr = await P.postGoodsReceipt({ ...b, partnerId: supp.id, lines: [{ itemId: id, qty: 10, uomId: ctn, unitCost: 7200 }] }, tx);
+      const gl = await line(gr.id);
+      for (const [qty, uomId, unitPrice] of bills) {
+        await P.postPurchaseInvoice({ ...b, partnerId: supp.id, dueDate: day, goodsReceiptId: gr.id, lines: [{ itemId: id, qty, uomId, unitPrice, sourceLineId: gl }] } as never, tx);
+      }
+      check(`10 cartons at 7,200 billed ${bills.map(([q, u, p]) => `${q} ${u ? "CTN" : "PCS"} at ${p}`).join(" + ")} are worth ${want}`, (await cost(id)) === want, await cost(id));
+      check("  and nothing waits in GR/IR", Math.abs((await grir()) - start) < 0.01, (await grir()) - start);
+    }
     throw new Rollback();
   });
 } catch (e) { if (!(e instanceof Rollback)) { bad++; console.log("  FAIL  stopped:", (e as Error).message); } }
