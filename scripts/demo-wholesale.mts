@@ -6,7 +6,7 @@
 //   DATABASE_URL=… npx tsx scripts/demo-wholesale.mts
 //
 // Everything is invented. It refuses any other company, and a second run once
-// documents exist. One transaction: all of it lands, or none.
+// goods have moved (orders typed by hand on the site are kept). One transaction: all of it lands, or none.
 
 import postgres from "postgres";
 
@@ -35,6 +35,8 @@ const ITEMS: Row[] = [
   ["HM003", "Washing powder 1 kg", "HOM", 12, 50400, 5000, 42000, false],
   ["HM004", "Bar soap 90 g", "HOM", 72, 57600, 1000, 48960, false],
 ];
+// Pieces in a box, for the products also sold by the box.
+const BOX: Record<string, number> = { DR004: 6, DR005: 10, SN003: 12, HM004: 12 };
 const SUPPLIERS: [string, string, number, string[]][] = [
   ["S001", "Golden Spring Beverages", 30, ["DR001", "DR002", "DR003", "DR004", "DR005"]],
   ["S002", "Shwe Kabar Foods", 30, ["SN001", "SN002", "SN003", "SN004"]],
@@ -61,12 +63,14 @@ const int = (lo: number, hi: number) => lo + Math.floor(rnd() * (hi - lo + 1));
 
 const [co] = await sql`select id, name from company order by created_at limit 1`;
 if (co?.name !== "Wholesale demo") { console.error(`Refused: the company here is "${co?.name}".`); process.exit(2); }
-if ((await sql`select 1 from document where company_id = ${co.id} limit 1`).length) { console.error("Refused: there are documents here already."); process.exit(2); }
+if ((await sql`select 1 from document where company_id = ${co.id} and doc_type not in ('SALES_ORDER', 'PURCHASE_ORDER') limit 1`).length) { console.error("Refused: goods or money have moved here already."); process.exit(2); }
 
 await sql.begin(async (tx) => {
   const idOf = async (q: Promise<any>) => { const [r] = await q; if (!r) throw new Error("Something the demo needs is missing."); return r.id as string; };
   const uom = async (code: string) => idOf(tx`select id from uom where company_id = ${co.id} and code = ${code}`);
   const [PCS, CTN] = [await uom("PCS"), await uom("CTN")];
+  await tx`insert into uom (company_id, code, name, name_my, whole_numbers) values (${co.id}, 'BOX', 'Box', 'ဘူး', true) on conflict (company_id, code) do nothing`;
+  const BX = await uom("BOX");
   const main = await idOf(tx`select id from location where company_id = ${co.id} and code = 'MAIN'`);
   const wh = await idOf(tx`select id from location where company_id = ${co.id} and code = 'MAIN-WH'`);
   const acct = (code: string) => idOf(tx`select id from account where company_id = ${co.id} and code = ${code}`);
@@ -86,6 +90,12 @@ await sql.begin(async (tx) => {
       await tx`insert into item_uom (company_id, item_id, uom_id, factor) values (${co.id}, ${id}, ${CTN}, ${per})`;
       for (const [l, u, p] of [["WHOLE", CTN, carton], ["WHOLE", PCS, Math.round(carton / per)], ["RETAIL", PCS, piece], ["RETAIL", CTN, piece * per]] as const)
         await tx`insert into item_price (company_id, item_id, price_level_id, uom_id, currency, price, valid_from) values (${co.id}, ${id}, ${level[l]}, ${u}, 'MMK', ${p}, '2026-10-01')`;
+    }
+    if (BOX[code]) {
+      const n = BOX[code];
+      await tx`insert into item_uom (company_id, item_id, uom_id, factor) values (${co.id}, ${id}, ${BX}, ${n})`;
+      for (const [l, p] of [["WHOLE", (carton / per) * n], ["RETAIL", piece * n]] as const)
+        await tx`insert into item_price (company_id, item_id, price_level_id, uom_id, currency, price, valid_from) values (${co.id}, ${id}, ${level[l]}, ${BX}, 'MMK', ${p}, '2026-10-01')`;
     }
     item[code] = { id, row };
   }
@@ -150,23 +160,24 @@ await sql.begin(async (tx) => {
     }
   }
 
-  type Want = [code: string, cartons: number][];
+  type Want = [code: string, qty: number, unit?: "BOX"][];
+  const unit = (c: string, u?: "BOX") => (u ? { uomId: BX, unitPrice: (item[c].row[4] / item[c].row[3]) * BOX[c] } : { uomId: CTN, unitPrice: item[c].row[4] });
   type Stage = "ordered" | "part" | "delivered" | "invoiced" | "half" | "paid";
   async function sell(date: string, code: string, want: Want, stage: Stage) {
     const s = SHOPS.find((x) => x[0] === code)!;
     const so = await P.postSalesOrder({ ...base, partnerId: shop[code], docDate: date, dueDate: add(date, 2),
-      lines: want.map(([c, q]) => ({ itemId: item[c].id, qty: q, uomId: CTN, unitPrice: item[c].row[4] })) }, tx);
+      lines: want.map(([c, q, u]) => ({ itemId: item[c].id, qty: q, ...unit(c, u) })) }, tx);
     tally("sales orders");
     if (stage === "ordered") return null;
     const ol = await lineIds(so.id), out = add(date, 1) > TODAY ? TODAY : add(date, 1);
-    const load = stage === "part" ? want.map(([c, q], i) => [c, i === 0 ? Math.ceil(q / 2) : q] as [string, number]) : want;
+    const load = stage === "part" ? want.map(([c, q, u], i) => [c, i === 0 ? Math.ceil(q / 2) : q, u] as Want[number]) : want;
     const dv = await P.postDelivery({ ...base, partnerId: shop[code], docDate: out, sourceDocumentId: so.id, driverId: route[s[5]].driver,
-      lines: load.map(([c, q]) => ({ itemId: item[c].id, qty: q, uomId: CTN, sourceLineId: ol.get(item[c].id) })) }, tx);
+      lines: load.map(([c, q, u]) => ({ itemId: item[c].id, qty: q, uomId: unit(c, u).uomId, sourceLineId: ol.get(item[c].id) })) }, tx);
     tally("deliveries");
     if (stage === "part" || stage === "delivered") return dv.id;
     const dl = await lineIds(dv.id), due = add(out, s[2]);
     const inv = await P.postSalesInvoice({ ...base, partnerId: shop[code], docDate: out, dueDate: due, paymentType: "CREDIT", deliveryId: dv.id, salesmanId: sm[s[5] === "R1" ? "SM1" : "SM2"],
-      lines: want.map(([c, q]) => ({ itemId: item[c].id, qty: q, uomId: CTN, unitPrice: item[c].row[4], sourceLineId: dl.get(item[c].id) })) }, tx);
+      lines: want.map(([c, q, u]) => ({ itemId: item[c].id, qty: q, ...unit(c, u), sourceLineId: dl.get(item[c].id) })) }, tx);
     tally("sales invoices");
     if (stage === "invoiced") return dv.id;
     const gross = await total(inv.id), paidOn = add(due, int(-5, 0));
@@ -195,8 +206,8 @@ await sql.begin(async (tx) => {
   const y1 = await sell("2026-12-23", "C003", [["DR002", 4], ["SN002", 3]], "invoiced");
   const y2 = await sell("2026-12-23", "C001", [["DR001", 12], ["DR002", 5]], "delivered");   // to be invoiced
   const t1 = await sell("2026-12-24", "C008", [["DR001", 20], ["SN001", 10], ["HM003", 4]], "part");  // 10 cartons of water still owed
-  const t2 = await sell("2026-12-24", "C010", [["DR005", 4], ["SN004", 6]], "delivered");
-  await sell("2026-12-24", "C005", [["DR003", 6], ["SN003", 3]], "ordered");
+  const t2 = await sell("2026-12-24", "C010", [["DR005", 6, "BOX"], ["SN004", 6]], "delivered");
+  await sell("2026-12-24", "C005", [["DR003", 6], ["SN003", 5, "BOX"]], "ordered");
   await sell("2026-12-25", "C007", [["SN001", 8], ["HM004", 2]], "ordered");
   await sell("2026-12-25", "C002", [["DR001", 10], ["HM001", 3]], "ordered");
 
