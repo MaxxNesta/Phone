@@ -5877,7 +5877,6 @@
     "expiredAgo": "Expired {n, plural, one {# day} other {# days}} ago",
     "expiresToday": "Expires today",
     "daysLeft": "{n, plural, one {# day} other {# days}} left",
-    "moreDates": "+{n, plural, one {# date} other {# dates}}",
     "inStock": "In stock",
     "stock": "Stock",
     "allItems": "All items",

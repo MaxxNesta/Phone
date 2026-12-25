@@ -6,8 +6,8 @@ import { ChevronRight, Users } from "lucide-react";
 import { type VariantPart } from "@/components/variant-tags";
 import { stockUnits, stockMoves, stockCost, type StockUnit, type StockMove, type StockCost } from "@/lib/stock-detail";
 import type { PackSize } from "@/lib/pack-split";
-import { ExpiryPill } from "@/components/expiry-pill";
-import { UnitStock, UnitQty } from "@/components/unit-stock";
+import { ExpiryBandPill } from "@/components/expiry-pill";
+import { UnitStock, UnitQty, UnitCost } from "@/components/unit-stock";
 
 /**
  * One sellable item's stock position — a variant, or an item that has none —
@@ -38,8 +38,8 @@ export type StockRowItem = {
   units: Record<string, number> | null;
   /** The expiry report on this product; null for a person who may not open it. */
   expiryHref: string | null;
-  /** The first of it to expire; null when nothing here has a date. */
-  expiry: { days: number; date: string; qty: number; more: number } | null;
+  /** Days the first of it has left; null when nothing here has a date. */
+  expiryDays: number | null;
   barcode: string | null; brandName: string | null;
   onHand: number; consignedQty: number; reservedQty: number; available: number;
   incomingQty: number; projected: number; valueOnHand: number;
@@ -87,7 +87,7 @@ export function StockRow({ item, columnCount, unitColumns, showExpiry, showConsi
       {item.quarantineInOnHand ? "incl. " : "+ "}{qty(item.quarantineQty ?? 0)} in quarantine
     </div>
   );
-  const nextExpiry = item.expiry && <ExpiryPill days={item.expiry.days} date={item.expiry.date} more={item.expiry.more} note={`${qty(item.expiry.qty)} ${item.uomCode}`} />;
+  const nextExpiry = item.expiryDays !== null && <ExpiryBandPill days={item.expiryDays} />;
   const inUnit = (n: number) => <UnitQty qty={n} packs={item.packs} base={item.uomCode} />;
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<"details" | "warehouses" | "units" | "moves">("details");
@@ -136,7 +136,7 @@ export function StockRow({ item, columnCount, unitColumns, showExpiry, showConsi
           {item.reservedQty > 0 ? inUnit(item.reservedQty) : DASH}
         </td>
         <td className="r" style={{ fontWeight: 600 }}>{inUnit(item.available)}</td>
-        {item.showCost && <td className="r">{avg === null ? DASH : money(avg)}</td>}
+        {item.showCost && <td className="r">{avg === null ? DASH : <UnitCost cost={avg} packs={item.packs} base={item.uomCode} />}</td>}
         {item.showCost && <td className="r">{money(item.valueOnHand)}</td>}
         {showExpiry && <td>{!nextExpiry ? DASH : item.expiryHref ? <Link href={item.expiryHref} className="stk-explink">{nextExpiry}</Link> : nextExpiry}</td>}
         <td><StockStatus s={item.status} /></td>

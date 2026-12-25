@@ -12356,10 +12356,6 @@ table.dl-table.cod-parcels tbody tr:nth-child(n) > td { background: none; }
 /* The unit beside a line's quantity, for an item sold in packs: 1 PACK, not "1". */
 .per-unit { display: block; font-size: 0.75rem; }
 .le-units { grid-column: 1 / -1; }
-/* One heading over neighbouring columns (Column.group in data-table.tsx). */
-th.th-grp { padding-top: 1.55rem !important; overflow: visible !important; }
-th.th-grp:not(:has(.th-grp-name .sr-only)) { z-index: 2; }
-.th-grp-name { position: absolute; top: 0.3rem; left: 0; right: 0; height: 1.15rem; border-bottom: 1px solid var(--line); text-align: left; padding-left: 0.6rem; white-space: nowrap; overflow: visible; }
 .stk-explink { color: inherit; text-decoration: none; }
 .stk-explink:hover .subline { color: var(--link); text-decoration: underline; }
 .aginglist > .on { box-shadow: 0 2px 0 var(--ink); }

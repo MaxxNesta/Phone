@@ -75,7 +75,7 @@ export default async function Stock({
       lastCost: seeCost ? i.last_purchase_price : null, lastCostDocNo: seeCost ? i.last_purchase_doc_no : null,
       lastCostDocId: seeCost ? i.last_purchase_document_id : null,
       lastCostDate: seeCost && i.last_purchase_date ? shortDate(i.last_purchase_date) : null,
-      consignors, warehouses: warehousesOf(i.id), expiry: nearestExpiry(i.id), expiryHref: canReport ? `/reports/expiry?q=${encodeURIComponent(i.code)}` : null, variant, photoSrc: photoSrcOf(i),
+      consignors, warehouses: warehousesOf(i.id), expiryDays: nearestExpiry(i.id), expiryHref: canReport ? `/reports/expiry?q=${encodeURIComponent(i.code)}` : null, variant, photoSrc: photoSrcOf(i),
       tracksBatch: !!i.tracks_batch, tracksExpiry: !!i.tracks_batch && !!i.tracks_expiry,
       tracksSerial: !!i.tracks_serial || i.identity === "OPTIONAL", status: i.status,
       batches: (batchesByItem.get(i.id) ?? []).map((b) => ({
@@ -223,8 +223,8 @@ export default async function Stock({
               { key: "expand", label: "" },
               { key: "code", label: "Item code", sortable: true },
               { key: "name", label: c("product"), sortable: true },
-              ...unitColumns.map((code) => ({ key: `uom:${code}`, label: code, align: "r" as const, group: t("onHand") })),
-              unitColumns.length ? { key: "loose", label: tx("loose"), align: "r" as const, group: t("onHand") }
+              ...unitColumns.map((code) => ({ key: `uom:${code}`, label: code, align: "r" as const })),
+              unitColumns.length ? { key: "loose", label: tx("loose"), align: "r" as const }
                 : { key: "onHand", label: t("onHand"), sortable: true, align: "r" as const },
               ...(anyConsigned
                 ? [{ key: "consignedQty", label: t("stk.consigned"), sortable: true, align: "r" as const }]

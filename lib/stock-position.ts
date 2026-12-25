@@ -264,18 +264,14 @@ export async function loadStockPosition(company: Company, sp: Record<string, str
   };
 
   /** The first date anything of this item on hand here expires, how much of it, and how many more dates follow. */
-  const nearestExpiry = (itemId: string) => {
-    const dated = (batchesByItem.get(itemId) ?? []).filter((b) => b.days_left !== null && Number(b.qty) > 0
-      && (allLocations || b.location_id === selectedLocationId));
-    if (!dated.length) return null;
-    const days = Math.min(...dated.map((b) => Number(b.days_left)));
-    const first = dated.filter((b) => Number(b.days_left) === days);
-    return { days, date: first[0].expiry_date as string, qty: first.reduce((s, b) => s + Number(b.qty), 0),
-             more: new Set(dated.map((b) => b.days_left)).size - 1 };
+  const nearestExpiry = (itemId: string): number | null => {
+    const days = (batchesByItem.get(itemId) ?? []).filter((b) => b.days_left !== null && Number(b.qty) > 0
+      && (allLocations || b.location_id === selectedLocationId)).map((b) => Number(b.days_left));
+    return days.length ? Math.min(...days) : null;
   };
   const expiryBand = (itemId: string) => {
-    const e = nearestExpiry(itemId);
-    return !e ? "" : e.days <= 30 ? "SOON" : e.days <= 90 ? "D90" : "OVER";
+    const days = nearestExpiry(itemId);
+    return days === null ? "" : days <= 30 ? "SOON" : days <= 90 ? "D90" : "OVER";
   };
   const anyExpiry = stocked.some((i) => nearestExpiry(i.id) !== null);
   const expiringSoon = stocked.filter((i) => expiryBand(i.id) === "SOON").length;
@@ -309,7 +305,7 @@ export async function loadStockPosition(company: Company, sp: Record<string, str
         onHand: i.onHand, consignedQty: i.consignedQty, reservedQty: i.reservedQty, available: i.available,
         avg_cost: i.onHand > 0 ? i.valueOnHand / i.onHand : 0,
         value_on_hand: i.valueOnHand,
-        expiry: nearestExpiry(i.id)?.days ?? 1e9,
+        expiry: nearestExpiry(i.id) ?? 1e9,
         status: i.status === "OUT" ? 0 : i.status === "LOW" ? 1 : 2,
       } as Record<string, string | number>,
     };

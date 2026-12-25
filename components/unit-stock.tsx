@@ -3,6 +3,7 @@
 import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { packSplit, type PackSize } from "@/lib/pack-split";
+import { money } from "@/lib/format";
 
 /** The same stock counted in each of the item's units: all boxes, or all packs, or all pieces. */
 export function UnitStock({ qty, packs, base, labels }: {
@@ -69,4 +70,12 @@ export function UnitQty({ qty, packs, base }: { qty: number; packs: PackSize[]; 
   const top = packs.find((p) => p.code === unit);
   if (!top || !(qty > 0)) return pieces;
   return <>{packSplit(qty, packs.filter((p) => p.factor <= top.factor), base) ?? `0 ${top.code}`}<div className="subline">= {pieces}</div></>;
+}
+
+/** A cost per base unit, said in the page's unit: "1,145 / PCS", or a carton's cost when stock is read in cartons. */
+export function UnitCost({ cost, packs, base }: { cost: number; packs: PackSize[]; base: string }) {
+  const { unit, units } = useContext(UnitContext);
+  if (!units.length) return <>{money(cost)}</>;
+  const pack = packs.find((p) => p.code === unit);
+  return <>{money(cost * (pack?.factor ?? 1))} <span className="uq">/ {pack?.code ?? base}</span></>;
 }
