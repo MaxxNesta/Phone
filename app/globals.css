@@ -8099,6 +8099,7 @@ a.kpi:hover { border-color: var(--ink-soft); }
 .ie-table a { color: var(--link); text-decoration: none; }
 
 .ie-bar { position: sticky; bottom: 0; z-index: 5; display: flex; align-items: center; gap: var(--s2); padding: 0.7rem 0; background: color-mix(in srgb, var(--surface) 85%, transparent); backdrop-filter: saturate(1.4) blur(14px); border-top: 1px solid var(--line); }
+body:has(.asst-fab) .ie-bar { padding-right: 68px; } /* the assistant's button floats there */
 .ie-bar-note { margin-left: auto; color: var(--muted); font-size: var(--t-sm); }
 a.ie-btn, button.ie-btn { display: inline-flex; align-items: center; gap: 6px; padding: 0.55rem 1.1rem; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); font: inherit; font-size: var(--t-sm); font-weight: 550; text-decoration: none; cursor: pointer; }
 a.ie-btn:hover, button.ie-btn:hover:not(:disabled) { background: var(--line-soft); color: var(--ink); }
