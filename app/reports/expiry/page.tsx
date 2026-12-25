@@ -54,7 +54,7 @@ export default async function ExpiryReport({ searchParams }: { searchParams: Pro
       key: l.lot_id,
       searchText: [l.code, l.name, l.batch_no, l.receipt_no, l.supplier, l.warehouse, ...l.bills.map((b) => b.no)].filter(Boolean).join(" ").toLowerCase(),
       facet: { category: l.category, supplier: l.supplier ?? "", warehouse: l.warehouse },
-      sort: { name: l.name, expiry: l.days_left, left: l.qty, value: l.value, received: l.received ?? "", supplier: l.supplier ?? "" },
+      sort: { name: l.name, expiry: l.days_left, left: l.qty, ...(seeCost ? { value: l.value } : {}), received: l.received ?? "", supplier: l.supplier ?? "" },
       csv: {
         name: l.name, code: l.code, batch: l.batch_no ?? "", expiry: l.expiry_date, days: l.days_left, left: l.qty, unit: base, packs: inPacks ?? "",
         ...(seeCost ? { value: Math.round(l.value) } : {}), received: l.receipt_no ?? "", receivedOn: l.received ?? "",
