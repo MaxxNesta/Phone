@@ -1161,10 +1161,11 @@ export function OpeningSetup({
             {faDrafts.map((d) => (
               <li key={d.id}><Link href={`/fixed-assets/${d.id}`}>{d.code} · {d.name}</Link> is a draft. Give it a date in service and activate it to bring it in.</li>
             ))}
-            {faLater.map((a) => (
-              <li key={a.id}><Link href={`/fixed-assets/${a.id}`}>{a.code} · {a.name}</Link> is not in this opening: the register says it was bought on {nice(a.acquired)}.
-                If the shop had it before {nice(cutover)}, <Link href={`/fixed-assets/${a.id}/edit`}>correct its bought date</Link>. If not, post its purchase.</li>
-            ))}
+            {faLater.length > 0 && (
+              <li>Not in this opening, because the register says {faLater.length === 1 ? "it was" : "they were"} bought on or after {nice(cutover)}:{" "}
+                {faLater.map((a, i) => <span key={a.id}>{i > 0 && ", "}<Link href={`/fixed-assets/${a.id}/edit`}>{a.code} · {a.name}</Link> ({nice(a.acquired)})</span>)}.
+                If the shop already had {faLater.length === 1 ? "it" : "one of them"} before that day, open it and correct the bought date. If not, post its purchase.</li>
+            )}
           </ul>
         )}
 
