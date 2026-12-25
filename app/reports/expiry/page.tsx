@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { requirePermission, can } from "@/lib/auth";
 import { branchLocations, reportBranches } from "@/lib/branch-scope";
@@ -7,7 +8,8 @@ import { BranchFilter } from "@/components/branch-filter";
 import { ExpiryBands, EXPIRY_BANDS } from "@/components/expiry-bands";
 import { ExpiryPill } from "@/components/expiry-pill";
 import { DataTable, type DataRow } from "@/components/data-table";
-import { getExpiryBands, getExpiringStock } from "@/lib/queries";
+import { getCompany, getExpiryBands, getExpiringStock } from "@/lib/queries";
+import { unitPacksOn } from "@/lib/features";
 import { packsOfItems } from "@/lib/item-packs";
 import { packSplit } from "@/lib/pack-split";
 import { money, qty, shortDate } from "@/lib/format";
@@ -24,6 +26,7 @@ const options = (names: (string | null)[]) => [...new Set(names.filter((n): n is
  */
 export default async function ExpiryReport({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const user = await requirePermission("reports.view");
+  if (!unitPacksOn(await getCompany())) notFound();
   const seeCost = can(user, "cost.view");
   const sp = await searchParams;
   const t = await getTranslations("expiryReport");
