@@ -44,7 +44,7 @@ export default async function Receive({
     getOpenPurchaseOrders(company.id),
     getGoodsReceiptHistory(company.id, await seenLocations()) as unknown as Promise<Receipt[]>,
     getOpenGoodsReceipts(company.id, null) as unknown as Promise<
-      { id: string; lines: { qty: number; unitPrice: number }[] }[]>,
+      { id: string; lines: { qty: number; enteredQty: number; unitPrice: number }[] }[]>,
     getGrirCollisions(company.id),
     getOpenPurchaseInvoices(company.id, null) as unknown as Promise<Array<{
       id: string; doc_no: string; doc_date: string; partner_id: string;
@@ -69,7 +69,7 @@ export default async function Receive({
   // that invoice's anchor, so it reads as nil however much of what it brought
   // in was never on the bill.
   const unbilledBy = new Map(stillToBill.map((r) =>
-    [r.id, r.lines.reduce((s, l) => s + l.qty * l.unitPrice, 0)]));
+    [r.id, r.lines.reduce((s, l) => s + (l.enteredQty ?? l.qty) * l.unitPrice, 0)]));
 
   const orders = new Map<string, {
     orderId: string; orderNo: string; partnerId: string; partnerName: string;

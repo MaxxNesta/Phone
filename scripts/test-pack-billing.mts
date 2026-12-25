@@ -77,6 +77,26 @@ try {
     const ll = await line(later.id);
     await refused("3 cartons cannot leave against a bill for 2", /left to deliver/, (x) =>
       P.postDelivery({ ...b, partnerId: cust.id, sourceDocumentId: later.id, lines: [{ itemId: item.id, qty: 3, uomId: ctn, sourceLineId: ll }] }, x));
+
+    // Correcting an order in cartons, and the invoice made from it, keeps the cartons.
+    const so3 = await P.postSalesOrder({ ...b, partnerId: cust.id, lines: [{ itemId: item.id, qty: 5, uomId: ctn, unitPrice: 9000 }] }, tx);
+    const ol3 = await line(so3.id);
+    const inv3 = await P.postSalesInvoice({ ...b, partnerId: cust.id, dueDate: day, paymentType: "CREDIT", toDeliver: true,
+      lines: [{ itemId: item.id, qty: 24, uomId: null, unitPrice: 750, sourceLineId: ol3 }] }, tx);
+    const fixed = await P.amendOrder({ companyId: co.id, documentId: so3.id, reason: "probe", cascade: true,
+      order: { ...b, partnerId: cust.id, lines: [{ itemId: item.id, qty: 5, uomId: ctn, unitPrice: 8400, supersedesLineId: ol3 }] } }, tx);
+    check("a corrected order of 5 cartons at 8,400 is 42,000", fixed.totalAfter === 42000, fixed.totalAfter);
+    const [now3] = await tx`select gross_total::float as g from document where supersedes_document_id = ${inv3.id}`;
+    check("its invoice of 24 pieces follows at 700 each", now3?.g === 16800, now3?.g);
+
+    // Sold before anything was received: what the supplier billed for a carton is not the cost of a piece.
+    const [item2] = await tx`insert into item (company_id, item_group_id, code, name, base_uom_id, serial, is_stocked, identity, code_is_manual)
+      values (${co.id}, ${grp.id}, 'CHK-PACK2', 'Pack probe 2', ${pc}, 'CHK-PACK2', true, 'NONE', true) returning id`;
+    await tx`insert into item_uom (company_id, item_id, uom_id, factor) values (${co.id}, ${item2.id}, ${ctn}, 12)`;
+    await P.postPurchaseInvoice({ ...b, partnerId: supp.id, dueDate: day, lines: [{ itemId: item2.id, qty: 2, uomId: ctn, unitPrice: 7200 }] } as never, tx);
+    await P.postDelivery({ ...b, partnerId: cust.id, allowNegativeStock: true, negativeStockReason: "probe", lines: [{ itemId: item2.id, qty: 1 }] } as never, tx);
+    const [neg] = await tx`select provisional_unit_cost::float as c from negative_stock where item_id = ${item2.id}`;
+    check("a piece sold ahead of its stock costs 600, not a carton's 7,200", neg?.c === 600, neg?.c);
     throw new Rollback();
   });
 } catch (e) { if (!(e instanceof Rollback)) { bad++; console.log("  FAIL  stopped:", (e as Error).message); } }

@@ -1073,7 +1073,8 @@ export async function getOpenGoodsReceipts(companyId: string, limit: number | nu
            -- supplier billing 1,300 for goods ordered at 1,000 is the case
            -- the three-way match exists to catch, and it is invisible if the
            -- form only ever shows the receipt's own figure.
-           ol.unit_price as order_price,
+           -- In the unit the receipt was counted in, as its own price is.
+           ol.unit_price / coalesce(nullif(ol.conversion_factor, 0), 1) * coalesce(nullif(dl.conversion_factor, 0), 1) as order_price,
            ord.id as order_id, ord.doc_no as order_no
       from document_line dl
       join item i on i.id = dl.item_id
@@ -1219,7 +1220,8 @@ export async function getBillReceiptContext(companyId: string, invoiceId: string
 
   const own = await sql`
     select dl.id, dl.item_id, dl.base_qty as qty, dl.net_amount as net,
-           dl.unit_price, dl.source_line_id,
+           -- Per piece, like the quantity: a bill in cartons keeps a carton price.
+           dl.unit_price / coalesce(nullif(dl.conversion_factor, 0), 1) as unit_price, dl.source_line_id,
            i.code as item_code, i.name as item_name, u.code as uom_code, i.tracks_serial, i.identity
       from document_line dl
       join item i on i.id = dl.item_id
@@ -1317,7 +1319,8 @@ export async function getOpenPurchaseInvoices(companyId: string, limit: number |
 
   const lines = await sql`
     select dl.id, dl.document_id, dl.item_id, dl.base_qty as qty, dl.net_amount as net,
-           dl.unit_price, i.code as item_code, i.name as item_name,
+           -- Per piece, like the quantity: a bill in cartons keeps a carton price.
+           dl.unit_price / coalesce(nullif(dl.conversion_factor, 0), 1) as unit_price, i.code as item_code, i.name as item_name,
            -- The order line this bill line was raised from, so a receipt
            -- matched to the bill can say which order line the goods answer.
            -- Without it the receipt names the bill and nothing else, and the
@@ -1665,7 +1668,7 @@ export async function rejectedOnReceipt(receiptId: string) {
 export async function getDocumentLines(id: string) {
   return sql`
     select dl.*, i.code as item_code, i.name as item_name, i.identity as item_identity,
-           u.code as uom_code, f.name as foc_reason, b.name as brand_name, pr.name as promotion_name
+           u.code as uom_code, (select bu.code from uom bu where bu.id = i.base_uom_id) as base_uom_code, f.name as foc_reason, b.name as brand_name, pr.name as promotion_name
       from document_line dl
       left join item i on i.id = dl.item_id
       left join item p on p.id = i.parent_item_id
@@ -2476,7 +2479,7 @@ export async function getItems(companyId: string) {
       -- Never stored. A purchase price kept on the item master is a second
       -- source of truth that goes stale the next time the supplier changes it.
       left join lateral (
-            select dl.unit_price, d.id, d.doc_no, d.doc_date
+            select dl.unit_price / coalesce(nullif(dl.conversion_factor, 0), 1) as unit_price, d.id, d.doc_no, d.doc_date
               from document_line dl
               join document d on d.id = dl.document_id
              where dl.item_id = i.id
@@ -2652,6 +2655,10 @@ export async function getOpenPurchaseOrders(companyId: string) {
            -- silently reframing what they asked for.
            ol.entered_qty as entered_qty, ol.conversion_factor as conversion_factor,
            eu.code as entered_uom_code,
+           -- The pack it was ordered in, while the item still has it; a phone is received by the piece.
+           case when not i.tracks_serial and exists (select 1 from v_item_pack pk where pk.item_id = ol.item_id and pk.uom_id = ol.entered_uom_id
+                                                              and pk.factor = ol.conversion_factor)
+                then ol.entered_uom_id end as pack_uom_id,
            ol.unit_price as expected_price,
            ol.base_qty as ordered_qty,
            coalesce(r.received_qty, 0) as received_qty,
@@ -2950,15 +2957,16 @@ export async function getGrirPositions(companyId: string) {
     getOpenPurchaseInvoices(companyId, null) as unknown as Promise<
       { lines: { qty: number; unitPrice: number }[] }[]>,
     getOpenGoodsReceipts(companyId, null) as unknown as Promise<
-      { lines: { qty: number; unitPrice: number }[] }[]>,
+      { lines: { qty: number; enteredQty: number; unitPrice: number }[] }[]>,
   ]);
   return grirTotals(invoices, receipts);
 }
 
-type OpenDocs = { lines: { qty: number; unitPrice: number }[] }[];
+/** `enteredQty` is there when the price is for the unit the line was entered in, not for a piece. */
+type OpenDocs = { lines: { qty: number; enteredQty?: number; unitPrice: number }[] }[];
 /** The two GRIR positions from lists already loaded in full (getOpenPurchaseInvoices / getOpenGoodsReceipts with no limit). */
 export function grirTotals(invoices: OpenDocs, receipts: OpenDocs) {
-  const total = (ds: OpenDocs) => ds.reduce((s, d) => s + d.lines.reduce((t, l) => t + l.qty * l.unitPrice, 0), 0);
+  const total = (ds: OpenDocs) => ds.reduce((s, d) => s + d.lines.reduce((t, l) => t + (l.enteredQty ?? l.qty) * l.unitPrice, 0), 0);
   return { awaited: total(invoices), unbilled: total(receipts) };
 }
 
@@ -3474,7 +3482,8 @@ export async function getInvoiceDeliveryContext(companyId: string, invoiceId: st
 
   const own = await sql`
     select dl.id, dl.item_id, dl.base_qty as qty, dl.net_amount as net,
-           dl.unit_price, dl.foc_reason_id, dl.source_line_id, dl.is_consignment,
+           -- Per piece, like the quantity: an invoice in cartons keeps a carton price.
+           dl.unit_price / coalesce(nullif(dl.conversion_factor, 0), 1) as unit_price, dl.foc_reason_id, dl.source_line_id, dl.is_consignment,
            i.code as item_code, i.name as item_name, u.code as uom_code
       from document_line dl
       join item i on i.id = dl.item_id
@@ -6186,11 +6195,12 @@ export async function getOrderProgress(orderId: string, docType: string) {
   const lines = await sql`
     select ol.id, ol.line_no, ol.item_id,
            i.code as item_code, i.name as item_name, i.name_my as item_name_my,
-           u.code as uom_code,
+           u.code as uom_code, bu.code as base_uom_code, coalesce(nullif(ol.conversion_factor, 0), 1)::float as factor,
            ol.base_qty as ordered, ol.unit_price, ol.net_amount
       from document_line ol
       join item i on i.id = ol.item_id
       left join uom u on u.id = ol.entered_uom_id
+      left join uom bu on bu.id = i.base_uom_id
      where ol.document_id = ${orderId}
      order by ol.line_no`;
 
@@ -6298,7 +6308,9 @@ export async function getOrderProgress(orderId: string, docType: string) {
       got += take;
     }
 
-    return { ...l, fulfilled: got };
+    // Counted in pieces above; read in the unit the line was ordered in, which its name and price are for.
+    const inUnit = (n: number) => Math.round((n / l.factor) * 10000) / 10000;
+    return { ...l, ordered: inUnit(ordered), fulfilled: inUnit(got) };
   });
 }
 

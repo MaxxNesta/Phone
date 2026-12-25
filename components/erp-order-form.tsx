@@ -48,6 +48,8 @@ export type OrderLine = {
   itemName: string;
   itemNameMy: string | null;
   uomCode: string | null;
+  /** Pieces in one of that unit. */
+  factor: number;
   ordered: number;
   fulfilled: number;
   unitPrice: number;
@@ -130,8 +132,10 @@ export function ErpOrderForm({
   backHref?: string | null;
   backLabel?: string | null;
 }) {
-  const totalOrdered = lines.reduce((s, l) => s + l.ordered, 0);
-  const totalFulfilled = lines.reduce((s, l) => s + l.fulfilled, 0);
+  // Added up in the lines' own unit when they share one; cartons and boxes together, in pieces.
+  const oneUnit = new Set(lines.map((l) => l.uomCode)).size === 1;
+  const totalOrdered = lines.reduce((s, l) => s + l.ordered * (oneUnit ? 1 : l.factor), 0);
+  const totalFulfilled = lines.reduce((s, l) => s + l.fulfilled * (oneUnit ? 1 : l.factor), 0);
   const remaining = Math.max(0, Math.round((totalOrdered - totalFulfilled) * 10000) / 10000);
   const complete = totalOrdered > 0 && totalFulfilled >= totalOrdered;
   const started = totalFulfilled > 0;
@@ -143,7 +147,8 @@ export function ErpOrderForm({
 
   const done = config.fulfilledLabel.toLowerCase();
   const progressWord = complete ? `Fully ${done}` : started ? `Partly ${done}` : `Not ${done}`;
-  const unit = unitWord ? ` ${unitWord}` : "";
+  const unitCode = oneUnit ? lines[0].uomCode : unitWord;
+  const unit = unitCode ? ` ${unitCode}` : "";
   const openLines = openLineCount ?? lines.filter((l) => l.fulfilled < l.ordered).length;
 
   // Two letters for the type, the way the number itself is read out loud.

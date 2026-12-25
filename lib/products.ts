@@ -24,7 +24,7 @@ export async function productList(co: string, sp: Search) {
            and uom_id = (select base_uom_id from item where item.id = item_price.item_id)
          order by item_id, price_level_id, valid_from desc`,
     // What the supplier last charged, read from the posted invoice (never kept on the item).
-    sql`select distinct on (dl.item_id) dl.item_id, dl.unit_price::float as price
+    sql`select distinct on (dl.item_id) dl.item_id, (dl.unit_price / coalesce(nullif(dl.conversion_factor, 0), 1))::float as price
           from document_line dl join document d on d.id = dl.document_id
          where d.company_id = ${co} and d.doc_type = 'PURCHASE_INVOICE' and d.status = 'POSTED'
          order by dl.item_id, d.doc_date desc, d.created_at desc, dl.line_no desc`,

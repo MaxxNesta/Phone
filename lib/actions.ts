@@ -4104,7 +4104,11 @@ async function correctedLines(
   edits: { lineId: string | null; itemId: string; qty: number; unitPrice: number }[],
 ) {
   const stored = await sql`
-    select id, item_id, base_qty, unit_price, discount_pct, foc_reason_id, promotion_id,
+    select id, item_id, entered_uom_id, coalesce(nullif(conversion_factor, 0), 1)::float as factor,
+           -- Whether its pack is still the size it was then; if not, the line is restated in pieces.
+           (coalesce(conversion_factor, 1) = 1 or exists (select 1 from v_item_pack pk where pk.item_id = document_line.item_id
+              and pk.uom_id = document_line.entered_uom_id and pk.factor = document_line.conversion_factor)) as same_pack,
+           discount_pct, foc_reason_id, promotion_id,
            source_line_id, is_consignment, batch_no, expiry_date
       from document_line where document_id = ${documentId} order by line_no`;
 
@@ -4133,10 +4137,13 @@ async function correctedLines(
   return edits
     .map((e) => {
       const was = e.lineId ? byId.get(e.lineId) : undefined;
+      const into = was && !was.same_pack ? Number(was.factor) : 1;
       return {
         itemId: e.itemId,
-        qty: e.qty,
-        unitPrice: e.unitPrice,
+        // The form shows the line in the unit it was entered in, and its price is for that unit.
+        qty: e.qty * into,
+        uomId: was?.same_pack ? ((was.entered_uom_id as string) ?? null) : null,
+        unitPrice: e.unitPrice / into,
         discountPct: was ? Number(was.discount_pct ?? 0) : 0,
         focReasonId: was ? ((was.foc_reason_id as string) ?? null) : null,
         // A free item under an offer stays claimed under it (0271).

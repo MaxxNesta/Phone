@@ -829,8 +829,9 @@ export default async function DocumentPage({
    */
   const stats: DocStat[] = [];
   // The unit these quantities are in, taken from the lines rather than
-  // assumed: "40" means nothing and "40 BOX" means something.
-  const unitWord = (lines[0] as any)?.uom_code ?? undefined;
+  // assumed: "40" means nothing and "40 PCS" means something. These totals
+  // are all counted in pieces, whatever pack a line was entered in.
+  const unitWord = (lines[0] as any)?.base_uom_code ?? undefined;
   if (movesGoods && match) {
     const total = match.lines.reduce((t, l) => t + Number(l.qty), 0);
     const done = match.lines.reduce((t, l) => t + Number(l.settled), 0);
@@ -997,7 +998,7 @@ export default async function DocumentPage({
         itemCode: String(l.item_code),
         itemName: String(l.item_name),
         uomCode: (l.uom_code as string) ?? null,
-        ordered: Number(l.base_qty),
+        ordered: Number(l.entered_qty ?? l.base_qty),
         fulfilled: 0,
         unitPrice: doc.currency !== "MMK"
           ? Math.round((Number(l.unit_price) / Number(doc.exchange_rate)) * 10000) / 10000
@@ -1249,6 +1250,7 @@ export default async function DocumentPage({
       itemName: l.item_name,
       itemNameMy: l.item_name_my ?? null,
       uomCode: l.uom_code ?? null,
+      factor: Number(l.factor),
       ordered: Number(l.ordered),
       fulfilled: Number(l.fulfilled),
       unitPrice: Number(l.unit_price),
@@ -1371,7 +1373,7 @@ export default async function DocumentPage({
                 outstanding={orderState.outstanding}
                 reopensTo={cancellation?.reopensTo ?? 0}
                 documents={(cancellation?.documents ?? []) as never}
-                unitWord={(orderProgress[0] as any)?.uom_code as string | undefined}
+                unitWord={(orderProgress[0] as any)?.base_uom_code as string | undefined}
               />
             )}
           </>
@@ -2242,8 +2244,8 @@ export default async function DocumentPage({
 
 
       {orderSoFar && progressOrder && (() => {
-        const ordered = orderSoFar.reduce((t, l) => t + Number(l.ordered), 0);
-        const got = Math.min(ordered, orderSoFar.reduce((t, l) => t + Number(l.fulfilled), 0));
+        const ordered = orderSoFar.reduce((t, l) => t + Number(l.ordered) * l.factor, 0);
+        const got = Math.min(ordered, orderSoFar.reduce((t, l) => t + Number(l.fulfilled) * l.factor, 0));
         const mine = (lines as any[]).reduce((t, l) => t + Number(l.base_qty ?? l.entered_qty ?? 0), 0);
         const pct = ordered > 0 ? Math.round((got / ordered) * 100) : 0;
         return ordered > 0 ? (

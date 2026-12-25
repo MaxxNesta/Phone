@@ -1729,7 +1729,7 @@ async function lastKnownCost(
   tx: TransactionSql, companyId: string, itemId: string, locationId: string
 ): Promise<StockPrice> {
   const [billed] = await tx`
-    select dl.unit_price, d.doc_no from document_line dl
+    select dl.unit_price / coalesce(nullif(dl.conversion_factor, 0), 1) as unit_price, d.doc_no from document_line dl
       join document d on d.id = dl.document_id
      where d.company_id = ${companyId} and dl.item_id = ${itemId}
        and d.doc_type = 'PURCHASE_INVOICE' and d.status = 'POSTED'
@@ -4925,7 +4925,7 @@ async function _postSalesInvoice(
   if (input.deliveryId) {
     await settleConsignmentSales(
       tx, companyId, docDate, doc.id, docNo, input.deliveryId,
-      input.lines.map((l) => ({ itemId: l.itemId, unitPrice: l.unitPrice })),
+      input.lines.map((l) => ({ itemId: l.itemId, unitPrice: l.unitPrice / (packs.get(l)?.factor ?? 1) })),
       locationId
     );
   }
@@ -4933,7 +4933,7 @@ async function _postSalesInvoice(
   if (consignedAtCounter) {
     await settleConsignmentSales(
       tx, companyId, docDate, doc.id, docNo, doc.id,
-      input.lines.filter((l) => l.source === "CONSIGNMENT").map((l) => ({ itemId: l.itemId, unitPrice: l.unitPrice })),
+      input.lines.filter((l) => l.source === "CONSIGNMENT").map((l) => ({ itemId: l.itemId, unitPrice: l.unitPrice / (packs.get(l)?.factor ?? 1) })),
       locationId
     );
   }
@@ -11730,15 +11730,21 @@ async function fulfilledByItem(tx: TransactionSql, orderId: string) {
  * rather than thrown, so the preview can show it before anyone confirms and
  * the engine can refuse with the same words afterwards.
  */
+/** Pieces in one of the unit a line is counted in. */
+async function piecesPer(tx: TransactionSql, l: { itemId: string; uomId?: string | null }): Promise<number> {
+  if (!l.uomId) return 1;
+  const [i] = await tx`select base_uom_id from item where id = ${l.itemId}`;
+  return (await packFactor(tx, l.itemId, l.uomId, i.base_uom_id as string)).factor;
+}
+
 async function cutBelowFulfilled(
-  tx: TransactionSql, orderId: string, lines: { itemId: string; qty: number }[],
+  tx: TransactionSql, orderId: string, lines: { itemId: string; qty: number; uomId?: string | null }[],
 ): Promise<string | null> {
   for (const row of await fulfilledByItem(tx, orderId)) {
     const done = Number(row.fulfilled);
     if (done <= 0.0001) continue;
-    const now = lines
-      .filter((l) => l.itemId === row.item_id)
-      .reduce((t, l) => t + l.qty, 0);
+    let now = 0; // in pieces, as what was fulfilled is
+    for (const l of lines) if (l.itemId === row.item_id) now += l.qty * await piecesPer(tx, l);
     if (now + 0.0001 < done) {
       const [item] = await tx`select code from item where id = ${row.item_id}`;
       return `${done} of ${item?.code ?? "that item"} has already been fulfilled against ` +
@@ -11856,10 +11862,13 @@ export async function amendOrderIn(tx: TransactionSql, input: {
          * thousand more than the corrected order agreed. A line is not its
          * item.
          */
+        // Per piece: the order and what was billed from it may be in different units.
+        const perPiece = new Map<OrderLine, number>();
+        for (const l of input.order.lines) perPiece.set(l, Number(l.unitPrice ?? 0) / await piecesPer(tx, l));
         const priceForLine = new Map(
           input.order.lines
             .filter((l) => l.supersedesLineId)
-            .map((l) => [l.supersedesLineId as string, Number(l.unitPrice ?? 0)]));
+            .map((l) => [l.supersedesLineId as string, perPiece.get(l)!]));
 
         // Only where the item is on one line of the corrected order and
         // cannot be mistaken for another. Used for an invoice line that names
@@ -11873,7 +11882,7 @@ export async function amendOrderIn(tx: TransactionSql, input: {
         const priceForSoleItem = new Map(
           input.order.lines
             .filter((l) => soleLineFor.get(l.itemId) === 1)
-            .map((l) => [l.itemId, Number(l.unitPrice ?? 0)]));
+            .map((l) => [l.itemId, perPiece.get(l)!]));
 
         for (const inv of await invoicesBuiltOn(tx, input.documentId)) {
           // Everything the void rules refuse, this refuses — an invoice with
@@ -11889,7 +11898,12 @@ export async function amendOrderIn(tx: TransactionSql, input: {
           }
 
           const stored = await tx`
-            select dl.id, dl.item_id, dl.base_qty as qty, dl.unit_price, dl.foc_reason_id,
+            select dl.id, dl.item_id, dl.foc_reason_id,
+                   -- In its own unit, unless that pack has since changed size: then in pieces.
+                   case when pk.same then dl.entered_qty else dl.base_qty end as qty,
+                   case when pk.same then dl.entered_uom_id end as entered_uom_id,
+                   case when pk.same then coalesce(nullif(dl.conversion_factor, 0), 1) else 1 end as factor,
+                   case when pk.same then dl.unit_price else dl.unit_price / nullif(dl.conversion_factor, 0) end as unit_price,
                    dl.source_line_id, dl.discount_pct, dl.is_consignment,
                    d.location_id, d.partner_id, d.source_document_id,
                    d.doc_type, d.to_deliver, d.salesman_id, d.payment_type,
@@ -11898,6 +11912,9 @@ export async function amendOrderIn(tx: TransactionSql, input: {
                    to_char(d.due_date, 'YYYY-MM-DD') as due_date
               from document_line dl
               join document d on d.id = dl.document_id
+              cross join lateral (select coalesce(dl.conversion_factor, 1) = 1 or exists (
+                     select 1 from v_item_pack v where v.item_id = dl.item_id and v.uom_id = dl.entered_uom_id
+                        and v.factor = dl.conversion_factor) as same) pk
              where dl.document_id = ${inv.id}
              order by dl.line_no`;
           if (stored.length === 0) continue;
@@ -11948,8 +11965,8 @@ export async function amendOrderIn(tx: TransactionSql, input: {
 
           const priceNow = (l: any): number => {
             const orderLine = answers.get(l.id as string);
-            if (orderLine && priceForLine.has(orderLine)) return priceForLine.get(orderLine)!;
-            if (priceForSoleItem.has(l.item_id)) return priceForSoleItem.get(l.item_id)!;
+            if (orderLine && priceForLine.has(orderLine)) return round4(priceForLine.get(orderLine)! * Number(l.factor));
+            if (priceForSoleItem.has(l.item_id)) return round4(priceForSoleItem.get(l.item_id)! * Number(l.factor));
             // An invoice line the corrected order has nothing to say about —
             // an item it never mentioned, or one of several lines of an item
             // with no lineage to tell them apart. Left as it was rather than
@@ -11960,6 +11977,7 @@ export async function amendOrderIn(tx: TransactionSql, input: {
           const lines = stored.map((l: any) => ({
             itemId: l.item_id as string,
             qty: Number(l.qty),
+            uomId: l.entered_uom_id as string | null,
             unitPrice: priceNow(l),
             focReasonId: l.foc_reason_id as string | null,
             sourceLineId: l.source_line_id as string | null,
@@ -13677,7 +13695,7 @@ export async function resettleConsignmentSale(input: {
     }
 
     const lines = await tx`
-      select item_id, unit_price from document_line
+      select item_id, unit_price / coalesce(nullif(conversion_factor, 0), 1) as unit_price from document_line
        where document_id = ${inv.id} and item_id is not null`;
 
     const before = await tx`

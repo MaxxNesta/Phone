@@ -47,7 +47,7 @@ export async function consignmentSpace(co: string, locs: string[] | null, monthS
     sql`
       select date_trunc('week', sd.doc_date)::date::text as week, (sd.doc_date >= ${monthStart}::date) as this_month,
              sum(sl.amount)::float as share,
-             sum(sl.qty * coalesce((select avg(dl.unit_price) from document_line dl
+             sum(sl.qty * coalesce((select avg(dl.unit_price / coalesce(nullif(dl.conversion_factor, 0), 1)) from document_line dl
                                       where dl.document_id = sd.source_document_id and dl.item_id = cl.item_id), 0))::float as value,
              sum(sl.qty)::float as units
         from consignment_settlement_line sl
