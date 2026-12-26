@@ -9251,22 +9251,27 @@ export async function addOpeningBalances(_prev: unknown, fd: FormData): Promise<
  * their sheet gives a serial number, which can never post as an IMEI. Switched
  * to serial numbers from the opening's popup. Only products with no unit
  * recorded yet: one already holding IMEIs stays as it is.
+ * to NONE (desk phones whose sheet has no number, 2026-12-26): counted by
+ * quantity, and only while none is in stock anywhere.
  */
-export async function trackBySerialNumber(ids: unknown): Promise<{ error: string } | { ok: true; ids: string[] }> {
+export async function trackProductsBy(ids: unknown, to: "IMEI" | "SERIAL" | "NONE"): Promise<{ error: string } | { ok: true; ids: string[] }> {
   try {
     await requirePermission("items.manage");
     const co = await companyId();
     const list = Array.isArray(ids) ? ids.filter((x): x is string => typeof x === "string" && isUuid(x)).slice(0, 500) : [];
     if (!list.length) return { error: "No products were named." };
+    if (!["IMEI", "SERIAL", "NONE"].includes(to)) return { error: "Choose IMEI, serial number or no number." };
+    const from = ["IMEI", "SERIAL"].filter((x) => x !== to);
     const done = await sql`
-      update item i set identity = 'SERIAL'
-       where i.company_id = ${co} and i.id = any(${list}::uuid[]) and i.identity = 'IMEI'
+      update item i set identity = ${to}
+       where i.company_id = ${co} and i.id = any(${list}::uuid[]) and i.identity = any(${from})
          and not exists (select 1 from stock_serial s where s.item_id = i.id)
+         and (${to} <> 'NONE' or not exists (select 1 from stock_movement m where m.item_id = i.id group by m.location_id having sum(m.qty) <> 0))
       returning i.id`;
     const ids2 = done.map((r) => r.id as string);
     if (ids2.length < list.length) {
-      const kept = await sql`select code from item where company_id = ${co} and id = any(${list}::uuid[]) and identity = 'IMEI'`;
-      if (kept.length) return { error: `${kept.map((k) => k.code).join(", ")} already hold IMEIs, so they stay tracked by IMEI. Change them on the product if they really have serial numbers.` };
+      const kept = await sql`select code from item where company_id = ${co} and id = any(${list}::uuid[]) and identity = any(${from})`;
+      if (kept.length) return { error: `${kept.map((k) => k.code).join(", ")} already ${kept.length === 1 ? "has" : "have"} numbers or stock recorded, so how ${kept.length === 1 ? "it is" : "they are"} tracked cannot change here. Leave ${kept.length === 1 ? "it" : "them"} as before and press Continue.` };
     }
     revalidatePath("/finance/opening");
     return { ok: true, ids: ids2 };

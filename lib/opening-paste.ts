@@ -220,7 +220,7 @@ export function parseStockPaste(text: string, items: (Named & { tracks_serial?: 
     const imei = imeiCol || sn.replace(/\s/g, "");
     const r = find(code, named); const it = r.hit;
     const unitCost = cost ? parseAmount(cost) : 0;
-    if (!it && !r.choices) { if (line === 1 && !under.length) continue; fail(code ? `“${code}”${named ? ` (${named})` : ""} is not in Products yet, as an item code or a barcode: add it there first, then paste again` : "no item code or name on this row"); continue; }
+    if (!it && !r.choices) { if (line === 1 && !under.length && !parseAmount(qty)) continue; fail(code ? `“${code}”${named ? ` (${named})` : ""} is not in Products yet, as an item code or a barcode: add it there first, then paste again` : "no item code or name on this row"); continue; }
     if (unitCost == null) { fail(`cost “${cost}” is not a number`); continue; }
     const w = place(loc, wh, "warehouse");
     if (w.error) { fail(w.error); continue; }

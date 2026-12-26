@@ -345,3 +345,16 @@ console.log("opening paste: serial column ok");
   assert.equal(newStockRows([], [wait, { ...wait }], () => true).add.length, 2, "twice in one sheet is two");
   console.log("opening paste: IMEI list without headings ok");
 }
+{
+  const { pasteProblems } = await import("../lib/paste-problems.ts");
+  const p = pasteProblems([{ line: 3, text: "AP007: no IMEI or serial number on this row yet" }, { line: 9, text: "PO012: no IMEI or serial number on this row yet" },
+    { line: 4, text: "“T-1” is not in Products yet" }, { line: 5, text: "cost “x” is not a number" }, { line: 6, text: "ZZ1: something new" }, { line: 7, text: "MI082: has a serial number, not an IMEI, but the product is tracked by IMEI" },
+    { line: 8, text: "AP005 is not tracked by IMEI" }]);
+  assert.deepEqual(p.map((x) => [x.what, x.count, x.rows.join()]), [["No IMEI or serial number in your Excel", 2, "AP007,PO012"], ["Not in Products yet", 1, "T-1"],
+    ["A quantity or amount could not be read", 1, "Row 5"], ["something new", 1, "ZZ1"], ["Has a serial number, but is tracked by IMEI", 1, "MI082"], ["Counted by quantity, so it takes no numbers", 1, "AP005"]]);
+  assert.ok(p.every((x) => x.fix || x.what === "something new"));
+  assert.match(pasteProblems([{ line: 1, text: NEED_HEADINGS }])[0].what, /heading row is missing/);
+  // No heading row: the first row is stock like the others, so an unknown code there is said, not skipped.
+  assert.deepEqual(parseStockPaste("ZZ1\t2\t100\nAP01\t2\t100", items, br, "b1").errors.map((e) => e.line), [1]);
+  console.log("opening paste: problems and what to do ok");
+}

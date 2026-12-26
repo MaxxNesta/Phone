@@ -6292,7 +6292,7 @@ button.danger-solid:hover { opacity: 0.9; }
 .ob-from { display: block; font-weight: 400; font-size: 11.5px; color: color-mix(in srgb, var(--ink) 55%, transparent); margin-top: 2px; }
 .ob-found { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; font-size: 13px; }
 .ob-found > span:first-child { display: inline-flex; gap: 6px; align-items: center; font-weight: 500; }
-.ob-errs { margin: 0.3rem 0 0 1rem; padding: 0; }
+.ob-left { display: flex; align-items: center; gap: 10px; margin: 0.75rem 0 0; font-weight: 600; }
 @media (max-width: 640px) {
   .ob-steps .ob-step { min-width: 0; grid-template-columns: 26px; }
   .ob-step .ob-s, .ob-step:not(.on) .ob-t { display: none; }
@@ -16931,7 +16931,7 @@ button.till-net { cursor: pointer; min-height: 0; }
 @media (max-width: 720px) { .brchip > span { display: none; } .brchip { padding: 0 9px; } .wisle { top: 64px; } }
 
 /* Import result popup (components/import-result.tsx): what an import did, in the middle of the screen. */
-.ir { display: grid; gap: 16px; min-width: min(30rem, 86vw); }
+.ir { display: grid; gap: 16px; min-width: min(30rem, calc(92vw - 3rem - 2px)); }
 .ir h2 { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -0.01em; }
 .ir-figs { display: flex; gap: 10px; flex-wrap: wrap; }
 .ir-fig { flex: 1 1 8.5rem; display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 2px 8px;
@@ -16943,3 +16943,24 @@ button.till-net { cursor: pointer; min-height: 0; }
 .ir-fig.bad svg { color: var(--bad); }
 .ir-why { margin: 0; padding-left: 1.1rem; display: grid; gap: 4px; font-size: 13.5px; }
 .ir-acts { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+.ir-prob { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; max-height: 44vh; overflow: auto; }
+.ir-prob li { display: grid; gap: 4px; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--line-soft); font-size: 14px; }
+.ir-prob b { font-size: 15px; font-weight: 600; }
+.ir-prob p { margin: 0; }
+.ir-n { margin-left: 8px; font-size: 13px; font-weight: 500; color: var(--muted); }
+.ir-rows { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+/* IMEI, serial number or none, asked per product (NumberChoice). */
+.ir.nc .nc-group { display: block; gap: 0; padding: 0; } .ir.nc .nc-head { margin: 0; }
+.nc-group { border: 1px solid var(--line-soft); border-radius: 14px; overflow: hidden; }
+.nc-head, .nc li { display: flex; align-items: center; gap: 8px 16px; flex-wrap: wrap; padding: 12px 14px; }
+.nc-head { background: var(--bg-soft, rgba(127,127,127,.08)); }
+.nc-head > div:first-child, .nc li > div:first-child { flex: 1 1 14rem; min-width: 0; }
+.nc h3 { margin: 0; font-size: 15px; font-weight: 600; }
+.nc-head p { margin: 2px 0 0; font-size: 13px; color: var(--muted); }
+.ir.nc { min-width: 0; }
+.ir.nc ul { list-style: none; margin: 0; padding: 0; }
+/* The list can be long: Continue stays in view. */
+.nc .ir-acts { position: sticky; bottom: -1.5rem; padding: 12px 0 1.5rem; margin-bottom: -1.5rem; z-index: 1; background: var(--surface); border-top: 1px solid var(--line-soft); }
+.nc li { border-top: 1px solid var(--line-soft); font-size: 14px; }
+.nc li > div > span { display: block; font-size: 13px; color: var(--muted); }
+.nc .ob-seg button.on { background: var(--ink); color: var(--surface); }

@@ -18,14 +18,15 @@ import { parseAccountPaste, parseHundiPaste, parsePartnerPaste, STOCK_COLUMNS, s
 import type { SplitAttribute, SplitOption } from "@/lib/variant-names";
 import { matchPasteColumns } from "@/lib/column-match-actions";
 import { assetAtCutover, monthLabel, openingThrough, type OpeningAsset } from "@/lib/opening-assets";
-import { ImportResult, topReasons, type ImportOutcome } from "@/components/import-result";
-import { trackBySerialNumber } from "@/lib/actions";
+import { ImportResult, NumberChoice, type ImportOutcome, type NumberedBy, type NumberQuestion } from "@/components/import-result";
+import { pasteProblems } from "@/lib/paste-problems";
+import { trackProductsBy } from "@/lib/actions";
 import { openingDraftKey, type OpeningFormPart } from "@/components/opening-draft-clear";
 
 /** What one paste did: refused rows, and those skipped because they are on the list already. */
 type PasteResult = PasteError[] | { errors: PasteError[]; added: number; existed?: number; /** Said in the result popup. */ notes?: string[];
-  /** One fix the popup offers; the rows left in the box are added again after it. */
-  action?: { label: string; run: () => Promise<string | null> } };
+  /** Products whose numbers are not what they are tracked by; the rows left in the box are added again after the answer. */
+  ask?: { rows: NumberQuestion[]; run: (picked: Map<string, NumberedBy>) => Promise<string | null> } };
 
 type Item = { id: string; code: string; name: string; barcode?: string | null; barcodes?: string[]; is_stocked?: boolean; tracks_serial?: boolean; identity?: string };
 type Named = { id: string; code: string; name: string; phone?: string | null; township?: string | null; barcode?: string | null };
@@ -159,10 +160,11 @@ function PasteArea({ columns, onAdd, done, also, asIs, quiet = [] }: {
   columns: string[]; onAdd: (text: string) => PasteResult; done: () => void;
 }) {
   const [outcome, setOutcome] = useState<ImportOutcome | null>(null);
+  /** Asked before the outcome is shown: which products have an IMEI, a serial number or neither. */
+  const [ask, setAsk] = useState<{ rows: NumberQuestion[]; done: (picked: Map<string, NumberedBy>) => Promise<string | null> } | null>(null);
   const [text, setText] = useState("");
   const textNow = text;
   const [errors, setErrors] = useState<PasteError[]>([]);
-  const [added, setAdded] = useState<number | null>(null);
   const [matching, setMatching] = useState(false);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   /** Where each column came from in the sheet, and the sheet's columns left out. */
@@ -172,16 +174,16 @@ function PasteArea({ columns, onAdd, done, also, asIs, quiet = [] }: {
   const fileRef = useRef<HTMLInputElement>(null);
   const grid = useMemo(() => text.split(/\r?\n/).filter((l) => l.trim()).map((l) => l.split("\t")), [text]);
   const write = (g: string[][]) => setText(g.map((r) => columns.map((_, j) => r[j] ?? "").join("\t")).join("\n"));
-  const close = () => { setText(""); setPreview(false); setNote(null); setFound(null); setErrors([]); setAdded(null); };
+  const close = () => { setText(""); setPreview(false); setNote(null); setFound(null); setErrors([]); };
   const match = async (from: { file?: File; text?: string }) => {
     const fd = new FormData();
     fd.set("columns", JSON.stringify(columns));
     if (asIs) fd.set("asIs", asIs);
     if (from.file) fd.set("file", from.file); else fd.set("text", from.text ?? "");
-    setMatching(true); setNote(null); setErrors([]); setAdded(null);
+    setMatching(true); setNote(null); setErrors([]);
     try {
       const r = await matchPasteColumns(fd);
-      if (r.error) setNote({ ok: false, text: r.error });
+      if (r.error) setOutcome(refused(r.error));
       else if (r.asIs) {
         setText(r.text ?? "");
         let stock: ImportOutcome | undefined;
@@ -192,7 +194,7 @@ function PasteArea({ columns, onAdd, done, also, asIs, quiet = [] }: {
       else { setText(r.text ?? ""); setFound({ sources: r.sources ?? [], unused: r.unused ?? [] }); setPreview(true);
         setNote(r.noHeadings ? { ok: false, text: "No heading row was found, so the columns were matched by what is in them. Check each column before adding, or Close and copy again from the heading row." } : null); }
     } catch {
-      setNote({ ok: false, text: "The file could not be read. Try again, or paste the rows." });
+      setOutcome(refused("The file could not be read", "Try again, save it in Excel as .xlsx, or copy the rows and paste them here."));
     } finally { setMatching(false); }
   };
   /** The screen's reader as of now: the popup's fix adds rows after others went in, and must not start from the list before them. */
@@ -211,19 +213,28 @@ function PasteArea({ columns, onAdd, done, also, asIs, quiet = [] }: {
     const n = Array.isArray(res) ? Math.max(0, before - errs.length) : res.added;
     setText(left);
     setErrors(errs.map((x, i) => ({ line: i + 1, text: x.text })));
-    setAdded(n);
-    const fix = Array.isArray(res) ? undefined : res.action;
+    const question = Array.isArray(res) ? undefined : res.ask;
     // Said in the middle of the screen every time, even with nothing to do (owner 2026-12-19).
     const out: ImportOutcome = {
       title: stockTab ? `Read from the tabs ${stockTab.title}` : n ? `${n.toLocaleString("en-US")} row${n === 1 ? "" : "s"} added` : errs.length ? "Nothing was added" : existed ? "Already on the list" : "Nothing was added",
       added: n, addedLabel: "added",
       existed, existedLabel: "already on the list, not added again",
       ...(stockTab ? { addedLabel: "IMEI and serial numbers filled in", existedLabel: "numbers already on the list" } : {}),
-      failed: errs.length, failedLabel: "not added, left in the box to fix", reasons: [
+      failed: errs.length + (stockTab?.failed ?? 0), failedLabel: stockTab ? "not added" : "not added, left in the box to fix", problems: [...pasteProblems(errs), ...(stockTab?.problems ?? [])], reasons: [
         ...(stockTab ? [`Stock: ${(stockTab.added ?? 0).toLocaleString("en-US")} added, ${(stockTab.existed ?? 0).toLocaleString("en-US")} already on the list, ${(stockTab.failed ?? 0).toLocaleString("en-US")} not added`, ...(stockTab.reasons ?? [])] : []),
-        ...topReasons(errs.map((e) => e.text)), ...(Array.isArray(res) ? [] : res.notes ?? [])],
-      action: fix && { label: fix.label, run: async () => { const e = await fix.run(); if (e) return e; addRows(left); return null; } },
+        ...(Array.isArray(res) ? [] : res.notes ?? [])],
     };
+    if (question?.rows.length) setAsk({ rows: question.rows, done: async (picked) => {
+      const e = await question.run(picked);
+      if (e) return e;
+      setAsk(null);
+      // The numbers left in the box go in now; the popup says the whole sheet's figures, not just theirs.
+      if ([...picked.values()].includes("SERIAL") && left) {
+        const more = addRows(left, stockTab);
+        setOutcome({ ...more, title: stockTab ? more.title : `${(n + more.added).toLocaleString("en-US")} rows added`, added: n + more.added, existed });
+      }
+      return null;
+    } });
     setOutcome(out);
     return out;
   };
@@ -233,6 +244,9 @@ function PasteArea({ columns, onAdd, done, also, asIs, quiet = [] }: {
     if (!known) return addRows();
     setText(known.text); setFound({ sources: known.sources, unused: known.unused }); setNote(null); setErrors([]); setPreview(true);
   };
+  /** A file or sheet that could not be read at all. */
+  const refused = (text: string, fix?: string): ImportOutcome => ({ title: "Nothing was added", added: 0, addedLabel: "added",
+    problems: fix ? [{ what: text, fix, rows: [], count: 1 }] : pasteProblems([{ line: 1, text }]).map((p) => ({ ...p, rows: [] })) });
   const finish = () => {
     setOutcome(null);
     if (!errors.length) { setPreview(false); setNote(null); setFound(null); done(); }
@@ -243,7 +257,7 @@ function PasteArea({ columns, onAdd, done, also, asIs, quiet = [] }: {
     .filter(({ i }) => !found || found.sources[i] || grid.some((r) => (r[i] ?? "").trim()));
   return (
     <div className="ob-paste">
-      <ImportResult outcome={outcome} onClose={finish} />
+      {ask ? <NumberChoice rows={ask.rows} onDone={ask.done} onClose={() => setAsk(null)} /> : <ImportResult outcome={outcome} onClose={finish} />}
       {!preview && (
         <div className="ob-cols">
           {columns.map((c, i) => quiet.includes(c) ? null : <span key={c}><i>{String.fromCharCode(65 + i)}</i>{c}</span>)}
@@ -329,17 +343,11 @@ function PasteArea({ columns, onAdd, done, also, asIs, quiet = [] }: {
         <button type="button" disabled={!text.trim()} onClick={add}>Add {preview && grid.length ? `${grid.length} ` : "these "}row{grid.length === 1 ? "" : "s"}</button>
         <span className="page-sub">Dates day/month/year. Nothing is posted until the last step.</span>
       </div>
-      {errors.length > 0 && (
-        <div className="alert" role="status">
-          <div>
-            <strong>{errors.length} row{errors.length === 1 ? "" : "s"} not added</strong>
-            {added ? `, ${added} added` : ""}. Fix the rows {preview ? "above" : "left in the box"} and add them again.
-            <ul className="ob-errs">
-              {errors.length > 1 && errors.every((x) => x.text === errors[0].text) ? <li>Every row: {errors[0].text}</li>
-                : errors.slice(0, 12).map((x) => <li key={x.line}>Row {x.line}: {x.text}</li>)}
-            </ul>
-          </div>
-        </div>
+      {errors.length > 0 && !outcome && (
+        <p className="ob-left" role="status">
+          {errors.length.toLocaleString("en-US")} row{errors.length === 1 ? "" : "s"} left {preview ? "above" : "in the box"} to fix
+          <button type="button" className="ghost tiny" onClick={() => setOutcome({ title: `${errors.length.toLocaleString("en-US")} row${errors.length === 1 ? "" : "s"} to fix`, added: 0, addedLabel: "added", problems: pasteProblems(errors) })}>What to do</button>
+        </p>
       )}
     </div>
   );
@@ -519,10 +527,10 @@ export function OpeningSetup({
   const itemById = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
   const itemOf = (id: string) => itemById.get(id);
   const accountOf = (id: string) => accounts.find((a) => a.id === id);
-  const isPhone = (id: string) => Boolean(itemOf(id)?.tracks_serial);
-  /** Products just switched to serial numbers from the popup; the page's own list catches up on the next load. */
-  const bySerialNow = useRef(new Set<string>());
-  const needsImei = (id: string) => !bySerialNow.current.has(id) && itemOf(id)?.identity === "IMEI";
+  /** Products just switched from the popup (IMEI, serial number, none); the page's own list catches up on the next load. */
+  const trackedNow = useRef(new Map<string, NumberedBy>());
+  const isPhone = (id: string) => (trackedNow.current.has(id) ? trackedNow.current.get(id) !== "NONE" : Boolean(itemOf(id)?.tracks_serial));
+  const needsImei = (id: string) => (trackedNow.current.get(id) ?? itemOf(id)?.identity) === "IMEI";
 
   const rowValue = (r: StockRow) => isPhone(r.itemId)
     ? phonesOf(r).filter((p) => p.serial.trim()).reduce((s, p) => s + (p.cost.trim() ? n(p.cost) : n(r.unitCost)), 0)
@@ -798,8 +806,8 @@ export function OpeningSetup({
     !hasRole("OPENING_BALANCE_EQUITY") ? { tone: "bad", step: 0, text: <>No Opening Balance Equity account is set. Set it under <Link href="/settings/accounts">Settings</Link>.</> } : null,
     stockUnchosen ? { tone: "bad", step: S("Stock"), text: `${stockUnchosen} pasted row${stockUnchosen === 1 ? " needs" : "s need"} a choice: the sheet's code and name are different items, or items share the name. Choose the item on each red row, or remove it with ×` } : null,
     phoneQty === 0 ? null
-      : phoneUnits === phoneQty ? { tone: "ok", step: S("Stock"), text: `Every phone has an IMEI (${phoneUnits} of ${phoneQty})` }
-      : { tone: "bad", step: S("Stock"), text: `${phoneQty - phoneUnits} phone${s_(phoneQty - phoneUnits)} still need an IMEI (${phoneUnits} of ${phoneQty})` },
+      : phoneUnits === phoneQty ? { tone: "ok", step: S("Stock"), text: `Every phone has its IMEI or serial number (${phoneUnits} of ${phoneQty})` }
+      : { tone: "bad", step: S("Stock"), text: `${phoneQty - phoneUnits} phone${s_(phoneQty - phoneUnits)} still need an IMEI or serial number (${phoneUnits} of ${phoneQty})` },
     zeroQty.length ? { tone: "warn", step: S("Stock"), text: `${zeroQty.slice(0, 5).join(", ")}${zeroQty.length > 5 ? ` and ${zeroQty.length - 5} more` : ""}: on the list with no quantity, so left out of the opening. Type the quantity, paste the stock sheet again, or remove the row with ×` } : null,
     noCost ? { tone: "warn", step: S("Stock"), text: `${noCost} phone${noCost === 1 ? " has" : "s have"} no cost: give a unit cost or the phone's own` } : null,
     imeiTwice ? { tone: "bad", step: S("Stock"), text: `${imeiTwice} IMEI${imeiTwice === 1 ? " is" : "s are"} entered twice` } : null,
@@ -1261,7 +1269,7 @@ export function OpeningSetup({
               </label>
             )}
             <PasteArea done={() => setMode("rows")} asIs="stock"
-              also={<>Also read as they are, <strong>with their heading row</strong>: the old system&rsquo;s <strong>Stock Status report</strong> (Code … Balance … Pur. Price … Sale Price) first, then the <strong>IMEI list</strong> (Code … Serial Number, IMEI (1), IMEI (2)), which fills the phones&rsquo; empty IMEI places and adds no stock.</>}
+              also={<><strong>Easiest: upload the Excel file.</strong> Its stock and IMEI tabs are read together. Pasting works too, <strong>with the heading row</strong>: the old system&rsquo;s <strong>Stock Status report</strong> (Code … Balance … Pur. Price … Sale Price) first, then the <strong>IMEI list</strong> (Code … Serial Number, IMEI (1), IMEI (2)), which fills the phones&rsquo; empty IMEI places and adds no stock.</>}
               columns={STOCK_COLUMNS} quiet={shelves.length > 1 ? [] : ["Warehouse code"]}
               onAdd={(text) => {
                 const r = parseStockPaste(text, stocked, locations, pasteLoc || firstLoc, variants);
@@ -1273,7 +1281,7 @@ export function OpeningSetup({
                   // Each IMEI already in a place, and whose it is: the same handset again is "already there", not a mistake.
                   const seen = new Map(next.flatMap((x) => phonesOf(x).map((p) => [p.serial.trim(), x.itemId] as const)).filter(([s]) => s));
                   const open = (x: StockRow) => slotsOf(x).some((p) => !p.serial.trim() && !p.imei2.trim());
-                  const serialOnly = new Map<string, string>();
+                  const serialOnly = new Map<string, { n: number; sample: string }>();
                   let filled = 0, existed = 0;
                   const here = new Set(stock.map((x) => x.itemId)), odd = new Set<string>();
                   for (const read of imeis) {
@@ -1285,7 +1293,7 @@ export function OpeningSetup({
                     if (owner) { errors.push({ line: p.line, text: `${p.serial} is already on the list under ${itemOf(owner)?.code ?? "another item"}` }); continue; }
                     if (!here.has(p.itemId)) { errors.push({ line: p.line, text: `${p.code}: not on the stock list yet, so its number has nowhere to go. Paste the stock sheet (Code, Balance, Pur. Price) first; lines already here are not added twice` }); continue; }
                     // A Wi-Fi tablet's serial in an IMEI-tracked product: it cannot post as an IMEI; the popup offers the switch.
-                    if (p.bySerial && needsImei(p.itemId)) { serialOnly.set(p.itemId, p.code); errors.push({ line: p.line, text: `${p.code}: has a serial number, not an IMEI, but the product is tracked by IMEI` }); continue; }
+                    if (p.bySerial && needsImei(p.itemId)) { serialOnly.set(p.itemId, { n: (serialOnly.get(p.itemId)?.n ?? 0) + 1, sample: serialOnly.get(p.itemId)?.sample ?? p.serial }); errors.push({ line: p.line, text: `${p.code}: has a serial number, not an IMEI, but the product is tracked by IMEI` }); continue; }
                     const row = next.find((x) => x.itemId === p.itemId && x.locationId === loc && open(x)) ?? next.find((x) => x.itemId === p.itemId && open(x));
                     if (!row) { errors.push({ line: p.line, text: `${p.code}: no empty place left for this number. Paste the stock sheet again to put back places removed here, or raise the quantity` }); continue; }
                     const slots = slotsOf(row), i = slots.findIndex((q) => !q.serial.trim() && !q.imei2.trim());
@@ -1295,15 +1303,29 @@ export function OpeningSetup({
                     if (p.choices && read.itemId === p.itemId) odd.add(p.code);
                   }
                   setStock(next);
-                  const codes = [...serialOnly.values()];
+                  // Products the list has no number for: asked only once it covers most phones, so half a list is not a hundred questions.
+                  const held = next.filter((x) => x.itemId && isPhone(x.itemId) && n(x.qty) > 0);
+                  const places = held.reduce((t, x) => t + slotsOf(x).length, 0), given = held.reduce((t, x) => t + phonesOf(x).filter((p) => p.serial.trim()).length, 0);
+                  const listed = [...serialOnly.values()].reduce((t, x) => t + x.n, 0);
+                  const qtyOf = (id: string) => held.filter((x) => x.itemId === id).reduce((t, x) => t + n(x.qty), 0);
+                  const none = (given + listed) * 2 < places ? [] : [...new Set(held.map((x) => x.itemId))]
+                    .filter((id) => !serialOnly.has(id) && !held.some((x) => x.itemId === id && phonesOf(x).some((p) => p.serial.trim() || p.imei2.trim())));
+                  const question = (id: string, found = 0, sample?: string): NumberQuestion => ({ id, code: itemOf(id)?.code ?? "", name: itemOf(id)?.name ?? "", qty: qtyOf(id), found, sample, now: needsImei(id) ? "IMEI" : "SERIAL" });
+                  const rows = [...[...serialOnly].map(([id, x]) => question(id, x.n, x.sample)), ...none.map((id) => question(id))];
                   return { errors: errors.sort((x, y) => x.line - y.line), added: filled, existed,
                     notes: odd.size ? [`${[...odd].slice(0, 5).join(", ")}${odd.size > 5 ? ` and ${odd.size - 5} more` : ""}: the name on the sheet is another product's, so the item code was used`] : [],
-                    action: codes.length ? {
-                      label: `Track ${codes.length > 3 ? `these ${codes.length} products` : codes.join(", ")} by serial number`,
-                      run: async () => {
-                        const res = await trackBySerialNumber([...serialOnly.keys()]);
-                        if ("error" in res) return res.error;
-                        for (const id of res.ids) bySerialNow.current.add(id);
+                    ask: rows.length ? {
+                      rows,
+                      run: async (picked) => {
+                        for (const to of ["IMEI", "SERIAL", "NONE"] as const) {
+                          const ids = rows.filter((x) => picked.get(x.id) === to && x.now !== to).map((x) => x.id);
+                          if (!ids.length) continue;
+                          const res = await trackProductsBy(ids, to);
+                          if ("error" in res) return res.error;
+                          for (const id of res.ids) trackedNow.current.set(id, to);
+                        }
+                        // A counted product keeps its quantity and loses its empty places.
+                        flushSync(() => setStock((rs) => rs.map((x) => (trackedNow.current.get(x.itemId) === "NONE" ? { ...x, phones: undefined, units: undefined } : x))));
                         return null;
                       },
                     } : undefined };
