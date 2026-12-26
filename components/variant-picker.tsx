@@ -228,10 +228,12 @@ export function VariantOptions({ attributes, v }: { attributes: PickerAttribute[
  * combination, searchable and filterable by each attribute, paged so a
  * hundred variants stay a table and not a scroll.
  */
-export function VariantPreview({ v, mode, prefix, nextNo, name, canKeepDuplicates = false }: {
+export function VariantPreview({ v, mode, prefix, nextNo, name, canKeepDuplicates = false, serial = true }: {
   v: VariantPlan; mode: "model" | "manual"; prefix: string; nextNo: number | null; name: string;
   /** May keep two variants of one configuration (items.duplicates). */
   canKeepDuplicates?: boolean;
+  /** IMEI and serial numbers in use; off, every variant is counted. */
+  serial?: boolean;
 }) {
   // Folds to its header and status line, so the form below is in reach.
   const [open, setOpen] = useState(true);
@@ -325,7 +327,7 @@ export function VariantPreview({ v, mode, prefix, nextNo, name, canKeepDuplicate
             onChange={(e) => v.setTemplate(e.target.value)} />
           {mode === "manual" && (
             <span className="pf2-fill">
-              <input type="text" value={start} placeholder="IPC010" aria-label="First code"
+              <input type="text" value={start} placeholder="ABC010" aria-label="First code"
                 onChange={(e) => setStart(e.target.value)} />
               <button type="button" className="ghost tiny" onClick={fillDown} disabled={!/\d$/.test(start.trim())}>
                 <Wand2 size={13} aria-hidden="true" /> Fill down
@@ -347,7 +349,7 @@ export function VariantPreview({ v, mode, prefix, nextNo, name, canKeepDuplicate
                 {v.plan.map((p) => <th key={p.attribute.id}>{p.attribute.name}</th>)}
                 {v.activationEnabled && <th className="act">Activated</th>}
                 <th>Preview name</th>
-                <th className="trk">Tracking</th>
+                {serial && <th className="trk">Tracking</th>}
               </tr>
             </thead>
             <tbody>
@@ -426,7 +428,7 @@ export function VariantPreview({ v, mode, prefix, nextNo, name, canKeepDuplicate
                         </span>
                       ) : <span className="subline">{defaultName(c)}</span>}
                     </td>
-                    <td className="trk">
+                    {serial && <td className="trk">
                       {keep && (
                         <select className={`pf2-trk${v.tracks[c.key] ? " custom" : ""}`} value={v.tracks[c.key] ?? ""}
                           aria-label={`Tracking of ${c.label}`}
@@ -443,12 +445,12 @@ export function VariantPreview({ v, mode, prefix, nextNo, name, canKeepDuplicate
                           ))}
                         </select>
                       )}
-                    </td>
+                    </td>}
                   </tr>
                 );
               })}
               {rows.length === 0 && (
-                <tr><td colSpan={5 + v.plan.length + (v.activationEnabled ? 1 : 0)} className="pf2-empty">No variant matches.</td></tr>
+                <tr><td colSpan={(serial ? 5 : 4) + v.plan.length + (v.activationEnabled ? 1 : 0)} className="pf2-empty">No variant matches.</td></tr>
               )}
             </tbody>
           </table>
@@ -475,7 +477,7 @@ export function VariantPreview({ v, mode, prefix, nextNo, name, canKeepDuplicate
       <div className={`pf2-status${v.ready ? " ok" : " bad"}`}>
         {v.ready ? <CheckCircle2 size={15} aria-hidden="true" /> : <AlertCircle size={15} aria-hidden="true" />}
         {v.kept.length === 0 ? "Pick at least one value to create variants."
-          : mode === "model" && !prefix ? "Type a model code to number the variants."
+          : mode === "model" && !prefix ? "Type a code to number the variants."
           : v.undecided.length > 0 ? `${v.undecided.length} ${v.undecided.length === 1 ? "variant has" : "variants have"} the same configuration as another — use the existing one or keep it separate.`
           : v.twice.size > 0 ? "The same code is typed for two variants."
           : v.missing > 0 ? `${v.missing} ${v.missing === 1 ? "variant still needs" : "variants still need"} a code.`

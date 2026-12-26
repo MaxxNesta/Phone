@@ -297,7 +297,7 @@ export function ItemForm({
   const typeName = nodes.find((n) => n.id === chain[0])?.name ?? "";
   const accessory = /accessor/i.test(typeName);
   const nameLabel = accessory ? tx("productName") : typeName ? tx("typeModel", { type: typeName }) : tx("productName");
-  const namePlaceholder = accessory ? "20W USB-C Power Adapter"
+  const namePlaceholder = serial && accessory ? "20W USB-C Power Adapter"
     : NAME_EXAMPLE[typeName.toLowerCase()] ?? (typeName ? `${typeName} …` : tx("productName"));
 
   function pick(depth: number, id: string) {
@@ -364,7 +364,7 @@ export function ItemForm({
           away while the cards below are filled in. */}
       {hasVariants && (
         <VariantPreview v={plan} mode={codeMode} prefix={prefixOk ? prefix : ""} nextNo={nextNo} name={itemName}
-          canKeepDuplicates={canKeepDuplicates} />
+          canKeepDuplicates={canKeepDuplicates} serial={serial} />
       )}
 
       <div className={`pf2-grid${hasVariants ? " stacked" : ""}`}>
@@ -546,7 +546,7 @@ export function ItemForm({
                       {hasVariants ? tx("howAutoVariants", { word: codeWordLow }) : tx("howAutoSingle", { word: codeWordLow })}
                     </HelpHint>
                   </label>
-                  <input id="model_code_input" type="text" value={modelCode} placeholder={groupCode || "IPC"}
+                  <input id="model_code_input" type="text" value={modelCode} placeholder={groupCode || (serial ? "IPC" : "DRK")}
                     onChange={(e) => setModelCode(e.target.value)} style={{ textTransform: "uppercase" }}
                     aria-invalid={prefix && !prefixOk ? true : undefined} />
                   <span className="hint">

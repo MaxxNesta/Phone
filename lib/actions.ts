@@ -1103,7 +1103,7 @@ export async function createItem(_prev: unknown, fd: FormData): Promise<ActionRe
           // A cellular iPad or Watch has an IMEI where the Wi-Fi one has
           // only a serial: the variant says which.
           // Unless the person chose otherwise for this one in the preview.
-          const childIdentity = variantPlan.tracking[at] ?? (identity === "SERIAL"
+          const childIdentity = !serialTrackingOn(feat) ? "NONE" : variantPlan.tracking[at] ?? (identity === "SERIAL"
             && parts.some((p: any) => /cellular/i.test(p.name)) ? "IMEI" : identity);
           const custom = variantPlan.names[at];
           return {

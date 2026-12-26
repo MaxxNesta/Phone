@@ -62,7 +62,12 @@
       "searchPh": "Search product, item code…"
     },
     "productCatalogue": {
-      "stockImeis": "Stock →"
+      "stockImeis": "Stock →",
+      "lineModels": "<b>{n}</b> products",
+      "needSetup": "{n, plural, one {# product needs} other {# products need}} setting up",
+      "colModel": "Product",
+      "pageOf": "Page {page} of {pages} · {matched} products",
+      "editModel": "Edit product"
     },
     "stockCount": {
       "scanPlaceholder": "Scan a barcode",
@@ -79,6 +84,19 @@
     "receiptTemplateEditor": {
       "imeis": "Serial numbers",
       "imeiShownAs": "Serial shown as"
+    },
+    "itemEditor": {
+      "modelKind": "Product · {n} variants",
+      "saveModel": "Save product",
+      "modelName": "Product name",
+      "modelCode": "Product code",
+      "stockOfModel": "Stock and purchases of this product"
+    },
+    "itemFormUi": {
+      "typeModel": "Product name"
+    },
+    "actions": {
+      "modelCodeInvalid": "Type a product code of letters and digits, e.g. DRK."
     }
   },
   "my": {
@@ -144,7 +162,12 @@
       "searchPh": "ပစ္စည်း၊ ပစ္စည်းကုဒ် ရှာရန်…"
     },
     "productCatalogue": {
-      "stockImeis": "လက်ကျန် →"
+      "stockImeis": "လက်ကျန် →",
+      "lineModels": "ပစ္စည်း <b>{n}</b> မျိုး",
+      "needSetup": "ပြင်ဆင်ရန်လိုသည့် ပစ္စည်း {n} မျိုး",
+      "colModel": "ပစ္စည်း",
+      "pageOf": "စာမျက်နှာ {page} / {pages} · ပစ္စည်း {matched} မျိုး",
+      "editModel": "ပစ္စည်း ပြင်ရန်"
     },
     "stockCount": {
       "scanPlaceholder": "ဘားကုဒ် စကင်ဖတ်ပါ",
@@ -161,6 +184,19 @@
     "receiptTemplateEditor": {
       "imeis": "Serial နံပါတ်များ",
       "imeiShownAs": "Serial ပြပုံ"
+    },
+    "itemEditor": {
+      "modelKind": "ပစ္စည်း · မျိုးကွဲ {n} ခု",
+      "saveModel": "ပစ္စည်း သိမ်းမည်",
+      "modelName": "ပစ္စည်း အမည်",
+      "modelCode": "ပစ္စည်းကုဒ်",
+      "stockOfModel": "ဤပစ္စည်း၏ လက်ကျန်နှင့် အဝယ်"
+    },
+    "itemFormUi": {
+      "typeModel": "ပစ္စည်း အမည်"
+    },
+    "actions": {
+      "modelCodeInvalid": "ပစ္စည်းကုဒ်ကို စာလုံးနှင့် ဂဏန်းဖြင့် ရိုက်ပါ (ဥပမာ DRK)။"
     }
   }
 }
