@@ -51,7 +51,7 @@ try {
   const [ph] = await sql`select id from item where company_id = ${co.id} and tracks_serial and is_active and is_stocked
     and not exists (select 1 from item c where c.parent_item_id = item.id) order by code limit 1`;
   const d = (await sql`select to_char(fn_shop_today(), 'YYYY-MM-DD') as d`)[0].d;
-  const s = String(Date.now()).slice(-8), imei = (k) => `35${s}0${k}0`;
+  const s = String(Date.now()).slice(-8), imei = (k) => `35${s}00${k}00`;
   const base = { companyId: co.id, partnerId: sup.id, locationId: loc.id, docDate: d };
 
   console.log("\n1. The write-off account (0225)");

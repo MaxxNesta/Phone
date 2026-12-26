@@ -83,7 +83,8 @@ try {
     select id from location where company_id = ${co.id} and is_stock_location and not is_quarantine and not is_transit and is_active
      order by code limit 1`;
   const [cash] = await sql`
-    select id from account where company_id = ${co.id} and is_cash_account and is_active limit 1`;
+    select id from account where company_id = ${co.id} and is_cash_account and is_active
+       and coalesce(currency, 'MMK') = 'MMK' order by code limit 1`;
 
   let serial = 0;
   const newItem = async () => {
