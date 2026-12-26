@@ -29,7 +29,9 @@ export default async function PosPage() {
                case when nullif(trim(bp.member_card_id), '') is not null then coalesce(t.name,
                  (select x.name from member_tier x where x.company_id = bp.company_id and x.is_active order by x.sort_order, x.min_spend limit 1)) end as tier
           from business_partner bp left join member_tier t on t.id = bp.member_tier_id
-         where bp.company_id = ${co} and bp.is_customer and bp.is_active and bp.code <> 'WALKIN' order by bp.name`,
+         where bp.company_id = ${co} and bp.is_customer and bp.is_active and bp.code <> 'WALKIN'
+           -- Sold at purchase price (0295): by sales invoice only.
+           and not bp.at_cost order by bp.name`,
     sql`select id, name from salesman where company_id = ${co} and is_active order by name`,
     sql`select t.id, t.code, t.name, fn_tax_rate_on(t.id, fn_shop_today())::float as rate
           from tax_code t where t.company_id = ${co} order by t.code`,

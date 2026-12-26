@@ -16973,3 +16973,13 @@ button.till-net { cursor: pointer; min-height: 0; }
 .mn-why { grid-column: 2 / -1; font-size: 12.5px; color: var(--bad); }
 .ir-grow { justify-self: start; margin-top: 4px; }
 .ob-fill { margin-left: 8px; }
+
+/* Sold at purchase price (0295): green where a shop sale is blue, on the form, the lists and the paper. */
+:root { --atcost: #1b6e45; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --atcost: #5fc08f; } }
+:root[data-theme="dark"] { --atcost: #5fc08f; }
+.atcost-pill { background: color-mix(in srgb, var(--atcost) 13%, var(--surface)); color: var(--atcost); border-color: transparent; }
+.form.docsheet.atcost { --blue: var(--atcost); --blue-ink: var(--atcost); --link: var(--atcost); --focus: var(--atcost); box-shadow: inset 0 4px 0 var(--atcost); }
+.form.docsheet .hint.atcost-hint { color: var(--atcost); }
+.atcost-note { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 0; font-size: 0.875rem; color: var(--muted); }
+.atcost-note b { color: var(--ink); font-variant-numeric: tabular-nums; }

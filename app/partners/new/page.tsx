@@ -186,6 +186,16 @@ export default async function NewPartner({ searchParams }: { searchParams: Promi
                 </select>
                 <span className="hint">{t("priceLevelHint")}</span>
               </div>
+              {can(user, "discount.unlimited") && !supplier && !courier && !hundi && (
+                <div className="field">
+                  <input type="hidden" name="at_cost_asked" value="1" />
+                  <label className="check" htmlFor="at_cost">
+                    <input id="at_cost" name="at_cost" type="checkbox" />
+                    {t("atCost")}
+                  </label>
+                  <span className="hint">{t("atCostHint")}</span>
+                </div>
+              )}
               {/* What kind of shop, for reporting. Deliberately next to the
                   price level and deliberately not doing its job: the level
                   decides what they pay, the category only says what they

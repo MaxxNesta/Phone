@@ -26,6 +26,8 @@ export type PrintEntry = {
 export type PrintableDoc = {
   company: { name: string; nameMy?: string | null; currency: string };
   title: string;
+  /** Sold at purchase price (0295): the title is green, as on the receipt. */
+  atCost?: boolean;
   docNo: string;
   status?: string | null;
   date: string;
@@ -76,7 +78,7 @@ export function PrintableDocument({ doc }: { doc: PrintableDoc }) {
           {company.nameMy && <div className="sheet-co-my name-my">{company.nameMy}</div>}
         </div>
         <div className="sheet-title">
-          <h1>{title}</h1>
+          <h1 style={doc.atCost ? { color: "#1b6e45" } : undefined}>{title}</h1>
           <div className="sheet-no">{docNo}</div>
           {status && status !== "POSTED" && (
             <div className="sheet-status">{status}</div>

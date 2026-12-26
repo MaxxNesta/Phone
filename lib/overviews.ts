@@ -37,13 +37,13 @@ export async function salesOverview(co: string, locs: string[] | null, serials =
           join item i on i.id = dl.item_id
           left join lateral (select sum(a.qty * a.unit_cost) as cost from sales_cost_allocation a
                               where a.invoice_line_id = dl.id) c on true
-         where d.company_id = ${co} and d.doc_type = 'SALES_INVOICE' and d.status = 'POSTED'
+         where d.company_id = ${co} and d.doc_type = 'SALES_INVOICE' and d.status = 'POSTED' and not d.at_cost
            and d.posting_date = ${today}::date ${at}`,
     getReceiptsByAccount(co, today, nextDay(today), locs),
     sql`select to_char(g, 'YYYY-MM-DD') as day, coalesce(s.revenue, 0)::float as revenue
           from generate_series(${today}::date - 6, ${today}::date, interval '1 day') g
           left join (select d.posting_date, sum(d.net_total) as revenue from document d
-                      where d.company_id = ${co} and d.doc_type = 'SALES_INVOICE' and d.status = 'POSTED' and d.opening_batch_id is null and d.reverses_document_id is null
+                      where d.company_id = ${co} and d.doc_type = 'SALES_INVOICE' and d.status = 'POSTED' and not d.at_cost and d.opening_batch_id is null and d.reverses_document_id is null
                         and d.posting_date between ${today}::date - 6 and ${today}::date ${at}
                       group by 1) s on s.posting_date = g::date
          order by g`,
@@ -51,7 +51,7 @@ export async function salesOverview(co: string, locs: string[] | null, serials =
           from document d
           join document_line dl on dl.document_id = d.id
           join item i on i.id = dl.item_id left join item p on p.id = i.parent_item_id
-         where d.company_id = ${co} and d.doc_type = 'SALES_INVOICE' and d.status = 'POSTED'
+         where d.company_id = ${co} and d.doc_type = 'SALES_INVOICE' and d.status = 'POSTED' and not d.at_cost
            and d.posting_date between ${today}::date - 29 and ${today}::date ${at} and (i.tracks_serial or not ${serials})
          group by 1 having sum(dl.base_qty) > 0 order by 2 desc, 3 desc limit 5`,
     sql`select d.id, d.doc_no, to_char(d.posting_date, 'YYYY-MM-DD') as date, bp.name as customer,

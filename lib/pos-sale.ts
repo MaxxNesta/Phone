@@ -62,6 +62,10 @@ export async function postTillSale(sale: TillSale, tr: Tr): Promise<{ id: string
 
   const walkInId = await walkIn(co);
   const partnerId = sale.partnerId || walkInId;
+  if (sale.partnerId && !sale.offline) {
+    const [p] = await sql`select name from business_partner where id = ${sale.partnerId} and company_id = ${co} and at_cost`;
+    if (p) throw new Error(`${p.name} buys at purchase price, which the POS cannot do. Make a sales invoice for them instead.`);
+  }
   // The day the sale was made: today, or the day an offline sale was rung up.
   const today = sale.offline?.soldOn ?? (await sql`select to_char(fn_shop_today(), 'YYYY-MM-DD') as d`)[0].d as string;
   const off = sale.offline ?? null;

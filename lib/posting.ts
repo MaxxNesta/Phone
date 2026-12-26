@@ -198,6 +198,13 @@ export type SalesInvoiceInput = InvoiceInput & {
    */
   priceLevelId?: string | null;
 
+  /**
+   * Sold at purchase price (0295): every stocked line is charged the cost of
+   * the units leaving. The engine works the prices out itself and refuses the
+   * sale when the ones sent differ.
+   */
+  atCost?: boolean;
+
   /** Somebody has decided to sell past this customer's credit limit. */
   allowOverCreditLimit?: boolean;
   /** Why. Required by the engine whenever the limit is actually breached. */
@@ -4460,7 +4467,7 @@ async function _postSalesInvoice(
   // Free-of-charge lines are left out of it entirely: they carry no revenue
   // to discount, and letting them count towards an invoice-total band would
   // have a giveaway earning the customer a discount on everything else.
-  const bands = await tx`
+  const bands = input.atCost ? [] : await tx`
     select id, code, name, basis, item_id, item_group_id,
            min_value, max_value, discount_pct
       from volume_discount
@@ -4657,7 +4664,7 @@ async function _postSalesInvoice(
        net_total, tax_total, gross_total, memo, posted_at,
        payment_type, salesman_id, reference, to_deliver, source_document_id, delivery_fee,
        credit_override_reason, credit_override_at, price_level_id, courier_id, driver_id, ar_on_handover,
-       voucher_discount_amount)
+       voucher_discount_amount, at_cost)
     values
       (${companyId}, 'SALES_INVOICE', ${docNo}, ${version}, ${fiscalYear}, ${docDate}::date,
        ${docDate}::date, ${dueDate}, ${partnerId}, ${locationId}, 'MMK', 1, 'POSTED',
@@ -4670,7 +4677,7 @@ async function _postSalesInvoice(
        ${credit.over ? new Date() : null},
        ${input.priceLevelId ?? null},
        ${input.courierId ?? null}, ${input.driverId ?? null}, ${cod},
-       ${priced.voucher})
+       ${priced.voucher}, ${!!input.atCost})
     returning id`;
 
   // A counter sale that went short says so on itself, the way a delivery does.
@@ -5064,6 +5071,79 @@ export async function postSalesInvoice(input: SalesInvoiceInput & { deliveryId?:
 }
 
 /**
+ * What one entered unit of each line costs (0295), read from the very layers
+ * the sale will draw, so charging it earns nothing. Null for a line it cannot
+ * price: a service, or a phone whose IMEIs are not all there yet.
+ *
+ * A named unit costs what that unit cost. Everything else of one item is
+ * planned together and shares one average, so two lines of the same item add
+ * up to exactly what leaves.
+ */
+async function atCostPrices(
+  tx: TransactionSql, companyId: string, locationId: string, lines: InvoiceLine[],
+): Promise<(number | null)[]> {
+  const items = new Map((await tx`
+    select id, code, is_stocked, tracks_serial, base_uom_id from item
+     where id = any(${lines.map((l) => l.itemId)}) and company_id = ${companyId}`).map((r) => [r.id as string, r]));
+  const prices: (number | null)[] = lines.map(() => null);
+  const loose = new Map<string, { at: number[]; qty: number; factors: number[]; picks: BatchPick[] }>();
+  for (const [i, l] of lines.entries()) {
+    const item = items.get(l.itemId);
+    if (!item) throw new Error("Item not found");
+    if (!item.is_stocked || !(l.qty > 0)) continue;
+    const { factor } = await packFactor(tx, l.itemId, l.uomId, item.base_uom_id as string);
+    const qty = round4(l.qty * factor);
+    const serials = (l.serials ?? []).filter((s) => s.trim());
+    if (item.tracks_serial || serials.length) {
+      if (serials.length !== qty) continue;
+      const units = await claimSerials(tx, companyId, l.itemId, locationId, serials);
+      const plan = await planFifoConsumption(tx, companyId, l.itemId, locationId, qty, false, units.map((u) => u.lotId));
+      prices[i] = round4(plan.totalCost / l.qty);
+      continue;
+    }
+    const g = loose.get(l.itemId) ?? { at: [], qty: 0, factors: [], picks: [] };
+    g.at.push(i); g.factors.push(factor); g.qty = round4(g.qty + qty); g.picks.push(...(l.batches ?? []));
+    loose.set(l.itemId, g);
+  }
+  for (const [itemId, g] of loose) {
+    const plan = await planFifoConsumption(tx, companyId, itemId, locationId, g.qty, false, undefined, g.picks);
+    g.at.forEach((i, n) => { prices[i] = round4((plan.totalCost / g.qty) * g.factors[n]); });
+  }
+  return prices;
+}
+
+/** The same prices, for the sales form to show before anything posts. Writes nothing. */
+export async function previewAtCost(companyId: string, locationId: string, lines: InvoiceLine[]) {
+  return inTransaction(undefined, (tx) => atCostPrices(tx, companyId, locationId, lines));
+}
+
+/** The sale with its prices put to cost, or the reason it cannot be one (0295). Before any stock moves. */
+async function applyAtCost<T extends SalesInvoiceInput>(tx: TransactionSql, input: T): Promise<T> {
+  const no = (why: string) => new Error(`This customer buys at purchase price. ${why}`);
+  if (input.lines.some((l) => l.focReasonId)) throw no("Nothing can be given free on the same invoice: remove the free quantity.");
+  if (input.lines.some((l) => l.source === "CONSIGNMENT")) throw no("Consigned goods are not the shop's own, so they have no purchase price: take them off this invoice.");
+  if (input.lines.some((l) => l.sourceLineId) || (input as { deliveryId?: string | null }).deliveryId) {
+    throw no("The price comes from the stock leaving with the invoice, so it cannot bill an order or an earlier delivery: make a new sales invoice and choose Customer takes now.");
+  }
+  if (input.toDeliver || input.paymentType === "COD") throw no("The goods leave with the invoice: choose Customer takes now or Dispatch now, paid now or on credit.");
+  if ((input.voucherDiscountAmount ?? 0) > 0 || (input.voucherDiscountPct ?? 0) > 0
+      || input.lines.some((l) => (l.discountPct ?? 0) > 0 || (l.discountAmount ?? 0) > 0)) {
+    throw no("There is no discount on it: take the discount off.");
+  }
+  const prices = await atCostPrices(tx, input.companyId, input.locationId, input.lines);
+  const lines = input.lines.map((l, i) => {
+    const price = prices[i];
+    if (price == null) return l;
+    // A correction is repriced from the stock it puts back; a sale charges what was on the screen or nothing.
+    if (!input.amendOf && Math.abs(price - l.unitPrice) * l.qty > 1) {
+      throw no("The stock changed while this invoice was open, so the purchase price did too. The new price is on the invoice now: check the total and post again.");
+    }
+    return { ...l, unitPrice: price };
+  });
+  return { ...input, lines, retailPerks: false, priceIncludesTax: false };
+}
+
+/**
  * Counter retail sale: one document, one entry, one transaction.
  *
  *   Dr Cash / Bank / AR        Cr Sales Revenue (and tax)
@@ -5074,7 +5154,8 @@ export async function postSalesInvoice(input: SalesInvoiceInput & { deliveryId?:
  * postSalesInvoice already does. See docs/06-phone-retail.md, D-P1.
  */
 export async function postRetailSale(input: SalesInvoiceInput, outer?: TransactionSql) {
-  return inTransaction(outer, (tx) => _postSalesInvoice(tx, { ...input, issueStock: true }));
+  return inTransaction(outer, async (tx) =>
+    _postSalesInvoice(tx, { ...(input.atCost ? await applyAtCost(tx, input) : input), issueStock: true }));
 }
 
 /**
@@ -5088,6 +5169,7 @@ export async function postSaleWithDelivery(input: SalesInvoiceInput, outer?: Tra
   assertLines(input.lines);
 
   return inTransaction(outer, async (tx) => {
+    if (input.atCost) input = await applyAtCost(tx, input);
     const itemIds = input.lines.map((l) => l.itemId);
     const flags = await tx`select id, is_stocked from item where id = any(${itemIds})`;
     const stocked = new Set(flags.filter((r: any) => r.is_stocked).map((r: any) => r.id));
@@ -12497,7 +12579,7 @@ async function amendInvoiceIn(db: TransactionSql, input: Parameters<typeof amend
 
   async function repostInvoice(tx: TransactionSql, identity: AmendIdentity) {
       const [orig] = await tx`
-        select doc_type, source_document_id from document where id = ${input.documentId}`;
+        select doc_type, source_document_id, at_cost from document where id = ${input.documentId}`;
 
       if (owned && orig.doc_type === "SALES_INVOICE") {
         if (await orderBehindInvoice(tx, input.documentId)) {
@@ -12517,7 +12599,7 @@ async function amendInvoiceIn(db: TransactionSql, input: Parameters<typeof amend
           return { ...l, sourceLineId: undefined, ...(take.length ? { serials: take } : {}) };
         });
         return postSaleWithDelivery(
-          { ...input.invoice, lines, deliveryId: undefined, amendOf: identity } as never, tx);
+          { ...input.invoice, lines, deliveryId: undefined, amendOf: identity, atCost: orig.at_cost } as never, tx);
       }
 
       // Where an order is behind this invoice, the order is where the price
@@ -12564,7 +12646,7 @@ async function amendInvoiceIn(db: TransactionSql, input: Parameters<typeof amend
 
       const next = { ...input.invoice, amendOf: identity, issueStock: Boolean(ownStock) };
       return orig.doc_type === "SALES_INVOICE"
-        ? _postSalesInvoice(tx, next)
+        ? _postSalesInvoice(tx, orig.at_cost ? { ...await applyAtCost(tx, { ...next, atCost: true }), issueStock: true } : next)
         : _postPurchaseInvoice(tx, next);
   }
 }

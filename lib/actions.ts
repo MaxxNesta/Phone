@@ -37,7 +37,7 @@ import { putObject, deleteObject, newKey } from "./r2";
 import { sniff, ATTACHMENT_SNIFF, checkSpreadsheet, checkRowCount } from "./upload-limits";
 import { placeFields } from "./places";
 import {
-  postSalesInvoice, postPurchaseInvoice, postSaleWithDelivery, postRetailSale, postPurchaseWithReceipt,
+  postSalesInvoice, postPurchaseInvoice, postSaleWithDelivery, previewAtCost, postRetailSale, postPurchaseWithReceipt,
   postCreditNote, postDebitNote, postSupplierRefund,
   postSalesOrder, postPurchaseOrder, postDelivery, postGoodsReceipt,
   postSupplierPayment, postCustomerReceipt, hundiAccounts, nonTradeAccounts,
@@ -243,8 +243,13 @@ export async function companyExists(): Promise<boolean> {
 
 // --------------------------------------------------------------- partners --
 
+/** The "Sell at purchase price" tick (0295), only from a manager's form that asked. Null leaves it as it is. */
+function atCostTick(user: Parameters<typeof can>[0], fd: FormData): boolean | null {
+  return fd.has("at_cost_asked") && can(user, "discount.unlimited") ? fd.get("at_cost") === "on" : null;
+}
+
 export async function createPartner(_prev: unknown, fd: FormData): Promise<ActionResult> {
-  await requirePermission("partners.manage");
+  const user = await requirePermission("partners.manage");
   const toastMsg = await m("partnerAdded");
   const code = str(fd, "code").toUpperCase();
 
@@ -277,7 +282,7 @@ export async function createPartner(_prev: unknown, fd: FormData): Promise<Actio
         (company_id, code, name, name_my, company_name, is_customer, is_supplier, is_courier, is_hundi, is_non_trade, cod_fee_mode,
          place_code, city, region, township, address, phone, payment_terms_days, credit_limit, price_level_id,
          category_id, supplier_category_id, currency, member_card_id,
-         contact_person, email, notes)
+         contact_person, email, notes, at_cost)
       values
         (${co}, ${code}, ${name}, ${str(fd, "name_my") || null},
          ${str(fd, "company_name") || null}, ${isCustomer}, ${isSupplier}, ${isCourier}, ${isHundi}, ${isNonTrade}, ${feeMode(fd) ?? "DEDUCTED"},
@@ -296,7 +301,7 @@ export async function createPartner(_prev: unknown, fd: FormData): Promise<Actio
          ${(str(fd, "currency") || "").toUpperCase() || null},
          ${str(fd, "member_card_id") || null},
          ${str(fd, "contact_person") || null}, ${str(fd, "email") || null},
-         ${str(fd, "notes") || null})`;
+         ${str(fd, "notes") || null}, ${isCustomer && !!atCostTick(user, fd)})`;
   } catch (e) {
     if (isUniqueViolation(e)) return { error: await m("codeUsed", { code }) };
     return { error: e instanceof Error ? e.message : String(e) };
@@ -322,7 +327,7 @@ function listPath(fd: FormData): string {
 }
 
 export async function updatePartner(_prev: unknown, fd: FormData): Promise<ActionResult> {
-  await requirePermission("partners.manage");
+  const user = await requirePermission("partners.manage");
   const toastMsg = await m("partnerUpdated");
   const code = str(fd, "code").toUpperCase();
 
@@ -367,6 +372,7 @@ export async function updatePartner(_prev: unknown, fd: FormData): Promise<Actio
         lead_time_days = ${fd.get("lead_time_days") ? num(fd, "lead_time_days") : null},
         credit_limit = ${fd.get("credit_limit") ? num(fd, "credit_limit") : null},
         price_level_id = ${str(fd, "price_level_id") || null},
+        at_cost = ${isCustomer} and coalesce(${atCostTick(user, fd)}::boolean, at_cost),
         category_id = ${str(fd, "category_id") || null},
         supplier_category_id = ${str(fd, "supplier_category_id") || null},
         -- What they bill in: a Shenzhen supplier is CNY, and every purchase
@@ -2495,6 +2501,34 @@ async function needsDueDate(tx: any, invoiceId: string, dueDate: string | null) 
   if (Number(o?.owing ?? 0) > 0.004) throw new Error("This invoice leaves a balance owing — add a due date");
 }
 
+/** Whether this customer is sold everything at purchase price (0295). */
+async function buysAtCost(co: string, partnerId: string | null): Promise<boolean> {
+  if (!partnerId || !isUuid(partnerId)) return false;
+  const [p] = await sql`select at_cost from business_partner where id = ${partnerId} and company_id = ${co}`;
+  return !!p?.at_cost;
+}
+
+/**
+ * What each line costs, for the sales form of a customer sold at purchase
+ * price (0295). Answered only for such a customer: for anyone else it would
+ * show the cost to a seller who may not see it.
+ */
+export async function atCostPricesAction(
+  partnerId: string, locationId: string,
+  lines: { itemId: string; qty: number; uomId?: string | null; serials?: string[]; batches?: BatchPick[] }[],
+): Promise<{ prices: (number | null)[] } | { error: string }> {
+  await requirePermission("sales.post");
+  try {
+    const co = await companyId();
+    if (!isUuid(locationId) || !(await buysAtCost(co, partnerId))) return { error: "This customer is not sold at purchase price." };
+    await assertMyBranch(locationId);
+    return { prices: await previewAtCost(co, locationId, lines.slice(0, 500).map((l) => ({
+      itemId: String(l.itemId), qty: Number(l.qty) || 0, unitPrice: 0, uomId: l.uomId || null, serials: l.serials, batches: l.batches }))) };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
 export async function createSalesInvoice(_prev: unknown, fd: FormData): Promise<ActionResult> {
   const seller = await requirePermission("sales.post");
   let docId: string;
@@ -2508,7 +2542,9 @@ export async function createSalesInvoice(_prev: unknown, fd: FormData): Promise<
     // The till's rule: discount, typed price, free goods and the voucher, against the price list.
     const voucher = str(fd, "voucher_discount_kind") === "pct" ? { pct: num(fd, "voucher_discount") } : { amount: num(fd, "voucher_discount") };
     const buyer = str(fd, "partner_id") || null, at = str(fd, "location_id") || null;
-    const problem = await priceProblem(seller, co, withVoucher(lines, voucher), buyer,
+    // Sold at purchase price (0295): the engine holds every price to the cost, so no manager is asked.
+    const atCost = await buysAtCost(co, buyer);
+    const problem = atCost ? null : await priceProblem(seller, co, withVoucher(lines, voucher), buyer,
       (ids) => priceFacts(co, ids, buyer, at && isUuid(at) ? at : null));
     if (problem) return { error: (await serverT("pos"))(problem.key, problem.values) };
     if (!str(fd, "partner_id")) return { error: "Choose a customer" };
@@ -2590,8 +2626,12 @@ export async function createSalesInvoice(_prev: unknown, fd: FormData): Promise<
       // Not on a bill for a sales order or a delivery: that bills the order's
       // terms as agreed (2026-12-13). Points are still earned below.
       retailPerks: !deliveryId && !lines.some((l) => l.sourceLineId),
+      atCost,
       lines,
     };
+    if (atCost && (deliveryId || toDeliver || paymentType === "COD" || fd.get("fulfil") === "later")) {
+      return { error: "This customer buys at purchase price, so the goods leave with the invoice: choose Customer takes now or Dispatch now, paid now or on credit." };
+    }
 
     // Three ways this can go, mirroring purchases: matched to a delivery
     // that already moved the stock (nothing should move it again); deferred
@@ -2658,9 +2698,11 @@ export async function createSalesInvoice(_prev: unknown, fd: FormData): Promise<
         if (rc) await stampReceipt(tx as never, rc.id, payChannelId, payRef, userId);
       }
       // A member earns points on the invoice (0271); owned by it, so a void takes them back.
+      if (!atCost) {
       const [pd] = await tx`select gross_total::float as total, doc_no from document where id = ${posted.id}`;
       await earnPoints(tx as never, { companyId: co, partnerId: input.partnerId, saleId: posted.id, docNo: pd.doc_no,
         docDate: input.docDate, locationId: input.locationId, base: pd.total });
+      }
       // Answered yes on the form's popup: what the invoice still owes comes out of the customer's advance.
       if (str(fd, "use_advance") === "1") await useAdvanceOnAccount(tx, co, posted.id, input.partnerId, "receive", input.docDate);
       await needsDueDate(tx, posted.id, dueDate);
@@ -3211,6 +3253,9 @@ export async function createSalesOrder(_prev: unknown, fd: FormData): Promise<Ac
     if (!str(fd, "partner_id")) return { error: "Choose a customer" };
     if (!str(fd, "location_id")) return { error: await m("chooseWarehouse") };
     await assertMyBranch(str(fd, "location_id"));
+    if (await buysAtCost(co, str(fd, "partner_id"))) {
+      return { error: "This customer buys at purchase price, which is known only when the goods leave. Make a sales invoice instead of an order." };
+    }
 
     const result = await postOnce(co, attemptKey(fd), (tx) => postSalesOrder({
       companyId: co,
@@ -4891,7 +4936,7 @@ export async function getFormData() {
     // A member's tier (0271): its name, rank and discount for the form's
     // preview, and its price level where the customer has none of their own.
     sql`select bp.id, bp.code, bp.name, bp.payment_terms_days, bp.phone, bp.township,
-               coalesce(bp.price_level_id, case when t.id is not null then t.price_level_id end) as price_level_id,
+               coalesce(bp.price_level_id, case when t.id is not null then t.price_level_id end) as price_level_id, bp.at_cost,
                t.name as tier_name, t.sort_order as tier_rank, t.discount_pct::float as tier_pct,
                case when t.id is not null then bp.member_card_id end as member_card_id
           from business_partner bp

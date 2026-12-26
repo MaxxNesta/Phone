@@ -17,6 +17,8 @@ export type Partner = {
   region: string | null;
   /** Which column of the price list this customer buys from. */
   price_level_id: string | null; price_level_name: string | null;
+  /** Sold everything at what it cost (0295). */
+  at_cost?: boolean;
   category_id: string | null; category_name: string | null;
   supplier_category_id: string | null; supplier_category_name: string | null;
   township: string | null; address: string | null; phone: string | null;

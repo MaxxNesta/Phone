@@ -5,7 +5,7 @@ import { WarehouseSelect } from "@/components/warehouse-select";
 import { useActionState, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { AdvanceDialog } from "./advance-dialog";
-import type { ActionResult, PickerItem } from "@/lib/actions";
+import { atCostPricesAction, type ActionResult, type PickerItem } from "@/lib/actions";
 import type { Channel } from "@/lib/payment-channels";
 import { NegativeStockConfirm, type Shortfall } from "./negative-stock-confirm";
 import { StockSourceDialog, poolsFor, type OwnershipSplit } from "./stock-source";
@@ -40,6 +40,8 @@ type Customer = {
   /** A member's tier (0271): offers for members and the tier discount. */
   tier_name?: string | null; tier_rank?: number | null; tier_pct?: number | null;
   member_card_id?: string | null;
+  /** Charged what the goods cost (0295): the prices come from the server and cannot be typed. */
+  at_cost?: boolean;
 };
 type ItemPrice = { item_id: string; price_level_id: string; uom_id?: string | null; price: string };
 type PriceLevel = { id: string; code: string; name: string; sort_order: number };
@@ -355,6 +357,7 @@ export function SalesVoucher({
   const onHandHere = (itemId: string) => onHandByItem.get(itemId) ?? 0;
 
   const customer = customers.find((c) => c.id === customerId);
+  const atCost = !!customer?.at_cost;
   // A walk-in at a retail counter pays the retail price, which is the one the
   // POS charges too; otherwise the first level, as before.
   // The warehouse's branch may sell from its own list (0286), as its POS does.
@@ -408,6 +411,12 @@ export function SalesVoucher({
     if (!c) return;
 
     setLevelOverride(null);
+    if (c.at_cost) {
+      // Purchase price (0295): nothing off, nothing free, and the goods leave with the invoice.
+      setVoucherValue("");
+      if (fulfilMode === "later" || fulfilMode === "match") chooseFulfilMode("counter");
+      setLines((ls) => ls.map((l) => ({ ...l, source: "OWNED", discountPct: "", discountAmt: "", hasDiscount: false, focQty: "", hasFree: false })));
+    }
     setDueDate(c.payment_terms_days > 0 ? addDays(docDate, c.payment_terms_days) : "");
     setPaymentType(c.payment_terms_days > 0 ? "CREDIT" : "CASH");
 
@@ -417,7 +426,8 @@ export function SalesVoucher({
     setLines((ls) =>
       ls.map((l) => {
         if (!l.itemId) return l;
-        const wasSuggested = Number(l.unitPrice) === priceFor(l.itemId, l.uomId) || !l.unitPrice;
+        // A cost price belongs to the customer who had it, never to the next one.
+        const wasSuggested = atCost || Number(l.unitPrice) === priceFor(l.itemId, l.uomId) || !l.unitPrice;
         if (!wasSuggested) return l;
         const p = priceFor(l.itemId, l.uomId, level);
         return { ...l, unitPrice: p > 0 ? String(p) : l.unitPrice };
@@ -770,7 +780,7 @@ export function SalesVoucher({
   /* An invoice billing a sales order or a delivery bills the order's terms
      (2026-12-13): no offers, member discount or free items on top. Points
      are still earned. Same rule as the engine. */
-  const billsOrder = !!matchedDeliveryId || lines.some((l) => l.sourceLineId || l.orderLineId);
+  const billsOrder = atCost || !!matchedDeliveryId || lines.some((l) => l.sourceLineId || l.orderLineId);
   const member = !billsOrder && customer?.tier_rank != null ? { rank: Number(customer.tier_rank) } : null;
   const memberPct = billsOrder ? 0 : Number(customer?.tier_pct ?? 0);
   const offerList = billsOrder ? [] : promotions;
@@ -799,7 +809,7 @@ export function SalesVoucher({
       offerAmount: offerRun.lines[i]?.amount ?? 0, offerId: offerRun.lines[i]?.offerId ?? null,
       memberPct,
     })),
-    volumeDiscounts ?? [],
+    atCost ? [] : volumeDiscounts ?? [],
     // Rounded the same way the posting will round it. Previewing at four
     // decimal places and posting at whole kyat is how a voucher comes to show
     // one total and post another by half a unit.
@@ -945,7 +955,7 @@ export function SalesVoucher({
   /** A new line follows the shop's rule (0262): a consignor's units first when they have some
    *  here, unless the shop sells its own first and has them. Phones stay the shop's own. */
   const defaultSource = (itemId: string): string => {
-    if (items.find((i) => i.id === itemId)?.tracks_serial) return "OWNED";
+    if (atCost || items.find((i) => i.id === itemId)?.tracks_serial) return "OWNED";
     const split = splitFor(itemId);
     const c = split.consigned.find((x) => x.qty > 0);
     if (!c || (consignmentFirst === "OWN" && split.owned > 0)) return "OWNED";
@@ -963,6 +973,36 @@ export function SalesVoucher({
     .filter((l) => l.itemId && Number(l.qty) > 0 && l.source === "OWNED" && byId(l.itemId)?.tracks_batch && !byId(l.itemId)?.tracks_serial)
     .map((l) => ({ key: l.key, itemId: l.itemId, need: (Number(l.qty) + freeQty(l)) * factorOf(l), chosen: l.batches })),
     (id) => batchesHere(pickLayers, id, locationId, today));
+
+  /* Sold at purchase price (0295): what each line costs is asked of the server
+     whenever what leaves changes, and put on the line. Posting works the same
+     prices out again and refuses the sale if they moved. */
+  const costAsk = !atCost ? "" : JSON.stringify(lines.filter((l) => l.itemId && Number(l.qty) > 0 && byId(l.itemId)?.is_stocked)
+    .map((l) => { const picks = batchPlans.picks(l.key); return { key: l.key, itemId: l.itemId, qty: Number(l.qty), uomId: l.uomId || null,
+      serials: (l.serials ?? []).map((x) => x.serial), ...(picks.length ? { batches: takePicks(picks, Number(l.qty) * factorOf(l)) } : {}) }; }));
+  const costKey = costAsk && costAsk !== "[]" ? `${customerId}|${locationId}|${costAsk}` : "";
+  const [costFor, setCostFor] = useState<{ key: string; error?: string }>({ key: "" });
+  const [costAgain, setCostAgain] = useState(0);
+  // Refused at posting because the cost moved: ask again.
+  useEffect(() => { if (state && "error" in state) setCostAgain((n) => n + 1); }, [state]);
+  useEffect(() => {
+    if (!costKey) return;
+    let live = true;
+    const wait = setTimeout(async () => {
+      const asked = JSON.parse(costAsk) as { key: number; itemId: string; qty: number }[];
+      const got = await atCostPricesAction(customerId, locationId, asked).catch(() => ({ error: "The purchase prices could not be read. Check the connection and change a quantity to try again." }));
+      if (!live) return;
+      if ("prices" in got) {
+        const at = new Map(asked.map((a, i) => [a.key, got.prices[i]]));
+        setLines((ls) => ls.map((l) => (at.has(l.key) ? { ...l, unitPrice: at.get(l.key) == null ? "" : String(at.get(l.key)) } : l)));
+      }
+      setCostFor({ key: costKey, error: "error" in got ? got.error : undefined });
+    }, 300);
+    return () => { live = false; clearTimeout(wait); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [costKey, costAgain]);
+  const costWaiting = !!costKey && costFor.key !== costKey;
+  const costError = costKey && costFor.key === costKey ? costFor.error : undefined;
 
   const payload = JSON.stringify(
     lines
@@ -1114,7 +1154,7 @@ export function SalesVoucher({
         this invoice is priced at can sit beside its status. */}
     {heading && (
       <DocHeading {...heading} badges={<>
-          {activeLevel && priceLevels.length > 1 ? (
+          {atCost ? <span className="pill atcost-pill">At purchase price</span> : activeLevel && priceLevels.length > 1 ? (
               <select className="levelpick" value={activeLevelId ?? ""} aria-label="Price level for this invoice"
                 title={levelOverride ? "Changed for this invoice — the customer's own level is the default"
                   : "The customer's price level"}
@@ -1130,7 +1170,7 @@ export function SalesVoucher({
             )}
       </>}>{heading.help}</DocHeading>
     )}
-    <form ref={formRef} action={formAction} className="form wide docsheet waved">
+    <form ref={formRef} action={formAction} className={`form wide docsheet waved${atCost ? " atcost" : ""}`}>
       <input type="hidden" name="use_advance" value={advAnswer === "1" ? "1" : ""} />
       {/* One submission, one posting. Generated when this form mounts, so a
           double-click or a resent request carries the same key and is handed
@@ -1158,7 +1198,7 @@ export function SalesVoucher({
       <input type="hidden" name="payment_type" value={paymentType} />
       {/* What filled the prices, carried so the posted invoice can say it.
           Not what will be charged — that is on each line. */}
-      {activeLevelId && (
+      {activeLevelId && !atCost && (
         <input type="hidden" name="price_level_id" value={activeLevelId} />
       )}
 
@@ -1175,8 +1215,9 @@ export function SalesVoucher({
                 value={customerId}
                 onPick={pickCustomer}
               />
+              {atCost && <span className="hint atcost-hint">Sold at purchase price. The price fills in by itself; profit is 0.</span>}
               {/* From the customer's record (0271): the tier prices this bill. */}
-              {customer?.tier_name && (
+              {!atCost && customer?.tier_name && (
                 <span className="hint">
                   Member · {customer.tier_name}{customer.member_card_id ? ` · card ${customer.member_card_id}` : ""}
                   {memberPct > 0 ? ` · ${memberPct}% off` : ""}{billsOrder ? " · bills the order's terms, no member discount" : ""}
@@ -1200,7 +1241,7 @@ export function SalesVoucher({
                 <option value="CREDIT">Credit</option>
                 <option value="CASH">Cash</option>
                 {/* Paid at the door, so only where goods can be dispatched. */}
-                {fulfilment && <option value="COD">Cash on delivery</option>}
+                {fulfilment && !atCost && <option value="COD">Cash on delivery</option>}
               </select>
             </div>
             <div className="field">
@@ -1301,8 +1342,8 @@ export function SalesVoucher({
                 icon: <Clock size={18} aria-hidden="true" />,
                 title: "Dispatch later",
                 lead: "Save the request now; the phone stays in the warehouse.",
-                note: "It leaves when you dispatch it from the invoice",
-                disabled: false,
+                note: atCost ? "Not at purchase price: the goods leave with the invoice" : "It leaves when you dispatch it from the invoice",
+                disabled: atCost,
               },
               {
                 key: "match" as const,
@@ -1314,7 +1355,7 @@ export function SalesVoucher({
                     ? `${openDeliveries.length} deliver${openDeliveries.length === 1 ? "y" : "ies"} waiting on an invoice`
                     : "Nothing for this customer is waiting on an invoice"
                   : "Choose a customer first",
-                disabled: paymentType === "COD" || !customerId || openDeliveries.length === 0,
+                disabled: atCost || paymentType === "COD" || !customerId || openDeliveries.length === 0,
               },
             ]).map((m) => (
               <button
@@ -1609,11 +1650,11 @@ export function SalesVoucher({
                     </td>
                     <td className="narrow vc-price" data-label="Unit price">
                       <input type="number" min="0" step="any" value={l.unitPrice} aria-label="Unit price"
-                        readOnly={l.agreedPrice !== null && l.agreedPrice !== undefined}
+                        readOnly={l.agreedPrice != null || (atCost && !!item?.is_stocked)}
                         title={l.agreedPrice != null
                           ? `Agreed on ${l.orderNo ?? "the order"}`
-                          : undefined}
-                        style={l.agreedPrice != null
+                          : atCost && item?.is_stocked ? "What it cost you" : undefined}
+                        style={l.agreedPrice != null || (atCost && item?.is_stocked)
                           ? { background: "var(--line-soft)", cursor: "not-allowed" }
                           : undefined}
                         onChange={(e) => setLine(l.key, { unitPrice: e.target.value })} />
@@ -1749,7 +1790,7 @@ export function SalesVoucher({
                         onChange={(e) => setLine(l.key, { qty: e.target.value })} />
                     </label>
                     <label className="le-field">Unit price{currency ? ` (${currency})` : ""}
-                      <input type="number" min="0" step="any" value={l.unitPrice} readOnly={l.agreedPrice != null}
+                      <input type="number" min="0" step="any" value={l.unitPrice} readOnly={l.agreedPrice != null || (atCost && !!item?.is_stocked)}
                         onChange={(e) => setLine(l.key, { unitPrice: e.target.value })} />
                     </label>
                     {item && (item.packs ?? []).length > 0 && (
@@ -1777,7 +1818,7 @@ export function SalesVoucher({
                     )}
                   </div>
 
-                  <section className="le-sec">
+                  {!atCost && <><section className="le-sec">
                     <label className="le-check">
                       <input type="checkbox" checked={disc}
                         onChange={(e) => setLine(l.key, e.target.checked
@@ -1859,9 +1900,9 @@ export function SalesVoucher({
                         </dl>
                       );
                     })()}
-                  </section>
+                  </section></>}
 
-                  {!toDeliver && !matchedDeliveryId && anyConsigned && item?.is_stocked && (
+                  {!atCost && !toDeliver && !matchedDeliveryId && anyConsigned && item?.is_stocked && (
                     <section className="le-sec">
                       <span className="le-label">Stock source</span>
                       {(() => {
@@ -2058,7 +2099,7 @@ export function SalesVoucher({
                 <dd className={offerTotal > 0 ? "less" : undefined}>{offerTotal > 0 ? <>&minus;{fmt(r(offerTotal))}</> : "0"}</dd>
               </>}
 
-              <dt className="vsum-entry">
+              {!atCost && <><dt className="vsum-entry">
                 <label htmlFor="voucher_discount">Voucher Discount</label>
                 <span className="disc-entry">
                   <input id="voucher_discount" type="number" min="0" step="any" inputMode="decimal" placeholder="0"
@@ -2071,7 +2112,7 @@ export function SalesVoucher({
                 <input type="hidden" name="voucher_discount" value={voucherValue} />
                 <input type="hidden" name="voucher_discount_kind" value={voucherKind} />
               </dt>
-              <dd className={voucherTotal > 0 ? "less" : undefined}>{voucherTotal > 0 ? <>&minus;{fmt(r(voucherTotal))}</> : "0"}</dd>
+              <dd className={voucherTotal > 0 ? "less" : undefined}>{voucherTotal > 0 ? <>&minus;{fmt(r(voucherTotal))}</> : "0"}</dd></>}
 
               <dt>Member Discount{customer?.tier_name && memberPct > 0 && <span className="vsum-note">{customer.tier_name} {memberPct}%</span>}</dt>
               <dd className={memberTotal > 0 ? "less" : undefined}>{memberTotal > 0 ? <>&minus;{fmt(r(memberTotal))}</> : "0"}</dd>
@@ -2220,7 +2261,14 @@ export function SalesVoucher({
         </p>
       )}
 
-      {shortages.length > 0 && !negativeConfirmed && (
+      {costError && shortages.length === 0 && <div className="alert">{costError}</div>}
+      {shortages.length > 0 && atCost && (
+        <div className="alert">
+          <strong>Not enough stock</strong> of {shortages.map((l) => byId(l.itemId)?.code).join(", ")}. The price is what the goods cost,
+          so they have to be in stock first: lower the quantity, or receive them.
+        </div>
+      )}
+      {shortages.length > 0 && !atCost && !negativeConfirmed && (
         <div className="alert">
           <strong>Recorded stock is insufficient</strong> for{" "}
           {shortages.map((l) => byId(l.itemId)?.code).join(", ")}. Reduce the
@@ -2382,8 +2430,9 @@ export function SalesVoucher({
               : advUse > 0 && !advAnswer ? () => setAskAdvance(true)
               : undefined
           }
-          disabled={pending || total === 0 || cashTooMuch || imeiShort.length > 0 || batchPlans.short.length > 0}>
-          {pending ? "Posting…" : "Post invoice"}
+          disabled={pending || total === 0 || cashTooMuch || imeiShort.length > 0 || batchPlans.short.length > 0
+            || costWaiting || !!costError || (atCost && shortages.length > 0)}>
+          {pending ? "Posting…" : costWaiting ? "Reading purchase prices…" : "Post invoice"}
         </button>
         {saveDraft && (
           <button type="submit" formAction={draftFormAction} className="btn ghost"

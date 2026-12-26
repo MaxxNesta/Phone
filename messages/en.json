@@ -644,6 +644,8 @@
     "paymentTermsHint": "Sets the due date on invoices",
     "priceLevel": "Price level",
     "default": "Default",
+    "atCost": "Sell at purchase price",
+    "atCostHint": "Every invoice charges what the goods cost you, so profit is 0. For a branch outside this system. Whoever makes the invoice sees the cost.",
     "priceLevelHint": "Which column of the price list they buy from",
     "customerCategory": "Customer group",
     "notCategorised": "No group",

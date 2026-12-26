@@ -170,6 +170,7 @@ export default async function DocumentPrint({
   const printable: PrintableDoc = {
     company: { name: company.name, nameMy: company.name_my, currency: company.base_currency },
     title,
+    atCost: !!d.at_cost,
     docNo: d.doc_no ?? t("draft"),
     status: d.status,
     date: shortDate(d.doc_date),

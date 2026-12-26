@@ -4,8 +4,10 @@ import { BranchScope } from "@/components/branch-scope";
 import { branchLocations, reportBranches } from "@/lib/branch-scope";
 import { BranchFilter } from "@/components/branch-filter";
 import { requirePermission, can } from "@/lib/auth";
-import { phoneSales, SALES_DIMENSIONS, type SalesDimension, stripCost } from "@/lib/phone";
+import { phoneSales, atCostSales, SALES_DIMENSIONS, type SalesDimension, stripCost } from "@/lib/phone";
 import { todayLocal, shortDate } from "@/lib/format";
+import { AtCostNote } from "@/components/at-cost-note";
+import { locScope } from "@/lib/queries";
 import { DetailsCloser } from "@/components/details-closer";
 import { SalesMarginView, type SmRow } from "@/components/sales-margin";
 
@@ -37,10 +39,11 @@ export default async function PhoneSalesReport({ searchParams }: { searchParams:
   const [locs, branches] = await Promise.all([branchLocations(sp.branch), reportBranches()]);
 
   // The grouping asked for, the days for the month bars, and devices alone for the mix: one round.
-  const [raw, days, devices] = await Promise.all([
+  const [raw, days, devices, atCost] = await Promise.all([
     phoneSales(user.companyId, from, to, by, false, locs),
     by === "day" ? null : phoneSales(user.companyId, from, to, "day", false, locs),
     phoneSales(user.companyId, from, to, "brand", true, locs),
+    atCostSales(user.companyId, from, to, locScope(locs) as never),
   ]);
   const dayRows = (by === "day" ? raw : days ?? []) as any[];
   const rows = (stripCost(raw as Record<string, any>[], seeCost) as any[]).map((r): SmRow => ({
@@ -95,6 +98,7 @@ export default async function PhoneSalesReport({ searchParams }: { searchParams:
         </div>
       </header>
 
+      <AtCostNote {...atCost} />
       <SalesMarginView
         rows={rows} by={by} label={SALES_DIMENSIONS[by]} seeCost={seeCost}
         tabs={TABS.map((k) => ({ key: k, label: SALES_DIMENSIONS[k], href: link({ by: k }) }))}

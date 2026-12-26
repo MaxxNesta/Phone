@@ -428,7 +428,7 @@ export async function getInvoiceList(companyId: string, docType: "SALES_INVOICE"
            -- is read from that rather than stored twice.
            case when d.opening_batch_id is not null then 'OPENING' when d.reference like 'POS:%' then 'POS' when d.payment_type = 'COD' then 'COD' else 'INVOICE' end as channel,
            coalesce(q.item_qty, 0)::float as item_qty,
-           d.source_ref,
+           d.source_ref, d.at_cost,
            coalesce(a.adv, 0)::float as adv_applied,
            fn_location_branch(d.location_id) as branch_id
       -- Joined once each, not looked up per row: a busy till makes this list
@@ -452,7 +452,7 @@ export async function getInvoiceList(companyId: string, docType: "SALES_INVOICE"
             'INVOICE' as channel,
             (select coalesce(sum(dl.entered_qty), 0)::float from document_line dl
               where dl.document_id = d.id and dl.item_id is not null) as item_qty,
-            d.source_ref, 0::float as adv_applied,
+            d.source_ref, d.at_cost, 0::float as adv_applied,
             fn_location_branch(d.location_id) as branch_id
        from document d
        join business_partner p on p.id = d.partner_id
@@ -2383,7 +2383,7 @@ export async function getPartners(companyId: string, id?: string) {
            bp.contact_person, bp.email, bp.notes, bp.created_at,
            bp.is_customer, bp.is_supplier, bp.is_courier, bp.is_hundi, bp.is_non_trade, bp.cod_fee_mode, bp.is_active,
            bp.region, bp.township, bp.city, bp.place_code, bp.address, bp.phone,
-           bp.payment_terms_days, bp.currency, bp.lead_time_days, bp.credit_limit, bp.price_level_id,
+           bp.payment_terms_days, bp.currency, bp.lead_time_days, bp.credit_limit, bp.price_level_id, bp.at_cost,
            (select pl.name from price_level pl where pl.id = coalesce(bp.price_level_id, fn_default_price_level(bp.company_id))) as price_level_name,
            bp.category_id,
            (select pc.name from partner_category pc where pc.id = bp.category_id) as category_name,
@@ -4689,7 +4689,7 @@ export async function getTopItems(
       join item i on i.id = dl.item_id
      where d.company_id = ${companyId}
        and d.doc_type = 'SALES_INVOICE'
-       and d.status = 'POSTED'
+       and d.status = 'POSTED' and not d.at_cost
        and d.posting_date >= ${from}::date and d.posting_date < ${to}::date
      group by i.id, i.code, i.name
      order by revenue desc
@@ -4720,7 +4720,7 @@ export async function getTopCategories(
       left join item_group g on g.id = i.item_group_id
      where d.company_id = ${companyId}
        and d.doc_type = 'SALES_INVOICE'
-       and d.status = 'POSTED'
+       and d.status = 'POSTED' and not d.at_cost
        and d.posting_date >= ${from}::date and d.posting_date < ${to}::date
      group by 1, 2
      having sum(coalesce(dl.revenue_amount, dl.net_amount)) > 0
@@ -4989,7 +4989,7 @@ export async function getRevenueByRegion(companyId: string, from: string, to: st
       from document d
       join business_partner p on p.id = d.partner_id
      where d.company_id = ${companyId}
-       and d.doc_type = 'SALES_INVOICE' and d.opening_batch_id is null
+       and d.doc_type = 'SALES_INVOICE' and d.opening_batch_id is null and not d.at_cost
        and d.status = 'POSTED' and d.reverses_document_id is null
        and d.posting_date >= ${from}::date and d.posting_date < ${to}::date
      group by 1, 2
@@ -5018,7 +5018,7 @@ export async function getRevenueByBranch(
       join location l  on l.id  = d.location_id
       join location br on br.id = coalesce(l.parent_id, l.id)
      where d.company_id = ${companyId}
-       and d.doc_type = 'SALES_INVOICE' and d.opening_batch_id is null
+       and d.doc_type = 'SALES_INVOICE' and d.opening_batch_id is null and not d.at_cost
        and d.status = 'POSTED' and d.reverses_document_id is null
        and d.posting_date >= ${from}::date and d.posting_date < ${to}::date
        ${locs ? sql`and d.location_id = any(${locs})` : sql``}
@@ -5072,7 +5072,7 @@ export async function getTopCustomers(companyId: string, months: number = 6, lim
       from document d
       join business_partner p on p.id = d.partner_id
      where d.company_id = ${companyId}
-       and d.doc_type = 'SALES_INVOICE' and d.opening_batch_id is null
+       and d.doc_type = 'SALES_INVOICE' and d.opening_batch_id is null and not d.at_cost
        and d.status = 'POSTED' and d.reverses_document_id is null
        and d.posting_date >= date_trunc('month', fn_shop_today()) - (${months} - 1 || ' months')::interval
      group by p.id, p.code, p.name
@@ -5807,7 +5807,7 @@ export async function getRevenueByCustomerCategory(
       join business_partner p on p.id = d.partner_id
       left join partner_category c on c.id = p.category_id and c.kind = 'CUSTOMER'
      where d.company_id = ${companyId}
-       and d.doc_type = 'SALES_INVOICE' and d.opening_batch_id is null
+       and d.doc_type = 'SALES_INVOICE' and d.opening_batch_id is null and not d.at_cost
        and d.status = 'POSTED' and d.reverses_document_id is null
        and d.posting_date >= ${from}::date and d.posting_date < ${to}::date
      group by 1, 2
@@ -8584,7 +8584,7 @@ export async function getSalesTrend(
       ${joins}
      where d.company_id = ${companyId} and d.doc_type = 'SALES_INVOICE' and d.status = 'POSTED'
        and d.posting_date between ${from}::date and ${to}::date and dl.foc_reason_id is null
-       ${salesBranch(sql`d.location_id`, branchId)} ${partnerId ? sql`and d.partner_id = ${partnerId}` : sql``}
+       ${salesBranch(sql`d.location_id`, branchId)} ${partnerId ? sql`and d.partner_id = ${partnerId}` : sql`and not d.at_cost`}
      group by 1, 2` as unknown as { key: string; w: number; v: number }[];
   const weeks = Math.max(1, Math.floor((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / (7 * 86_400_000)) + 1);
   const out = new Map<string, number[]>();
@@ -8607,7 +8607,7 @@ export async function getModelVariants(
       ${joins}
      where d.company_id = ${companyId} and d.doc_type = 'SALES_INVOICE' and d.status = 'POSTED'
        and d.posting_date between ${from}::date and ${to}::date and dl.foc_reason_id is null
-       ${salesBranch(sql`d.location_id`, branchId)} ${partnerId ? sql`and d.partner_id = ${partnerId}` : sql``}
+       ${salesBranch(sql`d.location_id`, branchId)} ${partnerId ? sql`and d.partner_id = ${partnerId}` : sql`and not d.at_cost`}
      group by 1, 2 order by 3 desc` as unknown as { key: string; name: string; revenue: number }[];
   const out = new Map<string, { name: string; revenue: number }[]>();
   for (const r of rows) (out.get(r.key) ?? out.set(r.key, []).get(r.key)!).push({ name: r.name, revenue: r.revenue });
@@ -8728,7 +8728,7 @@ export async function getSalesBreakdown(
   partnerId?: string | null,
 ): Promise<SalesBreakdownRow[]> {
   const { dim, code, name, joins } = salesDimension(by);
-  const branch = sql`${salesBranch(sql`d.location_id`, branchId)} ${partnerId ? sql`and d.partner_id = ${partnerId}` : sql``}`;
+  const branch = sql`${salesBranch(sql`d.location_id`, branchId)} ${partnerId ? sql`and d.partner_id = ${partnerId}` : sql`and not d.at_cost`}`;
 
   /* Credited back to the customer in the same period. Its own query rather
      than a negative sale: a return is a document of its own, and folding it
@@ -8795,7 +8795,7 @@ export async function getSalesBreakdown(
        and pd.posting_date between ${from}::date and ${to}::date
        ${branchId ? sql`and (pd.location_id = ${branchId} or exists (
              select 1 from location l where l.id = pd.location_id and l.parent_id = ${branchId}))` : sql``}
-       ${partnerId ? sql`and d.partner_id = ${partnerId}` : sql``}
+       ${partnerId ? sql`and d.partner_id = ${partnerId}` : sql`and not d.at_cost`}
      group by 1, 2, 3`
 
   /* Revenue invoiced in the period with no goods behind it yet.
@@ -8939,7 +8939,7 @@ export async function getSalesOverview(
        where d.company_id = ${companyId} and d.doc_type = 'SALES_RETURN'
          and d.status = 'POSTED'
          and d.posting_date between ${a}::date and ${b}::date
-         ${branch(sql`d.location_id`)}`) as unknown as Array<{ returned: string }>;
+         and not d.at_cost ${branch(sql`d.location_id`)}`) as unknown as Array<{ returned: string }>;
 
     const [rev] = (await sql`
       select coalesce(sum(coalesce(dl.revenue_amount, case when dl.foc_reason_id is null then dl.net_amount else 0 end)), 0) as net,
@@ -8962,7 +8962,7 @@ export async function getSalesOverview(
        where d.company_id = ${companyId} and d.doc_type = 'SALES_INVOICE'
          and d.status = 'POSTED'
          and d.posting_date between ${a}::date and ${b}::date
-         ${branch(sql`d.location_id`)}`) as unknown as
+         and not d.at_cost ${branch(sql`d.location_id`)}`) as unknown as
       Array<{ net: string; units: string; discount: string; unmatched: string }>;
 
     /* What hit cost of sales in the window, from the claims that carried
@@ -8974,7 +8974,7 @@ export async function getSalesOverview(
         join document pd on pd.id = al.posted_by_document_id
        where al.company_id = ${companyId}
          and pd.posting_date between ${a}::date and ${b}::date
-         ${branch(sql`pd.location_id`)}`) as unknown as Array<{ cost: string }>;
+         and not pd.at_cost ${branch(sql`pd.location_id`)}`) as unknown as Array<{ cost: string }>;
 
     const net = Number(rev.net);
     const units = Number(rev.units);
@@ -9013,7 +9013,7 @@ export async function getSalesOverview(
          where d.company_id = ${companyId} and d.doc_type = 'SALES_INVOICE'
            and d.status = 'POSTED'
            and d.posting_date between ${from}::date and ${to}::date
-           ${branch(sql`d.location_id`)}
+           and not d.at_cost ${branch(sql`d.location_id`)}
          group by 1
       ),
       cst as (
@@ -9023,7 +9023,7 @@ export async function getSalesOverview(
           join document pd on pd.id = al.posted_by_document_id
          where al.company_id = ${companyId}
            and pd.posting_date between ${from}::date and ${to}::date
-           ${branch(sql`pd.location_id`)}
+           and not pd.at_cost ${branch(sql`pd.location_id`)}
          group by 1
       )
       select m.month,
@@ -9237,7 +9237,7 @@ export async function getSalesPivotFacts(
       left join salesman sm on sm.id = d.salesman_id
      where d.company_id = ${companyId}
        and d.doc_type = 'SALES_INVOICE'
-       and d.status = 'POSTED'
+       and d.status = 'POSTED' and not d.at_cost
        and d.posting_date between ${from}::date and ${to}::date
        ${salesBranch(sql`d.location_id`, branchId)}
      order by d.posting_date
@@ -9476,7 +9476,7 @@ export async function getSalesSeries(
         join document_line dl on dl.document_id = d.id
         left join lateral (select sum(a.qty * a.unit_cost) as cost from sales_cost_allocation a
                             where a.invoice_line_id = dl.id) c on true
-       where d.company_id = ${companyId} and d.doc_type = 'SALES_INVOICE' and d.status = 'POSTED'
+       where d.company_id = ${companyId} and d.doc_type = 'SALES_INVOICE' and d.status = 'POSTED' and not d.at_cost
          and d.posting_date between ${from}::date and ${to}::date ${scope}
        group by 1
     )

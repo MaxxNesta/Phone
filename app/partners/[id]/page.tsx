@@ -125,7 +125,7 @@ export default async function Partner({ params, searchParams }: {
         </div>
 
         <h2 className="cd-h">Details</h2>
-        <CustomerDetails key={JSON.stringify(full)} partner={full} levels={levels} groups={cats} canEdit={canEdit} updateAction={updatePartner} hundi={hundiOn(await getCompany())} />
+        <CustomerDetails key={JSON.stringify(full)} partner={full} levels={levels} groups={cats} canEdit={canEdit} updateAction={updatePartner} mayAtCost={can(user, "discount.unlimited")} hundi={hundiOn(await getCompany())} />
         <RecordHistory tables={["business_partner"]} id={id} />
       </div>
     );

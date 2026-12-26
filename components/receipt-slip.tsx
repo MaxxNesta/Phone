@@ -17,6 +17,9 @@ import {
 /** As large as fits corner to corner: shorter words print bigger, long names never clip. */
 const wmSize = (s: string) => `min(16cqw, ${(125 / Math.max(1, s.length)).toFixed(2)}cqw)`;
 
+/** The one colour of an invoice at purchase price, whatever colour the shop prints its own in. */
+const AT_COST = "#1b6e45";
+
 export function ReceiptSlip({ data: r, config: c, identity: id, paper, logoUrl, sample }: {
   data: ReceiptData; config: ReceiptConfig; identity: ReceiptIdentity; paper: Paper;
   logoUrl?: string | null; sample?: boolean;
@@ -36,7 +39,7 @@ export function ReceiptSlip({ data: r, config: c, identity: id, paper, logoUrl, 
   const w = c.watermark;
   // Words left blank print the shop's own name.
   const watermark = w.kind === "text" ? (
-    <div className="rc-wm" aria-hidden="true"><span style={{ color: w.color, opacity: w.opacity / 100, fontSize: wmSize(w.text || name) }}>{w.text || name}</span></div>
+    <div className="rc-wm" aria-hidden="true"><span style={{ color: r.atCost ? AT_COST : w.color, opacity: w.opacity / 100, fontSize: wmSize(w.text || name) }}>{w.text || name}</span></div>
   ) : w.kind === "image" && w.image ? (
     <div className="rc-wm" aria-hidden="true"><img src={w.image} alt="" style={{ opacity: w.opacity / 100 }} /></div>
   ) : null;
@@ -119,7 +122,7 @@ export function ReceiptSlip({ data: r, config: c, identity: id, paper, logoUrl, 
       <div className="rc-pad-field"><span className="rc-pad-label">{label}</span><span className="rc-pad-value">{value ?? ""}</span></div>
     );
     return (
-      <div className={`${cls} rc-pad`} style={{ "--pad-accent": pd.accent, "--pad-label": pd.labelColor } as React.CSSProperties}>
+      <div className={`${cls} rc-pad`} style={{ "--pad-accent": r.atCost ? AT_COST : pd.accent, "--pad-label": r.atCost ? AT_COST : pd.labelColor } as React.CSSProperties}>
         {watermark}
         {sample && <div className="rc-sample">{tr("sample")}</div>}
         {r.status === "REVERSED" && <div className="rc-void">{tr("voided")}</div>}

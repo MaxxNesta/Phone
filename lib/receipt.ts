@@ -31,7 +31,7 @@ export async function getReceipt(companyId: string, id: string, locs: string[] |
     select d.id, d.doc_no, d.version, d.posting_date::text as posting_date,
            to_char(d.posted_at at time zone coalesce(c.timezone, 'Asia/Yangon'), 'HH24:MI') as posted_time,
            d.net_total::float as net_total, d.tax_total::float as tax_total, d.gross_total::float as gross_total,
-           d.status, d.memo, bp.name as customer, bp.phone as customer_phone, bp.address as customer_address, sm.name as salesman, u.name as cashier
+           d.status, d.memo, d.at_cost, bp.name as customer, bp.phone as customer_phone, bp.address as customer_address, sm.name as salesman, u.name as cashier
       from document d
       join company c on c.id = d.company_id
       left join business_partner bp on bp.id = d.partner_id
@@ -98,6 +98,7 @@ export async function getReceipt(companyId: string, id: string, locs: string[] |
   return {
     docNo: doc.doc_no, version: Number(doc.version), status: doc.status,
     date: doc.posting_date, time: doc.posted_time ?? null,
+    atCost: !!doc.at_cost,
     customer: doc.customer, customerPhone: doc.customer_phone ?? null, customerAddress: doc.customer_address ?? null,
     salesman: doc.salesman, cashier: doc.cashier,
     paymentMethod: paid.length > 0 && onAccount > 0.005 ? `${method} + on account` : method,

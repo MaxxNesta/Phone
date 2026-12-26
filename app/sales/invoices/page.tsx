@@ -124,6 +124,7 @@ export default async function SalesInvoices({
             {i.doc_no ?? t("resume")}
           </Link>
           {!i.draft_id && <small className={`iv-ch ${ch}`}>{CHANNEL[ch]}</small>}
+          {i.at_cost && <span className="pill atcost-pill">Purchase price</span>}
         </td>
         <td className="code">{shortDate(i.posting_date)}</td>
         <td>

@@ -978,7 +978,8 @@ export default async function DocumentPage({
   // Goods this invoice sent out itself (a counter sale) or bills from another document: their quantity is settled.
   const goodsMoved = !!doc.source_document_id || (isLiveInvoice && !orderBehind && (await sql`
     select 1 from stock_movement where document_id = ${doc.id} and qty < 0 limit 1`).length > 0);
-  const correctInvoiceAction = isLiveInvoice && !orderBehind ? (
+  // At purchase price (0295) there is no price to correct: void it and sell again.
+  const correctInvoiceAction = isLiveInvoice && !orderBehind && !doc.at_cost ? (
     <CorrectOrder
       noun="invoice"
       preview={previewInvoiceCorrection}
@@ -1843,6 +1844,7 @@ export default async function DocumentPage({
       badges={
         <>
           {versionBadge}
+          {doc.at_cost && <span className="dl-pill atcost-pill">At purchase price</span>}
           {codState && (
             <span className={`dl-pill ${codOk ? "ok" : "warn"}`}>{tx(`cod.${codState}`)}</span>
           )}

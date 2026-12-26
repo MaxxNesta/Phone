@@ -50,8 +50,10 @@ function Carry({ p, skip }: { p: Partner; skip: string[] }) {
   );
 }
 
-export function CustomerDetails({ partner: p, levels, groups, canEdit, updateAction, hundi = false }: {
+export function CustomerDetails({ partner: p, levels, groups, canEdit, updateAction, hundi = false, mayAtCost = false }: {
   partner: Partner;
+  /** Only a manager may put a customer on purchase price (0295). */
+  mayAtCost?: boolean;
   /** The shop's Hundi switch; a partner already marked an agent still shows it. */
   hundi?: boolean;
   levels: Opt[];
@@ -118,7 +120,7 @@ export function CustomerDetails({ partner: p, levels, groups, canEdit, updateAct
         {input("Address", "address", p.address, { placeholder: "Street, building, landmark" })}
       </>)}
 
-      {Card("selling", "Selling", dl([["Price level", p.price_level_name ?? "Default price"], ["Group", p.category_name], ["Currency", p.currency || "MMK"]]), <>
+      {Card("selling", "Selling", dl([["Price level", p.at_cost ? "Purchase price, no profit" : p.price_level_name ?? "Default price"], ["Group", p.category_name], ["Currency", p.currency || "MMK"]]), <>
         {levels.length > 1 && (
           <label className="cd-f"><span>Price level</span>
             <select name="price_level_id" defaultValue={p.price_level_id ?? levels[0]?.id ?? ""}>
@@ -126,6 +128,10 @@ export function CustomerDetails({ partner: p, levels, groups, canEdit, updateAct
             </select></label>
         )}
         {levels.length <= 1 && <input type="hidden" name="price_level_id" value={p.price_level_id ?? ""} />}
+        {mayAtCost && p.is_customer && <>
+          <input type="hidden" name="at_cost_asked" value="1" />
+          {flag("Sell at purchase price", "at_cost", !!p.at_cost, "Every invoice charges what the goods cost you, so profit is 0. For a branch outside this system. Whoever makes the invoice sees the cost.")}
+        </>}
         <label className="cd-f"><span>Customer group</span>
           <select name="category_id" defaultValue={p.category_id ?? ""}>
             <option value="">No group</option>

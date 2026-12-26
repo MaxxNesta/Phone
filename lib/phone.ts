@@ -516,6 +516,17 @@ export const SALES_DIMENSIONS = {
 } as const;
 export type SalesDimension = keyof typeof SALES_DIMENSIONS;
 
+/** What was sold at purchase price (0295), less what came back: left out of every sales and margin figure and said beside them. */
+export async function atCostSales(companyId: string, from: string, to: string, scope: ReturnType<typeof sql> = sql``) {
+  const [r] = await sql`
+    select count(distinct d.id) filter (where d.doc_type = 'SALES_INVOICE')::int as invoices,
+           coalesce(sum(case when d.doc_type = 'SALES_INVOICE' then dl.net_amount else -dl.net_amount end), 0)::float as amount
+      from document d join document_line dl on dl.document_id = d.id
+     where d.company_id = ${companyId} and d.at_cost and d.status = 'POSTED' and d.doc_type in ('SALES_INVOICE', 'SALES_RETURN')
+       and d.posting_date between ${from}::date and ${to}::date ${scope}`;
+  return r as unknown as { invoices: number; amount: number };
+}
+
 /**
  * Sales and margin from posted documents: revenue is what invoice lines
  * earned (net of discount, before tax), cost of sales is what their claims
@@ -564,7 +575,8 @@ export async function phoneSales(companyId: string, from: string, to: string,
         left join stock_serial_issue si on si.stock_movement_id = sm.id
         left join stock_serial s on s.id = si.serial_id
         left join stock_lot_consumption c on c.id = si.consumption_id
-       where d.company_id = ${companyId} and d.doc_type = 'SALES_INVOICE' and d.status = 'POSTED'
+       -- Sold at purchase price (0295) earns nothing and is no shop sale: atCostSales says it apart.
+       where d.company_id = ${companyId} and d.doc_type = 'SALES_INVOICE' and d.status = 'POSTED' and not d.at_cost
          ${locs ? sql`and d.location_id = any(${locs})` : sql``}
          and d.posting_date between ${from}::date and ${to}::date
       union all
@@ -576,7 +588,7 @@ export async function phoneSales(companyId: string, from: string, to: string,
         from document d
         join document_line dl on dl.document_id = d.id
         left join document src on src.id = d.source_document_id
-       where d.company_id = ${companyId} and d.doc_type = 'SALES_RETURN' and d.status = 'POSTED'
+       where d.company_id = ${companyId} and d.doc_type = 'SALES_RETURN' and d.status = 'POSTED' and not d.at_cost
          ${locs ? sql`and d.location_id = any(${locs})` : sql``}
          and d.posting_date between ${from}::date and ${to}::date
     )
@@ -726,7 +738,7 @@ function saleRows(companyId: string, from: ReturnType<typeof sql>, to: ReturnTyp
       from document d
       join document_line dl on dl.document_id = d.id
       join item i on i.id = dl.item_id
-     where d.company_id = ${companyId} and d.doc_type = 'SALES_INVOICE' and d.status = 'POSTED'
+     where d.company_id = ${companyId} and d.doc_type = 'SALES_INVOICE' and d.status = 'POSTED' and not d.at_cost
        and d.posting_date between ${from} and ${to}
        ${locs ? sql`and d.location_id = any(${locs})` : sql``}`;
 }

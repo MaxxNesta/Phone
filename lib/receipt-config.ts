@@ -307,6 +307,8 @@ export type ReceiptData = {
   customerPhone?: string | null; customerAddress?: string | null;
   /** Cash, QR, Card, Split payment, Credit — what the customer was told. */
   paymentMethod: string;
+  /** Sold at purchase price (0295): printed in green, so it is not taken for a shop sale. */
+  atCost?: boolean;
   net: number; tax: number; total: number;
   subtotal: number; discount: number; freeCount: number; freeValue: number;
   /** The voucher discount on the whole sale (2026-12-02), spread over the lines. */

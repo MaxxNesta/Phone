@@ -14,6 +14,8 @@ import {
 } from "@/lib/queries";
 import { requireUser, can } from "@/lib/auth";
 import { opensPath } from "@/lib/nav-tree";
+import { AtCostNote } from "@/components/at-cost-note";
+import { atCostSales } from "@/lib/phone";
 import { SalesPivot } from "@/components/sales-pivot";
 import { RegionMap } from "@/components/region-map";
 import {
@@ -78,7 +80,7 @@ export default async function SalesReports({ searchParams }: {
 
   /* Only what the open tab needs, in one parallel round. */
   const breakdown = tab !== "overview" && tab !== "pivot";
-  const [overview, daily, prevDaily, buyers, facts, rows, townRows, trend, variants] = await Promise.all([
+  const [overview, daily, prevDaily, buyers, facts, rows, townRows, trend, variants, atCost] = await Promise.all([
     tab === "overview" ? getSalesOverview(company.id, range.from, range.to, branchId) : Promise.resolve(null),
     tab !== "pivot" ? getSalesSeries(company.id, range.from, range.to, scope) : Promise.resolve(null),
     tab === "overview" && cmp ? getSalesSeries(company.id, prevFrom, prevTo, scope) : Promise.resolve(null),
@@ -93,6 +95,8 @@ export default async function SalesReports({ searchParams }: {
     by === "region" && breakdown ? getSalesBreakdown(company.id, range.from, range.to, "township", branchId) : Promise.resolve([] as SalesBreakdownRow[]),
     breakdown && by !== "region" ? getSalesTrend(company.id, range.from, range.to, by, branchId, customer?.id) : Promise.resolve(new Map<string, number[]>()),
     by === "model" && breakdown ? getModelVariants(company.id, range.from, range.to, branchId, customer?.id) : Promise.resolve(new Map()),
+    // One customer's report counts everything they bought, so there is nothing to say apart.
+    customer ? null : atCostSales(company.id, range.from, range.to, scope as never),
   ]);
 
   const link = (over: Record<string, string | undefined>) => {
@@ -235,6 +239,8 @@ export default async function SalesReports({ searchParams }: {
       </section>
 
       {customer && <CustomerScope id={customer.id} name={customer.name} what={tr("whatTheyBought")} clearHref={link({ customer: undefined, by: "overview" })} />}
+
+      {atCost && <AtCostNote {...atCost} />}
 
       {facts ? (
         <SalesPivot facts={facts.slice(0, PIVOT_CAP)} truncated={facts.length > PIVOT_CAP} currency={company.base_currency} />
