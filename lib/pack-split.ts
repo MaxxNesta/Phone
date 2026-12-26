@@ -126,6 +126,13 @@ export function shelfUnits<E extends ShelfEvent>(events: E[], packs: PackSize[],
   return counts();
 }
 
+/** Pieces in the unit they were sold in: 60 sold by the packet of 30 is "2 PKT". A part pack is said in pieces. */
+export function soldAs(pieces: number, line: { pack?: string | null; factor?: number | null; base: string }): string {
+  const n = pieces / (line.factor || 1);
+  const whole = Math.abs(n - Math.round(n)) < EPS;
+  return `${(whole ? Math.round(n) : pieces).toLocaleString("en-US", { maximumFractionDigits: 2 })} ${whole && line.pack ? line.pack : line.base}`;
+}
+
 /** Counts per unit in words, biggest first: "4 BOX · 7 PKT". */
 export function unitsText(counts: Record<string, number>, packs: PackSize[], base: string): string {
   const order = [...packs].sort((a, b) => b.factor - a.factor).map((p) => p.code);

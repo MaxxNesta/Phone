@@ -2690,11 +2690,12 @@ export async function createSalesInvoice(_prev: unknown, fd: FormData): Promise<
         const inv = await postSalesInvoice({ ...input, toDeliver: true, codOnHandover: true, cashIn: 0, cashAccountId: null }, tx);
         if (fulfil === "send") {
           const invLines = await tx`
-            select dl.id from document_line dl join item i on i.id = dl.item_id
+            select dl.id, dl.base_qty::float as qty from document_line dl join item i on i.id = dl.item_id
              where dl.document_id = ${inv.id} order by dl.line_no`;
+          // Dispatch counts pieces: 2 packets of 30 go out as 60, not as 2.
           await codDispatch(tx, {
             companyId: co, invoiceId: inv.id, docDate: input.docDate, driverId, courierId,
-            lines: lines.map((l, i) => ({ lineId: invLines[i]?.id as string, qty: l.qty, serials: l.serials ?? [] }))
+            lines: lines.map((l, i) => ({ lineId: invLines[i]?.id as string, qty: invLines[i]?.qty as number, serials: l.serials ?? [] }))
               .filter((l) => l.lineId),
           });
         }

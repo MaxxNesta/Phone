@@ -87,7 +87,7 @@ function PayFields({ parcel, amount, accounts, deposit }: { parcel: Parcel; amou
             <label>{t("txnId")}</label>
             <input name="reference" maxLength={80} autoComplete="off" />
           </div>
-          {/* Required: a transfer not yet seen in the account is not payment, so the phone cannot be released. */}
+          {/* Required: a transfer not yet seen in the account is not payment, so the goods cannot be released. */}
           <label className="check cod-wide"><input type="checkbox" name="verified" required /> {t("moneyInAccount")}</label>
         </>
       )}
@@ -132,7 +132,7 @@ function Handover({ p, today, accounts, primary }: { p: Parcel; today: string; a
     <Step action={handoverAction} className={primary ? "btn primary" : "btn tiny"}
       label={primary ? t("confirmHandover") : t("handOver")} pendingLabel={t("posting")}
       title={t("handOverTitle", { no: p.no })}
-      detail={`${p.lines.map((l) => `${l.item}${l.serials.length ? ` (${l.serials.join(", ")})` : ""}`).join("; ")}. `
+      detail={`${p.lines.map((l) => `${l.item} (${l.serials.length ? l.serials.join(", ") : l.counted})`).join("; ")}. `
         + `${t("toCollect", { amount: fmt(p.collectNow) })}${p.deposit > 0 ? t("afterDeposit", { amount: fmt(Math.min(p.deposit, p.goods + p.extras)) }) : ""}. `
         + t("releasedOnlyPaid")}
       confirmLabel={t("paidHandOver")}>
@@ -149,7 +149,7 @@ function LostInTransit({ p, today }: { p: Parcel; today: string }) {
   return (
     <Step action={lostInTransitAction} className="" label={t("lostInTransit")} pendingLabel={t("posting")}
       title={t("lostTitle", { no: p.no })}
-      detail={`${p.lines.map((l) => (l.serials.length ? `IMEI ${l.serials.join(", ")}` : `${l.item} × ${l.qty}`)).join("; ")} `
+      detail={`${p.lines.map((l) => (l.serials.length ? `IMEI ${l.serials.join(", ")}` : `${l.item} × ${l.counted}`)).join("; ")} `
         + t("lostDetail")}
       confirmLabel={t("writeOff")}>
       <input type="hidden" name="parcel_id" value={p.id} />
@@ -166,36 +166,19 @@ function LostInTransit({ p, today }: { p: Parcel; today: string }) {
   );
 }
 
-export function CodPanel({ invoiceId, invoiceNo, sheet, drivers, couriers, accounts, today, canPost, canAdjust = false, defaultCollector }: {
+/**
+ * The next step of a cash-on-delivery sale, beside the document's number where
+ * Receive payment is on other invoices: hand over and collect, dispatch,
+ * receive back, or take the money from whoever carried it.
+ */
+export function CodNextStep({ invoiceId, invoiceNo, sheet, drivers, couriers, accounts, today, canPost, defaultCollector }: {
   invoiceId: string; invoiceNo: string; sheet: CodSheet; drivers: Opt[]; couriers: Opt[]; accounts: Account[];
-  today: string; canPost: boolean; canAdjust?: boolean; defaultCollector: string;
+  today: string; canPost: boolean; defaultCollector: string;
 }) {
   const t = useTranslations("codPanel");
   const open = sheet.parcels.filter((p) => p.state === "OUT" || p.state === "NOT_HOME");
   const returning = sheet.parcels.filter((p) => p.state === "REFUSED");
-  const handed = sheet.parcels.filter((p) => p.state === "HANDED_OVER");
   const left = sheet.toDispatch.filter((l) => l.qty > 0);
-  const total = sheet.toDispatch.reduce((t, l) => t + l.qty, 0) + sheet.parcels.filter((p) => p.state !== "RETURNED")
-    .reduce((t, p) => t + p.lines.reduce((s, l) => s + l.qty, 0), 0);
-  const handedQty = handed.reduce((t, p) => t + p.lines.reduce((s, l) => s + l.qty, 0), 0);
-  const outQty = [...open, ...returning].reduce((t, p) => t + p.lines.reduce((s, l) => s + l.qty, 0), 0);
-
-  const backQty = returning.reduce((t, p) => t + p.lines.reduce((s, l) => s + l.qty, 0), 0);
-  const delivery = handedQty > 0 && handedQty === total ? t("delivered")
-    : backQty > 0 ? t("refusedReturning", { n: String(backQty) })
-    : outQty > 0 ? `${t("outOf", { n: String(outQty), total: String(total) })}${open[0]?.collector ? t("withName", { name: open[0].collector.name }) : ""}`
-    : handedQty > 0 ? t("deliveredOf", { n: String(handedQty), total: String(total) })
-    : t("waitingDispatch");
-  const payment = sheet.owed > 0.005 ? t("owes", { amount: fmt(sheet.owed) })
-    : sheet.billed > 0 ? t("customerPaid", { amount: fmt(sheet.paid) })
-    : sheet.deposits > 0.005 ? t("depositPaid", { amount: fmt(sheet.deposits) })
-    : t("nothingOwed");
-  const settle = [
-    ...sheet.driverHolds.map((d) => t("driverHolds", { name: d.name, amount: fmt(d.amount) })),
-    ...sheet.courierHolds.map((c) => t("courierHolds", { name: c.name, amount: fmt(c.amount) })),
-    ...(sheet.direct > 0 ? [t("direct", { amount: fmt(sheet.direct) })] : []),
-  ];
-
   const [dispatchLines, setDispatchLines] = useState(() =>
     Object.fromEntries(left.map((l) => [l.lineId, { qty: l.qty, serials: "" }])));
   const linesJson = useMemo(() => JSON.stringify(left.map((l) => ({
@@ -204,7 +187,6 @@ export function CodPanel({ invoiceId, invoiceNo, sheet, drivers, couriers, accou
   })).filter((l) => l.qty > 0)), [left, dispatchLines]);
 
   const first = open[0];
-  const oneProduct = new Set([...sheet.parcels.flatMap((p) => p.lines.map((l) => l.itemId)), ...sheet.toDispatch.map((l) => l.itemId)]).size <= 1;
 
   /* One primary action: whatever moves this sale forward next. */
   let primary: React.ReactNode = null;
@@ -249,12 +231,43 @@ export function CodPanel({ invoiceId, invoiceNo, sheet, drivers, couriers, accou
   } else if (open.length === 0 && sheet.courierHolds[0]) {
     primary = <Link href={`/receivables/couriers/pay?courier=${sheet.courierHolds[0].courierId}`} className="btn primary">{t("courierPayIn")}</Link>;
   }
+  return primary;
+}
+
+export function CodPanel({ sheet, accounts, today, canPost, canAdjust = false }: {
+  sheet: CodSheet; accounts: Account[]; today: string; canPost: boolean; canAdjust?: boolean;
+}) {
+  const t = useTranslations("codPanel");
+  const open = sheet.parcels.filter((p) => p.state === "OUT" || p.state === "NOT_HOME");
+  const returning = sheet.parcels.filter((p) => p.state === "REFUSED");
+  const handed = sheet.parcels.filter((p) => p.state === "HANDED_OVER");
+  const total = sheet.toDispatch.reduce((t, l) => t + l.qty, 0) + sheet.parcels.filter((p) => p.state !== "RETURNED")
+    .reduce((t, p) => t + p.lines.reduce((s, l) => s + l.qty, 0), 0);
+  const handedQty = handed.reduce((t, p) => t + p.lines.reduce((s, l) => s + l.qty, 0), 0);
+  const outQty = [...open, ...returning].reduce((t, p) => t + p.lines.reduce((s, l) => s + l.qty, 0), 0);
+
+  const backQty = returning.reduce((t, p) => t + p.lines.reduce((s, l) => s + l.qty, 0), 0);
+  const delivery = handedQty > 0 && handedQty === total ? t("delivered")
+    : backQty > 0 ? t("refusedReturning", { n: String(backQty) })
+    : outQty > 0 ? `${t("outOf", { n: String(outQty), total: String(total) })}${open[0]?.collector ? t("withName", { name: open[0].collector.name }) : ""}`
+    : handedQty > 0 ? t("deliveredOf", { n: String(handedQty), total: String(total) })
+    : t("waitingDispatch");
+  const payment = sheet.owed > 0.005 ? t("owes", { amount: fmt(sheet.owed) })
+    : sheet.billed > 0 ? t("customerPaid", { amount: fmt(sheet.paid) })
+    : sheet.deposits > 0.005 ? t("depositPaid", { amount: fmt(sheet.deposits) })
+    : t("nothingOwed");
+  const settle = [
+    ...sheet.driverHolds.map((d) => t("driverHolds", { name: d.name, amount: fmt(d.amount) })),
+    ...sheet.courierHolds.map((c) => t("courierHolds", { name: c.name, amount: fmt(c.amount) })),
+    ...(sheet.direct > 0 ? [t("direct", { amount: fmt(sheet.direct) })] : []),
+  ];
+
+  const oneProduct = new Set([...sheet.parcels.flatMap((p) => p.lines.map((l) => l.itemId)), ...sheet.toDispatch.map((l) => l.itemId)]).size <= 1;
 
   return (
     <section className="dl-sec cod-sec" aria-label={t("title")}>
       <div className="dl-sec-head">
         <h2>{t("title")}</h2>
-        {primary && <span className="dl-sec-end">{primary}</span>}
       </div>
       {/* Three facts, side by side, ruled like the details above: no boxes. */}
       <dl className="cod-facts">
@@ -277,7 +290,7 @@ export function CodPanel({ invoiceId, invoiceNo, sheet, drivers, couriers, accou
                   <td>{p.lines.map((l) => (
                     <div key={l.lineId}>
                       {oneProduct ? null : <span className="cod-sub cod-item">{l.item}</span>}
-                      {l.serials.length ? `IMEI ${l.serials.join(", ")}` : t("nUnits", { n: l.qty })}
+                      {l.serials.length ? `IMEI ${l.serials.join(", ")}` : l.counted}
                     </div>))}</td>
                   <td>{p.collector?.name ?? "—"}</td>
                   <td>

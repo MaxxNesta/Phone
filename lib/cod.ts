@@ -24,6 +24,7 @@ import { sql } from "./db";
 import type { TransactionSql } from "postgres";
 import { collect } from "./cod-collect";
 import { lookupKeys } from "./imei";
+import { soldAs } from "./pack-split";
 export { collectText, collectTotal } from "./cod-collect";
 import {
   applyAdvance, inTransaction, postBankVoucher, postCashVoucher, postCustomerReceipt, postDelivery, postStockAdjustment, postStockTransfer, round4,
@@ -43,7 +44,8 @@ export type Parcel = {
   state: ParcelState; lastReason: string | null; retryOn: string | null; lastAt: string | null;
   /** The delivery that handed it over, or the transfer that brought it back. */
   closedBy: string | null; closedByNo: string | null;
-  lines: { lineId: string; itemId: string; item: string; qty: number; serials: string[]; focReasonId: string | null }[];
+  /** qty is in pieces; counted says it in the unit it was sold in, "2 PKT". */
+  lines: { lineId: string; itemId: string; item: string; qty: number; counted: string; serials: string[]; focReasonId: string | null }[];
   /** What handing it over bills: its goods at the invoice's prices, with the charge and services if nothing was handed over before. */
   due: number;
   /** Its goods alone, the charge and services still unbilled, the invoice's unused deposit, and the goods on its other open parcels. */
@@ -67,13 +69,14 @@ const PARCELS = (db: Db, where: ReturnType<typeof sql>) => db`
            order by e.created_at desc, e.id desc limit 1) as last,
          (select json_agg(json_build_object('lineId', dl.source_line_id, 'itemId', dl.item_id, 'item', it.code || ' · ' || it.name,
                   'qty', dl.base_qty::float, 'foc', il.foc_reason_id,
+                  'base', bu.code, 'pack', iu.code, 'factor', il.conversion_factor::float,
                   'serials', coalesce((select json_agg(ss.serial_no order by ss.serial_no)
                                          from stock_movement sm join stock_serial_issue si on si.stock_movement_id = sm.id
                                          join stock_serial ss on ss.id = si.serial_id
                                         where sm.document_line_id = dl.id and sm.qty < 0), '[]'::json))
                   order by dl.line_no)
-            from document_line dl join item it on it.id = dl.item_id
-            left join document_line il on il.id = dl.source_line_id
+            from document_line dl join item it on it.id = dl.item_id join uom bu on bu.id = it.base_uom_id
+            left join document_line il on il.id = dl.source_line_id left join uom iu on iu.id = il.entered_uom_id
            where dl.document_id = t.id) as lines,
          -- Its goods at the invoice's prices (gross, so tax with them) ...
          (select coalesce(sum(il.gross_amount / nullif(il.base_qty, 0) * dl.base_qty), 0)::float
@@ -128,8 +131,8 @@ function toParcel(r: Record<string, unknown>): Parcel {
     state, lastReason: last?.reason ?? null, retryOn: last?.retry ?? null, lastAt: last?.at ?? null,
     closedBy: state === "HANDED_OVER" || state === "RETURNED" || state === "LOST" ? last!.doc : null,
     closedByNo: state === "HANDED_OVER" || state === "RETURNED" || state === "LOST" ? last!.docNo : null,
-    lines: ((r.lines as Array<{ lineId: string; itemId: string; item: string; qty: number; serials: string[]; foc: string | null }>) ?? [])
-      .map((l) => ({ lineId: l.lineId, itemId: l.itemId, item: l.item, qty: Number(l.qty), serials: l.serials ?? [], focReasonId: l.foc })),
+    lines: ((r.lines as Array<{ lineId: string; itemId: string; item: string; qty: number; serials: string[]; foc: string | null; base: string; pack: string | null; factor: number | null }>) ?? [])
+      .map((l) => ({ lineId: l.lineId, itemId: l.itemId, item: l.item, qty: Number(l.qty), counted: soldAs(Number(l.qty), l), serials: l.serials ?? [], focReasonId: l.foc })),
     due: round4(Number(r.goods) + Number(r.extras)),
     ...collect(Number(r.goods), Number(r.extras), Number(r.deposit), Number(r.others_goods)),
     others: (r.others as string[]) ?? [],
@@ -248,7 +251,7 @@ async function paymentTarget(db: Db, companyId: string, p: Parcel, pay: Payment)
     if (!a) throw new Error("No account is set for COD Receivable.");
     return { accountId: a, driverId: null, partnerId: p.collector.id };
   }
-  if (!pay.verified) throw new Error("A transfer still pending is not payment: the phone stays with the driver until it shows in the account.");
+  if (!pay.verified) throw new Error("A transfer still pending is not payment: the goods stay with the driver until it shows in the account.");
   const [a] = await db`
     select id from account where id = ${pay.accountId ?? null} and company_id = ${companyId} and (is_cash_account or is_bank_account) and is_postable`;
   if (!a) throw new Error("Choose the bank or wallet account the customer paid into.");
@@ -308,7 +311,7 @@ export async function confirmHandover(tx: TransactionSql, input: {
   const paid = input.payment.amount === "DUE" ? due : round4(input.payment.amount);
   if (paid + 0.005 < due) {
     throw new Error(`${p.no} comes to ${due.toLocaleString("en-US")} after deposits; ${paid.toLocaleString("en-US")} does not cover it. `
-      + `The phone stays with the ${p.collector?.kind === "COURIER" ? "courier" : "driver"}: record what was paid as a partial payment.`);
+      + `The goods stay with the ${p.collector?.kind === "COURIER" ? "courier" : "driver"}: record what was paid as a partial payment.`);
   }
   if (paid > due + 0.005) {
     throw new Error(`${p.no} comes to ${due.toLocaleString("en-US")} after deposits; ${paid.toLocaleString("en-US")} is more than that.`);
@@ -360,7 +363,7 @@ export async function notHome(db: Db, input: { companyId: string; parcelId: stri
   const p = await parcel(input.parcelId, db);
   if (!p) throw new Error("That is not a cash-on-delivery parcel.");
   if (p.state !== "OUT" && p.state !== "NOT_HOME") throw new Error(`${p.no} is not out for delivery.`);
-  if (!input.reason.trim()) throw new Error("Say what happened: nobody home, phone off, wrong address.");
+  if (!input.reason.trim()) throw new Error("Say what happened: nobody home, no answer, wrong address.");
   await db`
     insert into dispatch_event (company_id, parcel_id, invoice_id, kind, reason, retry_on, holder, acted_by)
     values (${input.companyId}, ${p.id}, ${p.invoiceId}, 'NOT_HOME', ${input.reason.trim()}, ${input.retryOn || null},

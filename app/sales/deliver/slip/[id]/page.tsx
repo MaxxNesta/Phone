@@ -6,6 +6,7 @@ import { seenLocations } from "@/lib/branch-scope";
 import { getCompany } from "@/lib/queries";
 import { sql } from "@/lib/db";
 import { carriedOne } from "@/lib/delivery-slip";
+import { soldAs } from "@/lib/pack-split";
 import { PrintButton } from "@/components/print-button";
 import { getTranslations } from "next-intl/server";
 
@@ -32,14 +33,19 @@ export default async function DeliverySlip({ params }: { params: Promise<{ id: s
 
   // What is in it: the parcel's lines, or the delivery's, each with the IMEIs that left on it.
   const items = c.parcel
-    ? c.parcel.lines.map((l) => ({ key: l.lineId, item: l.item, qty: l.qty, serials: l.serials }))
+    ? c.parcel.lines.map((l) => ({ key: l.lineId, item: l.item, counted: l.counted, serials: l.serials }))
     : (await sql`
-        select dl.id as key, it.code || ' · ' || it.name as item, dl.base_qty::float as qty,
+        select dl.id as key, it.code || ' · ' || it.name as item, dl.base_qty::float as qty, bu.code as base,
+               case when coalesce(sl.conversion_factor, 1) > dl.conversion_factor then sl.conversion_factor else dl.conversion_factor end::float as factor,
+               case when coalesce(sl.conversion_factor, 1) > dl.conversion_factor then su.code else du.code end as pack,
                coalesce((select json_agg(ss.serial_no order by ss.serial_no) from stock_movement sm
                           join stock_serial_issue si on si.stock_movement_id = sm.id join stock_serial ss on ss.id = si.serial_id
                          where sm.document_line_id = dl.id and sm.qty < 0), '[]'::json) as serials
-          from document_line dl join item it on it.id = dl.item_id
-         where dl.document_id = ${id} order by dl.line_no`) as unknown as { key: string; item: string; qty: number; serials: string[] }[];
+          from document_line dl join item it on it.id = dl.item_id join uom bu on bu.id = it.base_uom_id
+          left join uom du on du.id = dl.entered_uom_id left join document_line sl on sl.id = dl.source_line_id left join uom su on su.id = sl.entered_uom_id
+         where dl.document_id = ${id} order by dl.line_no`)
+      .map((l) => ({ key: l.key as string, item: l.item as string, counted: soldAs(l.qty, l as unknown as { pack: string | null; factor: number; base: string }), serials: l.serials as string[] }));
+  const numbered = items.some((l) => l.serials.length > 0);
 
   return (
     <>
@@ -81,13 +87,13 @@ export default async function DeliverySlip({ params }: { params: Promise<{ id: s
           )}
 
           <table className="sheet-table">
-            <thead><tr><th>{t("colItem")}</th><th style={{ textAlign: "right", width: "16mm" }}>{t("colQty")}</th><th>{t("colImei")}</th></tr></thead>
+            <thead><tr><th>{t("colItem")}</th><th style={{ textAlign: "right", width: "22mm" }}>{t("colQty")}</th>{numbered && <th>{t("colImei")}</th>}</tr></thead>
             <tbody>
               {items.map((l) => (
                 <tr key={l.key}>
                   <td>{l.item}</td>
-                  <td style={{ textAlign: "right" }}>{l.qty}</td>
-                  <td className="sheet-code sheet-wrap">{l.serials.length ? l.serials.join(", ") : "—"}</td>
+                  <td style={{ textAlign: "right" }}>{l.counted}</td>
+                  {numbered && <td className="sheet-code sheet-wrap">{l.serials.length ? l.serials.join(", ") : "—"}</td>}
                 </tr>
               ))}
             </tbody>

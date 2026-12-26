@@ -28,7 +28,7 @@ import { serialsOnDocument, serialsByLine } from "@/lib/phone";
 import { ReplaceSettlement } from "@/components/replace-settlement";
 import { VoidDocument } from "@/components/void-document";
 import { LinkToOrder } from "@/components/link-to-order";
-import { CodPanel } from "@/components/cod-panel";
+import { CodNextStep, CodPanel } from "@/components/cod-panel";
 import { ConfirmDelivered } from "@/components/confirm-delivered";
 import { codSheet, collectTotal } from "@/lib/cod";
 import { moneyAccounts as codMoneyAccounts } from "@/lib/courier-payables";
@@ -1400,8 +1400,15 @@ export default async function DocumentPage({
   /* Everything this document lets you do, in one row beside its number: the
      next step first, then the corrections. Voiding stays behind More. Each
      button's explanation is its tooltip rather than a sentence in the page. */
+  const codBanks = ((codAccounts ?? []) as unknown as { id: string; code: string; name: string; is_bank_account: boolean }[])
+    .filter((a) => a.is_bank_account).map((a) => ({ id: a.id, label: `${a.code} · ${a.name}` }));
   const headActions = (
     <>
+      {cod && (
+        <CodNextStep invoiceId={doc.id} invoiceNo={doc.doc_no ?? ""} sheet={cod} today={todayLocal()}
+          canPost={can(user, "sales.post")} drivers={codDrivers as never} couriers={codCouriers as never} accounts={codBanks}
+          defaultCollector={doc.driver_id ? `D:${doc.driver_id}` : doc.courier_id ? `C:${doc.courier_id}` : ""} />
+      )}
       {/* Arrival is a deliveries question: a shop with orders & deliveries switched off sells and hands
           over in one go, so an imported sale's stock-moving delivery is not something to confirm (2026-11-29). */}
       {notArrived[0] && can(user, "sales.post") && ordersAndDeliveriesOn(company) && (
@@ -2019,12 +2026,8 @@ export default async function DocumentPage({
       </section>
 
       {cod && (
-        <CodPanel invoiceId={doc.id} invoiceNo={doc.doc_no ?? ""} sheet={cod} today={todayLocal()}
-          canPost={can(user, "sales.post")} canAdjust={can(user, "inventory.manage")}
-          drivers={codDrivers as never} couriers={codCouriers as never}
-          accounts={(codAccounts as { id: string; code: string; name: string; is_bank_account: boolean }[])
-            .filter((a) => a.is_bank_account).map((a) => ({ id: a.id, label: `${a.code} · ${a.name}` }))}
-          defaultCollector={doc.driver_id ? `D:${doc.driver_id}` : doc.courier_id ? `C:${doc.courier_id}` : ""} />
+        <CodPanel sheet={cod} accounts={codBanks} today={todayLocal()}
+          canPost={can(user, "sales.post")} canAdjust={can(user, "inventory.manage")} />
       )}
 
       {lines.length > 0 && (() => {

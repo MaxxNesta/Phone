@@ -1341,7 +1341,7 @@ export function SalesVoucher({
                 key: "later" as const,
                 icon: <Clock size={18} aria-hidden="true" />,
                 title: "Dispatch later",
-                lead: "Save the request now; the phone stays in the warehouse.",
+                lead: "Save the request now; the goods stay in the warehouse.",
                 note: atCost ? "Not at purchase price: the goods leave with the invoice" : "It leaves when you dispatch it from the invoice",
                 disabled: atCost,
               },
@@ -2004,7 +2004,7 @@ export function SalesVoucher({
                  total at the door; Collected on the invoice posts the receipt. */
               <div className="paycard-note">
                 <p>{carrierName ? <strong>{carrierName}</strong> : "The driver or courier"} collects <strong>{fmt(total)}</strong> from{" "}
-                  <strong>{customer?.name ?? "the customer"}</strong> at the door. Nothing is owed until then, and the phone is
+                  <strong>{customer?.name ?? "the customer"}</strong> at the door. Nothing is owed until then, and the goods are
                   handed over only when it is paid in full: choose <strong>Confirm payment &amp; hand over</strong> on the invoice.
                   {courier ? " The courier then owes it until it pays in, less its fee." : " The driver then hands the cash in to the till."}</p>
               </div>

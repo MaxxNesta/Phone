@@ -10,6 +10,7 @@
 //   C  refused at the door: return in transit, wrong IMEI refused, scanned back
 //   D  wallet paid direct, split delivery: pending transfer refused, the
 //      charge billed once
+//   E  boxes, packets and pieces of one product on one invoice
 //
 // One transaction, always rolled back: safe on a database with real data.
 //
@@ -19,6 +20,8 @@ const { sql } = await import("../lib/db.ts");
 const P = await import("../lib/posting.ts");
 const C = await import("../lib/cod.ts");
 const K = await import("../lib/cod-couriers.ts");
+const { shelfEvents, byShelf } = await import("../lib/item-packs.ts");
+const { shelfUnits } = await import("../lib/pack-split.ts");
 
 let failed = 0;
 const check = (what, ok, got) => { console.log(`  ${ok ? "PASS" : "FAIL"}  ${what}${ok ? "" : `   (got ${JSON.stringify(got)})`}`); if (!ok) failed++; };
@@ -41,7 +44,7 @@ try {
     const cust = await one(tx`insert into business_partner (company_id, code, name, is_customer) values (${co.id}, ${"CC" + tag}, 'COD customer', true) returning id`);
     const courier = await one(tx`insert into business_partner (company_id, code, name, is_courier) values (${co.id}, ${"CK" + tag}, 'Test Express', true) returning id`);
     const driver = await one(tx`insert into driver (company_id, code, name) values (${co.id}, ${"DR" + tag}, 'Ko Driver') returning id`);
-    const imei = Array.from({ length: 10 }, (_, i) => `CODT${tag}${i}`);
+    const imei = Array.from({ length: 10 }, (_, i) => `35${String(tag).padStart(5, "0")}${String(i).padStart(8, "0")}`);
     await P.postGoodsReceipt({ companyId: co.id, partnerId: supplier.id, locationId: wh.id, docDate: day,
       lines: [{ itemId: phone.id, qty: 10, unitCost: 800000, serials: imei }] }, tx);
 
@@ -254,6 +257,28 @@ try {
     const bankI = await bal(bank.id);
     await C.receiveFromDriver({ companyId: co.id, driverId: driver.id, docDate: day, locationId: wh.id, tillAccountId: bank.id, counted: owes, receiptIds: [] }, tx);
     check("everything the driver held reaches the bank, and the driver owes nothing", near(await bal(bank.id) - bankI, owes) && near(await driverHolds(), 0), [owes, await bal(bank.id) - bankI, await driverHolds()]);
+
+    // E  mixed units on one invoice: 3 boxes of 180 in, then 2 packets of 30, 1 box and 5 pieces go out.
+    const pk = await one(tx`insert into uom (company_id, code, name) values (${co.id}, ${"PK" + tag}, 'Packet') returning id, code`);
+    const bx = await one(tx`insert into uom (company_id, code, name) values (${co.id}, ${"BX" + tag}, 'Box') returning id, code`);
+    const noodle = await one(tx`insert into item (company_id, item_group_id, code, serial, name, base_uom_id, is_stocked)
+                                values (${co.id}, ${grp.id}, ${"CODN" + tag}, ${"CODN" + tag}, 'COD test noodle', ${uom.id}, true) returning id`);
+    await tx`insert into item_uom (company_id, item_id, uom_id, factor) values (${co.id}, ${noodle.id}, ${pk.id}, 30), (${co.id}, ${noodle.id}, ${bx.id}, 180)`;
+    await P.postGoodsReceipt({ companyId: co.id, partnerId: supplier.id, locationId: wh.id, docDate: day,
+      lines: [{ itemId: noodle.id, qty: 3, uomId: bx.id, unitCost: 270000 }] }, tx);
+    const mixed = await P.postSalesInvoice({ companyId: co.id, partnerId: cust.id, locationId: wh.id, docDate: day, dueDate: day,
+      paymentType: "COD", toDeliver: true, codOnHandover: true, lines: [
+        { itemId: noodle.id, qty: 2, uomId: pk.id, unitPrice: 60000 },
+        { itemId: noodle.id, qty: 1, uomId: bx.id, unitPrice: 360000 },
+        { itemId: noodle.id, qty: 5, unitPrice: 2000 }] }, tx);
+    await C.codDispatch(tx, { companyId: co.id, invoiceId: mixed.id, docDate: day, driverId: driver.id });
+    const packs = [{ code: "PKT", factor: 30 }, { code: "BOX", factor: 180 }];
+    const shelves = byShelf(await shelfEvents([noodle.id], tx));
+    const shelf = [...shelves.values()].find((s) => s[0].location_id === wh.id), out = [...shelves.values()].find((s) => s[0].location_id !== wh.id);
+    check("mixed units: 245 pieces go out and 295 stay as 1 box, 3 packets, 25 pieces",
+      JSON.stringify(shelfUnits(shelf, packs, "PCS")) === JSON.stringify({ BOX: 1, PKT: 3, PCS: 25 }), shelfUnits(shelf, packs, "PCS"));
+    check("mixed units: the parcel holds what was sold, 1 box, 2 packets, 5 pieces",
+      JSON.stringify(shelfUnits(out, packs, "PCS")) === JSON.stringify({ BOX: 1, PKT: 2, PCS: 5 }), shelfUnits(out, packs, "PCS"));
 
     const tb = await one(tx`select coalesce(sum(balance), 0)::float as v from v_trial_balance where company_id = ${co.id}`);
     check("the trial balance nets to zero", near(tb.v, 0), tb);
