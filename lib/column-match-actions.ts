@@ -1,17 +1,17 @@
 "use server";
 import { requirePermission } from "./auth";
 import { PAYLOAD_MAX, str } from "./input";
-import { xlsxToRows } from "./read-spreadsheet";
+import { xlsxSheets, xlsxToRows } from "./read-spreadsheet";
 import { parseCsv } from "./import-items";
 import { checkRowCount } from "./upload-limits";
 import { applyMatch, matchColumns } from "./ai-columns";
 import { requireFaPoster } from "./fa-access";
 import { FA_COLUMNS, FA_OPTIONAL, findHeader } from "./fa-import";
-import { NEED_HEADINGS, noHeadingRow, stockByHeadings, stockSheetAsIs } from "./opening-paste";
+import { NEED_HEADINGS, noHeadingRow, openingTabs, stockByHeadings, stockSheetAsIs } from "./opening-paste";
 
 /** sources: for each of our columns, the sheet heading it came from (null when the sheet has none); unused: the sheet's other headings. */
 /** asIs: a sheet the screen reads by its own headings, returned untouched (no AI). */
-type Result = { text?: string; sources?: (string | null)[]; unused?: string[]; error?: string; asIs?: boolean; /** The sheet had no heading row: the columns are a guess. */ noHeadings?: boolean };
+type Result = { text?: string; sources?: (string | null)[]; unused?: string[]; error?: string; asIs?: boolean; /** The same workbook's IMEI list, on a tab of its own. */ imeis?: string; tabs?: string[]; /** The sheet had no heading row: the columns are a guess. */ noHeadings?: boolean };
 
 /**
  * A sheet (an uploaded .xlsx/.csv, or rows pasted with their headings) turned
@@ -25,10 +25,20 @@ export async function matchPasteColumns(fd: FormData): Promise<Result> {
     if (!Array.isArray(targets) || !targets.length || targets.length > 12 || !targets.every((t) => typeof t === "string" && t.length < 80)) {
       return { error: "The screen sent no column list." };
     }
+    // A workbook with the stock list and the IMEI list on two tabs: both, so neither is forgotten or pasted first (owner 2026-12-26).
+    const file = fd.get("file");
+    if (str(fd, "asIs") === "stock" && file instanceof File && /\.xlsx$/i.test(file.name)) {
+      const tabs = (await xlsxSheets(Buffer.from(await file.arrayBuffer()).toString("base64"))).map((s) => ({ ...s, text: tsv(s.rows) }));
+      const { stock, imeis } = openingTabs(tabs);
+      if (stock && imeis) {
+        checkRowCount(stock.rows); checkRowCount(imeis.rows);
+        return { text: stock.text, imeis: imeis.text, tabs: [stock.name, imeis.name], asIs: true };
+      }
+    }
     const rows = await sheetRows(fd);
     if (!rows.length) return { error: "The sheet is empty." };
     if (str(fd, "asIs") === "stock") {
-      const text = rows.map((r) => r.map((c) => String(c ?? "").replace(/[\t\r\n]/g, " ")).join("\t")).join("\n");
+      const text = tsv(rows);
       if (stockSheetAsIs(text)) return { text, asIs: true };
       const known = stockByHeadings(rows);
       if (known) return known;

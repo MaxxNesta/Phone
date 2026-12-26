@@ -1,6 +1,6 @@
 // Reading Excel pastes on the opening screen.  npx tsx scripts/check-opening-paste.mts
 import assert from "node:assert/strict";
-import { imeiProduct, NEED_HEADINGS, noHeadingRow, newStockRows, parsePartnerPaste, parseStockPaste, parseAccountPaste, signedAmount, type PastedImei } from "../lib/opening-paste.ts";
+import { imeiProduct, NEED_HEADINGS, noHeadingRow, newStockRows, openingTabs, placesToPutBack, stockSheetAsIs, parsePartnerPaste, parseStockPaste, parseAccountPaste, signedAmount, type PastedImei } from "../lib/opening-paste.ts";
 
 const custs = [{ id: "c1", code: "C0001", name: "Aung Mobile" }, { id: "c2", code: "C0002", name: "Ko Ko" }];
 const br = [{ id: "b1", code: "MAIN", name: "Main" }];
@@ -90,6 +90,26 @@ assert.equal(two.rows.length, 2);   // another warehouse is another row
   assert.equal(newStockRows([line("i2", "3", "")], [line("i2", "3", "500")], phone).skipped.length, 1);   // picked by hand, cost not typed yet
   assert.equal(newStockRows(part1, [line("i2", "10", "24800", "b2")], phone).atOther.length, 0);  // another warehouse
   assert.equal(newStockRows(part1, [line("", "1", "24800")], phone).add.length, 1);               // still to be chosen
+}
+
+// A phone's line that lost its empty places gets them back when the sheet is pasted again (Nantaw's tablets, 2026-12-25).
+{
+  const p = (serial = "", cost = "") => ({ serial, imei2: "", cost });
+  const sheet = { unitCost: "100", phones: [p(), p("", "120"), p("", "120")] };
+  assert.deepEqual(placesToPutBack([], "100", sheet).map((x) => x.cost), ["", "120", "120"]);
+  assert.deepEqual(placesToPutBack([p("1"), p("2", "120")], "100", sheet), [p("", "120")]);   // the one that is missing, at its cost
+  assert.deepEqual(placesToPutBack([p("1"), p("2"), p("3")], "100", sheet), []);               // as many as the sheet: nothing
+  assert.deepEqual(placesToPutBack([p("1"), p("2"), p("3"), p("4")], "100", sheet), []);
+  assert.deepEqual(placesToPutBack([p("1")], "100", { unitCost: "100" }), []);                  // not a phone
+  assert.deepEqual([stockSheetAsIs("Code\tBalance\tPur. Price"), stockSheetAsIs("Code\tIMEI (1)"), stockSheetAsIs("a\tb")], ["stock", "imeis", null]);
+  // A workbook's tabs: the fullest stock list, the one with prices when they are alike, and the IMEI list.
+  const tab = (name: string, head: string, n: number) => ({ name, text: [head, ...Array.from({ length: n }, (_, i) => `A${i}\t1\t2\t3`)].join("\n") });
+  const book = [tab("Original", "Code\tBalance\tPur. Price", 100), tab("Check", "Code\tBalance\tPur. Price\tSelling Price", 98),
+    tab("Part", "Code\tBalance\tPur. Price\tSelling Price", 20), tab("IMEI", "Code\tIMEI (1)\tIMEI (2)", 5)];
+  const names = (t: ReturnType<typeof openingTabs<(typeof book)[number]>>) => [t.stock?.name, t.imeis?.name];
+  assert.deepEqual(names(openingTabs(book)), ["Check", "IMEI"]);
+  assert.deepEqual(names(openingTabs([book[0], book[2]])), ["Original", undefined]);
+  assert.deepEqual(names(openingTabs([])), [undefined, undefined]);
 }
 
 const a = parseAccountPaste("Account\tDr\tCr\n1110\t2,000,000\t\n3110\t\t5,000\n1110\t1\t1",

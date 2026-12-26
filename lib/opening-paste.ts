@@ -305,14 +305,40 @@ export function newStockRows<T extends { itemId: string; locationId: string; uni
   return { add, skipped, atOther };
 }
 
+type Place = { serial: string; imei2: string; cost: string };
+/**
+ * The empty places a phone's line has lost: the sheet says 6 and the line holds
+ * fewer (Nantaw's tablets stood at 0, and pasting the sheet again skipped them,
+ * 2026-12-25). Each comes back at the cost the sheet gives it.
+ */
+export function placesToPutBack(have: Place[], unitCost: string, sheet: { unitCost: string; phones?: Place[] }): Place[] {
+  const line = parseAmount(unitCost) ?? 0;
+  const left = (sheet.phones ?? []).map((p) => parseAmount(p.cost || sheet.unitCost) ?? 0);
+  const short = left.length - have.length;
+  for (const p of have) { const i = left.indexOf(p.cost.trim() ? parseAmount(p.cost) ?? 0 : line); if (i >= 0) left.splice(i, 1); }
+  return short > 0 ? left.slice(0, short).map((c) => ({ serial: "", imei2: "", cost: c === line ? "" : String(c) })) : [];
+}
+
 /**
  * A stock sheet read by its own headings (the Stock Status report, the IMEI
  * list): Match columns and Upload hand it over as it is, since forcing it into
  * the five plain columns would lose what it means (an IMEI list would add stock).
  */
-export function stockSheetAsIs(text: string): boolean {
+export function stockSheetAsIs(text: string): "imeis" | "stock" | null {
   const list = rows(text);
-  return !!(imeiListColumns(list) || reportColumns(list));
+  return imeiListColumns(list) ? "imeis" : reportColumns(list) ? "stock" : null;
+}
+
+/**
+ * The stock list and the IMEI list among a workbook's tabs. Several stock tabs
+ * (Nantaw: Original, Check, and Service Class, a part of it): the fullest, or
+ * one about as full that has selling prices.
+ */
+export function openingTabs<T extends { text: string }>(tabs: T[]): { stock?: T; imeis?: T } {
+  const read = tabs.map((tab) => { const list = rows(tab.text); return { tab, n: list.length, imeis: !!imeiListColumns(list), stock: reportColumns(list) }; });
+  const stock = read.filter((x) => !x.imeis && x.stock).sort((a, b) => b.n - a.n);
+  const full = stock.filter((x) => x.n >= stock[0].n * 0.9);
+  return { stock: (full.find((x) => x.stock!.sale >= 0) ?? full[0])?.tab, imeis: read.find((x) => x.imeis)?.tab };
 }
 
 /** One handset of a pasted IMEI list, for a phone already on the stock step. */

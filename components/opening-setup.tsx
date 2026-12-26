@@ -2,6 +2,7 @@
 
 import { Fragment, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useActionState } from "react";
+import { flushSync } from "react-dom";
 import Link from "next/link";
 import { ArrowUpRight, Check, ChevronLeft, ChevronRight, Landmark, Sparkles, TriangleAlert, Upload } from "lucide-react";
 import { money } from "@/lib/format";
@@ -13,7 +14,7 @@ import { useNotice } from "@/components/toast";
 import { PartnerPicker } from "@/components/partner-picker";
 import { AddItemsBar, type Pick } from "@/components/add-items-bar";
 import type { PickerItem } from "@/lib/actions";
-import { parseAccountPaste, parseHundiPaste, parsePartnerPaste, STOCK_COLUMNS, stockByHeadings, newStockRows, imeiProduct, parseStockPaste, stockSheetAsIs, type PasteError, type PastedImei } from "@/lib/opening-paste";
+import { parseAccountPaste, parseHundiPaste, parsePartnerPaste, STOCK_COLUMNS, stockByHeadings, newStockRows, placesToPutBack, imeiProduct, parseStockPaste, stockSheetAsIs, type PasteError, type PastedImei } from "@/lib/opening-paste";
 import type { SplitAttribute, SplitOption } from "@/lib/variant-names";
 import { matchPasteColumns } from "@/lib/column-match-actions";
 import { assetAtCutover, monthLabel, openingThrough, type OpeningAsset } from "@/lib/opening-assets";
@@ -181,7 +182,13 @@ function PasteArea({ columns, onAdd, done, also, asIs, quiet = [] }: {
     try {
       const r = await matchPasteColumns(fd);
       if (r.error) setNote({ ok: false, text: r.error });
-      else if (r.asIs) { setText(r.text ?? ""); addRows(r.text ?? ""); }
+      else if (r.asIs) {
+        setText(r.text ?? "");
+        let stock: ImportOutcome | undefined;
+        // The IMEI tab fills the places the stock tab has just made: read once the screen holds them.
+        flushSync(() => { stock = addRows(r.text ?? ""); });
+        if (r.imeis && stock) addRows(r.imeis, { ...stock, title: r.tabs?.join(" and ") ?? "" });
+      }
       else { setText(r.text ?? ""); setFound({ sources: r.sources ?? [], unused: r.unused ?? [] }); setPreview(true);
         setNote(r.noHeadings ? { ok: false, text: "No heading row was found, so the columns were matched by what is in them. Check each column before adding, or Close and copy again from the heading row." } : null); }
     } catch {
@@ -191,7 +198,7 @@ function PasteArea({ columns, onAdd, done, also, asIs, quiet = [] }: {
   /** The screen's reader as of now: the popup's fix adds rows after others went in, and must not start from the list before them. */
   const latestAdd = useRef(onAdd);
   useEffect(() => { latestAdd.current = onAdd; });
-  const addRows = (text = textNow) => {
+  const addRows = (text = textNow, stockTab?: ImportOutcome) => {
     const before = text.split(/\r?\n/).filter((l) => l.trim()).length;
     const res = latestAdd.current(text);
     const errs = Array.isArray(res) ? res : res.errors;
@@ -207,13 +214,18 @@ function PasteArea({ columns, onAdd, done, also, asIs, quiet = [] }: {
     setAdded(n);
     const fix = Array.isArray(res) ? undefined : res.action;
     // Said in the middle of the screen every time, even with nothing to do (owner 2026-12-19).
-    setOutcome({
-      title: n ? `${n.toLocaleString("en-US")} row${n === 1 ? "" : "s"} added` : errs.length ? "Nothing was added" : existed ? "Already on the list" : "Nothing was added",
+    const out: ImportOutcome = {
+      title: stockTab ? `Read from the tabs ${stockTab.title}` : n ? `${n.toLocaleString("en-US")} row${n === 1 ? "" : "s"} added` : errs.length ? "Nothing was added" : existed ? "Already on the list" : "Nothing was added",
       added: n, addedLabel: "added",
       existed, existedLabel: "already on the list, not added again",
-      failed: errs.length, failedLabel: "not added, left in the box to fix", reasons: [...topReasons(errs.map((e) => e.text)), ...(Array.isArray(res) ? [] : res.notes ?? [])],
+      ...(stockTab ? { addedLabel: "IMEI and serial numbers filled in", existedLabel: "numbers already on the list" } : {}),
+      failed: errs.length, failedLabel: "not added, left in the box to fix", reasons: [
+        ...(stockTab ? [`Stock: ${(stockTab.added ?? 0).toLocaleString("en-US")} added, ${(stockTab.existed ?? 0).toLocaleString("en-US")} already on the list, ${(stockTab.failed ?? 0).toLocaleString("en-US")} not added`, ...(stockTab.reasons ?? [])] : []),
+        ...topReasons(errs.map((e) => e.text)), ...(Array.isArray(res) ? [] : res.notes ?? [])],
       action: fix && { label: fix.label, run: async () => { const e = await fix.run(); if (e) return e; addRows(left); return null; } },
-    });
+    };
+    setOutcome(out);
+    return out;
   };
   /** A sheet pasted with its own headings: its columns are put in order and shown first, never read by position. */
   const add = () => {
@@ -519,6 +531,7 @@ export function OpeningSetup({
   const stockValue = useMemo(() => stockRows.reduce((s, r) => s + rowValue(r), 0),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [stock, items]);
+  const zeroQty = stock.filter((r) => r.itemId && n(r.qty) <= 0).map((r) => itemOf(r.itemId)?.code ?? "");
   const phones = stockRows.filter((r) => isPhone(r.itemId));
   const phoneQty = phones.reduce((s, r) => s + n(r.qty), 0);
   const phoneUnits = phones.reduce((s, r) => s + phonesOf(r).filter((p) => p.serial.trim()).length, 0);
@@ -787,6 +800,7 @@ export function OpeningSetup({
     phoneQty === 0 ? null
       : phoneUnits === phoneQty ? { tone: "ok", step: S("Stock"), text: `Every phone has an IMEI (${phoneUnits} of ${phoneQty})` }
       : { tone: "bad", step: S("Stock"), text: `${phoneQty - phoneUnits} phone${s_(phoneQty - phoneUnits)} still need an IMEI (${phoneUnits} of ${phoneQty})` },
+    zeroQty.length ? { tone: "warn", step: S("Stock"), text: `${zeroQty.slice(0, 5).join(", ")}${zeroQty.length > 5 ? ` and ${zeroQty.length - 5} more` : ""}: on the list with no quantity, so left out of the opening. Type the quantity, paste the stock sheet again, or remove the row with ×` } : null,
     noCost ? { tone: "warn", step: S("Stock"), text: `${noCost} phone${noCost === 1 ? " has" : "s have"} no cost: give a unit cost or the phone's own` } : null,
     imeiTwice ? { tone: "bad", step: S("Stock"), text: `${imeiTwice} IMEI${imeiTwice === 1 ? " is" : "s are"} entered twice` } : null,
     imeiTaken ? { tone: "bad", step: S("Stock"), text: `${imeiTaken} IMEI${imeiTaken === 1 ? " is" : "s are"} already recorded in the system` } : null,
@@ -1273,7 +1287,7 @@ export function OpeningSetup({
                     // A Wi-Fi tablet's serial in an IMEI-tracked product: it cannot post as an IMEI; the popup offers the switch.
                     if (p.bySerial && needsImei(p.itemId)) { serialOnly.set(p.itemId, p.code); errors.push({ line: p.line, text: `${p.code}: has a serial number, not an IMEI, but the product is tracked by IMEI` }); continue; }
                     const row = next.find((x) => x.itemId === p.itemId && x.locationId === loc && open(x)) ?? next.find((x) => x.itemId === p.itemId && open(x));
-                    if (!row) { errors.push({ line: p.line, text: `${p.code}: every place is filled already. The list has more numbers than this product's quantity` }); continue; }
+                    if (!row) { errors.push({ line: p.line, text: `${p.code}: no empty place left for this number. Paste the stock sheet again to put back places removed here, or raise the quantity` }); continue; }
                     const slots = slotsOf(row), i = slots.findIndex((q) => !q.serial.trim() && !q.imei2.trim());
                     slots[i] = { ...slots[i], serial: p.serial, imei2: p.imei2 };
                     row.phones = slots; row.units = undefined;
@@ -1296,6 +1310,20 @@ export function OpeningSetup({
                 }
                 const { add: fresh, skipped, atOther } = newStockRows(stock, r.rows, isPhone);
                 merge(setStock, (x) => !x.itemId && !x.choices, fresh);
+                // A phone already here with fewer places than the sheet says gets the missing ones back.
+                const back = new Map<number, Phone[]>();
+                for (const x of skipped) {
+                  const lines = x.phones ? stock.filter((s) => s.itemId === x.itemId && s.locationId === x.locationId) : [];
+                  if (!lines.length) continue;
+                  const more = placesToPutBack(lines.flatMap((s) => slotsOf(s).map((p) => ({ ...p, cost: p.cost.trim() || s.unitCost }))), lines[0].unitCost, x);
+                  if (more.length) back.set(lines[0].key, more);
+                }
+                if (back.size) setStock((rs) => rs.map((x) => {
+                  const more = back.get(x.key);
+                  if (!more) return x;
+                  const phones = [...slotsOf(x), ...more];
+                  return { ...x, phones, units: undefined, qty: String(phones.length) };
+                }));
                 // A row already there from before its selling price was read takes it now; nothing else on it changes.
                 const price = new Map(skipped.filter((x) => x.itemId && x.salePrice).map((x) => [x.itemId, x.salePrice]));
                 if (price.size) setStock((rs) => rs.map((x) => (!x.salePrice && price.has(x.itemId) ? { ...x, salePrice: price.get(x.itemId) } : x)));
@@ -1306,6 +1334,7 @@ export function OpeningSetup({
                   return `${c.slice(0, 3).join(", ")}${c.length > 3 ? ` and ${(c.length - 3).toLocaleString("en-US")} more` : ""}`;
                 };
                 return { errors: r.errors, added: fresh.length, existed: skipped.length, notes: [
+                  back.size ? `${codes(stock.filter((x) => back.has(x.key)))}: ${[...back.values()].reduce((t, m) => t + m.length, 0)} missing IMEI places put back, as the sheet's quantity says. The IMEI list fills them` : "",
                   priced ? `${priced.toLocaleString("en-US")} selling price${s_(priced)} read. Check them on the last step, before you post` : "",
                   joined && fresh.length ? `${joined.toLocaleString("en-US")} repeated row${s_(joined)} added to the same product's quantity` : "",
                   atOther.length ? `${codes(atOther)}: already on the list at another cost, so added as another line. If the cost was corrected here, remove the extra line` : "",

@@ -46,6 +46,17 @@ function cellText(value: unknown): string {
 }
 
 /**
+ * An uploaded workbook, without its named ranges. A filter drawn over the whole sheet is saved as one
+ * (Nantaw's opening file: A3:XFC2892), and ExcelJS lists its 47 million cells until the server is out of memory.
+ */
+async function openWorkbook(base64: string) {
+  const wb = new ExcelJS.Workbook();
+  Object.defineProperty(wb.definedNames, "model", { get: () => [], set: () => {} });
+  await wb.xlsx.load(Buffer.from(base64, "base64") as unknown as ArrayBuffer);
+  return wb;
+}
+
+/**
  * allSheets: every sheet's rows one after another — a report may run over several.
  * mergedOnce: a cell merged across columns gives its value once, as copying it in Excel does
  * (an old report's category heading spans the row; "Sale Price" spans the price and its "K").
@@ -54,23 +65,41 @@ export async function xlsxToRows(base64: string, allSheets = false, mergedOnce =
   /** Filled with each one-cell row's text and font, in order: how an old report tells a category heading from a sub category. */
   headings?: [string, string][]): Promise<string[][]> {
   checkSpreadsheet(base64, "xlsx");
-  const wb = new ExcelJS.Workbook();
-  await wb.xlsx.load(Buffer.from(base64, "base64") as unknown as ArrayBuffer);
+  const wb = await openWorkbook(base64);
 
   if (!wb.worksheets[0]) throw new Error("That workbook has no sheets in it.");
 
   const rows: string[][] = [];
-  let width = 0;
   const sheets = allSheets ? wb.worksheets : wb.worksheets.slice(0, 1);
   checkRowCount({ length: sheets.reduce((t, s) => t + s.actualRowCount, 0) } as unknown[]);
-  for (const sheet of sheets) sheet.eachRow({ includeEmpty: false }, (row) => {
+  for (const sheet of sheets) rows.push(...sheetRows(sheet, mergedOnce, headings));
+
+  // Pad short rows so the header's column positions hold for every row.
+  const width = rows.reduce((w, r) => Math.max(w, r.length), 0);
+  for (const r of rows) while (r.length < width) r.push("");
+
+  return rows.filter((r) => r.some((c) => c !== ""));
+}
+
+/** Every sheet of a workbook on its own, by name: a file whose stock and IMEI lists are two tabs. */
+export async function xlsxSheets(base64: string): Promise<{ name: string; rows: string[][] }[]> {
+  checkSpreadsheet(base64, "xlsx");
+  const wb = await openWorkbook(base64);
+  return wb.worksheets.map((s) => ({ name: s.name, rows: sheetRows(s).filter((r) => r.some((c) => c !== "")) }));
+}
+
+function sheetRows(sheet: ExcelJS.Worksheet, mergedOnce = false, headings?: [string, string][]): string[][] {
+  const rows: string[][] = [];
+  sheet.eachRow({ includeEmpty: false }, (row) => {
     const cells: string[] = [];
-    // includeEmpty keeps blank cells in place; without it a row with a gap
-    // would shift every later value one column to the left, silently into
-    // the wrong field.
-    row.eachCell({ includeEmpty: true }, (cell) => cells.push(
-      mergedOnce && cell.isMerged && cell.master.address !== cell.address && cell.master.row === cell.row ? "" : cellText(cell.value)));
-    width = Math.max(width, cells.length);
+    // Only the cells that hold something, each put at its own column so a gap keeps its place:
+    // a format painted across to the last column is 16,384 empty cells a row, more than the server can hold.
+    row.eachCell((cell, col) => {
+      const text = mergedOnce && cell.isMerged && cell.master.address !== cell.address && cell.master.row === cell.row ? "" : cellText(cell.value);
+      if (!text) return;
+      while (cells.length < col - 1) cells.push("");
+      cells[col - 1] = text;
+    });
     rows.push(cells);
     const filled = cells.flatMap((c, i) => (c ? [i] : []));
     if (headings && filled.length === 1) {
@@ -78,11 +107,7 @@ export async function xlsxToRows(base64: string, allSheets = false, mergedOnce =
       headings.push([cells[filled[0]], `${f.bold ? "b" : ""}${f.italic ? "i" : ""}${f.underline ? "u" : ""}|${f.size ?? ""}|${f.color?.argb ?? f.color?.theme ?? ""}`]);
     }
   });
-
-  // Pad short rows so the header's column positions hold for every row.
-  for (const r of rows) while (r.length < width) r.push("");
-
-  return rows.filter((r) => r.some((c) => c !== ""));
+  return rows;
 }
 
 /** Column widths that make the template readable without fiddling. */
