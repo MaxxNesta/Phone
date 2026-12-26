@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { CircleCheck, CircleSlash, Repeat2 } from "lucide-react";
 import { Dialog } from "@/components/correct-order";
-import type { PasteProblem } from "@/lib/paste-problems";
+import type { Grow, PasteProblem } from "@/lib/paste-problems";
 
 /** One import's outcome: always said in the middle of the screen, not in a passing toast (owner 2026-12-19). */
 export type ImportOutcome = {
@@ -16,6 +16,8 @@ export type ImportOutcome = {
   failed?: number; failedLabel?: string; problems?: PasteProblem[];
   /** Anything else worth knowing about what went in. */
   reasons?: string[];
+  /** The sheet's numbers are in, so the places still empty can be offered. */
+  offerFill?: boolean;
 };
 
 /** How one product's pieces are told apart: 15-digit IMEI, the maker's serial number, or not at all. */
@@ -81,9 +83,14 @@ export function NumberChoice({ rows, onDone, onClose }: { rows: NumberQuestion[]
   );
 }
 
-export function ImportResult({ outcome, onClose }: { outcome: ImportOutcome | null; onClose: () => void }) {
+export function ImportResult({ outcome, onClose, fill, onGrow }: { outcome: ImportOutcome | null; onClose: () => void;
+  /** Phones with no number yet, and the form that takes them. */
+  fill?: { count: number; codes: string[]; open: () => void };
+  /** Makes places for rows that have none, raising the quantity. */
+  onGrow?: (kind: Grow) => void }) {
   if (!outcome) return null;
-  const o = outcome;
+  const o = outcome, missing = o.offerFill && fill?.count ? fill : null;
+  const list = (rows: string[]) => `${rows.slice(0, 8).join(", ")}${rows.length > 8 ? ` and ${(rows.length - 8).toLocaleString("en-US")} more` : ""}`;
   return (
     <Dialog open onClose={onClose}>
       <div className="ir" role="status" aria-live="polite">
@@ -93,21 +100,32 @@ export function ImportResult({ outcome, onClose }: { outcome: ImportOutcome | nu
           {!!o.existed && <div className="ir-fig same"><Repeat2 size={18} aria-hidden="true" /><b>{o.existed.toLocaleString("en-US")}</b><span>{o.existedLabel}</span></div>}
           {!!o.failed && <div className="ir-fig bad"><CircleSlash size={18} aria-hidden="true" /><b>{o.failed.toLocaleString("en-US")}</b><span>{o.failedLabel}</span></div>}
         </div>}
-        {!!o.problems?.length && (
+        {(missing || !!o.problems?.length) && (
           <ul className="ir-prob" tabIndex={0} aria-label="What to fix">
-            {o.problems.map((p) => (
+            {missing && (
+              <li>
+                <b>{missing.count.toLocaleString("en-US")} still {missing.count === 1 ? "has" : "have"} no IMEI or serial number</b>
+                <span className="ir-rows">{list(missing.codes)}</span>
+                <p><strong>What to do:</strong> Type or scan {missing.count === 1 ? "it" : "them"} here. No need to go back to Excel.</p>
+              </li>
+            )}
+            {o.problems?.map((p) => (
               <li key={p.what}>
                 <b>{p.what}{p.count > 1 && <span className="ir-n">{p.count.toLocaleString("en-US")} rows</span>}</b>
-                {!!p.rows.length && <span className="ir-rows">{p.rows.slice(0, 8).join(", ")}{p.rows.length > 8 ? ` and ${(p.rows.length - 8).toLocaleString("en-US")} more` : ""}</span>}
+                {!!p.rows.length && <span className="ir-rows">{list(p.rows)}</span>}
                 {/* A new tab: what is on this screen is not saved yet. */}
                 {p.fix && <p><strong>What to do:</strong> {p.fix}{p.link && <> <Link href={p.link.href} target="_blank" rel="noopener">{p.link.label}</Link></>}</p>}
+                {p.grow && onGrow && <button type="button" className="tiny ir-grow" onClick={() => onGrow(p.grow!)}>{p.grow === "blank" ? `Add ${p.count === 1 ? "it" : `these ${p.count.toLocaleString("en-US")}`} and type the number${p.count === 1 ? "" : "s"}` : `Add ${p.count === 1 ? "this number" : `these ${p.count.toLocaleString("en-US")} numbers`}`}</button>}
               </li>
             ))}
           </ul>
         )}
         {!!o.reasons?.length && <ul className="ir-why">{o.reasons.map((r, i) => <li key={i}>{r}</li>)}</ul>}
         <div className="ir-acts">
-          <button type="button" onClick={onClose} autoFocus>OK</button>
+          {missing ? <>
+            <button type="button" className="ghost" onClick={onClose}>Later</button>
+            <button type="button" onClick={missing.open} autoFocus>Fill in {missing.count.toLocaleString("en-US")} number{missing.count === 1 ? "" : "s"}</button>
+          </> : <button type="button" onClick={onClose} autoFocus>OK</button>}
         </div>
       </div>
     </Dialog>

@@ -354,6 +354,9 @@ console.log("opening paste: serial column ok");
     ["A quantity or amount could not be read", 1, "Row 5"], ["something new", 1, "ZZ1"], ["Has a serial number, but is tracked by IMEI", 1, "MI082"], ["Counted by quantity, so it takes no numbers", 1, "AP005"]]);
   assert.ok(p.every((x) => x.fix || x.what === "something new"));
   assert.match(pasteProblems([{ line: 1, text: NEED_HEADINGS }])[0].what, /heading row is missing/);
+  // Both kinds can be put on the list from the popup, each its own way.
+  assert.equal(p.find((x) => /No IMEI or serial/.test(x.what))?.grow, "blank");
+  assert.equal(pasteProblems([{ line: 1, text: "MI082: no empty place left for this number" }])[0].grow, "given");
   // No heading row: the first row is stock like the others, so an unknown code there is said, not skipped.
   assert.deepEqual(parseStockPaste("ZZ1\t2\t100\nAP01\t2\t100", items, br, "b1").errors.map((e) => e.line), [1]);
   console.log("opening paste: problems and what to do ok");

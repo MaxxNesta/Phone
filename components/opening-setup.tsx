@@ -10,7 +10,7 @@ import type { ActionResult } from "@/lib/actions";
 import { checkOpeningPrices, openingImeisTaken, saveOpeningDraft } from "@/lib/actions";
 import type { PriceTo } from "@/lib/opening-prices";
 import { imeiProblem } from "@/lib/imei";
-import { useNotice } from "@/components/toast";
+import { notify, useNotice } from "@/components/toast";
 import { PartnerPicker } from "@/components/partner-picker";
 import { AddItemsBar, type Pick } from "@/components/add-items-bar";
 import type { PickerItem } from "@/lib/actions";
@@ -19,12 +19,15 @@ import type { SplitAttribute, SplitOption } from "@/lib/variant-names";
 import { matchPasteColumns } from "@/lib/column-match-actions";
 import { assetAtCutover, monthLabel, openingThrough, type OpeningAsset } from "@/lib/opening-assets";
 import { ImportResult, NumberChoice, type ImportOutcome, type NumberedBy, type NumberQuestion } from "@/components/import-result";
-import { pasteProblems } from "@/lib/paste-problems";
+import { MissingNumbers, type EmptyPlace } from "@/components/missing-numbers";
+import { pasteProblems, type Grow } from "@/lib/paste-problems";
 import { trackProductsBy } from "@/lib/actions";
 import { openingDraftKey, type OpeningFormPart } from "@/components/opening-draft-clear";
 
 /** What one paste did: refused rows, and those skipped because they are on the list already. */
 type PasteResult = PasteError[] | { errors: PasteError[]; added: number; existed?: number; /** Said in the result popup. */ notes?: string[];
+  /** The list covered most phones, so the places still empty are worth offering. */
+  offerFill?: boolean;
   /** Products whose numbers are not what they are tracked by; the rows left in the box are added again after the answer. */
   ask?: { rows: NumberQuestion[]; run: (picked: Map<string, NumberedBy>) => Promise<string | null> } };
 
@@ -149,7 +152,9 @@ const nice = (d: string) => {
  * rows join the table; the ones that could not be read stay with the reason,
  * so fixing them and pressing again adds only those.
  */
-function PasteArea({ columns, onAdd, done, also, asIs, quiet = [] }: {
+function PasteArea({ columns, onAdd, done, also, asIs, quiet = [], fill }: {
+  /** Phones on the list with no number yet, and the form that takes them. */
+  fill?: { count: number; codes: string[]; open: () => void };
   /** Columns read when present but not asked for here. */
   quiet?: string[];
   /** Other layouts this box reads as they are, said under its columns. */
@@ -157,7 +162,7 @@ function PasteArea({ columns, onAdd, done, also, asIs, quiet = [] }: {
   /** Sheets the server recognises by their headings go straight in, never through the AI match. */
   asIs?: "stock";
   /** The errors, or with them how many rows went in, when lines and rows differ (a report's headings and totals). */
-  columns: string[]; onAdd: (text: string) => PasteResult; done: () => void;
+  columns: string[]; onAdd: (text: string, grow?: Grow) => PasteResult; done: () => void;
 }) {
   const [outcome, setOutcome] = useState<ImportOutcome | null>(null);
   /** Asked before the outcome is shown: which products have an IMEI, a serial number or neither. */
@@ -200,20 +205,24 @@ function PasteArea({ columns, onAdd, done, also, asIs, quiet = [] }: {
   /** The screen's reader as of now: the popup's fix adds rows after others went in, and must not start from the list before them. */
   const latestAdd = useRef(onAdd);
   useEffect(() => { latestAdd.current = onAdd; });
-  const addRows = (text = textNow, stockTab?: ImportOutcome) => {
+  /** The stock tab's outcome behind the box's rows, when a workbook gave both. */
+  const tabBefore = useRef<ImportOutcome | undefined>(undefined);
+  /** `again`: the rows left over are added a second time, so the figures go on from the first; `grow` makes places for rows that have none. */
+  const addRows = (text = textNow, stockTab?: ImportOutcome, again?: { added: number; existed?: number; grow?: Grow }) => {
+    tabBefore.current = stockTab;
     const before = text.split(/\r?\n/).filter((l) => l.trim()).length;
-    const res = latestAdd.current(text);
+    const res = latestAdd.current(text, again?.grow);
     const errs = Array.isArray(res) ? res : res.errors;
-    const existed = Array.isArray(res) ? 0 : res.existed ?? 0;
+    const existed = again ? again.existed ?? 0 : Array.isArray(res) ? 0 : res.existed ?? 0;
     const bad = new Set(errs.map((x) => x.line));
     const lines = text.split(/\r?\n/);
     // A sheet read by its headings keeps its heading row above the rows left to fix, or they would be read as plain columns.
     const head = asIs && bad.size && stockSheetAsIs(text) ? lines.findIndex((l) => /(^|\t)\s*code\s*(\t|$)/i.test(l)) : -1;
     const left = lines.filter((_, i) => bad.has(i + 1) || i === head).join("\n");
-    const n = Array.isArray(res) ? Math.max(0, before - errs.length) : res.added;
+    const n = (again?.added ?? 0) + (Array.isArray(res) ? Math.max(0, before - errs.length) : res.added);
     setText(left);
     setErrors(errs.map((x, i) => ({ line: i + 1, text: x.text })));
-    const question = Array.isArray(res) ? undefined : res.ask;
+    const question = Array.isArray(res) || again?.grow ? undefined : res.ask;
     // Said in the middle of the screen every time, even with nothing to do (owner 2026-12-19).
     const out: ImportOutcome = {
       title: stockTab ? `Read from the tabs ${stockTab.title}` : n ? `${n.toLocaleString("en-US")} row${n === 1 ? "" : "s"} added` : errs.length ? "Nothing was added" : existed ? "Already on the list" : "Nothing was added",
@@ -223,16 +232,14 @@ function PasteArea({ columns, onAdd, done, also, asIs, quiet = [] }: {
       failed: errs.length + (stockTab?.failed ?? 0), failedLabel: stockTab ? "not added" : "not added, left in the box to fix", problems: [...pasteProblems(errs), ...(stockTab?.problems ?? [])], reasons: [
         ...(stockTab ? [`Stock: ${(stockTab.added ?? 0).toLocaleString("en-US")} added, ${(stockTab.existed ?? 0).toLocaleString("en-US")} already on the list, ${(stockTab.failed ?? 0).toLocaleString("en-US")} not added`, ...(stockTab.reasons ?? [])] : []),
         ...(Array.isArray(res) ? [] : res.notes ?? [])],
+      offerFill: !Array.isArray(res) && res.offerFill,
     };
     if (question?.rows.length) setAsk({ rows: question.rows, done: async (picked) => {
       const e = await question.run(picked);
       if (e) return e;
       setAsk(null);
       // The numbers left in the box go in now; the popup says the whole sheet's figures, not just theirs.
-      if ([...picked.values()].includes("SERIAL") && left) {
-        const more = addRows(left, stockTab);
-        setOutcome({ ...more, title: stockTab ? more.title : `${(n + more.added).toLocaleString("en-US")} rows added`, added: n + more.added, existed });
-      }
+      if ([...picked.values()].includes("SERIAL") && left) addRows(left, stockTab, { added: n, existed });
       return null;
     } });
     setOutcome(out);
@@ -257,7 +264,9 @@ function PasteArea({ columns, onAdd, done, also, asIs, quiet = [] }: {
     .filter(({ i }) => !found || found.sources[i] || grid.some((r) => (r[i] ?? "").trim()));
   return (
     <div className="ob-paste">
-      {ask ? <NumberChoice rows={ask.rows} onDone={ask.done} onClose={() => setAsk(null)} /> : <ImportResult outcome={outcome} onClose={finish} />}
+      {ask ? <NumberChoice rows={ask.rows} onDone={ask.done} onClose={() => setAsk(null)} /> : <ImportResult outcome={outcome} onClose={finish}
+        fill={fill && { ...fill, open: () => { finish(); fill.open(); } }}
+        onGrow={(grow) => addRows(textNow, tabBefore.current, { added: outcome?.added ?? 0, existed: outcome?.existed, grow })} />}
       {!preview && (
         <div className="ob-cols">
           {columns.map((c, i) => quiet.includes(c) ? null : <span key={c}><i>{String.fromCharCode(65 + i)}</i>{c}</span>)}
@@ -542,6 +551,23 @@ export function OpeningSetup({
   const zeroQty = stock.filter((r) => r.itemId && n(r.qty) <= 0).map((r) => itemOf(r.itemId)?.code ?? "");
   const phones = stockRows.filter((r) => isPhone(r.itemId));
   const phoneQty = phones.reduce((s, r) => s + n(r.qty), 0);
+  /** Phones with no number yet, frozen when the form opens so a place does not move while its number is typed. */
+  const [filling, setFilling] = useState<EmptyPlace[] | null>(null);
+  const emptyPlaces = (rs: StockRow[]): EmptyPlace[] => {
+    const held = rs.filter((r) => r.itemId && isPhone(r.itemId) && n(r.qty) > 0);
+    const some = new Set(held.filter((r) => phonesOf(r).some((p) => p.serial.trim())).map((r) => r.itemId));
+    return held.flatMap((r) => slotsOf(r).flatMap((p, index) => (p.serial.trim() ? [] : [{ row: r.key, index, itemId: r.itemId,
+      code: itemOf(r.itemId)?.code ?? "", name: itemOf(r.itemId)?.name ?? "", imei: needsImei(r.itemId), cost: p.cost.trim() || r.unitCost, none: !some.has(r.itemId) }])));
+  };
+  const openFill = () => setFilling(emptyPlaces(stock));
+  /** Changes how products are told apart; a counted one keeps its quantity and loses its empty places. */
+  const trackBy = async (ids: string[], to: NumberedBy): Promise<string | null> => {
+    const res = await trackProductsBy(ids, to);
+    if ("error" in res) return res.error;
+    for (const id of res.ids) trackedNow.current.set(id, to);
+    flushSync(() => setStock((rs) => rs.map((x) => (trackedNow.current.get(x.itemId) === "NONE" ? { ...x, phones: undefined, units: undefined } : x))));
+    return null;
+  };
   const phoneUnits = phones.reduce((s, r) => s + phonesOf(r).filter((p) => p.serial.trim()).length, 0);
   // Every IMEI on the step, with the items it is under: the same handset twice is refused.
   // IMEI 2 counts too: a second SIM's number is the same handset.
@@ -807,7 +833,7 @@ export function OpeningSetup({
     stockUnchosen ? { tone: "bad", step: S("Stock"), text: `${stockUnchosen} pasted row${stockUnchosen === 1 ? " needs" : "s need"} a choice: the sheet's code and name are different items, or items share the name. Choose the item on each red row, or remove it with ×` } : null,
     phoneQty === 0 ? null
       : phoneUnits === phoneQty ? { tone: "ok", step: S("Stock"), text: `Every phone has its IMEI or serial number (${phoneUnits} of ${phoneQty})` }
-      : { tone: "bad", step: S("Stock"), text: `${phoneQty - phoneUnits} phone${s_(phoneQty - phoneUnits)} still need an IMEI or serial number (${phoneUnits} of ${phoneQty})` },
+      : { tone: "bad", step: S("Stock"), text: <>{phoneQty - phoneUnits} phone{s_(phoneQty - phoneUnits)} still {phoneQty - phoneUnits === 1 ? "needs" : "need"} an IMEI or serial number ({phoneUnits} of {phoneQty}) {" "}<button type="button" className="ghost tiny ob-fill" onClick={openFill}>Fill in the numbers</button></> },
     zeroQty.length ? { tone: "warn", step: S("Stock"), text: `${zeroQty.slice(0, 5).join(", ")}${zeroQty.length > 5 ? ` and ${zeroQty.length - 5} more` : ""}: on the list with no quantity, so left out of the opening. Type the quantity, paste the stock sheet again, or remove the row with ×` } : null,
     noCost ? { tone: "warn", step: S("Stock"), text: `${noCost} phone${noCost === 1 ? " has" : "s have"} no cost: give a unit cost or the phone's own` } : null,
     imeiTwice ? { tone: "bad", step: S("Stock"), text: `${imeiTwice} IMEI${imeiTwice === 1 ? " is" : "s are"} entered twice` } : null,
@@ -1271,18 +1297,25 @@ export function OpeningSetup({
             <PasteArea done={() => setMode("rows")} asIs="stock"
               also={<><strong>Easiest: upload the Excel file.</strong> Its stock and IMEI tabs are read together. Pasting works too, <strong>with the heading row</strong>: the old system&rsquo;s <strong>Stock Status report</strong> (Code … Balance … Pur. Price … Sale Price) first, then the <strong>IMEI list</strong> (Code … Serial Number, IMEI (1), IMEI (2)), which fills the phones&rsquo; empty IMEI places and adds no stock.</>}
               columns={STOCK_COLUMNS} quiet={shelves.length > 1 ? [] : ["Warehouse code"]}
-              onAdd={(text) => {
+              fill={{ count: phoneQty - phoneUnits, codes: phones.filter((r) => slotsOf(r).some((p) => !p.serial.trim())).map((r) => itemOf(r.itemId)?.code ?? "").filter((c, i, all) => all.indexOf(c) === i), open: openFill }}
+              onAdd={(text, grow) => {
                 const r = parseStockPaste(text, stocked, locations, pasteLoc || firstLoc, variants);
                 const imeis = (r as { imeis?: PastedImei[] }).imeis;
                 if (imeis) {
                   // An IMEI list fills the empty places of phones already here (the chosen warehouse first); it never adds stock.
-                  const loc = pasteLoc || firstLoc, errors = [...r.errors];
+                  const loc = pasteLoc || firstLoc; let errors = [...r.errors];
                   const next = stock.map((x) => ({ ...x }));
                   // Each IMEI already in a place, and whose it is: the same handset again is "already there", not a mistake.
                   const seen = new Map(next.flatMap((x) => phonesOf(x).map((p) => [p.serial.trim(), x.itemId] as const)).filter(([s]) => s));
                   const open = (x: StockRow) => slotsOf(x).some((p) => !p.serial.trim() && !p.imei2.trim());
                   const serialOnly = new Map<string, { n: number; sample: string }>();
                   let filled = 0, existed = 0;
+                  /** One more empty place on the product's line, and one more in its quantity. */
+                  const addPlace = (itemId: string) => {
+                    const row = next.find((x) => x.itemId === itemId && x.locationId === loc) ?? next.find((x) => x.itemId === itemId);
+                    if (row) { row.phones = [...slotsOf(row), { serial: "", imei2: "", cost: "" }]; row.units = undefined; row.qty = String(row.phones.length); }
+                    return row;
+                  };
                   const here = new Set(stock.map((x) => x.itemId)), odd = new Set<string>();
                   for (const read of imeis) {
                     const p = { ...read, itemId: imeiProduct(read, here) };
@@ -1294,25 +1327,42 @@ export function OpeningSetup({
                     if (!here.has(p.itemId)) { errors.push({ line: p.line, text: `${p.code}: not on the stock list yet, so its number has nowhere to go. Paste the stock sheet (Code, Balance, Pur. Price) first; lines already here are not added twice` }); continue; }
                     // A Wi-Fi tablet's serial in an IMEI-tracked product: it cannot post as an IMEI; the popup offers the switch.
                     if (p.bySerial && needsImei(p.itemId)) { serialOnly.set(p.itemId, { n: (serialOnly.get(p.itemId)?.n ?? 0) + 1, sample: serialOnly.get(p.itemId)?.sample ?? p.serial }); errors.push({ line: p.line, text: `${p.code}: has a serial number, not an IMEI, but the product is tracked by IMEI` }); continue; }
-                    const row = next.find((x) => x.itemId === p.itemId && x.locationId === loc && open(x)) ?? next.find((x) => x.itemId === p.itemId && open(x));
-                    if (!row) { errors.push({ line: p.line, text: `${p.code}: no empty place left for this number. Paste the stock sheet again to put back places removed here, or raise the quantity` }); continue; }
+                    let row = next.find((x) => x.itemId === p.itemId && x.locationId === loc && open(x)) ?? next.find((x) => x.itemId === p.itemId && open(x));
+                    if (!row && grow === "given") row = addPlace(p.itemId);
+                    if (!row) { errors.push({ line: p.line, text: `${p.code}: no empty place left for this number` }); continue; }
                     const slots = slotsOf(row), i = slots.findIndex((q) => !q.serial.trim() && !q.imei2.trim());
                     slots[i] = { ...slots[i], serial: p.serial, imei2: p.imei2 };
                     row.phones = slots; row.units = undefined;
                     seen.set(p.serial, p.itemId); filled++;
                     if (p.choices && read.itemId === p.itemId) odd.add(p.code);
                   }
+                  // A row with no number is no mistake when its product has an empty place (the form asks for it),
+                  // or a number the sheet does not have: somebody typed it here already, and it must not be counted twice.
+                  const given = new Set(imeis.map((x) => x.serial)), waiting = new Map<string, number>();
+                  for (const x of next) if (isPhone(x.itemId)) waiting.set(x.itemId, (waiting.get(x.itemId) ?? 0) + slotsOf(x).filter((q) => !given.has(q.serial.trim())).length);
+                  errors = errors.flatMap((e) => {
+                    const code = /^(\S+): no IMEI or serial number on this row/.exec(e.text)?.[1].toLowerCase();
+                    const item = code && stocked.find((i) => i.code.toLowerCase() === code);
+                    if (!item || !isPhone(item.id)) return [e];
+                    if (!here.has(item.id)) return [{ ...e, text: `${item.code}: not on the stock list yet` }];
+                    const free = waiting.get(item.id) ?? 0;
+                    if (free) { waiting.set(item.id, free - 1); return []; }
+                    if (grow !== "blank") return [e];
+                    addPlace(item.id); filled++;
+                    return [];
+                  });
                   setStock(next);
                   // Products the list has no number for: asked only once it covers most phones, so half a list is not a hundred questions.
                   const held = next.filter((x) => x.itemId && isPhone(x.itemId) && n(x.qty) > 0);
-                  const places = held.reduce((t, x) => t + slotsOf(x).length, 0), given = held.reduce((t, x) => t + phonesOf(x).filter((p) => p.serial.trim()).length, 0);
+                  const places = held.reduce((t, x) => t + slotsOf(x).length, 0), numbered = held.reduce((t, x) => t + phonesOf(x).filter((p) => p.serial.trim()).length, 0);
                   const listed = [...serialOnly.values()].reduce((t, x) => t + x.n, 0);
                   const qtyOf = (id: string) => held.filter((x) => x.itemId === id).reduce((t, x) => t + n(x.qty), 0);
-                  const none = (given + listed) * 2 < places ? [] : [...new Set(held.map((x) => x.itemId))]
+                  const most = (numbered + listed) * 2 >= places;
+                  const none = !most ? [] : [...new Set(held.map((x) => x.itemId))]
                     .filter((id) => !serialOnly.has(id) && !held.some((x) => x.itemId === id && phonesOf(x).some((p) => p.serial.trim() || p.imei2.trim())));
                   const question = (id: string, found = 0, sample?: string): NumberQuestion => ({ id, code: itemOf(id)?.code ?? "", name: itemOf(id)?.name ?? "", qty: qtyOf(id), found, sample, now: needsImei(id) ? "IMEI" : "SERIAL" });
                   const rows = [...[...serialOnly].map(([id, x]) => question(id, x.n, x.sample)), ...none.map((id) => question(id))];
-                  return { errors: errors.sort((x, y) => x.line - y.line), added: filled, existed,
+                  return { errors: errors.sort((x, y) => x.line - y.line), added: filled, existed, offerFill: most,
                     notes: odd.size ? [`${[...odd].slice(0, 5).join(", ")}${odd.size > 5 ? ` and ${odd.size - 5} more` : ""}: the name on the sheet is another product's, so the item code was used`] : [],
                     ask: rows.length ? {
                       rows,
@@ -1320,12 +1370,9 @@ export function OpeningSetup({
                         for (const to of ["IMEI", "SERIAL", "NONE"] as const) {
                           const ids = rows.filter((x) => picked.get(x.id) === to && x.now !== to).map((x) => x.id);
                           if (!ids.length) continue;
-                          const res = await trackProductsBy(ids, to);
-                          if ("error" in res) return res.error;
-                          for (const id of res.ids) trackedNow.current.set(id, to);
+                          const e = await trackBy(ids, to);
+                          if (e) return e;
                         }
-                        // A counted product keeps its quantity and loses its empty places.
-                        flushSync(() => setStock((rs) => rs.map((x) => (trackedNow.current.get(x.itemId) === "NONE" ? { ...x, phones: undefined, units: undefined } : x))));
                         return null;
                       },
                     } : undefined };
@@ -1765,6 +1812,26 @@ export function OpeningSetup({
           <ul className="ob-checks ob-here" aria-live="polite">
             {here.map((c, i) => <li key={i} className={`ob-${c.tone}`}><span className="ob-dot" aria-hidden="true" /><span>{c.text}</span></li>)}
           </ul>
+        )}
+        {filling && (
+          <MissingNumbers key={filling.map((p) => `${p.row}:${p.index}`).join()} places={filling} used={imeiAt} onClose={() => setFilling(null)}
+            onNone={async (id) => {
+              const e = await trackBy([id], "NONE");
+              if (!e) setFilling((f) => { const left = f?.filter((p) => p.itemId !== id); return left?.length ? left : null; });
+              return e;
+            }}
+            onSave={(done, more) => {
+              const next = stock.map((r) => {
+                const mine = done.filter((d) => d.row === r.key);
+                if (!mine.length) return r;
+                const phones = slotsOf(r).map((p, i) => { const d = mine.find((x) => x.index === i); return d ? { ...p, serial: d.serial } : p; });
+                return { ...r, phones, units: undefined };
+              });
+              setStock(next);
+              const left = emptyPlaces(next);
+              setFilling(more && left.length ? left : null);
+              notify("success", `${done.length.toLocaleString("en-US")} number${s_(done.length)} added${left.length ? `, ${left.length.toLocaleString("en-US")} still to fill in` : ". Every phone has its number"}`);
+            }} />
         )}
         <div className="ob-body">{body()}</div>
         <div className="ob-foot">

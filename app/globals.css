@@ -16964,3 +16964,12 @@ button.till-net { cursor: pointer; min-height: 0; }
 .nc li { border-top: 1px solid var(--line-soft); font-size: 14px; }
 .nc li > div > span { display: block; font-size: 13px; color: var(--muted); }
 .nc .ob-seg button.on { background: var(--ink); color: var(--surface); }
+/* Numbers typed into the missing places (owner 2026-12-26). */
+.mn-hint { margin: 4px 0 0; font-size: 13.5px; color: var(--muted); }
+.mn-boxes { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr)); gap: 10px 16px; padding: 12px 14px; border-top: 1px solid var(--line-soft); }
+.mn-boxes label { display: grid; grid-template-columns: 1.6rem minmax(0, 1fr) auto; align-items: center; gap: 4px 6px; margin: 0; font-weight: 400; }
+.mn-boxes input { width: 100%; margin: 0; } .mn-boxes input::placeholder { color: var(--muted); font-size: 13.5px; opacity: .75; }
+.mn-n, .mn-cost { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.mn-why { grid-column: 2 / -1; font-size: 12.5px; color: var(--bad); }
+.ir-grow { justify-self: start; margin-top: 4px; }
+.ob-fill { margin-left: 8px; }

@@ -2,16 +2,19 @@
  * What went wrong with pasted rows, said once per kind with what to do about
  * it (owner 2026-12-26: a popup with possible solutions, not a red list).
  */
+export type Grow = "given" | "blank";
 export type PasteProblem = { what: string; fix?: string; link?: { href: string; label: string };
   /** The products or rows it is about, each once. */
-  rows: string[]; count: number };
+  rows: string[]; count: number;
+  /** One press puts them on the list, raising the quantity: numbers the sheet gives, or phones whose number is still to be typed. */
+  grow?: Grow };
 
 /** The first that matches the row's message; a message none matches is shown in its own words. */
 const KNOWN: [RegExp, Omit<PasteProblem, "rows" | "count">][] = [
   [/not in Products yet/i, { what: "Not in Products yet", fix: "Import these products first, then add the rows again. If a product is there under another code, correct the code in the box.", link: { href: "/items/import", label: "Import products" } }],
   [/below zero/i, { what: "Your Excel has less than zero", fix: "Count them in the shop. If there are some, add the product under Rows with the real quantity. If there are none, leave it out." }],
-  [/no IMEI or serial number on this row/i, { what: "No IMEI or serial number in your Excel", fix: "Read the number from the device, then type it on the product's line under Rows." }],
-  [/no empty place left/i, { what: "More numbers than the quantity", fix: "Upload the whole Excel again: places removed here come back. If the shop really has more, raise the quantity on the line." }],
+  [/no IMEI or serial number on this row/i, { what: "No IMEI or serial number in your Excel", grow: "blank", fix: "If the shop has them, add them and type the numbers here. If not, take the rows out of the Excel." }],
+  [/no empty place left/i, { what: "More numbers than the quantity", grow: "given", fix: "If the shop has them, add them here: the quantity goes up with them. If not, take them out of the Excel." }],
   [/not on the stock list yet/i, { what: "Not on the stock list yet", fix: "Upload the whole Excel, or add the stock sheet before the IMEI list." }],
   [/serial number, not an IMEI/i, { what: "Has a serial number, but is tracked by IMEI", fix: "Add the rows again and choose Serial number when asked." }],
   [/not tracked by IMEI/i, { what: "Counted by quantity, so it takes no numbers", fix: "Leave the numbers out, or open the product and choose IMEI or Serial number.", link: { href: "/products", label: "Products" } }],
