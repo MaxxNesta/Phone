@@ -7180,5 +7180,28 @@
     "tag": "{qty} bad, to return",
     "checkAgain": "Check the bad ones again",
     "memo": "Supplier took back {qty} {code}: {reason}."
+  },
+  "stockShelf": {
+    "onShelf": "On the shelf",
+    "available": "Available",
+    "reserved": "Reserved",
+    "reservedOrDefective": "Reserved or defective",
+    "part": "1 {unit} partly reserved",
+    "holds": "of {n} {unit}",
+    "loose": "loose",
+    "empty": "Nothing on hand.",
+    "where": "Where it is",
+    "nowhere": "Not held in any warehouse.",
+    "consigned": "+ {n} {unit} consigned",
+    "onOrder": "{n} on order",
+    "avgCost": "Average cost",
+    "lastReceipt": "Last receipt",
+    "batches": "Batches on hand",
+    "batch": "Batch",
+    "warehouse": "Warehouse",
+    "expires": "Expires",
+    "onHand": "On hand",
+    "openProduct": "Open product",
+    "movements": "See movements"
   }
 }

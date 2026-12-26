@@ -72,11 +72,10 @@ export function UnitQty({ qty, packs, base }: { qty: number; packs: PackSize[]; 
   return <>{packSplit(qty, packs.filter((p) => p.factor <= top.factor), base) ?? `0 ${top.code}`}<div className="subline">= {pieces}</div></>;
 }
 
-/** A cost per base unit, with each pack's cost under it: "1,500 / PCS", "45,000 / PKT", "270,000 / BOX"; or one pack's alone when stock is read in it. */
+/** A cost per base unit, said in the page's unit: "1,145 / PCS", or a carton's cost when stock is read in cartons. */
 export function UnitCost({ cost, packs, base }: { cost: number; packs: PackSize[]; base: string }) {
   const { unit, units } = useContext(UnitContext);
   if (!units.length) return <>{money(cost)}</>;
   const pack = packs.find((p) => p.code === unit);
-  return <>{money(cost * (pack?.factor ?? 1))} <span className="uq">/ {pack?.code ?? base}</span>
-    {!pack && [...packs].sort((a, b) => a.factor - b.factor).map((p) => <div key={p.code} className="subline">{money(cost * p.factor)} / {p.code}</div>)}</>;
+  return <>{money(cost * (pack?.factor ?? 1))} <span className="uq">/ {pack?.code ?? base}</span></>;
 }

@@ -82,8 +82,10 @@ export function byShelf(events: ShelfRow[]): Map<string, ShelfRow[]> {
 /**
  * On hand per unit as it stands on the shelves at the places asked for. Stock
  * the movements do not account for in full is split from the total instead.
+ * `place` is given each warehouse's own shelf.
  */
-export async function onHandInUnits(rows: { id: string; qty: number }[], packs: Map<string, { base: string; packs: PackSize[] }>, at: (locationId: string) => boolean) {
+export async function onHandInUnits(rows: { id: string; qty: number }[], packs: Map<string, { base: string; packs: PackSize[] }>, at: (locationId: string) => boolean,
+  place?: (itemId: string, locationId: string, units: Record<string, number>, qty: number) => void) {
   const events = await seenRows(await shelfEvents(rows.filter((r) => packs.get(r.id)?.packs.length).map((r) => r.id)));
   const found = new Map<string, { qty: number; units: Record<string, number> }>();
   for (const shelf of byShelf(events).values()) {
@@ -91,8 +93,10 @@ export async function onHandInUnits(rows: { id: string; qty: number }[], packs: 
     if (!at(location_id)) continue;
     const p = packs.get(item_id)!;
     const sum = found.get(item_id) ?? { qty: 0, units: {} };
-    for (const [unit, n] of Object.entries(shelfUnits(shelf, p.packs, p.base))) sum.units[unit] = (sum.units[unit] ?? 0) + n;
-    for (const e of shelf) if (e.kind === "MOVE") sum.qty += e.qty;
+    const units = shelfUnits(shelf, p.packs, p.base), qty = shelf.reduce((t, e) => t + (e.kind === "MOVE" ? e.qty : 0), 0);
+    for (const [unit, n] of Object.entries(units)) sum.units[unit] = (sum.units[unit] ?? 0) + n;
+    sum.qty += qty;
+    place?.(item_id, location_id, units, qty);
     found.set(item_id, sum);
   }
   return new Map(rows.map((r) => {

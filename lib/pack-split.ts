@@ -189,6 +189,25 @@ export function pickPlan(pieces: number, now: Record<string, number>, packs: Pac
   return { short: 0, open: { code: from.code, into: into.code }, take: then.left <= EPS ? then.take : null };
 }
 
+/**
+ * Which of the units on the shelf so many held pieces take up, biggest first:
+ * 311 of 3 boxes, 8 packets and 22 pieces is 1 box, 4 packets and 11 pieces.
+ * When what is left fits no whole unit, `part` is the pack it comes out of.
+ */
+export function heldUnits(held: number, now: Record<string, number>, packs: PackSize[], base: string): { units: Record<string, number>; part: string | null } {
+  const all = [...packs.filter((p) => p.factor > 1).sort((a, b) => b.factor - a.factor), { code: base, factor: 1 }];
+  const units: Record<string, number> = {};
+  let left = Math.max(0, held);
+  for (const u of all) {
+    const have = Math.max(0, now[u.code] ?? 0);
+    const k = u.code === base ? Math.min(have, left) : Math.min(have, Math.floor(left / u.factor + EPS));
+    if (k > 0) units[u.code] = round(k);
+    left = round(left - k * u.factor);
+  }
+  const spare = left > EPS ? all.filter((u) => u.factor > 1 && (now[u.code] ?? 0) - (units[u.code] ?? 0) >= 1).pop() : undefined;
+  return { units, part: spare?.code ?? null };
+}
+
 /** What a courier carried of one product: pieces, and the packs it is counted in. */
 export type Carried = { itemId: string; qty: number; base?: string | null; packs: { uomId: string; code: string; factor: number }[] };
 

@@ -59,7 +59,9 @@ export default async function Stock({
   const packs = await packsOfItems(matched.map(({ i }) => i.id));
   // A column per pack, biggest first, and one for what is loose in the product's own unit, where the shop trades in packs.
   const unitColumns = inPacks ? packUnits(packs) : [];
-  const inUnits = unitColumns.length ? await onHandInUnits(pageRows.map(({ i }) => ({ id: i.id, qty: i.onHand })), packs, (loc) => allLocations || loc === selectedLocationId) : null;
+  const shelfAt = new Map<string, { units: Record<string, number>; qty: number }>();
+  const inUnits = unitColumns.length ? await onHandInUnits(pageRows.map(({ i }) => ({ id: i.id, qty: i.onHand })), packs, (loc) => allLocations || loc === selectedLocationId,
+    (item, loc, units, n) => shelfAt.set(`${item} ${loc}`, { units, qty: n })) : null;
   const canReport = inPacks && opensPath("/reports/expiry", user, company);
   const STOCK_COLUMNS = (anyConsigned ? 10 : 9) - (inPacks ? 1 : 0) + unitColumns.length + (anyExpiry ? 1 : 0);
   const rows: DataRow[] = pageRows.map(({ i, consignors, variant, searchText, facet, sort }) => {
@@ -75,7 +77,10 @@ export default async function Stock({
       lastCost: seeCost ? i.last_purchase_price : null, lastCostDocNo: seeCost ? i.last_purchase_doc_no : null,
       lastCostDocId: seeCost ? i.last_purchase_document_id : null,
       lastCostDate: seeCost && i.last_purchase_date ? shortDate(i.last_purchase_date) : null,
-      consignors, warehouses: warehousesOf(i.id), shelfLife: shelfLife(i.id, i.onHand), expiryHref: canReport ? `/reports/expiry?q=${encodeURIComponent(i.code)}` : null, variant, photoSrc: photoSrcOf(i),
+      consignors, warehouses: warehousesOf(i.id).map((w) => {
+        const at = shelfAt.get(`${i.id} ${w.locationId}`);
+        return { ...w, units: at && Math.abs(at.qty - w.onHand) < 0.001 ? at.units : null };
+      }), shelfLife: shelfLife(i.id, i.onHand), expiryHref: canReport ? `/reports/expiry?q=${encodeURIComponent(i.code)}` : null, variant, photoSrc: photoSrcOf(i),
       tracksBatch: !!i.tracks_batch, tracksExpiry: !!i.tracks_batch && !!i.tracks_expiry,
       tracksSerial: !!i.tracks_serial || i.identity === "OPTIONAL", status: i.status,
       batches: (batchesByItem.get(i.id) ?? []).map((b) => ({

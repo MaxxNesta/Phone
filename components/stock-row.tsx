@@ -2,13 +2,13 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { useTranslations } from "next-intl";
-import { ChevronRight, PackageOpen, Users } from "lucide-react";
+import { ChevronRight, Users } from "lucide-react";
 import { type VariantPart } from "@/components/variant-tags";
 import { stockUnits, stockMoves, stockCost, type StockUnit, type StockMove, type StockCost } from "@/lib/stock-detail";
 import type { PackSize } from "@/lib/pack-split";
 import { ExpiryBar } from "@/components/expiry-pill";
 import { UnitStock, UnitQty, UnitCost } from "@/components/unit-stock";
+import { StockShelf } from "@/components/stock-shelf";
 
 /**
  * One sellable item's stock position — a variant, or an item that has none —
@@ -26,6 +26,8 @@ export type StockWarehouseRow = {
   /** Held here but owned by a consignor. Never part of onHand. */
   consigned: number;
   reserved: number;
+  /** On hand here per unit; null where the shop has no packs or the movements do not add up. */
+  units?: Record<string, number> | null;
 };
 
 export type StockRowItem = {
@@ -90,15 +92,16 @@ export function StockRow({ item, columnCount, unitColumns, showExpiry, showConsi
   );
   const nextExpiry = item.shelfLife.length > 0 && <ExpiryBar shares={item.shelfLife} />;
   const inUnit = (n: number) => <UnitQty qty={n} packs={item.packs} base={item.uomCode} />;
-  const tu = useTranslations("openPack");
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<"details" | "warehouses" | "units" | "moves">("details");
   const parts = item.variant ?? [];
+  // A shop that trades in packs sees the shelf drawn; units with IMEIs keep their list.
+  const shelf = !showStatus && !item.tracksSerial;
   const avg = item.onHand > 0 ? item.valueOnHand / item.onHand : null;
 
   return (
     <>
-      <tr className={`stockrow${open ? " is-open" : ""}`} data-open={open || undefined}>
+      <tr className={`stockrow${open ? " is-open" : ""}${shelf ? " has-shelf" : ""}`} data-open={open || undefined}>
         <td className="expandcell">
           <button type="button" className="rowexpand" aria-expanded={open}
             aria-label={`${open ? "Hide" : "Show"} details of ${item.name}`} onClick={() => setOpen(!open)}>
@@ -146,7 +149,12 @@ export function StockRow({ item, columnCount, unitColumns, showExpiry, showConsi
         {showStatus && <td><StockStatus s={item.status} /></td>}
       </tr>
 
-      {open && (
+      {open && shelf && (
+        <tr className="stockdetail-row">
+          <td colSpan={columnCount}><StockShelf item={item} canConvert={canConvert} /></td>
+        </tr>
+      )}
+      {open && !shelf && (
         <tr className="stockdetail-row">
           <td colSpan={columnCount}>
             {/* One band with a tab switch, no boxes inside it (owner, 2026-12-04). */}
@@ -159,7 +167,6 @@ export function StockRow({ item, columnCount, unitColumns, showExpiry, showConsi
                     className={tab === k ? "seg on" : "seg"} onClick={() => setTab(k)}>{label}</button>
                 ))}
               </div>
-              {canConvert && item.packs.length > 0 && item.onHand > 0 && <Link href={`/inventory/open-pack?item=${item.id}`} className="btn uc-open"><PackageOpen size={15} aria-hidden="true" /> {tu("button")}</Link>}
               <Link href={`/items/${item.id}`} className="stk-open">Open product</Link>
             </div>
             {tab === "details" && <Details item={item} parts={parts} avg={avg} />}

@@ -1,6 +1,6 @@
 /** Stock read in boxes, packs and pieces. No database: npx tsx scripts/test-pack-split.mts */
 import assert from "node:assert/strict";
-import { canPack, convertUnits, packSplit, pickPlan, packSteps, shelfUnits, type ShelfEvent } from "../lib/pack-split";
+import { canPack, convertUnits, heldUnits, packSplit, pickPlan, packSteps, shelfUnits, type ShelfEvent } from "../lib/pack-split";
 
 const box = [{ code: "PKT", factor: 6 }, { code: "BOX", factor: 30 }];
 assert.equal(packSplit(100, box, "PCS"), "3 BOX · 1 PKT · 4 PCS");
@@ -59,4 +59,10 @@ for (let run = 0; run < 400; run++) {
     assert.ok((got.BOX ?? 0) >= 0 && (got.PKT ?? 0) >= 0, "no pack below zero");
   }
 }
+// Reserved pieces, as whole units on the shelf, and the pack a part comes out of.
+const noodle = [{ code: "BOX", factor: 180 }, { code: "PKT", factor: 30 }], stand = { BOX: 3, PKT: 8, PCS: 22 };
+assert.deepEqual(heldUnits(311, stand, noodle, "PCS"), { units: { BOX: 1, PKT: 4, PCS: 11 }, part: null });
+assert.deepEqual(heldUnits(5, { BOX: 2 }, noodle, "PCS"), { units: {}, part: "BOX" }, "five out of a closed box");
+assert.deepEqual(heldUnits(0, stand, noodle, "PCS"), { units: {}, part: null });
+assert.deepEqual(heldUnits(9999, stand, noodle, "PCS").units, stand, "never more than is there");
 console.log("ok");
