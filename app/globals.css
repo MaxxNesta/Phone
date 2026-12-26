@@ -12459,6 +12459,10 @@ table.dl-table.cod-parcels tbody tr:nth-child(n) > td { background: none; }
 td:has(> .line-unit) { white-space: nowrap; }
 td:has(> .line-unit) > input, td:has(> .line-unit) > .flagged { display: inline-flex; vertical-align: middle; }
 /* Pack sizes where prices are set in the price grid (product edit page): no Sells-at column. */
+.packgrid.twoprices .packgrid-head, .packgrid.twoprices .packgrid-row { grid-template-columns: minmax(110px, 1fr) minmax(170px, 1.4fr) minmax(100px, 0.9fr) minmax(100px, 0.9fr) 62px; }
+.packgrid.twoprices .packgrid-qty { flex-wrap: wrap; } .packgrid.twoprices .packgrid-qty input { min-width: 64px; }
+.packgrid.twoprices label > small { display: none; } .packgrid.twoprices label > input { width: 100%; }
+@media (max-width: 720px) { .packgrid.twoprices .packgrid-row > :is(select, .packgrid-qty) { grid-column: 1 / -1; } .packgrid.twoprices .packgrid-row { grid-template-columns: 1fr 1fr; padding-bottom: 10px; border-bottom: 1px solid var(--line); } .packgrid.twoprices label > small { display: block; color: var(--muted); } }
 .packgrid.unpriced .packgrid-head, .packgrid.unpriced .packgrid-row { grid-template-columns: minmax(130px, 1.2fr) minmax(230px, 1.8fr) minmax(120px, 1.1fr) auto; }
 /* The product's price grid: units down, price levels across. */
 .ie-pricegrid th[scope="row"] { white-space: nowrap; font-weight: 600; }

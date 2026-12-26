@@ -16,7 +16,9 @@ export type ItemDraftPayload = {
   brandId: string;
   baseUomId: string;
   salePrice: string;
-  packs: { uomId: string; factor: number; price?: number | null }[];
+  /** Where the shop also asks its Retail list (0263 drafts before 2026-12-26 have none). */
+  retailPrice?: string;
+  packs: { uomId: string; factor: number; price?: number | null; retailPrice?: number | null }[];
   stocked: boolean;
   hasVariants: boolean;
   showWarranty: boolean;

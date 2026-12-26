@@ -21,11 +21,15 @@ export default async function NewItem({ searchParams }: { searchParams: Promise<
   const draftParam = (await searchParams).draft;
   const draft = isUuid(draftParam) ? await itemDraft(co.id, draftParam as string) : null;
 
-  const [nodes, uoms, brands, variantAttributes] = await Promise.all([
+  const [nodes, uoms, brands, variantAttributes, levels] = await Promise.all([
     allCategories(co.id),
     sql`select id, code, name, name_my from uom where company_id = ${co.id} and is_active order by code`,
     getBrands(co.id),
     getVariantAttributes(co.id),
+    // A wholesaler prices each unit twice: on the list it sells from, and on Retail.
+    co.retail_mode ? [] : sql`
+      select name from price_level where company_id = ${co.id} and (code = 'RETAIL' or id = fn_default_price_level(${co.id}))
+       order by id = fn_default_price_level(${co.id}) desc`,
   ]);
 
   if (nodes.length === 0) {
@@ -63,6 +67,7 @@ export default async function NewItem({ searchParams }: { searchParams: Promise<
         retail={Boolean((await getCompany())?.retail_mode)}
         serial={serialTrackingOn(await getCompany())}
         packs={unitPacksOn(await getCompany())}
+        priceLevels={levels.length === 2 ? [levels[0].name as string, levels[1].name as string] : undefined}
         canAddBrand={can((await currentUser())!, "brands.manage")}
         canKeepDuplicates={can((await currentUser())!, "items.duplicates")}
       />

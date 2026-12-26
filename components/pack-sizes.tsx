@@ -6,7 +6,7 @@ import { UOM, unitLabel } from "@/lib/uom-labels";
 
 type Uom = { id: string; code: string; name: string; name_my?: string | null };
 /** `factor` is how many of `of` one pack holds; `of` is another pack's unit, or "" for the stock unit. */
-type Pack = { key: number; uomId: string; factor: string; of: string; price: string; barcode: string };
+type Pack = { key: number; uomId: string; factor: string; of: string; price: string; retail: string; barcode: string };
 
 /**
  * A pack as typed in the chain: a carton of 30 PCS shows as 3 BOX when the
@@ -36,7 +36,7 @@ function asChain(initial: { uomId: string; factor: number }[]): { of: string; pe
  * receipts saying 24.
  */
 export function PackSizes({
-  uoms, baseUomId, initial, spareParts = false, buyUomId = null, priced = true, askPrice = false, layout = "grid",
+  uoms, baseUomId, initial, spareParts = false, buyUomId = null, priced = true, askPrice = false, levels, layout = "grid",
 }: {
   /** "rows": the product edit page (2026-11-25 preview): Unit · Holds · Of · In PCS · Barcode, one line each,
    *  the chain in one sentence, and Bought in. Other forms keep the grid. */
@@ -45,20 +45,22 @@ export function PackSizes({
   priced?: boolean;
   /** The new-product form: each pack also takes its default retail price; blank sells at piece price × size. */
   askPrice?: boolean;
+  /** With askPrice: the names of two price lists, a box for each (the second is Retail). */
+  levels?: [string, string];
   /** The unit purchase lines start in (0214); null is the stock unit. */
   buyUomId?: string | null;
   /** A spare-parts shop: a selling price per pack, and the ladder underneath. */
   spareParts?: boolean;
   uoms: Uom[];
   baseUomId: string;
-  initial: { uomId: string; factor: number; price?: number | null; barcode?: string | null }[];
+  initial: { uomId: string; factor: number; price?: number | null; retailPrice?: number | null; barcode?: string | null }[];
 }) {
   const pk = useTranslations("packSizes");
   const px = useTranslations("packSizesUi");
   const [packs, setPacks] = useState<Pack[]>(() => {
     const chain = asChain(initial);
     return initial.map((p, i) => ({ key: i, uomId: p.uomId, factor: String(chain[i].per), of: chain[i].of,
-      price: p.price == null ? "" : String(p.price), barcode: p.barcode ?? "" }));
+      price: p.price == null ? "" : String(p.price), retail: p.retailPrice == null ? "" : String(p.retailPrice), barcode: p.barcode ?? "" }));
   });
   const base = uoms.find((u) => u.id === baseUomId);
   const available = uoms.filter((u) => u.id !== baseUomId);
@@ -95,6 +97,7 @@ export function PackSizes({
     packs
       .filter((p) => p.uomId && total(p) > 0)
       .map((p) => ({ uomId: p.uomId, factor: r6(total(p)), price: !(askPrice || (spareParts && priced)) || p.price === "" ? null : Number(p.price),
+                     ...(askPrice && levels ? { retailPrice: p.retail === "" ? null : Number(p.retail) } : {}),
                      barcode: spareParts ? p.barcode.trim() || null : null })),
   );
   const [buy, setBuy] = useState(buyUomId ?? "");
@@ -144,7 +147,7 @@ export function PackSizes({
         ) : <span className="pk3-none">Only {base?.code ?? "the stock unit"} so far.</span>}
         <div className="pk3-foot">
           <button type="button" className="pk3-add"
-            onClick={() => setPacks((ps) => [...ps, { key: Date.now(), uomId: "", factor: "", of: "", price: "", barcode: "" }])}>{px("addPack")}</button>
+            onClick={() => setPacks((ps) => [...ps, { key: Date.now(), uomId: "", factor: "", of: "", price: "", retail: "", barcode: "" }])}>{px("addPack")}</button>
           {chain && <span>{chain}</span>}
         </div>
         {base && packs.some((p) => p.uomId) && (
@@ -187,6 +190,27 @@ export function PackSizes({
             </div>
           ))}
         </div>
+      ) : askPrice && levels && packs.length > 0 ? (
+        <div className="packgrid twoprices" role="table" aria-label={pk("label")}>
+          <div className="packgrid-head" role="row">
+            <span>{px("colUnit")}</span><span>{px("holds")}</span><span>{levels[0]}</span><span>{levels[1]}</span><span />
+          </div>
+          {packs.map((p) => (
+            <div key={p.key} className="packgrid-row" role="row">
+              <select value={p.uomId} onChange={(e) => set(p.key, { uomId: e.target.value })} aria-label={px("packUnit")}>
+                <option value="">{pk("chooseUnit")}</option>
+                {available.map((u) => <option key={u.id} value={u.id}>{u.code} · {u.name}</option>)}
+              </select>
+              {holds(p)}
+              {(["price", "retail"] as const).map((k, i) => (
+                <label key={k}><small>{levels[i]}</small>
+                  <input type="number" min="0" step="any" value={p[k]} placeholder={pk("pricePlaceholder")}
+                         onChange={(e) => set(p.key, { [k]: e.target.value })} aria-label={`${pk("packPrice")}: ${levels[i]}`} /></label>
+              ))}
+              <button type="button" className="ghost tiny" onClick={() => remove(p.key)}>{pk("remove")}</button>
+            </div>
+          ))}
+        </div>
       ) : packs.length === 0 ? (
         <span className="hint">
           {pk("onlyBase", { unit: base?.code ?? pk("ownUnit") })}
@@ -220,7 +244,7 @@ export function PackSizes({
 
       <button
         type="button" className="ghost tiny" style={{ marginTop: "0.4rem" }}
-        onClick={() => setPacks((ps) => [...ps, { key: Date.now(), uomId: "", factor: "", of: "", price: "", barcode: "" }])}
+        onClick={() => setPacks((ps) => [...ps, { key: Date.now(), uomId: "", factor: "", of: "", price: "", retail: "", barcode: "" }])}
       >
         {pk("add")}
       </button>

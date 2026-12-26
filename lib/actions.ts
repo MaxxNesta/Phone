@@ -785,12 +785,12 @@ export async function createItem(_prev: unknown, fd: FormData): Promise<ActionRe
     /* The packs this item is bought and sold in, named at creation rather
        than discovered later on the edit panel. Same shape the edit path
        reads, so one component serves both. */
-    let newPacks: { uomId: string; factor: number; price: number | null }[] = [];
+    let newPacks: { uomId: string; factor: number; price: number | null; retailPrice: number | null }[] = [];
     const rawNewPacks = str(fd, "packs");
     if (rawNewPacks) {
       try {
         newPacks = (JSON.parse(rawNewPacks) as any[])
-          .map((p) => ({ uomId: String(p.uomId ?? ""), factor: Number(p.factor), price: packPrice(p.price) }))
+          .map((p) => ({ uomId: String(p.uomId ?? ""), factor: Number(p.factor), price: packPrice(p.price), retailPrice: packPrice(p.retailPrice) }))
           .filter((p) => p.uomId && p.factor > 0);
       } catch {
         return { error: await m("packsUnreadable") };
@@ -806,6 +806,10 @@ export async function createItem(_prev: unknown, fd: FormData): Promise<ActionRe
       }
     }
     const salePrice = num(fd, "sale_price");
+    // A wholesaler's second list: what each unit sells for at Retail.
+    const retailPrices = [{ uomId, price: num(fd, "retail_price") || null }, ...newPacks.map((p) => ({ uomId: p.uomId, price: p.retailPrice }))]
+      .filter((p): p is { uomId: string; price: number } => p.price != null);
+    if (retailPrices.some((p) => p.price < 0)) return { error: "A price cannot be negative." };
     const nameMy = str(fd, "name_my") || null;
     /**
      * Which attributes this product varies by and which of their values it
@@ -980,6 +984,12 @@ export async function createItem(_prev: unknown, fd: FormData): Promise<ActionRe
           values (${co}, ${item.id}, ${p.uomId}, ${p.factor})`;
         if (p.price != null) await priceFromToday(tx, co, item.id, null, p.uomId, p.price);
       }
+      const [retailLevel] = retailPrices.length
+        ? await tx`select id from price_level where company_id = ${co} and code = 'RETAIL'` : [];
+      const priceAtRetail = async (itemId: string) => {
+        if (retailLevel) for (const p of retailPrices) await priceFromToday(tx, co, itemId, retailLevel.id, p.uomId, p.price);
+      };
+      await priceAtRetail(item.id);
 
       if (photo && "set" in photo) {
         await tx`
@@ -1156,6 +1166,7 @@ export async function createItem(_prev: unknown, fd: FormData): Promise<ActionRe
           for (const pk of newPacks) {
             if (pk.price != null) await priceFromToday(tx, co, idBySerial.get(p.row.serial)!, null, pk.uomId, pk.price);
           }
+          await priceAtRetail(idBySerial.get(p.row.serial)!);
         }
         if (level) {
           const prices = planned.map((p) => ({ company_id: co, item_id: idBySerial.get(p.row.serial)!,

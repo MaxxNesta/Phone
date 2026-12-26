@@ -64,6 +64,7 @@ export function ItemForm({
   canKeepDuplicates,
   serial = true,
   packs = true,
+  priceLevels,
   draft = null,
 }: {
   /** An unfinished product to carry on with (item_draft, 0263): the form starts as it was left. */
@@ -72,6 +73,8 @@ export function ItemForm({
   serial?: boolean;
   /** Packs and unit conversion in use (lib/features.ts unitPacksOn). */
   packs?: boolean;
+  /** Two lists to price on, the one sold from first, then Retail. Absent: one default price. */
+  priceLevels?: [string, string];
   /** May keep two variants of one configuration on purpose (items.duplicates). */
   canKeepDuplicates?: boolean;
   /** Owner only (brands.manage): the shop sells Apple. */
@@ -272,9 +275,9 @@ export function ItemForm({
     const fd = new FormData(form);
     const text = (k: string) => String(fd.get(k) ?? "");
     let packsNow: ItemDraftPayload["packs"] = [];
-    try { packsNow = (JSON.parse(text("packs") || "[]") as ItemDraftPayload["packs"]).map((p) => ({ uomId: p.uomId, factor: p.factor, price: p.price })); } catch {}
+    try { packsNow = (JSON.parse(text("packs") || "[]") as ItemDraftPayload["packs"]).map((p) => ({ uomId: p.uomId, factor: p.factor, price: p.price, retailPrice: p.retailPrice })); } catch {}
     const payload: ItemDraftPayload = {
-      v: 1, chain, itemName, nameMy: text("name_my"), shortName: text("short_name"), brandId, baseUomId, salePrice: text("sale_price"), packs: packsNow,
+      v: 1, chain, itemName, nameMy: text("name_my"), shortName: text("short_name"), brandId, baseUomId, salePrice: text("sale_price"), retailPrice: text("retail_price"), packs: packsNow,
       stocked: retail ? stocked : fd.has("is_stocked"), hasVariants, showWarranty, trackOverride,
       codeMode, modelCode, manualCode,
       warrantyMonths: text("warranty_months"), supplierWarrantyMonths: text("supplier_warranty_months"), weightKg: text("weight_kg"),
@@ -298,6 +301,7 @@ export function ItemForm({
   // model, an accessory just by what it is.
   const typeName = nodes.find((n) => n.id === chain[0])?.name ?? "";
   const accessory = /accessor/i.test(typeName);
+  const baseCode = uoms.find((u) => u.id === baseUomId)?.code;
   const nameLabel = accessory ? tx("productName") : typeName ? tx("typeModel", { type: typeName }) : tx("productName");
   const namePlaceholder = serial && accessory ? "20W USB-C Power Adapter"
     : NAME_EXAMPLE[typeName.toLowerCase()] ?? (typeName ? `${typeName} …` : tx("productName"));
@@ -472,18 +476,25 @@ export function ItemForm({
                 </div>
 
                 {!notForSale && <div className="field">
-                  <label htmlFor="sale_price">{tx("defaultPrice")}
+                  <label htmlFor="sale_price">{priceLevels ? tx("levelPrice", { level: priceLevels[0] }) : tx("defaultPrice")}
                     <HelpHint label={tx("aboutDefaultPrice")}>{tx("defaultPriceHint")}</HelpHint>
                   </label>
                   <span className="pf2-money">
-                    <span>MMK</span>
+                    <span>{priceLevels && baseCode ? `MMK / ${baseCode}` : "MMK"}</span>
                     <input id="sale_price" name="sale_price" type="number" min="0" step="any" placeholder="0" defaultValue={d?.salePrice ?? ""} />
+                  </span>
+                </div>}
+                {!notForSale && priceLevels && <div className="field">
+                  <label htmlFor="retail_price">{tx("levelPrice", { level: priceLevels[1] })}</label>
+                  <span className="pf2-money">
+                    <span>{baseCode ? `MMK / ${baseCode}` : "MMK"}</span>
+                    <input id="retail_price" name="retail_price" type="number" min="0" step="any" placeholder="0" defaultValue={d?.retailPrice ?? ""} />
                   </span>
                 </div>}
 
                 {packs && (
                   <div className="pf2-wide">
-                    <PackSizes key={baseUomId} uoms={uoms} baseUomId={baseUomId} askPrice={!notForSale}
+                    <PackSizes key={baseUomId} uoms={uoms} baseUomId={baseUomId} askPrice={!notForSale} levels={priceLevels}
                       initial={d && d.baseUomId === baseUomId ? d.packs ?? [] : []} />
                   </div>
                 )}

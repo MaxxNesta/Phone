@@ -6341,6 +6341,7 @@
     "baseUnit": "Base unit",
     "aboutBaseUnit": "About the base unit",
     "baseUnitHint": "Stock is always counted in this unit, and it cannot be changed once the product is saved.",
+    "levelPrice": "{level} price",
     "defaultPrice": "Default retail price",
     "aboutDefaultPrice": "About the default price",
     "defaultPriceHint": "Optional. With variants, they all start at this price; set each one's own price after saving.",
