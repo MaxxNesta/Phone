@@ -21,7 +21,9 @@ export default async function NewStockTransfer() {
   const categories = await allCategories(co.id);
   const today = todayLocal();
 
-  if (categories.length === 0 || d.allLocations.length < 2) {
+  // One warehouse is enough when it has a quarantine bin to move faulty stock into.
+  const tooFew = d.allLocations.length + d.quarantineLocations.length < 2;
+  if (categories.length === 0 || tooFew) {
     return (
       <>
         <ErpCrumbs steps={[
@@ -33,7 +35,7 @@ export default async function NewStockTransfer() {
         </div>
         <div className="alert">
           {categories.length === 0 && <div>{t("noCategoriesFirst")}</div>}
-          {d.allLocations.length < 2 && <div>{t("tr.needTwo")}</div>}
+          {tooFew && <div>{t("tr.needTwo")}</div>}
         </div>
       </>
     );

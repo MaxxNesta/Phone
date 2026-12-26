@@ -75,7 +75,7 @@ export const HOWTO: GuideSection[] = [
     "- Inventory > Stock: what is on hand, per branch.",
     "- Goods with an expiry date: Reports > Stock expiry lists every batch by time left (expired, 30, 60, 90 days), with the goods receipt and purchase invoice it came in on. The Expiry column on Inventory > Stock opens it for one product.",
     "- IMEI / Serial Tracking finds any phone by IMEI; its IMEI 360 page shows supplier, purchase invoice, receipt, where it is kept, the sale and the customer. A phone from the opening balance shows Opening stock and Before the app instead of a supplier and purchase invoice.",
-    "- Inventory > Stock transfers: move goods between branches or warehouses.",
+    "- Inventory > Stock transfers: move goods between branches or warehouses. Faulty goods: To warehouse = the warehouse's Quarantine, and say what is wrong; back from Quarantine releases them for sale.",
     "- Inventory > Stock counts: count the shelf; the app shows the difference.",
     "- Inventory > Stock adjustments: write off damaged or lost stock, with a reason.",
     "- Inventory > Negative stock should be empty. If not, a sale went out before its purchase was entered.",
