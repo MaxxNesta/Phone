@@ -4,30 +4,55 @@ import { getTranslations } from "next-intl/server";
 import { Boxes, PackageOpen, PackagePlus } from "lucide-react";
 import { BranchFilter } from "@/components/branch-filter";
 import { BranchScope } from "@/components/branch-scope";
+import { UnitSpace } from "@/components/unit-space";
 import { DetailsCloser } from "@/components/details-closer";
 import { can, requirePermission } from "@/lib/auth";
-import { branchLocations, reportBranches } from "@/lib/branch-scope";
+import { allowedLocations, branchLocations, reportBranches } from "@/lib/branch-scope";
 import { unitPacksOn } from "@/lib/features";
 import { shortDate, todayLocal } from "@/lib/format";
 import { isUuid } from "@/lib/input";
 import { getCompany } from "@/lib/queries";
+import { packProducts } from "@/lib/item-packs";
+import { unitShelves } from "@/lib/unit-actions";
 import { conversionList, conversionTotals, type Conversion, type ConversionFilter } from "@/lib/unit-history";
 
 export const metadata = { title: "Open & pack" };
 
-type Search = { from?: string; to?: string; kind?: string; q?: string; page?: string; branch?: string };
+type Search = { from?: string; to?: string; kind?: string; q?: string; page?: string; branch?: string; view?: string; item?: string };
 const PAGE = 100;
 const asDate = (v: string | undefined) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v)) ? v : null);
+
+/**
+ * Open and repack a product's units, with its own last changes. The full list
+ * of changes is one click away, and is what a link with a filter opens.
+ */
+export default async function OpenPack({ searchParams }: { searchParams: Promise<Search> }) {
+  const user = await requirePermission("inventory.view");
+  if (!unitPacksOn(await getCompany())) notFound();
+  const sp = await searchParams;
+  if (sp.view === "history" || sp.from || sp.to || sp.kind || sp.q || sp.page || sp.branch) return <OpenPackHistory sp={sp} />;
+  const mine = await allowedLocations(user);
+  const locs = mine ? [...mine] : null;
+  const products = await packProducts(user.companyId, locs);
+  const item = products.find((p) => p.id === sp.item) ?? products[0];
+  if (!item) {
+    const t = await getTranslations("openPack");
+    return <div className="csg"><header className="csg-head"><div><h1>{t("title")}</h1><p>{t("sub")}</p></div></header>
+      <section className="csg-card csg-empty"><b>{t("noStockTitle")}</b><p>{t("noStock")}</p><Link href="/inventory/open-pack?view=history" className="csg-pill sm ghost">{t("allHistory")}</Link></section></div>;
+  }
+  const [data, recent] = await Promise.all([
+    unitShelves(item.id), conversionList(user.companyId, { kind: null, q: null, locs, from: "2000-01-01", to: todayLocal(), item: item.id }, 6, 0),
+  ]);
+  return <UnitSpace products={products} item={item} data={data} recent={recent} canEdit={can(user, "inventory.manage")} />;
+}
 
 /**
  * Units opened and packed by hand: which product, which unit into which, when
  * and by whom, with the shelf before and after. Boxes a sale opened by itself
  * are not here; the sale is.
  */
-export default async function OpenPackHistory({ searchParams }: { searchParams: Promise<Search> }) {
+async function OpenPackHistory({ sp }: { sp: Search }) {
   const user = await requirePermission("inventory.view");
-  if (!unitPacksOn(await getCompany())) notFound();
-  const sp = await searchParams;
   const t = await getTranslations("openPack");
   const m = await getTranslations("inventoryMovements");
   const c = await getTranslations("common");
@@ -46,10 +71,10 @@ export default async function OpenPackHistory({ searchParams }: { searchParams: 
   const n = (x: number) => x.toLocaleString("en-US");
   const href = (over: Partial<Record<keyof Search, string | null>>) => {
     const p = new URLSearchParams();
-    for (const [k, v] of Object.entries({ branch: branchId, from, to, kind, q, ...over })) if (v) p.set(k, v);
-    return `/inventory/open-pack${p.size ? `?${p}` : ""}`;
+    for (const [k, v] of Object.entries({ view: "history", branch: branchId, from, to, kind, q, ...over })) if (v) p.set(k, v);
+    return `/inventory/open-pack?${p}`;
   };
-  const hidden = (names: Record<string, string | null>) => Object.entries(names).filter(([, v]) => v).map(([k, v]) => <input key={k} type="hidden" name={k} value={v!} />);
+  const hidden = (names: Record<string, string | null>) => Object.entries({ view: "history", ...names }).filter(([, v]) => v).map(([k, v]) => <input key={k} type="hidden" name={k} value={v!} />);
   const cards = [
     { k: null, Icon: Boxes, label: t("cardAll"), count: totals.opened + totals.packed, note: t("products", { n: totals.products }) },
     { k: "OPEN", Icon: PackageOpen, label: t("cardOpened"), count: totals.opened, note: t("openedNote") },
@@ -65,7 +90,7 @@ export default async function OpenPackHistory({ searchParams }: { searchParams: 
     <div className="mv">
       <DetailsCloser selector="details.mv-when" />
       <header className="mv-head">
-        <div><h1>{t("title")}</h1><p>{t("sub")}</p></div>
+        <div><h1>{t("historyTitle")}</h1><p>{t("sub")}</p></div>
         <div className="mv-headr">
           <BranchScope />
           <details className="mv-when">
@@ -82,7 +107,7 @@ export default async function OpenPackHistory({ searchParams }: { searchParams: 
               </form>
             </div>
           </details>
-          {can(user, "inventory.manage") && <Link href="/items/stock" className="btn">{t("goStock")}</Link>}
+          <Link href="/inventory/open-pack" className="btn">{t("goSpace")}</Link>
         </div>
       </header>
 

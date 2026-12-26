@@ -2,13 +2,13 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ChevronRight, Users } from "lucide-react";
+import { useTranslations } from "next-intl";
+import { ChevronRight, PackageOpen, Users } from "lucide-react";
 import { type VariantPart } from "@/components/variant-tags";
 import { stockUnits, stockMoves, stockCost, type StockUnit, type StockMove, type StockCost } from "@/lib/stock-detail";
 import type { PackSize } from "@/lib/pack-split";
 import { ExpiryBar } from "@/components/expiry-pill";
 import { UnitStock, UnitQty, UnitCost } from "@/components/unit-stock";
-import { UnitConvertButton } from "@/components/unit-convert";
 
 /**
  * One sellable item's stock position — a variant, or an item that has none —
@@ -90,6 +90,7 @@ export function StockRow({ item, columnCount, unitColumns, showExpiry, showConsi
   );
   const nextExpiry = item.shelfLife.length > 0 && <ExpiryBar shares={item.shelfLife} />;
   const inUnit = (n: number) => <UnitQty qty={n} packs={item.packs} base={item.uomCode} />;
+  const tu = useTranslations("openPack");
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<"details" | "warehouses" | "units" | "moves">("details");
   const parts = item.variant ?? [];
@@ -158,7 +159,7 @@ export function StockRow({ item, columnCount, unitColumns, showExpiry, showConsi
                     className={tab === k ? "seg on" : "seg"} onClick={() => setTab(k)}>{label}</button>
                 ))}
               </div>
-              {canConvert && item.packs.length > 0 && item.onHand > 0 && <UnitConvertButton itemId={item.id} name={item.name} />}
+              {canConvert && item.packs.length > 0 && item.onHand > 0 && <Link href={`/inventory/open-pack?item=${item.id}`} className="btn uc-open"><PackageOpen size={15} aria-hidden="true" /> {tu("button")}</Link>}
               <Link href={`/items/${item.id}`} className="stk-open">Open product</Link>
             </div>
             {tab === "details" && <Details item={item} parts={parts} avg={avg} />}

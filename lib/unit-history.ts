@@ -11,12 +11,13 @@ export type Conversion = {
   /** The whole shelf before and after. */
   before: string; after: string;
 };
-export type ConversionFilter = { kind: "OPEN" | "PACK" | null; q: string | null; locs: string[] | null; from: string; to: string };
+export type ConversionFilter = { kind: "OPEN" | "PACK" | null; q: string | null; locs: string[] | null; from: string; to: string; item?: string };
 
 const where = (co: string, f: ConversionFilter) => sql`
   u.company_id = ${co} and u.created_at >= (${f.from}::date)::timestamp at time zone ${DISPLAY_TZ}
   and u.created_at < (${f.to}::date + 1)::timestamp at time zone ${DISPLAY_TZ}
   ${f.locs ? sql`and u.location_id = any(${f.locs})` : sql``}
+  ${f.item ? sql`and u.item_id = ${f.item}` : sql``}
   ${f.q ? sql`and (i.code || ' ' || i.name) ilike ${`%${f.q.replace(/[\\%_]/g, "\\$&")}%`}` : sql``}`;
 
 /** How often units were opened and packed in the window, and on how many products. */

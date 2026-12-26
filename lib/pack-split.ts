@@ -146,6 +146,39 @@ export function canPack(now: Record<string, number>, factor: number, packs: Pack
   return Math.floor(loose / factor + EPS);
 }
 
+export type PickPlan = { short: number; open: { code: string; into: string } | null; take: { code: string; qty: number }[] | null };
+
+/**
+ * How to hand over so many pieces from what stands on the shelf: whole units
+ * as they are, or the one pack to open first. `take` is null when one more
+ * pack has to be opened after that. `short` is what the shelf lacks.
+ * shortcut: takes the biggest units first, so odd sizes (24 beside 10) may open a pack another mix would spare.
+ */
+export function pickPlan(pieces: number, now: Record<string, number>, packs: PackSize[], base: string): PickPlan {
+  const units = [...packs.filter((p) => p.factor > 1).sort((a, b) => b.factor - a.factor), { code: base, factor: 1 }];
+  const pick = (have: Record<string, number>) => {
+    let left = pieces;
+    const take: { code: string; qty: number }[] = [];
+    const rest: PackSize[] = [];
+    for (const u of units) {
+      const n = Math.max(0, u.code === base ? Math.min(left, have[base] ?? 0) : Math.min(have[u.code] ?? 0, Math.floor(left / u.factor + EPS)));
+      if (n > 0) take.push({ code: u.code, qty: round(n) });
+      if (u.factor > 1 && (have[u.code] ?? 0) > n) rest.push(u);
+      left = round(left - n * u.factor);
+    }
+    return { left, take, rest };
+  };
+  const total = units.reduce((s, u) => s + (now[u.code] ?? 0) * u.factor, 0);
+  if (total < pieces - EPS) return { short: round(pieces - total), open: null, take: null };
+  const { left, take, rest } = pick(now);
+  if (left <= EPS || !rest.length) return { short: 0, open: null, take };
+  const from = rest[rest.length - 1];
+  const smaller = units.filter((u) => u.factor < from.factor);
+  const into = smaller.find((u) => u.factor <= left + EPS) ?? smaller[smaller.length - 1];
+  const then = pick(convertUnits(now, { kind: "OPEN", qty: 1, factor: from.factor, into: into.factor }, packs, base));
+  return { short: 0, open: { code: from.code, into: into.code }, take: then.left <= EPS ? then.take : null };
+}
+
 /** What a courier carried of one product: pieces, and the packs it is counted in. */
 export type Carried = { itemId: string; qty: number; base?: string | null; packs: { uomId: string; code: string; factor: number }[] };
 

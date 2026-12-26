@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { sql } from "./db";
-import { requirePermission } from "./auth";
+import { can, requirePermission } from "./auth";
 import { allowedLocations, assertMyBranch } from "./branch-scope";
 import { isUuid } from "./input";
 import { unitPacksOn } from "./features";
@@ -12,25 +12,28 @@ import { canPack, shelfUnits, unitsText, type PackSize } from "./pack-split";
 
 export type Shelf = { locationId: string; name: string; units: Record<string, number> };
 
-/** Where this item stands and in which units, at the places this person may work. */
-export async function unitShelves(itemId: string): Promise<{ base: string; packs: PackSize[]; prices: Record<string, number>; shelves: Shelf[] }> {
-  const u = await requirePermission("inventory.manage");
+/** Where this item stands and in which units, at the places this person may work. `names`, `prices` and `barcodes` are by unit code. */
+export async function unitShelves(itemId: string): Promise<{ base: string; packs: PackSize[]; names: Record<string, string>; prices: Record<string, number>;
+  barcodes: Record<string, string>; canEditItem: boolean; shelves: Shelf[] }> {
+  const u = await requirePermission("inventory.view");
   const [item] = isUuid(itemId) ? await sql`
-    select i.id, (select ip.price::float from item_price ip join price_level pl on pl.id = ip.price_level_id
+    select i.id, i.barcode, bu.name as unit_name, (select ip.price::float from item_price ip join price_level pl on pl.id = ip.price_level_id
                    where ip.item_id = i.id and ip.uom_id = i.base_uom_id and ip.valid_from <= fn_shop_today()
                    order by pl.sort_order, pl.code, ip.valid_from desc limit 1) as price
-      from item i where i.id = ${itemId} and i.company_id = ${u.companyId}` : [];
+      from item i left join uom bu on bu.id = i.base_uom_id where i.id = ${itemId} and i.company_id = ${u.companyId}` : [];
   if (!item) throw new Error("That product no longer exists.");
   const { base, packs } = (await packsOfItems([itemId])).get(itemId)!;
   const mine = await allowedLocations(u);
   const at = byShelf(await shelfEvents([itemId]));
   // The sale price of each unit: a pack's own, or its pieces at the piece price.
-  const own = await sql`select u.code, x.sale_price::float as price from item_uom x join uom u on u.id = x.uom_id where x.item_id = ${itemId}`;
+  const own = await sql`select u.code, u.name, x.barcode, x.sale_price::float as price from item_uom x join uom u on u.id = x.uom_id where x.item_id = ${itemId}`;
   const prices: Record<string, number> = { [base]: item.price ?? 0 };
   for (const p of packs) prices[p.code] = own.find((x) => x.code === p.code)?.price ?? (item.price ?? 0) * p.factor;
+  const names = Object.fromEntries([[base, (item.unit_name as string) || base], ...own.map((x) => [x.code, x.name || x.code])]);
+  const barcodes = Object.fromEntries([[base, item.barcode], ...own.map((x) => [x.code, x.barcode])].filter(([, b]) => b));
   const places = await sql`select id, name from location where company_id = ${u.companyId} order by name`;
   return {
-    base, packs, prices,
+    base, packs, names, prices, barcodes, canEditItem: can(u, "items.manage"),
     shelves: places.filter((p) => !mine || mine.has(p.id as string)).map((p) => ({
       locationId: p.id as string, name: p.name as string, units: shelfUnits(at.get(`${itemId} ${p.id}`) ?? [], packs, base),
     })).filter((s) => Object.values(s.units).some((n) => n > 0)),

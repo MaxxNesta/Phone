@@ -98,3 +98,22 @@ export async function onHandInUnits(rows: { id: string; qty: number }[], packs: 
       : shelfUnits([{ kind: "MOVE", qty: r.qty, factor: null }], p?.packs ?? [], p?.base ?? "")];
   }));
 }
+
+export type PackProduct = { id: string; code: string; name: string; unit: string; qty: number; photo: string | null; barcodes: string[] };
+
+/** Products with packs that are in stock at these places (null: everywhere), the ones opened or packed lately first. */
+export async function packProducts(companyId: string, locs: string[] | null): Promise<PackProduct[]> {
+  const rows = await sql`
+    select i.id, i.code, i.name, u.code as unit, s.qty::float as qty,
+           case when i.photo_updated_at is not null then '/items/' || i.id || '/photo?v=' || to_char(i.photo_updated_at, 'YYYYMMDDHH24MISSMS')
+                when p.photo_updated_at is not null then '/items/' || p.id || '/photo?v=' || to_char(p.photo_updated_at, 'YYYYMMDDHH24MISSMS') end as photo,
+           array(select b from (select i.barcode as b union select x.barcode from item_uom x where x.item_id = i.id
+                                union select ib.barcode from item_barcode ib where ib.item_id = i.id) q where b is not null) as barcodes
+      from (select item_id, sum(qty_on_hand) as qty from v_stock_on_hand
+             where company_id = ${companyId} ${locs ? sql`and location_id = any(${locs})` : sql``} group by item_id) s
+      join item i on i.id = s.item_id join uom u on u.id = i.base_uom_id left join item p on p.id = i.parent_item_id
+      left join (select item_id, max(created_at) as at from unit_conversion where company_id = ${companyId} group by item_id) c on c.item_id = i.id
+     where s.qty > 0 and exists (select 1 from item_uom x where x.item_id = i.id)
+     order by c.at desc nulls last, i.name, i.code`;
+  return rows as unknown as PackProduct[];
+}

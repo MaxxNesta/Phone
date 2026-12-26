@@ -1,6 +1,6 @@
 /** Stock read in boxes, packs and pieces. No database: npx tsx scripts/test-pack-split.mts */
 import assert from "node:assert/strict";
-import { canPack, convertUnits, packSplit, packSteps, shelfUnits, type ShelfEvent } from "../lib/pack-split";
+import { canPack, convertUnits, packSplit, pickPlan, packSteps, shelfUnits, type ShelfEvent } from "../lib/pack-split";
 
 const box = [{ code: "PKT", factor: 6 }, { code: "BOX", factor: 30 }];
 assert.equal(packSplit(100, box, "PCS"), "3 BOX · 1 PKT · 4 PCS");
@@ -37,6 +37,13 @@ assert.deepEqual(on([move(12, 6), { kind: "PACK", factor: 30, qty: 1 }]), { PKT:
 assert.deepEqual(on([move(48, 24), { kind: "OPEN", factor: 24, into: 10, qty: 2 }], [{ code: "CTN", factor: 24 }, { code: "TRAY", factor: 10 }]), { TRAY: 4, PCS: 8 }, "each carton leaves its own odd pieces");
 assert.deepEqual(convertUnits({ BOX: 5, PKT: 2 }, { kind: "OPEN", factor: 30, into: 6, qty: 1 }, box, "PCS"), { BOX: 4, PKT: 7 }, "the preview is what the replay gives");
 assert.equal(canPack({ BOX: 1, PKT: 8, PCS: 14 }, 30, box, "PCS"), 2);
+// Handing over pieces from the shelf: what to take, or the one pack to open first.
+const shelf = { BOX: 12, PKT: 3, PCS: 4 };
+assert.deepEqual(pickPlan(64, shelf, box, "PCS"), { short: 0, open: null, take: [{ code: "BOX", qty: 2 }, { code: "PCS", qty: 4 }] });
+assert.deepEqual(pickPlan(65, shelf, box, "PCS"), { short: 0, open: { code: "PKT", into: "PCS" }, take: [{ code: "BOX", qty: 2 }, { code: "PCS", qty: 5 }] }, "the smallest pack is opened");
+assert.deepEqual(pickPlan(8, { BOX: 1 }, box, "PCS"), { short: 0, open: { code: "BOX", into: "PKT" }, take: null }, "then a packet has to be opened too");
+assert.deepEqual(pickPlan(5, { BOX: 1 }, box, "PCS"), { short: 0, open: { code: "BOX", into: "PCS" }, take: [{ code: "PCS", qty: 5 }] });
+assert.deepEqual(pickPlan(100, { BOX: 1 }, box, "PCS"), { short: 70, open: null, take: null });
 // Whatever happens, the figures add up to the pieces.
 const size: Record<string, number> = { BOX: 30, PKT: 6, PCS: 1 };
 let seed = 7; const rnd = (n: number) => (seed = (seed * 16807) % 2147483647) % n;

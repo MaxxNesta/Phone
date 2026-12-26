@@ -12418,12 +12418,7 @@ table.dl-table.cod-parcels tbody tr:nth-child(n) > td { background: none; }
 .uc-tiles em { font-style: normal; font-size: 0.8125rem; font-weight: 600; margin-left: 2px; }
 .uc-qty { display: flex; align-items: center; gap: 8px; font-size: 0.875rem; } .uc-qty > span { margin-right: 4px; color: var(--ink-soft); } .le .uc-qty input[type="number"] { width: 72px; text-align: center; }
 .uc-qty button:not(.linkish) { width: 34px; height: 34px; min-height: 34px; padding: 0; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); cursor: pointer; } .uc-qty button:disabled { opacity: 0.4; cursor: not-allowed; }
-.uc-stock { width: 100%; border-collapse: collapse; font-size: 0.9375rem; font-variant-numeric: tabular-nums; }
-.uc-stock th { font-size: 0.75rem; font-weight: 500; color: var(--muted); text-align: right; padding: 0 8px 6px; } .uc-stock td { text-align: right; padding: 8px; border-top: 1px solid var(--line-soft); }
-.uc-stock th:first-child, .uc-stock td:first-child { text-align: left; font-weight: 600; } .uc-stock td small { margin-left: 8px; font-size: 0.8125rem; font-weight: 400; color: var(--muted); } .uc-stock td:last-child { width: 72px; } .uc-stock td:nth-child(3) { width: 20px; color: var(--muted); }
-.uc-stock em { padding: 2px 9px; border-radius: 99px; font-style: normal; font-size: 0.8125rem; font-weight: 600; }
-.uc-stock .up em { background: #E3F3E8; color: #1E6B35; } .uc-stock .down em { background: #FBE9E2; color: #A2401F; }
-.uc-same { margin: -6px 0 0; } .uc-error { margin: 0; font-size: 0.875rem; color: var(--bad); }
+.uc-error { margin: 0; font-size: 0.875rem; color: var(--bad); }
 .uc-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .uc-card { display: flex; align-items: center; gap: 16px; padding: 18px 20px; border: 1px solid var(--line-soft); border-radius: 20px; background: var(--surface); color: var(--ink); text-decoration: none; min-width: 0; }
 .uc-card:hover { border-color: var(--line); } .uc-card.on { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
