@@ -4,10 +4,10 @@
  */
 
 export const LABEL_SIZES = {
-  "30x20": { w: 30, h: 20, name: "30 × 20 mm", use: "Cables, screen guards, SIM" },
+  "30x20": { w: 30, h: 20, name: "30 × 20 mm", use: "Small items" },
   "40x30": { w: 40, h: 30, name: "40 × 30 mm", use: "Most accessories" },
   "50x30": { w: 50, h: 30, name: "50 × 30 mm", use: "Big price, colour, warranty" },
-  "60x40": { w: 60, h: 40, name: "60 × 40 mm", use: "Large items, phones" },
+  "60x40": { w: 60, h: 40, name: "60 × 40 mm", use: "Large items" },
   A4: { w: 38.1, h: 21.2, name: "A4 sheet · 65", use: "Any office printer, 38 × 21 mm" },
 } as const;
 export type LabelSize = keyof typeof LABEL_SIZES;

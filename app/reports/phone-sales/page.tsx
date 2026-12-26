@@ -1,3 +1,5 @@
+import { serialTrackingOn } from "@/lib/features";
+import { getCompany } from "@/lib/queries";
 import Link from "next/link";
 import { Info } from "lucide-react";
 import { BranchScope } from "@/components/branch-scope";
@@ -35,7 +37,7 @@ export default async function PhoneSalesReport({ searchParams }: { searchParams:
   let to = isDate(sp.to) ? sp.to! : today;
   if (to < from) to = from;
   const by = (sp.by && sp.by in SALES_DIMENSIONS ? sp.by : "model") as SalesDimension;
-  const seeCost = can(user, "cost.view");
+  const seeCost = can(user, "cost.view"), serials = serialTrackingOn(await getCompany());
   const [locs, branches] = await Promise.all([branchLocations(sp.branch), reportBranches()]);
 
   // The grouping asked for, the days for the month bars, and devices alone for the mix: one round.
@@ -102,7 +104,7 @@ export default async function PhoneSalesReport({ searchParams }: { searchParams:
       <SalesMarginView
         rows={rows} by={by} label={SALES_DIMENSIONS[by]} seeCost={seeCost}
         tabs={TABS.map((k) => ({ key: k, label: SALES_DIMENSIONS[k], href: link({ by: k }) }))}
-        more={MORE.map((k) => ({ key: k, label: SALES_DIMENSIONS[k], href: link({ by: k }) }))}
+        more={MORE.filter((k) => k !== "imei" || serials).map((k) => ({ key: k, label: SALES_DIMENSIONS[k], href: link({ by: k }) }))}
         months={[...months.entries()].sort().map(([m, v]) => ({ month: m, revenue: v }))}
         devices={seeCost ? dev : { units: dev.units, revenue: dev.revenue, cost: null }}
         file={`sales-margin-by-${by}-${from}-to-${to}`}

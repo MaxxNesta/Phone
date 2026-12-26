@@ -2467,6 +2467,12 @@ function parseLines(fd: FormData): InvoiceLine[] {
       // or received through a form at all — the engine requires them.
       ...serialFields(l),
       ...batchFields(l),
+      // A purchase bill's goods that arrived bad (0224): the engine checks the count and the words.
+      ...(l.faulty ? { faulty: {
+        qty: Number(l.faulty.qty) || 0, reason: String(l.faulty.reason ?? ""),
+        serials: Array.isArray(l.faulty.serials) ? l.faulty.serials.map(String) : [],
+        outcome: l.faulty.outcome === "REPLACE" ? "REPLACE" as const : "CREDIT" as const,
+      } } : {}),
       warrantyMonths: l.warrantyMonths === undefined || l.warrantyMonths === "" || l.warrantyMonths === null
         ? null : Number(l.warrantyMonths),
       discountAmount: l.discountAmount === undefined || l.discountAmount === "" || l.discountAmount === null
@@ -2814,7 +2820,7 @@ export async function createPurchaseInvoice(_prev: unknown, fd: FormData): Promi
       const posted = await (goodsReceiptId
         ? postPurchaseInvoice({ ...input, goodsReceiptId }, tx)
         : receivedNow
-          ? postPurchaseWithReceipt(input, tx)
+          ? postPurchaseWithReceipt({ ...input, userId }, tx)
           : postPurchaseInvoice(input, tx));
       if (cf.carriage) {
         const [gr] = await tx`

@@ -111,13 +111,15 @@ export function ProductCatalogue({ models, levels, own = null, matched, page, pa
     nav({ q: x.c, show: x.a ? null : "all" });
   };
   const editHref = (x: CatalogueModel) => `/items/${x.id}/edit`;
+  /** A shop that only counts its goods has nothing to filter by number. */
+  const numbered = totals.tracked > 0 || Boolean(sp.tracking);
 
   return (
     <div className={`pc${busy ? " pc-busy" : ""}`}>
       <div className="pc-line">
         <span>{t.rich("lineProducts", { n: totals.products.toLocaleString("en-US"), b: (c) => <b>{c}</b> })}</span><i />
         <span>{t.rich("lineModels", { n: totals.models.toLocaleString("en-US"), b: (c) => <b>{c}</b> })}</span><i />
-        <span>{t.rich("lineTracked", { n: totals.tracked.toLocaleString("en-US"), b: (c) => <b>{c}</b> })}</span><i />
+        {numbered && <><span>{t.rich("lineTracked", { n: totals.tracked.toLocaleString("en-US"), b: (c) => <b>{c}</b> })}</span><i /></>}
         <span>{t.rich("lineQty", { n: totals.byQty.toLocaleString("en-US"), b: (c) => <b>{c}</b> })}</span>
         {totals.needSetup > 0 && (
           <button type="button" className={`pc-need${sp.setup === "1" ? " on" : ""}`} onClick={() => nav({ setup: sp.setup === "1" ? null : "1" })}>
@@ -178,11 +180,11 @@ export function ProductCatalogue({ models, levels, own = null, matched, page, pa
                 </ul>
               )}
             </div>
-            <span className="pc-chips" role="group" aria-label={t("trackingAria")}>
+            {numbered && <span className="pc-chips" role="group" aria-label={t("trackingAria")}>
               {[["", t("anyTracking")], ["IMEI", "IMEI"], ["SERIAL", t("trackSerial")], ["OPTIONAL", t("trackOptional")], ["NONE", t("trackQty")]].map(([v, l]) => (
                 <button key={v} type="button" className={(sp.tracking ?? "") === v ? "on" : ""} onClick={() => nav({ tracking: v || null })}>{l}</button>
               ))}
-            </span>
+            </span>}
             <span className="pc-chips" role="group" aria-label={t("viewAria")}>
               <button type="button" className={view === "list" ? "on" : ""} onClick={() => nav({ view: null })}>{t("viewList")}</button>
               <button type="button" className={view === "cards" ? "on" : ""} onClick={() => nav({ view: "cards" })}>{t("viewCards")}</button>

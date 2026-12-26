@@ -13,6 +13,8 @@ import { TrackMode } from "./track-mode";
 import { CarriageSection } from "./carriage-section";
 import type { AwaitingLine } from "@/lib/queries";
 import { UnitToggle, LineUnit, PerUnit, NextCost, priceInUnit, startLine, packsOf, type Pack } from "./unit-toggle";
+import { BadGoods, BadGoodsTag, factorOf, partsText, type Bad } from "./bad-goods";
+import { unitParts } from "@/lib/pack-split";
 import { PackLadder } from "./pack-sizes";
 import { ItemPicker } from "./item-picker";
 import { PartnerPicker } from "./partner-picker";
@@ -70,6 +72,8 @@ type Line = {
    *  and the item keeps lots. Ignored on the Receive-later and Match paths,
    *  where the goods arrive on a receipt that asks for its own. */
   batchNo?: string; expiryDate?: string;
+  /** Arriving with this bill, some of them bad: billed and received, then set aside in quarantine (0224). In pieces. */
+  bad?: Bad;
   /** The supplier's discount on this line: a rate or an amount, as typed. */
   discount?: string; discountKind?: "pct" | "amount";
   /** Purchase: units the supplier sends free (FOC) on top of those billed, as the sales voucher gives them. */
@@ -164,6 +168,7 @@ export function InvoiceForm({
 }) {
   const backHere = useBackHere();
   const tx = useTranslations("invoiceForm");
+  const tb = useTranslations("badGoods");
   const [state, formAction, pending] = useActionState<ActionResult | null, FormData>(
     action as never,
     null
@@ -483,6 +488,8 @@ export function InvoiceForm({
   const pricedOf = (l: Line) => priced.lines[lines.indexOf(l)];
   /** The line open in the Edit line popup, as on the sales voucher. */
   const [editKey, setEditKey] = useState<number | null>(null);
+  /** The line whose "some arrived bad" popup is open. */
+  const [badKey, setBadKey] = useState<number | null>(null);
   const discOf = (l: Line) => pricedOf(l)?.itemDiscountAmount ?? 0;
   const anyDisc = !isSales && lines.some((l) => (Number(l.discount) || 0) > 0);
   const discCols = anyDisc ? 1 : 0;
@@ -545,6 +552,37 @@ export function InvoiceForm({
   const serialShort = lines.filter((l) => named(l) && arriving(l) > 0
     && (entered(l) !== arriving(l) || rowsProblem(l.serials ?? [], modeOf(l), onFile)));
 
+  /* Goods arriving on this bill that arrived bad: accepted with the rest and
+     set aside, or taken back at once and never billed. */
+  const receives = !isSales && receiveMode === "now";
+  const pieces = (l: Line) => (Number(l.qty) || 0) * factorOf(packsOf(byId(l.itemId)), l.uomId);
+  /** The serials of the units billed on a line; the free ones after them are not in it. */
+  const billedSerials = (l: Line) => (l.serials ?? []).map((u) => u.serial.trim()).filter(Boolean).slice(0, Number(l.qty) || 0);
+  const badQty = (l: Line) => !receives || !l.bad ? 0
+    : named(l) ? l.bad.serials.filter((s) => billedSerials(l).includes(s)).length : Number(l.bad.qty) || 0;
+  const badStale = lines.filter((l) => receives && l.bad && l.itemId && (badQty(l) <= 0 || badQty(l) > pieces(l)
+    || (named(l) && badQty(l) !== l.bad.serials.length)));
+  function takenBack(l: Line, bad: Bad) {
+    const item = byId(l.itemId), packs = packsOf(item), f = factorOf(packs, l.uomId);
+    const gone = new Set(bad.serials), all = pieces(l), left = unitParts(all - bad.qty, packs, f);
+    // A discount typed as an amount is shared by quantity; what was taken back takes its share with it.
+    const share = l.discountKind === "amount" && Number(l.discount) > 0 ? Number(l.discount) / all : null;
+    setLines((ls) => ls.flatMap((x) => x.key !== l.key ? [x] : left.map((u, i) => {
+      const uf = u.pack?.factor ?? 1;
+      return {
+        ...x, key: i === 0 ? x.key : Math.max(0, ...ls.map((y) => y.key)) + i, bad: undefined,
+        qty: String(u.qty), uomId: u.pack?.uomId, unitPrice: l.unitPrice ? String(Math.round(((Number(l.unitPrice) || 0) / f) * uf * 10000) / 10000) : "",
+        serials: x.serials?.filter((r) => !gone.has(r.serial.trim())),
+        ...(share !== null ? { discount: String(Math.round(share * u.qty * uf)) } : {}),
+        ...(x.sourceQty ? { sourceQty: String(u.qty) } : {}),
+        ...(i > 0 ? { hasFree: false, focQty: "" } : {}),
+      };
+    })));
+    if (l.orderLineId) setBillPart(true);
+    const note = document.getElementById("memo") as HTMLInputElement | null;
+    if (note) note.value = [note.value.trim(), tb("memo", { qty: partsText(bad.qty, packs, item?.uom_code ?? "", f), code: item?.code ?? "", reason: bad.reason })].filter(Boolean).join(" ");
+  }
+
   const payload = JSON.stringify(
     lines
       .filter((l) => l.itemId && arriving(l) > 0)
@@ -556,7 +594,8 @@ export function InvoiceForm({
           unitDetails: part.filter((x) => x.imei2?.trim() || x.deviceSerial?.trim())
             .map((x) => ({ serial: x.serial.trim(), imei2: x.imei2?.trim() || null, deviceSerial: x.deviceSerial?.trim() || null })),
         });
-        const billed = paid > 0 ? [{ ...lineOut(l, paid), ...out(units.slice(0, paid)) }] : [];
+        const billed = paid > 0 ? [{ ...lineOut(l, paid), ...out(units.slice(0, paid)),
+          ...(badQty(l) > 0 ? { faulty: { ...l.bad!, qty: badQty(l) } } : {}) }] : [];
         // The supplier's free units: their own line, at nothing, under the supplier FOC reason.
         const free = freeOf(l) > 0 && supplierFocId ? [{
           ...lineOut(l, freeOf(l)), unitPrice: 0, focReasonId: supplierFocId, sourceLineId: null,
@@ -634,6 +673,7 @@ export function InvoiceForm({
       total === 0 ? tx("whyNoTotal")
     : shortages.length > 0 ? tx("whyShort")
     : serialShort.length > 0 ? tx("whySerials", { codes: serialShort.map((l) => byId(l.itemId)?.code ?? "?").join(", ") })
+    : badStale.length > 0 ? tb("checkAgain")
     : !isSales && receiveMode === "now" && carriageBlock ? carriageBlock
     : cashOverpaid ? tx("whyOverpaid")
     : Number(cashOut) > 0 && !paysByChannel && !cashAccountId ? tx("whyNoCashAccount")
@@ -1035,6 +1075,10 @@ export function InvoiceForm({
                               );
                             })()}
                             {item && <span className="vcode">{item.code}</span>}
+                            {receives && item?.is_stocked && pieces(l) > 0 && (
+                              <BadGoodsTag onClick={() => setBadKey(l.key)} stale={badStale.includes(l)}
+                                text={l.bad ? partsText(badQty(l), packsOf(item), item.uom_code, factorOf(packsOf(item), l.uomId)) : null} />
+                            )}
                           </span>
                         </span>
                       ) : (
@@ -1252,6 +1296,14 @@ export function InvoiceForm({
             </tbody>
           </table>
         </div>
+        {(() => {
+          const l = lines.find((x) => x.key === badKey), item = l && byId(l.itemId);
+          return l && item && receives ? (
+            <BadGoods billed name={item.name} arrived={pieces(l)} unit={factorOf(packsOf(item), l.uomId)} packs={packsOf(item)} base={item.uom_code}
+              serials={named(l) ? billedSerials(l) : null} value={l.bad}
+              onSave={(bad) => setLine(l.key, { bad: bad ?? undefined })} onTakenBack={(bad) => takenBack(l, bad)} onClose={() => setBadKey(null)} />
+          ) : null;
+        })()}
         {(() => {
           const l = lines.find((x) => x.key === editKey);
           if (!l || isSales) return null;

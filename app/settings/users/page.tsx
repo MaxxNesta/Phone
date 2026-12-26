@@ -34,7 +34,7 @@ const GROUPS: { name: string; module?: Module; rows: Row[] }[] = [
     { label: "Landed cost", icon: Ship, view: "cost.view", work: "purchase.post", module: "landed_cost" },
   ] },
   { name: "Inventory", module: "inventory", rows: [
-    { label: "Stock and IMEIs", icon: Boxes, view: "inventory.view", work: "inventory.manage" },
+    { label: "Stock on hand", icon: Boxes, view: "inventory.view", work: "inventory.manage" },
     { label: "Stock counts", icon: ScanLine, view: null, work: "inventory.count" },
     { label: "Products", icon: Smartphone, view: "inventory.view", work: "items.manage" },
     { label: "Costs and margins", icon: Tags, view: "cost.view", work: null },

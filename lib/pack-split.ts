@@ -145,3 +145,21 @@ export function canPack(now: Record<string, number>, factor: number, packs: Pack
   const loose = packs.filter((p) => p.factor < factor).reduce((n, p) => n + Math.max(0, now[p.code] ?? 0) * p.factor, Math.max(0, now[base] ?? 0));
   return Math.floor(loose / factor + EPS);
 }
+
+/**
+ * A count of pieces as whole packs, biggest first, and the rest by the piece:
+ * 84 with a box of 30 and a packet of 6 is 2 boxes and 4 packets. `from` is
+ * the biggest pack to use: goods that came in packets are not called boxes.
+ */
+export function unitParts<P extends { factor: number }>(pieces: number, packs: P[], from = Infinity): { pack: P | null; qty: number }[] {
+  let left = round(pieces);
+  const parts: { pack: P | null; qty: number }[] = [];
+  for (const pack of packs.filter((p) => p.factor > 1 && p.factor <= from + EPS).sort((a, b) => b.factor - a.factor)) {
+    const qty = Math.floor(left / pack.factor + EPS);
+    if (qty <= 0) continue;
+    parts.push({ pack, qty });
+    left = round(left - qty * pack.factor);
+  }
+  if (left > EPS) parts.push({ pack: null, qty: left });
+  return parts;
+}

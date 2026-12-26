@@ -181,12 +181,12 @@ export function CarriageView({ bills, many, named, today }: {
                         <button key={s} type="button" className={`ci-day has ${cls}${sel ? " sel" : ""}${wOn ? " wk" : ""}`} aria-pressed={!!sel}
                           style={cls === "o" ? { background: `color-mix(in srgb, var(--ci-open) ${30 + Math.round((amt / dayMax) * 60)}%, var(--surface))` } : undefined}
                           onClick={() => setPick(sel ? null : { day: s })}
-                          title={`${bs.length} ${bs.length === 1 ? "bill" : "bills"} · ${ph} phones · ${money(amt)}${op > 0.0001 ? ` · ${money(op)} open` : ""}`}>
+                          title={`${bs.length} ${bs.length === 1 ? "bill" : "bills"} · ${ph} units · ${money(amt)}${op > 0.0001 ? ` · ${money(op)} open` : ""}`}>
                           <span className="ci-dtop"><em>{d.getUTCDate()}</em>
                             <span className="ci-stack" aria-hidden="true">{bs.slice(0, 3).map((b) => <i key={b.id} className={isOpen(b) ? "o" : undefined} />)}{bs.length > 3 && <small>+{bs.length - 3}</small>}</span>
                           </span>
                           <span className="ci-amt">{cls === "c" && <span aria-hidden="true">✓ </span>}{short(amt)}</span>
-                          <small className="ci-ph">{ph} phones</small>
+                          <small className="ci-ph">{ph} units</small>
                         </button>
                       );
                     })}
@@ -209,8 +209,8 @@ export function CarriageView({ bills, many, named, today }: {
             <span className="pl-bignum">{money(hw !== null ? wsums[hw] : total)}<small>MMK</small></span>
             <span className="pl-dark-s">
               {hw !== null
-                ? `${weekBills(hw).length} bills · ${sum(weekBills(hw), (b) => b.phones).toLocaleString("en-US")} phones · ${total ? Math.round((wsums[hw] / total) * 100) : 0}% of the month`
-                : `${month.length} ${month.length === 1 ? "bill" : "bills"} · ${phones.toLocaleString("en-US")} phones${prevTotal && total ? ` · ${total >= prevTotal ? "up" : "down"} ${Math.abs(Math.round((total / prevTotal - 1) * 100))}% on ${MONTHS[(mo + 11) % 12]}` : ""}`}
+                ? `${weekBills(hw).length} bills · ${sum(weekBills(hw), (b) => b.phones).toLocaleString("en-US")} units · ${total ? Math.round((wsums[hw] / total) * 100) : 0}% of the month`
+                : `${month.length} ${month.length === 1 ? "bill" : "bills"} · ${phones.toLocaleString("en-US")} units${prevTotal && total ? ` · ${total >= prevTotal ? "up" : "down"} ${Math.abs(Math.round((total / prevTotal - 1) * 100))}% on ${MONTHS[(mo + 11) % 12]}` : ""}`}
             </span>
             {month.length > 0 && (
               <div className="pl-cols ci-cols" onPointerLeave={() => setHover(null)} role="group" aria-label="Weeks">
@@ -230,7 +230,7 @@ export function CarriageView({ bills, many, named, today }: {
           </section>
 
           <div className="pl-mini">
-            <div><small>Usual rate</small><b>{usual ? money(usual) : "—"}</b><span className="ci-note">{usual ? `a phone · ${atUsual} of ${rates.length} bills` : "no phones this month"}</span></div>
+            <div><small>Usual rate</small><b>{usual ? money(usual) : "—"}</b><span className="ci-note">{usual ? `a unit · ${atUsual} of ${rates.length} bills` : "no units this month"}</span></div>
             <div><small>Paid to date</small><b>{short(sum(bills, (b) => b.paid))}</b><span className="ci-note">all months</span></div>
           </div>
 
@@ -245,7 +245,7 @@ export function CarriageView({ bills, many, named, today }: {
             <div className="pl-suggest">
               <span className="pl-sug-k"><span className="pl-sug-ic">M</span>Worth a look</span>
               <b>{odd.length} {odd.length === 1 ? "bill is" : "bills are"} off the usual rate</b>
-              <p>{odd[0].lc_no} on {dayLabel(odd[0].doc_date)} charged {money(rateOf(odd[0]))} a phone for {odd[0].phones} phones; most bills charged {money(usual)}.</p>
+              <p>{odd[0].lc_no} on {dayLabel(odd[0].doc_date)} charged {money(rateOf(odd[0]))} a unit for {odd[0].phones} units; most bills charged {money(usual)}.</p>
             </div>
           )}
         </aside>
@@ -280,8 +280,8 @@ export function CarriageView({ bills, many, named, today }: {
             { key: "lc", label: "Landed cost" },
             { key: "receipts", label: "Goods receipt" },
             ...(named ? [{ key: "courier", label: "Courier" }] : []),
-            { key: "phones", label: "Phones", sortable: true, align: "r" as const },
-            { key: "rate", label: "A phone", sortable: true, align: "r" as const },
+            { key: "phones", label: "Units", sortable: true, align: "r" as const },
+            { key: "rate", label: "A unit", sortable: true, align: "r" as const },
             { key: "owed", label: "Charged", sortable: true, align: "r" as const },
             { key: "paid", label: "Paid", sortable: true, align: "r" as const },
             { key: "open", label: "Open", sortable: true, align: "r" as const },

@@ -56,7 +56,7 @@ export default async function SalesHome() {
     { icon: <ShoppingCart size={18} />, label: t("salesOrder"), sub: t("promiseGoods"), href: "/sales/orders/new" },
     { icon: <HandCoins size={18} />, label: t("receivePayment"), sub: t("againstInvoices"), href: "/receivables/receive" },
     { icon: <Undo2 size={18} />, label: t("return"), sub: t("goodsBack"), href: "/sales/returns/new" },
-    { icon: <Repeat size={18} />, label: t("tradeIn"), sub: t("buyUsed"), href: "/sales/trade-in/new" },
+    ...(serials ? [{ icon: <Repeat size={18} />, label: t("tradeIn"), sub: t("buyUsed"), href: "/sales/trade-in/new" }] : []),
   ].filter((a) => open(a.href));
 
   const waiting: HomeWaiting[] = [

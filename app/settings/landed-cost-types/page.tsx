@@ -79,11 +79,11 @@ export default async function LandedCostTypes() {
         <h1>Landed cost types</h1>
         <HelpHint>
           The kinds of cost that come with imported goods. Each has the way it
-          is usually spread over the phones and the account its bills wait in
+          is usually spread over the goods and the account its bills wait in
           until a landed cost spreads them. A landed cost can change either
           for one charge; this is only the starting point.
         </HelpHint>
-        <p className="page-sub">Freight, duty and the other costs of bringing phones in.</p>
+        <p className="page-sub">Freight, duty and the other costs of bringing goods in.</p>
       </div>
 
       <section className="card">

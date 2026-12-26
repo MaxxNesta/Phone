@@ -86,7 +86,7 @@ export async function LcDocLinks({ journalEntryId, documentId }: { journalEntryI
       <div className="card">
         <div className="card-head">
           <h2>Landed cost</h2>
-          <span className="page-sub">Where this bill went onto the phones</span>
+          <span className="page-sub">Where this bill went onto the goods</span>
         </div>
         <div className="card-body" style={{ display: "grid", gap: 14 }}>
           {lines.map((l) => {
@@ -118,7 +118,7 @@ export async function LcDocLinks({ journalEntryId, documentId }: { journalEntryI
                           <td className="r">{money(Number(p.original) + Number(p.amount))}</td>
                         </tr>))}
                       </tbody>
-                      <tfoot><tr><td colSpan={3}>{mine.length} phone{mine.length === 1 ? "" : "s"}</td>
+                      <tfoot><tr><td colSpan={3}>{mine.length} unit{mine.length === 1 ? "" : "s"}</td>
                         <td className="r">{money(mine.reduce((s, p) => s + Number(p.amount), 0))}</td><td /></tr></tfoot>
                     </table>
                   </div>

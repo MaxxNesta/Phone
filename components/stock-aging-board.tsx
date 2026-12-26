@@ -200,7 +200,7 @@ export function StockAgingBoard({ rows, labels, ranges, seeCost, pace, multiBran
               <li><b>Fast</b> up to {pace.fastDays} days · <b>Moderate</b> {pace.fastDays + 1}–{pace.slowDays} · <b>Slow</b> over {pace.slowDays} · <b>No sales</b> nothing sold in 90 days</li>
               <li>A separate question from age: a phone that came in last week and has not sold is fresh but slow</li>
             </ul>
-            <p className="hint" style={{ marginTop: "1rem" }}>Example: 10 phones received 15 Aug, 6 sold: the 4 left are 110 days old, and still 110 days old if they move to another branch on 3 Nov. The group names and cut-offs are the shop&rsquo;s own, in Inventory aging settings.</p>
+            <p className="hint" style={{ marginTop: "1rem" }}>Example: 10 units received 15 Aug, 6 sold: the 4 left are 110 days old, and still 110 days old if they move to another branch on 3 Nov. The group names and cut-offs are the shop&rsquo;s own, in Inventory aging settings.</p>
           </div>
           <div className="actions" style={{ padding: "0 1rem 1rem" }}>
             <button type="button" onClick={() => setHelp(false)}>Got it</button>

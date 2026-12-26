@@ -23,7 +23,7 @@ export default async function ImportedPurchaseInvoices({ searchParams }: { searc
         <Link href="/purchases/invoices/import" className="btn">Import invoices</Link>
       </div>
       <form className="pimp-search">
-        <input type="search" name="q" defaultValue={q} placeholder="Old ID, new number, supplier or IMEI" aria-label="Search imported invoices" />
+        <input type="search" name="q" defaultValue={q} placeholder="Old ID, new number, supplier or serial" aria-label="Search imported invoices" />
       </form>
       {rows.length === 0 ? (
         <div className="card"><div className="empty">{q ? "Nothing matches." : "Nothing imported yet."}</div></div>

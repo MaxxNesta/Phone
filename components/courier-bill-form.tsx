@@ -4,6 +4,7 @@ import { Fragment, useActionState, useRef, useState, useTransition } from "react
 import Link from "next/link";
 import { CalendarDays, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Eye, FileText, Hash, Layers, Package, Smartphone, StickyNote, Wallet, X } from "lucide-react";
 import type { PreviewShare } from "@/lib/courier-payables";
+import { packSplit } from "@/lib/pack-split";
 import { useNotice } from "@/components/toast";
 import { useTranslations } from "next-intl";
 import { SpreadField, SPREAD, postedSpread, type Spread } from "./spread-field";
@@ -252,6 +253,10 @@ export function CarriagePreview({ shares, title, costLabel, details, note, posti
     return fmt(lo) === fmt(hi) ? `+${fmt(lo)}` : `+${fmt(lo)} – ${fmt(hi)}`;
   };
   const units = (list: PreviewShare[]) => list.reduce((s, x) => s + (x.qty || 1), 0);
+  // Goods counted in boxes are said in boxes, with the pieces under them; a phone is its IMEI.
+  const boxed = shares.some((x) => x.packs?.length);
+  // Only goods with a number of their own are named by it; the rest are receipt lines.
+  const numbered = shares.some((x) => !/^Line \d+$/.test(x.serial));
 
   return (
     <div className="cbp-body">
@@ -322,15 +327,18 @@ export function CarriagePreview({ shares, title, costLabel, details, note, posti
                 {isOpen && (
                   <div className="tablewrap">
                     <table>
-                      <thead><tr><th className="tight">#</th><th>{t("colImeiLine")}</th><th>{t("colProduct")}</th><th className="r">{applied ? t("costBefore") : t("costNow")}</th><th className="r">{costLabel}</th><th className="r">{applied ? t("costNow") : t("costAfter")}</th></tr></thead>
+                      <thead><tr><th className="tight">#</th><th>{t(numbered ? "colImeiLine" : "colLine")}</th><th>{t("colProduct")}</th>{boxed && <th className="r">{t("colQty")}</th>}<th className="r">{applied ? t("costBefore") : t("costNow")}</th><th className="r">{costLabel}</th><th className="r">{applied ? t("costNow") : t("costAfter")}</th></tr></thead>
                       <tbody>
                         {list.map((x, i) => (
                           <tr key={x.serial}>
                             <td className="tight">{i + 1}</td>
                             <td className="code">{x.serial}</td>
                             <td className="cbp-item" title={x.item}>{x.item}</td>
+                            {boxed && <td className="r cbp-qty">{packSplit(x.qty, x.packs ?? [], x.base ?? "") ?? `${fmt(x.qty)} ${x.base ?? ""}`}
+                              {!!x.packs?.length && <span className="subline">{fmt(x.qty)} {x.base}</span>}</td>}
                             <td className="r">{fmt(x.before)}</td>
-                            <td className="r cbp-add">+{fmt(x.amount)}</td>
+                            <td className="r cbp-add">+{fmt(x.amount)}{boxed && !!x.packs?.length && <span className="subline">{t("eachPack", {
+                              amount: fmt((x.amount / (x.qty || 1)) * x.packs[0].factor), unit: x.packs[0].code })}</span>}</td>
                             <td className="r"><strong>{fmt(x.before + x.amount)}</strong></td>
                           </tr>
                         ))}

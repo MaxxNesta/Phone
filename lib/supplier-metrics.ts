@@ -325,7 +325,7 @@ export const METRICS: Record<MetricId, MetricDefinition> = {
     methodology:
       "100 × (1 − units reported faulty after receipt ÷ units accepted at "
       + "receipt), over the goods receipts in the period. A unit reported faulty "
-      + "is one written against its receipt line from the receipt or the IMEI "
+      + "is one written against its receipt line from the receipt or the unit's "
       + "page (fault report): the supplier's fault, recorded with its reason. "
       + "Units refused at the door are not counted here; they are quality "
       + "acceptance. Returns for any other reason (over-ordering, a cancelled "

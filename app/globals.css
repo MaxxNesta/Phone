@@ -16983,3 +16983,17 @@ button.till-net { cursor: pointer; min-height: 0; }
 .form.docsheet .hint.atcost-hint { color: var(--atcost); }
 .atcost-note { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 0; font-size: 0.875rem; color: var(--muted); }
 .atcost-note b { color: var(--ink); font-variant-numeric: tabular-nums; }
+
+/* Some arrived bad (2026-12-26): Open / pack's look, with small labels. */
+.bg-tag { display: inline-flex; align-items: center; gap: 4px; height: 24px; min-height: 24px; margin-top: 4px; padding: 0 8px 0 6px; border: 0; border-radius: 99px;
+  background: transparent; color: var(--muted); font-size: 0.75rem; font-weight: 500; cursor: pointer; }
+.bg-tag:hover { background: var(--line-soft); color: var(--ink); }
+.bg-tag.on { background: #FBE9E2; color: #96391B; }
+.bg-block { display: grid; gap: 8px; } .bg-label { font-size: 0.75rem; font-weight: 500; color: var(--ink-soft); }
+.bg-step > span { width: 92px; font-weight: 600; color: var(--ink) !important; } .bg-step small { margin-left: 6px; font-size: 0.75rem; font-weight: 400; color: var(--muted); }
+.bg-good .uc-tiles i { background: #4F9A6B; } .bg-bad .uc-tiles i { background: #D0633F; } .bg-bad strong { color: #A2401F; }
+.rtn-qty { display: inline-flex; align-items: center; gap: 6px; } .form.docsheet table.linetable td.narrow:has(.rtn-qty select) { width: 226px; }
+.form.docsheet table.linetable td.narrow .rtn-qty input[aria-label] { flex: none; width: 72px; min-width: 72px; max-width: 72px; } .form.docsheet table.linetable td.narrow .rtn-qty select[aria-label] { flex: none; width: 132px; min-width: 132px; }
+.cbp-qty { white-space: nowrap; } .cbp td .subline { display: block; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) :is(.bg-tag.on, .bg-bad strong) { color: #F2A58A; } :root:not([data-theme="light"]) .bg-tag.on { background: #4A2417; } }
+:root[data-theme="dark"] :is(.bg-tag.on, .bg-bad strong) { color: #F2A58A; } :root[data-theme="dark"] .bg-tag.on { background: #4A2417; }

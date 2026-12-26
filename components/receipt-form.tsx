@@ -22,6 +22,8 @@ import type { GrirCollisionLine } from "@/lib/queries";
 import { LineRemove } from "./line-remove";
 import { PerUnit, UnitSteps, priceInUnit, startLine, packsOf } from "./unit-toggle";
 import { PackLadder } from "./pack-sizes";
+import { BadGoods, BadGoodsTag, factorOf, partsText, type Bad } from "./bad-goods";
+import { unitParts } from "@/lib/pack-split";
 import { Flagged } from "./cell-flag";
 import { useNotice } from "@/components/toast";
 import { useTranslations } from "next-intl";
@@ -66,9 +68,9 @@ type Line = {
    * missing parts. Still received — the order counts it as arrived — but
    * posted as its own line into the branch's quarantine, where nothing can
    * sell it, until a return sends it back. `serials` are the refused IMEIs,
-   * picked from this line's; `qty` is used for items without them.
+   * picked from this line's; `qty` is in pieces, whatever unit the line is in.
    */
-  reject?: { qty: string; serials: string[]; reason: string; outcome: "" | "REPLACE" | "CREDIT" };
+  reject?: Bad;
   /** What the purchase order still owes on this line, when receiving one. */
   ordered?: number;
 };
@@ -161,6 +163,7 @@ export function ReceiptForm({
   );
   useNotice(state);
   const tx = useTranslations("receiptForm");
+  const tb = useTranslations("badGoods");
 
   /** See the hidden field below. */
   const [attemptKey] = useState(() => crypto.randomUUID());
@@ -183,6 +186,8 @@ export function ReceiptForm({
   const [imeiKey, setImeiKey] = useState<number | null>(null);
   /** The line open in the Edit line popup: refuse units. A wrong product is removed and added again. */
   const [editKey, setEditKey] = useState<number | null>(null);
+  /** The line whose "some arrived bad" popup is open. */
+  const [badKey, setBadKey] = useState<number | null>(null);
   const base = fx?.base ?? "MMK";
   const orderFx = order?.currency && order.currency !== base ? order : null;
   const [currency, setCurrency] = useState<string>(saved?.currency ?? orderFx?.currency ?? base);
@@ -376,10 +381,35 @@ export function ReceiptForm({
   const unbilledValue = unbilled.reduce((s, l) => s + amount(l), 0);
 
 
-  /** How many of a line's units are refused, by IMEI where it has them. */
+  /** Pieces on a line: 3 boxes of 30 is 90. */
+  const pieces = (l: Line) => (Number(l.qty) || 0) * factorOf(packsOf(byId(l.itemId)), l.uomId);
+  /** How many pieces of a line are refused, by IMEI where it has them. */
   const rejectedQty = (l: Line) => !l.reject ? 0
     : named(l) ? l.reject.serials.filter((sn) => (l.serials ?? []).some((u) => u.serial.trim() === sn)).length
     : Math.max(0, Number(l.reject.qty) || 0);
+  /** So many pieces of a line in whole units: 84 off a line of boxes is 2 boxes and 4 packets, each at its share of the cost. */
+  const inUnits = (l: Line, count: number) => {
+    const packs = packsOf(byId(l.itemId)), f = factorOf(packs, l.uomId);
+    return unitParts(count, packs, f).map((x) => ({
+      qty: x.qty, uomId: x.pack?.uomId ?? null,
+      unitCost: Math.round(((Number(l.unitCost) || 0) / f) * (x.pack?.factor ?? 1) * 10000) / 10000,
+    }));
+  };
+  /** The supplier takes the bad ones back now: the line keeps the good ones only, and the remarks say so. */
+  function takenBack(l: Line, bad: Bad) {
+    const item = byId(l.itemId);
+    const gone = new Set(bad.serials);
+    const left = inUnits(l, pieces(l) - bad.qty);
+    setLines((ls) => ls.flatMap((x) => x.key !== l.key ? [x] : left.map((u, i) => ({
+      ...x, key: i === 0 ? x.key : Math.max(0, ...ls.map((y) => y.key)) + i,
+      qty: String(u.qty), uomId: u.uomId ?? undefined, unitCost: l.unitCost ? String(u.unitCost) : "", reject: undefined,
+      serials: x.serials?.filter((r) => !gone.has(r.serial.trim())),
+      ...(i > 0 ? { ordered: undefined } : {}),
+    }))));
+    const note = document.getElementById("memo") as HTMLInputElement | null;
+    if (note) note.value = [note.value.trim(), tb("memo", {
+      qty: partsText(bad.qty, packsOf(item), item?.uom_code ?? "", factorOf(packsOf(item), l.uomId)), code: item?.code ?? "", reason: bad.reason })].filter(Boolean).join(" ");
+  }
   const payload = JSON.stringify(
     lines
       .filter((l) => l.itemId && Number(l.qty) > 0)
@@ -394,8 +424,8 @@ export function ReceiptForm({
           batchNo: l.batchNo?.trim() || null,
           expiryDate: l.expiryDate || null,
         };
-        const part = (qty: number, rows: typeof units, rejected: Line["reject"] | null) => ({
-          ...common, qty,
+        const part = (u: { qty: number; uomId?: string | null; unitCost?: number }, rows: typeof units, rejected: Bad | null) => ({
+          ...common, ...u,
           serials: rows.map((x) => x.serial.trim()),
           unitDetails: rows.filter((x) => x.imei2?.trim() || x.deviceSerial?.trim())
             .map((x) => ({ serial: x.serial.trim(), imei2: x.imei2?.trim() || null, deviceSerial: x.deviceSerial?.trim() || null })),
@@ -403,11 +433,11 @@ export function ReceiptForm({
         });
         // Nine to the shelf and one to quarantine: two lines answering the
         // same order or bill line, so the order still counts ten arrived.
-        if (!l.reject || rej === 0) return [part(Number(l.qty), units, null)];
-        const kept = Number(l.qty) - rej;
+        // Counted in whole units: 3 boxes with a bad packet is 2 boxes and 4 packets, and 1 packet.
+        if (!l.reject || rej === 0) return [part({ qty: Number(l.qty) }, units, null)];
         return [
-          ...(kept > 0 ? [part(kept, units.filter((u) => !refused.has(u.serial.trim())), null)] : []),
-          part(rej, units.filter((u) => refused.has(u.serial.trim())), l.reject),
+          ...inUnits(l, pieces(l) - rej).map((u) => part(u, units.filter((x) => !refused.has(x.serial.trim())), null)),
+          ...inUnits(l, rej).map((u) => part(u, units.filter((x) => refused.has(x.serial.trim())), l.reject!)),
         ];
       })
   );
@@ -434,14 +464,16 @@ export function ReceiptForm({
   const tracked = lines.filter((l) => named(l) && Number(l.qty) > 0);
   // A refusal says how many, what is wrong and what the supplier is to do.
   const rejectIncomplete = lines.filter((l) => l.reject && l.itemId && (
-    rejectedQty(l) === 0 || rejectedQty(l) > Number(l.qty) || !l.reject.reason.trim() || !l.reject.outcome));
+    rejectedQty(l) === 0 || rejectedQty(l) > pieces(l) || !l.reject.reason.trim() || !l.reject.outcome));
   // Why the courier charge, if switched on, is not ready to post.
   const [carriageBlock, setCarriageBlock] = useState<string | null>(null);
   const imeiLine = tracked.find((l) => l.key === imeiKey) ?? tracked[0] ?? null;
   const supplier = suppliers.find((s) => s.id === partnerId) ?? null;
   const units = lines.reduce((s, l) => s + (l.itemId ? Number(l.qty) || 0 : 0), 0);
   const baseTotal = foreign && !matchedPi && Number(rate) > 0 ? total * Number(rate) : total;
-  const lineCols = 8 + (order ? 1 : 0) + (matchedPi ? 1 : 0);
+  /** Only when something on the receipt has a number of its own: a carton of soap has no IMEI. */
+  const numbered = lines.some((l) => { const i = byId(l.itemId); return !!i?.tracks_serial || i?.identity === "OPTIONAL"; });
+  const lineCols = 8 + (order ? 1 : 0) + (matchedPi ? 1 : 0) - (numbered ? 0 : 1);
 
   // Received against an order but not on it: posts, but the order counts
   // only what it ordered, so it is asked about once before posting.
@@ -680,7 +712,7 @@ export function ReceiptForm({
                 <th className="r vc-qty">{tx("colReceiveQty")}</th>
                 <th>{tx("colUnit")}</th>
                 <th className="r vc-price">{tx("colUnitCost")}{foreign && !matchedPi ? ` (${currency})` : ""}</th>
-                <th>{tx("colImei")}</th>
+                {numbered && <th>{tx("colImei")}</th>}
                 <th className="r">{tx("colSubtotal")}</th>
                 <th />
               </tr>
@@ -721,11 +753,9 @@ export function ReceiptForm({
                                 );
                               })()}
                               <span className="vcode">{item.code}</span>
-                              {l.reject && (
-                                <button type="button" className="sbadge" data-tone="warn" style={{ marginTop: 4, border: 0, cursor: "pointer" }}
-                                  onClick={() => setEditKey(l.key)} title={tx("openRefusal")}>
-                                  {rejectIncomplete.includes(l) ? tx("refusalNotDone") : tx("toQuarantine", { qty: fmt(rejectedQty(l)) })}
-                                </button>
+                              {pieces(l) > 0 && (
+                                <BadGoodsTag onClick={() => setBadKey(l.key)} stale={rejectIncomplete.includes(l)}
+                                  text={l.reject ? partsText(rejectedQty(l), packsOf(item), item.uom_code, factorOf(packsOf(item), l.uomId)) : null} />
                               )}
                             </span>
                           </span>
@@ -782,7 +812,7 @@ export function ReceiptForm({
                         </Flagged>
                         <PerUnit item={item} uomId={l.uomId} />
                       </td>
-                      <td>
+                      {numbered && <td>
                         {item?.identity === "OPTIONAL" && (
                           <TrackMode code={item.code} on={!!l.withSerials} note={false}
                             onChange={(on) => { setLine(l.key, { withSerials: on }); if (on) setImeiKey(l.key); }} />
@@ -799,7 +829,7 @@ export function ReceiptForm({
                         ) : (
                           <span className="subline">—</span>
                         )}
-                      </td>
+                      </td>}
                       <td className="r">
                         {fmt(amount(l))}
                         {foreign && !matchedPi && Number(rate) > 0 && fxSwitch.pricesIn === currency && amount(l) > 0 && (
@@ -808,8 +838,8 @@ export function ReceiptForm({
                       </td>
                       <td className="tight vc-act">
                         <div className="line-acts">
-                          <button type="button" className="vicon line-edit" aria-label={tx("editLineN", { n: idx + 1 })} title={tx("editLine")}
-                            onClick={() => setEditKey(l.key)}><Pencil size={15} /></button>
+                          {(item?.packs ?? []).length > 0 && <button type="button" className="vicon line-edit" aria-label={tx("editLineN", { n: idx + 1 })} title={tx("editLine")}
+                            onClick={() => setEditKey(l.key)}><Pencil size={15} /></button>}
                           <LineRemove onClick={() => removeLine(l.key)} />
                         </div>
                       </td>
@@ -893,6 +923,14 @@ export function ReceiptForm({
           </table>
         </div>
         {(() => {
+          const l = lines.find((x) => x.key === badKey), item = l && byId(l.itemId);
+          return l && item ? (
+            <BadGoods name={item.name} arrived={pieces(l)} unit={factorOf(packsOf(item), l.uomId)} packs={packsOf(item)} base={item.uom_code}
+              serials={named(l) ? (l.serials ?? []).map((u) => u.serial.trim()).filter(Boolean) : null} value={l.reject}
+              onSave={(bad) => setLine(l.key, { reject: bad ?? undefined })} onTakenBack={(bad) => takenBack(l, bad)} onClose={() => setBadKey(null)} />
+          ) : null;
+        })()}
+        {(() => {
           const l = lines.find((x) => x.key === editKey);
           if (!l) return null;
           const item = byId(l.itemId);
@@ -919,19 +957,6 @@ export function ReceiptForm({
                       <PackLadder base={item!.uom_code} packs={packsOf(item).map((p) => ({ code: p.code, factor: p.factor }))} />
                     </div>
                   )}
-                  <section className="le-sec">
-                    <label className="le-check">
-                      <input type="checkbox" checked={!!l.reject}
-                        onChange={(e) => setLine(l.key, { reject: e.target.checked ? { qty: "", serials: [], reason: "", outcome: "" } : undefined })} />
-                      <span><strong>{tx("defective")}</strong><small>{tx("defectiveHint")}</small></span>
-                    </label>
-                    {l.reject && (
-                      <div className="le-sub">
-                        <RejectFields line={l} tracked={named(l)} imei={modeOf(l) === "IMEI"} arrived={Number(l.qty) || 0}
-                          onChange={(reject) => setLine(l.key, { reject })} />
-                      </div>
-                    )}
-                  </section>
                 </div>
                 <footer className="le-foot">
                   <button type="button" className="btn ghost danger" onClick={() => { removeLine(l.key); close(); }}>{tx("removeLine")}</button>
@@ -1038,64 +1063,5 @@ export function ReceiptForm({
       </div>
     </form>
     </>
-  );
-}
-
-
-/**
- * What was refused on one receipt line, and why (docs/06 D-P7). The units
- * still count as arrived; they go to the branch's quarantine instead of the
- * shelf, and the return that sends them back is raised from the receipt.
- */
-function RejectFields({ line, tracked, imei, arrived, onChange }: {
-  line: Line; tracked: boolean; imei: boolean; arrived: number;
-  onChange: (reject: NonNullable<Line["reject"]>) => void;
-}) {
-  const tx = useTranslations("receiptForm");
-  const r = line.reject!;
-  const units = (line.serials ?? []).map((u) => u.serial.trim()).filter(Boolean);
-  const toggle = (sn: string) => onChange({ ...r, serials: r.serials.includes(sn) ? r.serials.filter((x) => x !== sn) : [...r.serials, sn] });
-  return (
-    <div className="reject-grid">
-      <div className="field">
-        <label>{tracked ? tx("whichUnits") : tx("howMany", { n: arrived })} *</label>
-        {tracked ? (
-          units.length === 0 ? <span className="subline">{imei ? tx("enterImeisFirst") : tx("enterSerialsFirst")}</span> : (
-            <div className="reject-imeis">
-              {units.map((sn) => (
-                <label key={sn} className="reject-imei">
-                  <input type="checkbox" checked={r.serials.includes(sn)} onChange={() => toggle(sn)} /> {sn}
-                </label>
-              ))}
-            </div>
-          )
-        ) : (
-          <input type="number" min="1" max={arrived || undefined} step="any" value={r.qty}
-            onChange={(e) => onChange({ ...r, qty: e.target.value })} aria-label={tx("refusedQty")} />
-        )}
-      </div>
-      <div className="field">
-        <label htmlFor={`reject-reason-${line.key}`}>{tx("whatWrong")} *</label>
-        <input id={`reject-reason-${line.key}`} type="text" value={r.reason}
-          placeholder={tx("whatWrongPh")}
-          onChange={(e) => onChange({ ...r, reason: e.target.value })} aria-label={tx("whatWrong")} />
-        <span className="hint">{tx("printedOnNote")}</span>
-      </div>
-      <div className="field">
-        <label>{tx("supplierWill")} *</label>
-        <div className="choice-list">
-          <label className="choice">
-            <input type="radio" name={`reject-outcome-${line.key}`} checked={r.outcome === "REPLACE"}
-              onChange={() => onChange({ ...r, outcome: "REPLACE" })} />
-            <span>{tx("replace")}<small>{tx("replaceHint")}</small></span>
-          </label>
-          <label className="choice">
-            <input type="radio" name={`reject-outcome-${line.key}`} checked={r.outcome === "CREDIT"}
-              onChange={() => onChange({ ...r, outcome: "CREDIT" })} />
-            <span>{tx("creditIt")}<small>{tx("creditHint")}</small></span>
-          </label>
-        </div>
-      </div>
-    </div>
   );
 }

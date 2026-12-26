@@ -1,3 +1,4 @@
+import { packSplit } from "@/lib/pack-split";
 import { listHrefFor } from "@/lib/doc-lists";
 import { getTranslations } from "next-intl/server";
 import { StatusBanner } from "@/components/status-banner";
@@ -619,7 +620,11 @@ export default async function DocumentPage({
          and o.qty_remaining > (select count(*) from v_stock_serial_available a where a.stock_lot_id = lot.id)
     ) as any` : [];
   // Units this receipt refused (D-P7), and how many still wait in quarantine.
-  const refused = doc.doc_type === "GOODS_RECEIPT" ? await rejectedOnReceipt(doc.id) as any[] : [];
+  // A bill that took its goods in itself shows its receipt's, since that is where its user is.
+  const [ownReceipt] = doc.doc_type === "PURCHASE_INVOICE" && doc.status === "POSTED" ? await sql`
+    select id from document where lifecycle_owner_id = ${doc.id} and doc_type = 'GOODS_RECEIPT' and status = 'POSTED'` : [];
+  const defectsOf: string | null = doc.doc_type === "GOODS_RECEIPT" ? doc.id : ownReceipt?.id ?? null;
+  const refused = defectsOf ? await rejectedOnReceipt(defectsOf) as any[] : [];
   // Units of this receipt still on the shelf, which could yet be found faulty (0224).
   const [reportable] = doc.doc_type === "GOODS_RECEIPT" && doc.status === "POSTED" ? await sql`
     select exists (
@@ -655,6 +660,15 @@ export default async function DocumentPage({
     if (parts.length === 0) return "";
     if (parts.length === 1) return tx(`defect.${parts[0][0]}One`);
     return tx("defect.list", { list: parts.map(([w, k]) => tx(`defect.${w}N`, { n: k })).join(", ") });
+  };
+  // Goods counted in boxes are said in boxes: 12 pieces of soap is 1 BOX.
+  const defectPacks = refused.length ? await sql`
+    select iu.item_id, u.code, iu.factor::float as factor, b.code as base
+      from item_uom iu join uom u on u.id = iu.uom_id join item i on i.id = iu.item_id join uom b on b.id = i.base_uom_id
+     where iu.item_id = any(${refused.map((r) => r.item_id)})` as any[] : [];
+  const boxed = (itemId: string, qty: number) => {
+    const p = defectPacks.filter((x) => x.item_id === itemId);
+    return p.length ? packSplit(qty, p, p[0].base) ?? `${qty} ${p[0].base}` : null;
   };
   const refusedHeld = refused.reduce((t, r) => t + defectSplit(r).held, 0);
 
@@ -1758,8 +1772,12 @@ export default async function DocumentPage({
             const total = refused.reduce((t, r) => t + Number(r.qty), 0);
             const atDoor = refused.filter((r) => r.source === "REFUSED").reduce((t, r) => t + Number(r.qty), 0);
             const later = total - atDoor;
-            const what = [atDoor > 0 ? tx("rejectedAtReceiptN", { n: atDoor }) : null,
-              later > 0 ? tx("defectiveAfterN", { n: later }) : null].filter(Boolean).join("; ");
+            const one = refused.every((r) => r.item_id === refused[0].item_id) ? refused[0].item_id : null;
+            const say = (key: string, n: number) => {
+              const qty = one && boxed(one, n);
+              return n <= 0 ? null : qty ? tx(`${key}Qty`, { qty }) : tx(`${key}N`, { n });
+            };
+            const what = [say("rejectedAtReceipt", atDoor), say("defectiveAfter", later)].filter(Boolean).join("; ");
             return (
               <StatusBanner
                 tone={refusedHeld > 0 ? "warn" : "ok"}
@@ -1770,16 +1788,16 @@ export default async function DocumentPage({
                   ? tx("blockedStock")
                   : tx("noQuarantine")}
                 actions={<>
-                  <Link href={`/documents/${doc.id}/print?slip=rejection`} className="btn ghost tiny">{tx("rejectionNote")}</Link>
+                  <Link href={`/documents/${defectsOf}/print?slip=rejection`} className="btn ghost tiny">{tx("rejectionNote")}</Link>
                   {refusedHeld > 0 && can(user, "purchase.post") && (["REPLACE", "CREDIT"] as const)
                     .filter((o) => refused.some((r) => r.reject_outcome === o && defectSplit(r).held > 0))
                     .map((o) => (
-                      <Link key={o} href={`/purchases/returns/new?refused=${doc.id}&outcome=${o}`} className="btn tiny">
+                      <Link key={o} href={`/purchases/returns/new?refused=${defectsOf}&outcome=${o}`} className="btn tiny">
                         {o === "REPLACE" ? tx("sendBackReplace") : tx("sendBackCredit")}
                       </Link>
                     ))}
                   {refusedHeld > 0 && can(user, "inventory.manage") && (
-                    <Link href={`/inventory/adjustments/new?writeoff=${doc.id}`} className="btn ghost tiny">{tx("writeOff")}</Link>
+                    <Link href={`/inventory/adjustments/new?writeoff=${defectsOf}`} className="btn ghost tiny">{tx("writeOff")}</Link>
                   )}
                 </>}
               />
@@ -2096,7 +2114,7 @@ export default async function DocumentPage({
                                     const where = defectWords(defectSplit(r));
                                     return (
                                       <span key={`f${i}`} className="line-subnote" title={tx("movedToQuarantineTitle")}>
-                                        <span><strong>{tx("defectiveAfter", { n: Number(r.qty), of: Number(l.base_qty) })}</strong> {r.reject_reason}. {r.reject_outcome === "REPLACE" ? tx("supplierToReplace") : tx("supplierToCredit")}
+                                        <span><strong>{tx("defectiveAfter", { n: boxed(r.item_id, Number(r.qty)) ?? Number(r.qty), of: boxed(r.item_id, Number(l.base_qty)) ?? Number(l.base_qty) })}</strong> {r.reject_reason}. {r.reject_outcome === "REPLACE" ? tx("supplierToReplace") : tx("supplierToCredit")}
                                           {" "}{where}</span>
                                       </span>
                                     );

@@ -84,7 +84,7 @@ export default async function PurchasesHome() {
     { icon: <Undo2 size={16} />, label: "Returns", sub: "this month", figure: c("PURCHASE_RETURN").month.toLocaleString("en-US"), href: "/purchases/returns" },
     { icon: <Tag size={16} />, label: "Debit notes", sub: "this month", figure: c("DEBIT_NOTE").month.toLocaleString("en-US"), href: "/purchases/debit-notes" },
     { icon: <Receipt size={16} />, label: "Discounts received", sub: "From suppliers", href: "/purchases/discounts-received" },
-    { icon: <Smartphone size={16} />, label: "Buy secondhand", sub: "A used phone from a person", href: "/purchases/secondhand/new" },
+    ...(serials ? [{ icon: <Smartphone size={16} />, label: "Buy secondhand", sub: "A used phone from a person", href: "/purchases/secondhand/new" }] : []),
     { icon: <BarChart3 size={16} />, label: "Supplier performance", sub: "On time, price, returns", href: "/purchases/supplier-performance" },
     ...(see.payables ? [{ icon: <Wallet size={16} />, label: "Supplier advances", sub: "Paid ahead", href: "/payables/advances" }] : []),
   ].filter((p) => open(p.href));

@@ -311,7 +311,7 @@ export function LandedCostEditor(props: {
                   <div className="lc-manual">
                     <p className="hint">
                       Give each product variant its share in {props.base}. The shares must add up to the
-                      whole charge; each variant&rsquo;s share is then divided evenly among its phones.
+                      whole charge; each variant&rsquo;s share is then divided evenly among its units.
                     </p>
                     {props.variants.length === 0 && <p className="hint">Choose receipts and save to list their variants.</p>}
                     {props.variants.map((v) => (

@@ -298,7 +298,7 @@ export function ItemForm({
   const accessory = /accessor/i.test(typeName);
   const nameLabel = accessory ? tx("productName") : typeName ? tx("typeModel", { type: typeName }) : tx("productName");
   const namePlaceholder = accessory ? "20W USB-C Power Adapter"
-    : NAME_EXAMPLE[typeName.toLowerCase()] ?? (typeName ? `${typeName} …` : "iPhone 18");
+    : NAME_EXAMPLE[typeName.toLowerCase()] ?? (typeName ? `${typeName} …` : tx("productName"));
 
   function pick(depth: number, id: string) {
     // Choosing at one level invalidates everything below it.

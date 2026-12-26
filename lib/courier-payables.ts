@@ -194,7 +194,9 @@ export type CourierBillInput = {
 };
 
 /** One phone's share of a previewed charge, or a receipt line's for goods without an IMEI (qty its units). */
-export type PreviewShare = { receiptNo: string; serial: string; item: string; before: number; amount: number; qty: number };
+export type PreviewShare = { receiptNo: string; serial: string; item: string; before: number; amount: number; qty: number;
+  /** The item's own packs and piece, to say 72 as 3 BOX. */
+  packs?: { code: string; factor: number }[] | null; base?: string | null };
 
 /**
  * A courier's charge for goods already received, booked and spread in one
@@ -285,7 +287,11 @@ export async function courierBill(tx: TransactionSql, input: CourierBillInput) {
   if (input.preview) {
     const shares = await tx`
       select r.doc_no as "receiptNo",
-             coalesce(s.serial_no, 'Line ' || dl.line_no || ' · ' || (a.qty::float)::text || ' units') as serial, i.name as item,
+             coalesce(s.serial_no, 'Line ' || dl.line_no) as serial, i.name as item,
+             (select json_agg(json_build_object('code', u.code, 'factor', iu.factor::float) order by iu.factor desc)
+                from item_uom iu join uom u on u.id = iu.uom_id where iu.item_id = i.id
+                 and exists (select 1 from company c where c.id = i.company_id and coalesce((c.features->>'unit_packs')::boolean, not coalesce(c.retail_mode, false)))) as packs,
+             (select code from uom where id = i.base_uom_id) as base,
              (a.original_cost * a.qty)::float as before, sum(a.amount)::float as amount, a.qty::float as qty
         from landed_cost_allocation a
         left join stock_serial s on s.id = a.serial_id
@@ -293,7 +299,7 @@ export async function courierBill(tx: TransactionSql, input: CourierBillInput) {
         join document r on r.id = a.receipt_id
         join item i on i.id = a.item_id
        where a.landed_cost_id = ${lc.id}
-       group by r.doc_no, s.serial_no, dl.line_no, i.name, a.original_cost, a.qty
+       group by r.doc_no, s.serial_no, dl.line_no, i.id, i.name, a.original_cost, a.qty
        order by r.doc_no, i.name, s.serial_no nulls last, dl.line_no`;
     return { ...lc, shares: shares as unknown as PreviewShare[] };
   }
@@ -336,7 +342,11 @@ export async function appliedCarriage(companyId: string, receiptIds: string[], d
   if (heads.length === 0) return [];
   const shares = await db`
     select a.landed_cost_id as lc, r.doc_no as "receiptNo",
-           coalesce(s.serial_no, 'Line ' || dl.line_no || ' · ' || (a.qty::float)::text || ' units') as serial, i.name as item,
+           coalesce(s.serial_no, 'Line ' || dl.line_no) as serial, i.name as item,
+             (select json_agg(json_build_object('code', u.code, 'factor', iu.factor::float) order by iu.factor desc)
+                from item_uom iu join uom u on u.id = iu.uom_id where iu.item_id = i.id
+                 and exists (select 1 from company c where c.id = i.company_id and coalesce((c.features->>'unit_packs')::boolean, not coalesce(c.retail_mode, false)))) as packs,
+             (select code from uom where id = i.base_uom_id) as base,
            (a.original_cost * a.qty)::float as before, sum(a.amount)::float as amount, a.qty::float as qty
       from landed_cost_allocation a
       left join stock_serial s on s.id = a.serial_id
@@ -344,7 +354,7 @@ export async function appliedCarriage(companyId: string, receiptIds: string[], d
       join document r on r.id = a.receipt_id
       join item i on i.id = a.item_id
      where a.landed_cost_id = any(${heads.map((h) => h.id)})
-     group by a.landed_cost_id, r.doc_no, s.serial_no, dl.line_no, i.name, a.original_cost, a.qty
+     group by a.landed_cost_id, r.doc_no, s.serial_no, dl.line_no, i.id, i.name, a.original_cost, a.qty
      order by r.doc_no, i.name, s.serial_no nulls last, dl.line_no`;
   return heads.map((h) => ({
     ...(h as unknown as Omit<AppliedCarriage, "shares">),

@@ -1,0 +1,166 @@
+{
+  "en": {
+    "shell": {
+      "searchPlaceholder": "Search invoice, item, customer…",
+      "searchLabel": "Search invoice, item or customer"
+    },
+    "products": {
+      "sub": "The catalogue: what you sell and how each one is set up. Stock and costs live in Inventory."
+    },
+    "categories": {
+      "sub": "Product types, such as drinks, snacks or household goods."
+    },
+    "attributes": {
+      "sub": "The options a product comes in: size, colour, flavour and more."
+    },
+    "pos": {
+      "searchPlaceholder": "Scan a barcode, or search product…",
+      "searchLabel": "Search product, item code or barcode",
+      "emptyCart": "Scan a barcode or add a product.",
+      "net": {
+        "keptShelf": "Offline: products and prices as saved on this computer at {time}."
+      }
+    },
+    "overview": {
+      "phonesSold": "Units sold",
+      "phonesSoldHint": "Units sold today.",
+      "noPhones": "Nothing sold in the last 30 days.",
+      "lowStockSub": "Goods that sell, with two or fewer left."
+    },
+    "home": {
+      "lookAgedPhones": "{n, plural, one {# unit} other {# units}} unsold for 90 days",
+      "phonesSoldToday": "Units sold today",
+      "phonesSold": "Units sold"
+    },
+    "assistant": {
+      "helloSub": "Stock, sales, who owes what, and how to do things on this screen. In English or Myanmar.",
+      "sample1": "Which goods are older than 90 days?",
+      "placeholder": "Ask about stock, sales, who owes what…"
+    },
+    "documentsId": {
+      "linesToReceive": "{n, plural, one {# line} other {# lines}} still to receive."
+    },
+    "salesDeliverParcels": {
+      "leadReturning": "Refused at the door. Each comes back into stock when it is received at the shop.",
+      "searchParcels": "Search parcels, customers…"
+    },
+    "salesInvoicesImport": {
+      "help": "The sales invoice report, pasted from Excel. Each invoice posts as a real sale with its delivery — the goods must be in stock, so import the purchases that brought them in first."
+    },
+    "codPanel": {
+      "receiveBackDetail": "Only what went out comes back: count each item. It goes back on sale in the warehouse; the invoice can be dispatched again.",
+      "dispatchDetail": "The goods leave the warehouse with the driver or courier. They stay company stock, out of sale, until handed over and paid.",
+      "notHomeDetail": "It stays with {name} for another try, with no second invoice and no stock moved. If it comes back to the shop meanwhile, use Back to shop."
+    },
+    "courierBillForm": {
+      "notePlaceholder": "e.g. Truck from Mandalay, 20 cartons × 4,500"
+    },
+    "salesInvoiceExport": {
+      "exported": "{n, plural, one {# invoice} other {# invoices}} exported with their lines and totals."
+    },
+    "inventoryUi": {
+      "searchPh": "Search product, item code…"
+    },
+    "productCatalogue": {
+      "stockImeis": "Stock →"
+    },
+    "stockCount": {
+      "scanPlaceholder": "Scan a barcode",
+      "pointScanner": "Point the scanner at the barcode. Every scan shows here."
+    },
+    "promotions": {
+      "example": {
+        "BUY_GET": "Buy 10 cartons, get 1 free"
+      }
+    },
+    "salesMargin": {
+      "keyDevices": "Goods with a serial number"
+    },
+    "receiptTemplateEditor": {
+      "imeis": "Serial numbers",
+      "imeiShownAs": "Serial shown as"
+    }
+  },
+  "my": {
+    "shell": {
+      "searchPlaceholder": "Invoice၊ ပစ္စည်း၊ ဖောက်သည် ရှာရန်…",
+      "searchLabel": "Invoice၊ ပစ္စည်း သို့မဟုတ် ဖောက်သည် ရှာရန်"
+    },
+    "products": {
+      "sub": "ရောင်းသည့် ပစ္စည်းစာရင်းနှင့် တစ်ခုချင်း သတ်မှတ်ထားပုံ။ လက်ကျန်နှင့် ကုန်ကျစရိတ်ကို ကုန်လက်ကျန် တွင် ကြည့်ပါ။"
+    },
+    "categories": {
+      "sub": "အချိုရည်၊ မုန့်၊ အိမ်သုံးပစ္စည်း စသည့် ပစ္စည်းအမျိုးအစားများ။"
+    },
+    "attributes": {
+      "sub": "ပစ္စည်းတစ်ခု၏ ရွေးချယ်စရာများ — အရွယ်အစား၊ အရောင်၊ အရသာ စသည်။"
+    },
+    "pos": {
+      "searchPlaceholder": "ဘားကုဒ် စကင်ဖတ်ပါ သို့မဟုတ် ပစ္စည်း ရှာပါ…",
+      "searchLabel": "ပစ္စည်း၊ ပစ္စည်းကုဒ် သို့မဟုတ် ဘားကုဒ် ရှာရန်",
+      "emptyCart": "ဘားကုဒ် စကင်ဖတ်ပါ သို့မဟုတ် ပစ္စည်း ထည့်ပါ။",
+      "net": {
+        "keptShelf": "အော့ဖ်လိုင်း — ဤကွန်ပျူတာတွင် {time} က သိမ်းထားသော ပစ္စည်းနှင့် ဈေးနှုန်းများကို ပြနေပါသည်။"
+      }
+    },
+    "overview": {
+      "phonesSold": "ရောင်းထားသော အရေအတွက်",
+      "phonesSoldHint": "ယနေ့ ရောင်းထားသော အရေအတွက်။",
+      "noPhones": "နောက်ဆုံး ရက် ၃၀ အတွင်း မရောင်းရသေးပါ။",
+      "lowStockSub": "ရောင်းအားရှိပြီး နှစ်ခု သို့မဟုတ် ထို့ထက်နည်း ကျန်သော ပစ္စည်းများ။"
+    },
+    "home": {
+      "lookAgedPhones": "ရက် 90 မရောင်းရသေးသော ပစ္စည်း {n} ခု",
+      "phonesSoldToday": "ယနေ့ ရောင်းရသော အရေအတွက်",
+      "phonesSold": "ရောင်းရသော အရေအတွက်"
+    },
+    "assistant": {
+      "helloSub": "လက်ကျန်၊ အရောင်း၊ ဘယ်သူ ဘယ်လောက် ပေးရန်ရှိသလဲ၊ ဒီစခရင်မှာ ဘာလုပ်ရမလဲ။ မြန်မာ သို့မဟုတ် English ဖြင့် မေးနိုင်ပါတယ်။",
+      "sample1": "ရက် ၉၀ ကျော်နေတဲ့ ပစ္စည်းတွေက ဘာတွေလဲ",
+      "placeholder": "လက်ကျန်၊ အရောင်း၊ ပေးရန်ကျန်ငွေ အကြောင်း မေးပါ…"
+    },
+    "documentsId": {
+      "linesToReceive": "လက်ခံရန် {n} ကြောင်း ကျန်သည်။"
+    },
+    "salesDeliverParcels": {
+      "leadReturning": "အိမ်ရှေ့တွင် ငြင်းပယ်ခဲ့သည်။ ဆိုင်တွင် ပြန်လက်ခံမှ လက်ကျန်ထဲ ပြန်ဝင်မည်။",
+      "searchParcels": "ပါဆယ်၊ ဖောက်သည် ရှာရန်…"
+    },
+    "salesInvoicesImport": {
+      "help": "Excel မှ ကူးထည့်သော အရောင်း Invoice စာရင်း။ Invoice တစ်ခုစီကို ပို့ဆောင်မှုနှင့်အတူ တကယ့်အရောင်းအဖြစ် မှတ်တမ်းတင်သည် — ပစ္စည်းများ လက်ကျန်ထဲ ရှိရမည်ဖြစ်၍ ၎င်းတို့ကို ဝယ်ခဲ့သော အဝယ်များကို အရင် တင်သွင်းပါ။"
+    },
+    "codPanel": {
+      "receiveBackDetail": "ထွက်သွားသည်သာ ပြန်လာသည် — တစ်ခုစီ ရေတွက်ပါ။ ဂိုဒေါင်တွင် ပြန်ရောင်းနိုင်ပြီး Invoice ကို ထပ်ပို့နိုင်သည်။",
+      "dispatchDetail": "ပစ္စည်းများ ယာဉ်မောင်း သို့မဟုတ် Courier နှင့်အတူ ဂိုဒေါင်မှ ထွက်မည်။ အပ်ပြီး ငွေမရမချင်း ကုမ္ပဏီ လက်ကျန်အဖြစ် ရောင်း၍ မရပါ။",
+      "notHomeDetail": "ထပ်ပို့ရန် {name} ထံ ဆက်ထားမည် — Invoice အသစ် မထုတ်၊ လက်ကျန် မရွှေ့ပါ။ ကြားတွင် ဆိုင်သို့ ပြန်လာလျှင် “ဆိုင်သို့ ပြန်” ကို သုံးပါ။"
+    },
+    "courierBillForm": {
+      "notePlaceholder": "ဥပမာ မန္တလေးမှ ကုန်ကား၊ ၂၀ ဖာ × 4,500"
+    },
+    "salesInvoiceExport": {
+      "exported": "Invoice {n} ခုကို လိုင်းနှင့် စုစုပေါင်းများနှင့်အတူ ထုတ်ပြီးပါပြီ။"
+    },
+    "inventoryUi": {
+      "searchPh": "ပစ္စည်း၊ ပစ္စည်းကုဒ် ရှာရန်…"
+    },
+    "productCatalogue": {
+      "stockImeis": "လက်ကျန် →"
+    },
+    "stockCount": {
+      "scanPlaceholder": "ဘားကုဒ် စကင်ဖတ်ပါ",
+      "pointScanner": "စကင်နာကို ဘားကုဒ်သို့ ချိန်ပါ။ စကင်ဖတ်သမျှ ဤနေရာတွင် ပေါ်မည်။"
+    },
+    "promotions": {
+      "example": {
+        "BUY_GET": "၁၀ ဖာ ဝယ်လျှင် ၁ ဖာ အခမဲ့"
+      }
+    },
+    "salesMargin": {
+      "keyDevices": "Serial နံပါတ်ပါ ပစ္စည်း"
+    },
+    "receiptTemplateEditor": {
+      "imeis": "Serial နံပါတ်များ",
+      "imeiShownAs": "Serial ပြပုံ"
+    }
+  }
+}

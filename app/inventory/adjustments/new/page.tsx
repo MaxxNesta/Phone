@@ -56,13 +56,13 @@ export default async function NewStockAdjustment({
       lines: here.map((x) => ({
         itemId: String(x.r.item_id), qty: String(-x.qty), sourceLineId: String(x.r.line_id),
         // What these units came in at: the cost the write-off takes off stock.
-        cost: Number(x.r.unit_cost),
+        cost: Number(x.r.piece_cost),
         serials: x.serials.map((serial) => ({ serial })),
-        origin: `${x.r.source === "FOUND" ? "Reported defective after receipt" : "Rejected at receipt"} · ${String(x.r.reject_reason)}`,
+        origin: `${x.r.source === "FOUND" ? "Reported bad" : "Rejected at receipt"} · ${String(x.r.reject_reason)}`,
       })),
       memo: [
         ...why("REFUSED").map((r) => `Rejected at receipt: ${r}.`),
-        ...why("FOUND").map((r) => `Reported defective after receipt: ${r}.`),
+        ...why("FOUND").map((r) => `Reported bad: ${r}.`),
       ].join(" ") + ` (${gr.doc_no}) Written off: the supplier will not take it back or credit it.`,
     };
   })() : null;

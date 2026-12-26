@@ -160,7 +160,7 @@ export function SalesMarginView({ rows, by, label, seeCost, tabs, more, months, 
                 <p>{tx("thinText", { pct: pct(thin)!.toFixed(1), sold: short(thin.revenue), add: short(thin.revenue * 0.005) })}</p>
               </section>
             )}
-            {acc.revenue > 0 && accGp !== null && (
+            {devices.units > 0 && acc.revenue > 0 && accGp !== null && (
               <section className="smg-card smg-ins">
                 <small>{tx("devicesRest")}</small>
                 <b>{tx("otherItems", { sales: accRev.toFixed(0), profit: accGp.toFixed(0) })}</b>

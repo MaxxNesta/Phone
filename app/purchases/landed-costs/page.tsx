@@ -62,13 +62,13 @@ export default async function LandedCosts({ searchParams }: { searchParams: Prom
         <h1>Landed costs</h1>
         <BranchScope />
         <HelpHint>
-          Freight, insurance, customs duty and clearance are part of what a
-          phone cost. A landed cost takes those charges, spreads them over the
-          phones of one or more posted goods receipts, and adds each phone&rsquo;s
-          share to its cost. Phones in stock go up in value. A phone delivered
-          but not yet invoiced carries its share in Goods Shipped Not Invoiced until the invoice
-          posts, since cost of sales is recognised with the invoice; a phone
-          already invoiced puts its share into cost of sales.
+          Freight, insurance, customs duty and clearance are part of what the
+          goods cost. A landed cost takes those charges, spreads them over the
+          goods of one or more posted receipts, and adds each unit&rsquo;s share
+          to its cost. Goods in stock go up in value. Goods delivered but not yet
+          invoiced carry their share in Goods Shipped Not Invoiced until the
+          invoice posts, since cost of sales is recognised with the invoice;
+          goods already invoiced put their share into cost of sales.
         </HelpHint>
         <span className="actions">
           {others > 0 && <Link href="/purchases/landed-costs/new" className="btn ghost">Add landed cost</Link>}

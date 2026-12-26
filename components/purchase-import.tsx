@@ -180,7 +180,7 @@ export function PurchaseImport({ side = "purchase" }: { side?: "purchase" | "sal
             {/* Pasting only: file upload is switched off. */}
             <PasteSheet busy={reading} onRead={(text) => onPick({ content: text, format: "tsv", name: "Pasted from Excel" })} />
             <p className="pimp-note"><Info size={14} aria-hidden="true" /><span>The {T.report}. Each invoice starts with its <strong>Docid</strong> row;
-              the IMEIs sit under each line. {T.lead}</span></p>
+              serial numbers, if any, sit under each line. {T.lead}</span></p>
             {error && <div className="alert" style={{ marginTop: 12 }}>{error}</div>}
           </div>
         </section>

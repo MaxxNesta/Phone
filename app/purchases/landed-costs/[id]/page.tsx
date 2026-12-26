@@ -1,3 +1,4 @@
+import { packSplit } from "@/lib/pack-split";
 import { DISPLAY_TZ } from "@/lib/format";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -74,7 +75,18 @@ export default async function LandedCostPage({ params }: { params: Promise<{ id:
         added: ps.reduce((t: number, p: any) => t + Number(p.allocated ?? 0), 0),
       };
     });
-  const unitsLabel = (n: number, imei: boolean) => `${n.toLocaleString("en-US")} ${imei ? "phone" : "unit"}${n === 1 ? "" : "s"}`;
+  // Goods counted in boxes are said in boxes: 72 pieces of a box of 24 is 3 BOX.
+  const packs = new Map((variants.length ? await sql`
+    select i.id, b.code as base, json_agg(json_build_object('code', u.code, 'factor', iu.factor::float)) as packs
+      from item i join uom b on b.id = i.base_uom_id join item_uom iu on iu.item_id = i.id join uom u on u.id = iu.uom_id
+     where i.id = any(${variants.map((v) => v.itemId)})
+       and exists (select 1 from company c where c.id = i.company_id and coalesce((c.features->>'unit_packs')::boolean, not coalesce(c.retail_mode, false)))
+     group by i.id, b.code` : []).map((r) => [r.id as string, r]));
+  const unitsLabel = (n: number, imei: boolean, itemId?: string) => {
+    const p = itemId && !imei ? packs.get(itemId) : null;
+    const boxes = p && packSplit(n, p.packs, p.base);
+    return `${boxes ? `${boxes} · ` : ""}${n.toLocaleString("en-US")} ${p ? p.base : `${imei ? "phone" : "unit"}${n === 1 ? "" : "s"}`}`;
+  };
   const totals = variants.reduce((t, v) => ({ original: t.original + v.original, added: t.added + v.added }), { original: 0, added: 0 });
 
   const charges: EditorCharge[] = lc.charges.length > 0
@@ -226,7 +238,7 @@ export default async function LandedCostPage({ params }: { params: Promise<{ id:
             {variants.map((v) => (
               <details key={v.itemId} className="lc-variant">
                 <summary>
-                  <span>{v.name} <span className="m lc-count">{unitsLabel(v.phones, v.imei)}</span></span>
+                  <span>{v.name} <span className="m lc-count">{unitsLabel(v.phones, v.imei, v.itemId)}</span></span>
                   <span className="r">{allocated ? money(v.original) : "—"}</span>
                   <span className="r">{allocated ? money(v.added) : "—"}</span>
                   <span className="r"><strong>{allocated ? money(v.original + v.added) : "—"}</strong></span>
@@ -238,7 +250,7 @@ export default async function LandedCostPage({ params }: { params: Promise<{ id:
                       <tr key={p.serial_id ?? p.receipt_line_id}>
                         <td className="m">{p.serial_id
                           ? <Link href={`/imei/${p.serial_id}`}>{p.serial_no}</Link>
-                          : <>Line {p.line_no} · {unitsLabel(Number(p.qty), false)}</>}</td>
+                          : <>Line {p.line_no} · {unitsLabel(Number(p.qty), false, v.itemId)}</>}</td>
                         <td className="m">{p.receipt_id ? <Link href={`/documents/${p.receipt_id}`}>{p.receipt_no}</Link> : p.receipt_no}</td>
                         <td className="r">{p.original_cost != null ? money(Number(p.original_cost) * Number(p.qty ?? 1)) : "—"}</td>
                         <td className="r">{p.allocated != null ? money(p.allocated) : "—"}</td>

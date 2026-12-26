@@ -98,7 +98,7 @@ export function AgingSettingsForm({ action, rules, pace, groups }: {
       {groups.length > 0 && (
         <section className="ie-card">
           <h3>By category</h3>
-          <p className="ie-note" style={{ marginTop: 0 }}>A category can keep tighter or looser age limits, for example iPhones sooner than accessories. Names stay the same.</p>
+          <p className="ie-note" style={{ marginTop: 0 }}>A category can keep tighter or looser age limits, for example fast-moving goods sooner than the rest. Names stay the same.</p>
           <table className="ie-table ags-cats">
             <thead><tr><th>Category</th><th>Limits</th><th className="r">{labels[0]}</th><th className="r">{labels[1]}</th><th className="r">{labels[2]}</th></tr></thead>
             <tbody>

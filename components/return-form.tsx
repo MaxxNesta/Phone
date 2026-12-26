@@ -5,7 +5,7 @@ import { useActionState, useEffect, useRef, useState } from "react";
 import { TrackMode } from "./track-mode";
 import { SerialEntry, type ScannedSerial } from "./serial-entry";
 import type { ActionResult, PickerItem } from "@/lib/actions";
-import { UnitToggle, PerUnit, NextCost, priceInUnit, startLine, packsOf, type Pack } from "./unit-toggle";
+import { UnitToggle, UnitSteps, PerUnit, NextCost, priceInUnit, startLine, packsOf } from "./unit-toggle";
 import { ItemPicker } from "./item-picker";
 import { AddItemsBar, type Pick } from "./add-items-bar";
 import { PartnerPicker } from "./partner-picker";
@@ -16,6 +16,7 @@ import { previewSalesReturn } from "@/lib/actions";
 import type { Channel } from "@/lib/payment-channels";
 import type { MoneyPreview } from "@/lib/refund";
 import { LineRemove } from "./line-remove";
+import { packSplit } from "@/lib/pack-split";
 import { useNotice } from "@/components/toast";
 import { useTranslations } from "next-intl";
 import { Copy, Plus, Building2, User, Warehouse as WarehouseIcon, FileText, CalendarDays, Clock, Hash, ShieldAlert,
@@ -30,7 +31,7 @@ type Line = { key: number; itemId: string; qty: string; unitPrice: string; uomId
   /** The receipt line these units go back against: refused on arrival (D-P7). */
   sourceLineId?: string | null;
   /** Where this line's units came from, when sent back from a receipt:
-   *  "Rejected at receipt · <reason>" or "Reported defective after receipt · <reason>". */
+   *  "Rejected at receipt · <reason>" or "Reported bad · <reason>". */
   origin?: string | null;
   /** How many of them this line may send back: its own units in quarantine. */
   available?: number | null };
@@ -96,7 +97,7 @@ export function ReturnForm({
    */
   prefill?: {
     sourceDocumentId: string; docNo: string; partnerId: string; locationId: string;
-    lines: { itemId: string; qty: string; unitPrice: string; serials?: ScannedSerial[]; sourceLineId?: string | null;
+    lines: { itemId: string; qty: string; unitPrice: string; uomId?: string | null; serials?: ScannedSerial[]; sourceLineId?: string | null;
              origin?: string | null; available?: number | null }[];
     /** Why these goods go back, when the page knows: a refusal's fault. */
     memo?: string | null;
@@ -124,7 +125,14 @@ export function ReturnForm({
 
   const [lines, setLines] = useState<Line[]>(() =>
     prefill && prefill.lines.length > 0
-      ? prefill.lines.map((l, i) => ({ key: i + 1, ...l }))
+      // Pieces waiting in quarantine start in the biggest unit that counts them whole.
+      ? prefill.lines.map((l, i) => {
+          const packs = l.uomId || l.serials?.length ? [] : packsOf(initialItems.find((x) => x.id === l.itemId));
+          const n = Number(l.qty) || 0;
+          const big = packs.filter((p) => p.factor > 1 && n > 0 && Number.isInteger(n / p.factor)).sort((a, b) => b.factor - a.factor)[0];
+          return { key: i + 1, ...l, ...(big ? { uomId: big.uomId, qty: String(n / big.factor),
+            unitPrice: String(priceInUnit(packs, null, big.uomId, Number(l.unitPrice) || 0)) } : {}) };
+        })
       : []);
   const [partnerId, setPartnerId] = useState(prefill?.partnerId ?? "");
   const [locationId, setLocationId] = useState(prefill?.locationId || locations[0]?.id || "");
@@ -215,7 +223,8 @@ export function ReturnForm({
   useEffect(() => {
     setLines((ls) => ls.map((l) => {
       const fromReceipt = l.itemId ? receiptRate(l.itemId) : null;
-      return fromReceipt === null ? l : { ...l, unitPrice: String(fromReceipt) };
+      // The receipt's rate is a piece's; the line may be in boxes.
+      return fromReceipt === null ? l : { ...l, unitPrice: String(priceInUnit(packsOf(byId(l.itemId)), null, l.uomId, fromReceipt)) };
     }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sourceDocumentId]);
@@ -248,6 +257,8 @@ export function ReturnForm({
   /** The quantity in the item's own unit, for comparing with stock. */
   const baseQty = (l: Line) => (Number(l.qty) || 0)
     * Number((byId(l.itemId)?.packs ?? []).find((p) => p.uomId === l.uomId)?.factor ?? 1);
+  /** A shelf count in the item's units: "3 BOX · 4 PCS", or the plain number. */
+  const inUnits = (item: Item, qty: number) => packSplit(qty, packsOf(item), item.uom_code) ?? fmt(qty);
   const amount = (l: Line) => (Number(l.qty) || 0) * (Number(l.unitPrice) || 0);
   const total = lines.reduce((s, l) => s + amount(l), 0);
   /* Against a sale: the most a refund can pay out is what this return takes
@@ -470,19 +481,7 @@ export function ReturnForm({
                               {item.code}
                               {named(l) && <> · <span className={n > 0 && n === (Number(l.qty) || 0) ? undefined : "low"}>{tx("imeiCount", { n })}</span></>}
                             </span>
-                            {(item.packs ?? []).length > 0 && (() => {
-                              const packs: Pack[] = (item.packs ?? []).map((p) => ({ uomId: p.uomId, code: p.code, factor: Number(p.factor),
-                                price: p.price == null ? null : Number(p.price) }));
-                              return (
-                                <div style={{ marginTop: 4 }}>
-                                  <UnitToggle base={{ uomId: item.base_uom_id ?? "", code: item.uom_code }} packs={packs}
-                                    value={l.uomId ?? ""} label={tx("unitFor", { code: item.code })} qty={Number(l.qty) || 0}
-                                    onChange={(id) => setLine(l.key, { uomId: id,
-                                      unitPrice: String(priceInUnit(packs, l.uomId, id, Number(l.unitPrice) || 0,
-                                        isSales && receiptRate(l.itemId) === null ? Number(item.sale_price) || null : null)) })} />
-                                </div>
-                              );
-                            })()}
+                            <UnitSteps packs={item.packs} base={item.uom_code} />
                           </span>
                         </div>
                       ) : "—"}
@@ -493,17 +492,26 @@ export function ReturnForm({
                       ) : isSales ? <NextCost item={item} uomId={l.uomId} /> : l.available != null ? (
                         // Sent back from a receipt: this line's own units, not the
                         // whole bin's stock repeated on every line.
-                        <span>{fmt(l.available)}<span className="subline" style={{ display: "block" }}>{tx("blocked")}</span></span>
+                        <span>{inUnits(item, l.available)}<span className="subline" style={{ display: "block" }}>{tx("blocked")}</span></span>
                       ) : (
                         <span style={{ color: short ? "var(--bad)" : undefined }}>
-                          {item.is_stocked ? fmt(onHand(item)) : tx("service")}
+                          {item.is_stocked ? inUnits(item, onHand(item)) : tx("service")}
                         </span>
                       )}
                     </td>
                     <td className="narrow">
-                      <input type="number" min="0" step="any" value={l.qty}
-                        onChange={(e) => setLine(l.key, { qty: e.target.value })}
-                        aria-label={tx("quantity")} />
+                      <span className="rtn-qty">
+                        <input type="number" min="0" step="any" value={l.qty}
+                          onChange={(e) => setLine(l.key, { qty: e.target.value })}
+                          aria-label={tx("quantity")} />
+                        {item && (item.packs ?? []).length > 0 && (
+                          <UnitToggle dropdown base={{ uomId: item.base_uom_id ?? "", code: item.uom_code }} packs={packsOf(item)}
+                            value={l.uomId ?? ""} label={tx("unitFor", { code: item.code })}
+                            onChange={(id) => setLine(l.key, { uomId: id,
+                              unitPrice: String(priceInUnit(packsOf(item), l.uomId, id, Number(l.unitPrice) || 0,
+                                isSales && !sourceDocumentId ? Number(item.sale_price) || null : null)) })} />
+                        )}
+                      </span>
                     </td>
                     <td className="narrow">
                       <input type="number" min="0" step="any" value={l.unitPrice}

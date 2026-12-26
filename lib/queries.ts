@@ -1595,10 +1595,11 @@ export async function rejectedOnReceipt(receiptId: string) {
   // its own received straight into quarantine (source REFUSED); and units
   // that passed the door and were found faulty later (0224, source FOUND),
   // written beside the line they came in on and moved to the bin since.
-  return sql`
+  const rows = await sql`
     select 'REFUSED' as source, dl.id as line_id, dl.item_id, i.code as item_code, i.name as item_name, i.identity as item_identity,
            dl.base_qty::float as qty, dl.entered_qty::float as entered_qty, dl.entered_uom_id as uom_id,
-           u.code as uom_code, dl.unit_price::float as unit_cost, dl.location_id,
+           u.code as uom_code, dl.unit_price::float as unit_cost,
+           (dl.unit_price / coalesce(nullif(dl.conversion_factor, 0), 1))::float as piece_cost, dl.location_id,
            dl.reject_reason, dl.reject_outcome, dl.source_line_id, dl.line_no,
            coalesce((select sum(r.base_qty) from document_line r
                        join document rd on rd.id = r.document_id
@@ -1631,7 +1632,8 @@ export async function rejectedOnReceipt(receiptId: string) {
 
     select 'FOUND', dl.id, dl.item_id, i.code, i.name, i.identity,
            sum(fr.qty)::float, sum(fr.qty)::float, i.base_uom_id,
-           bu.code, dl.unit_price::float, fr.bin_location_id,
+           bu.code, (dl.unit_price / coalesce(nullif(dl.conversion_factor, 0), 1))::float,
+           (dl.unit_price / coalesce(nullif(dl.conversion_factor, 0), 1))::float, fr.bin_location_id,
            fr.reason, fr.outcome, dl.source_line_id, dl.line_no,
            -- No units named: what is no longer in the bin has gone back,
            -- less what a write-off (0225) took out of it.
@@ -1663,6 +1665,41 @@ export async function rejectedOnReceipt(receiptId: string) {
      where dl.document_id = ${receiptId}
      group by dl.id, i.id, bu.code, fr.bin_location_id, fr.reason, fr.outcome
      order by line_no, source desc`;
+
+  // Counted goods sent back against the bill name no receipt line, so what has
+  // gone back is read from the bill's returns out of the bin, else the same bad
+  // box is offered for return again while another waits beside it (2026-12-26).
+  const counted = rows.filter((r) => (r.units as unknown[]).length === 0);
+  if (counted.length === 0) return rows;
+  // shortcut: a bill covering several receipts is left out (its returns do not
+  // say whose box went back); name the receipt line on the return if that comes up.
+  const back = await sql`
+    select l.item_id, l.location_id, sum(l.base_qty)::float as qty
+      from document d
+      join document_line l on l.document_id = d.id and l.source_line_id is null
+     where d.doc_type = 'PURCHASE_RETURN' and d.status = 'POSTED' and d.reverses_document_id is null
+       and d.source_document_id in (
+         select b.id from document b
+          where b.doc_type = 'PURCHASE_INVOICE' and b.status = 'POSTED'
+            and (fn_current_document(b.source_document_id) = fn_current_document(${receiptId})
+              or b.id = fn_current_document((select source_document_id from document where id = ${receiptId})))
+            and not exists (select 1 from document_line bl join document_line gl on gl.id = bl.source_line_id
+                              join document g on g.id = gl.document_id and g.doc_type = 'GOODS_RECEIPT'
+                             where bl.document_id = b.id and g.id <> ${receiptId})
+         union select ${receiptId}::uuid)
+     group by l.item_id, l.location_id`;
+  for (const b of back) {
+    let left = Number(b.qty);
+    const mine = counted.filter((r) => r.item_id === b.item_id && r.location_id === b.location_id)
+      .sort((x, y) => Number(y.reject_outcome === "CREDIT") - Number(x.reject_outcome === "CREDIT"));
+    for (const r of mine) {
+      const named = r.source === "REFUSED" ? Number(r.returned) : 0; // those naming the line are counted above
+      const take = Math.min(left, Math.max(0, Number(r.qty) - Number(r.written_off) - named));
+      left -= take;
+      r.returned = Math.max(Number(r.returned), named + take);
+    }
+  }
+  return rows;
 }
 
 export async function getDocumentLines(id: string) {

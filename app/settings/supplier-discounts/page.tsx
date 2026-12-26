@@ -23,10 +23,10 @@ export default async function SupplierDiscounts() {
 
   const options = [
     { key: "NET", title: "Net cost (IAS 2)",
-      lead: "The discount lowers what the phones cost, so it reaches profit as each phone is sold. A discount the supplier allows after billing (a debit note) comes off the phones still held and, for those already sold, off cost of sales. Free units share the price of the paid ones.",
+      lead: "The discount lowers what the goods cost, so it reaches profit as they are sold. A discount the supplier allows after billing (a debit note) comes off the goods still held and, for those already sold, off cost of sales. Free units share the price of the paid ones.",
       available: true },
     { key: "GROSS", title: "Gross cost + Purchase Discounts",
-      lead: `Each phone keeps the price before the discount, and the discount is credited to ${acct ? `${acct.code} ${acct.name}` : "the Purchase discount received account"} when the bill is posted.`,
+      lead: `Each item keeps the price before the discount, and the discount is credited to ${acct ? `${acct.code} ${acct.name}` : "the Purchase discount received account"} when the bill is posted.`,
       available: true },
   ];
 

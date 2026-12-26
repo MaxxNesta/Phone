@@ -63,15 +63,17 @@ export default async function NewSalesReturn({
          and doc_type in ('SALES_INVOICE', 'DELIVERY') and status = 'POSTED'`;
     if (!doc) return null;
     const lines = await sql`
-      select item_id, base_qty, net_amount from document_line
+      select item_id, base_qty, net_amount, entered_qty, entered_uom_id, conversion_factor from document_line
        where document_id = ${doc.id} and item_id is not null order by line_no`;
     const here = (d.locations as unknown as { id: string }[]).some((l) => l.id === doc.location_id);
     return {
       sourceDocumentId: String(doc.id), docNo: String(doc.doc_no), partnerId: String(doc.partner_id ?? ""),
       locationId: here ? String(doc.location_id) : "",
       lines: (lines as Record<string, unknown>[]).map((l) => ({
-        itemId: String(l.item_id), qty: String(Number(l.base_qty)),
-        unitPrice: Number(l.base_qty) > 0 ? String(Math.round(Number(l.net_amount) / Number(l.base_qty) * 100) / 100) : "",
+        // In the unit it was sold in: 3 boxes come back as 3 boxes.
+        itemId: String(l.item_id), qty: String(Number(l.entered_qty ?? l.base_qty)),
+        uomId: Number(l.conversion_factor ?? 1) !== 1 ? String(l.entered_uom_id) : null,
+        unitPrice: Number(l.base_qty) > 0 ? String(Math.round(Number(l.net_amount) / Number(l.entered_qty ?? l.base_qty) * 100) / 100) : "",
       })),
     };
   })() : null);

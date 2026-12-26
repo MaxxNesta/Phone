@@ -1392,12 +1392,12 @@ export function SalesVoucher({
               <ul>
                 <li>
                   {fulfilMode === "later"
-                    ? "The IMEI stays in the warehouse until you dispatch it from the invoice."
+                    ? "The goods stay in the warehouse until you dispatch them from the invoice."
                     : fulfilMode === "match"
                       ? "Stock already left with that delivery — nothing moves again."
                       : fulfilMode === "send"
-                        ? `The IMEI leaves the warehouse with ${carrierName ?? "the driver or courier named below"} when this posts.`
-                        : "The IMEI leaves with the customer when this posts."}
+                        ? `The goods leave the warehouse with ${carrierName ?? "the driver or courier named below"} when this posts.`
+                        : "The goods leave with the customer when this posts."}
                 </li>
                 <li>
                   {fulfilMode === "match"

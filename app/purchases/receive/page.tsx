@@ -311,7 +311,7 @@ export default async function Receive({
 
       {drafts.length > 0 && (
         <ErpSection title="Draft receipts" count={drafts.length}
-          lead="Saved before every IMEI was scanned. Nothing is in stock until a draft is posted.">
+          lead="Saved to finish later. Nothing is in stock until a draft is posted.">
           <table>
             <thead><tr><th>Supplier</th><th className="r">Lines</th><th>Saved</th><th></th></tr></thead>
             <tbody>

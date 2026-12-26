@@ -59,11 +59,11 @@ export default async function NewPurchaseReturn({
           const qty = (r.units as any[]).length ? held.length
             : Number(r.qty) - Number(r.returned) - Number(r.written_off ?? 0);
           return {
-            itemId: String(r.item_id), qty: String(qty), unitPrice: String(Number(r.unit_cost)),
+            itemId: String(r.item_id), qty: String(qty), unitPrice: String(Number(r.piece_cost)),
             serials: held, sourceLineId: billed ? null : String(r.line_id), location: String(r.location_id),
             reason: String(r.reject_reason), found: r.source === "FOUND",
             // Each line says where its units came from, and counts only its own.
-            origin: `${r.source === "FOUND" ? "Reported defective after receipt" : "Rejected at receipt"} · ${String(r.reject_reason)}`,
+            origin: `${r.source === "FOUND" ? "Reported bad" : "Rejected at receipt"} · ${String(r.reject_reason)}`,
             available: qty,
           };
         }).filter((l) => Number(l.qty) > 0);
@@ -92,7 +92,7 @@ export default async function NewPurchaseReturn({
           // One sentence per reason, said the same way the receipt says it.
           memo: [
             ...[...new Set(lines.filter((l) => !l.found).map((l) => l.reason))].map((r) => `Rejected at receipt: ${r}.`),
-            ...[...new Set(lines.filter((l) => l.found).map((l) => l.reason))].map((r) => `Reported defective after receipt: ${r}.`),
+            ...[...new Set(lines.filter((l) => l.found).map((l) => l.reason))].map((r) => `Reported bad: ${r}.`),
           ].join(" ") + ` (${gr.doc_no}) ` + (want === "REPLACE" ? "Supplier to replace." : "Supplier to credit."),
         };
       })()
@@ -134,7 +134,7 @@ export default async function NewPurchaseReturn({
              and status = 'POSTED'`;
         if (!doc) return null;
         const lines = await sql`
-          select item_id, base_qty, net_amount
+          select item_id, base_qty, net_amount, entered_qty, entered_uom_id, conversion_factor
             from document_line where document_id = ${doc.id} order by line_no`;
         return {
           sourceDocumentId: String(doc.id),
@@ -143,12 +143,14 @@ export default async function NewPurchaseReturn({
           locationId: doc.location_id ? String(doc.location_id) : "",
           lines: (lines as Record<string, unknown>[]).map((l) => ({
             itemId: String(l.item_id),
-            qty: String(Number(l.base_qty)),
+            // In the unit it came in: 3 boxes go back as 3 boxes.
+            qty: String(Number(l.entered_qty ?? l.base_qty)),
+            uomId: Number(l.conversion_factor ?? 1) !== 1 ? String(l.entered_uom_id) : null,
             // The receipt's own rate, which is the accrual a return has to
             // clear — the form derives the same figure, and starting from it
             // means the two never differ on screen.
-            unitPrice: Number(l.base_qty) > 0
-              ? String(Number(l.net_amount) / Number(l.base_qty)) : "",
+            unitPrice: Number(l.entered_qty ?? l.base_qty) > 0
+              ? String(Number(l.net_amount) / Number(l.entered_qty ?? l.base_qty)) : "",
           })),
         };
       })()

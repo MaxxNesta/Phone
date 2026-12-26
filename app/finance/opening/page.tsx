@@ -7,7 +7,7 @@ import { currentUser } from "@/lib/auth";
 import { money, sql } from "@/lib/db";
 import { OpeningSetup } from "@/components/opening-setup";
 import { HelpHint } from "@/components/help-hint";
-import { consignmentOn } from "@/lib/features";
+import { serialTrackingOn, consignmentOn } from "@/lib/features";
 import { ClearOpeningDraft, type OpeningFormPart } from "@/components/opening-draft-clear";
 import { DeleteButton } from "@/components/confirm-delete";
 import { hasModule } from "@/lib/plans";
@@ -93,8 +93,8 @@ function draftSummary(d: unknown) {
 }
 
 /** One part of a branch's opening, as a card: posted (with its figures), a saved draft, or not started. */
-function PartCard({ part, href, posted, draft, start }: {
-  part: "STOCK" | "BALANCES"; href: string; posted: Posted | null; draft: { draft: unknown; savedAt: string } | null; start: string | null;
+function PartCard({ part, href, posted, draft, start, serials }: {
+  part: "STOCK" | "BALANCES"; href: string; posted: Posted | null; draft: { draft: unknown; savedAt: string } | null; start: string | null; serials?: boolean;
 }) {
   const isStock = part === "STOCK";
   const Icon = isStock ? Package : Landmark;
@@ -110,7 +110,7 @@ function PartCard({ part, href, posted, draft, start }: {
           : <span className="pill">{draft ? `Draft saved ${draft.savedAt}` : "Not started"}</span>}
       </div>
       <p>
-        {isStock ? "Stock on hand at cost, each phone with its IMEI." : "Customers, suppliers, hundi agents, other receivables and payables, fixed assets, cash, bank and other accounts."}
+        {isStock ? `Stock on hand at cost${serials ? ", each phone with its IMEI" : ""}.` : "Customers, suppliers, hundi agents, other receivables and payables, fixed assets, cash, bank and other accounts."}
         {" "}{posted ? `Figures as at ${shortDate(posted.batch.as_at)}; trading started ${shortDate(posted.batch.cutover_date)}.`
           : start ? `Starts ${shortDate(start)}, the same day as the other part.` : "Either part can go first; the second takes its start date."}
       </p>
@@ -369,7 +369,7 @@ export default async function OpeningSetupPage({ searchParams }: { searchParams:
         </div>
         {choice}
         <div className="ob-parts">
-          <PartCard part="STOCK" href={go("stock")} posted={stockPosted} draft={stockDraft} start={start} />
+          <PartCard part="STOCK" href={go("stock")} posted={stockPosted} draft={stockDraft} start={start} serials={serialTrackingOn(company)} />
           <PartCard part="BALANCES" href={go("balances")} posted={balancesPosted} draft={balancesDraft} start={start} />
         </div>
         <div className="ob-how">
@@ -438,7 +438,7 @@ export default async function OpeningSetupPage({ searchParams }: { searchParams:
       <div className="page-head">
         <h1>{part === "STOCK" ? "Stock opening" : part === "BALANCES" ? "Balances opening" : "Add balances"}{chosen ? ` for ${chosen.name}` : ""}</h1>
         <HelpHint>
-          {part === "STOCK" ? "Stock on hand on the day before you start, at cost, each phone with its IMEI. Posted once."
+          {part === "STOCK" ? `Stock on hand on the day before you start, at cost${serialTrackingOn(company) ? ", each phone with its IMEI" : ""}. Posted once.`
             : part === "BALANCES" ? "Customer and supplier balances, cash, bank, fixed assets and other balances on the day before you start. Posted once."
             : "Customer and supplier balances left out of the posted opening, added on its date."}
         </HelpHint>

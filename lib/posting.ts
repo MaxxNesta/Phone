@@ -33,6 +33,12 @@ export type InvoiceLine = {
    */
   batchNo?: string | null;
   expiryDate?: string | null;
+  /**
+   * A purchase bill that takes the goods in: how many arrived bad, in base
+   * units (or which serials). All are billed and received; these go straight
+   * on to quarantine as a fault report (0224), and back from there.
+   */
+  faulty?: { qty: number; serials?: string[]; reason: string; outcome: "REPLACE" | "CREDIT" } | null;
   /** A sale whose goods leave with it: the batches chosen, in base units. Unset, the earliest expiry goes first. */
   batches?: BatchPick[];
   /**
@@ -7049,6 +7055,8 @@ export async function postPurchaseWithReceipt(
      * the document date, as a receipt posted on its own does.
      */
     receivedAt?: string | null;
+    /** Who said some arrived bad. */
+    userId?: string | null;
   },
   outer?: TransactionSql,
 ) {
@@ -7179,6 +7187,21 @@ export async function postPurchaseWithReceipt(
       await tx`
         update document set lifecycle_owner_id = ${bill.id}
          where id = ${goodsReceiptId}`;
+    }
+
+    // What arrived bad is billed and received with the rest, then set aside.
+    if (goodsReceiptId && toReceive.some((l) => l.faulty)) {
+      const grLines = await tx`select id from document_line where document_id = ${goodsReceiptId} order by line_no`;
+      const reports = new Map<string, FaultReportInput>();
+      toReceive.forEach((l, i) => {
+        if (!l.faulty) return;
+        const { reason, outcome, qty, serials } = l.faulty;
+        const key = `${outcome}|${reason.trim()}`;
+        const r = reports.get(key) ?? { companyId: input.companyId, receiptId: goodsReceiptId!, reason, outcome, onArrival: true, userId: input.userId, lines: [] };
+        r.lines.push({ receiptLineId: grLines[i].id as string, qty, serials });
+        reports.set(key, r);
+      });
+      for (const r of reports.values()) await reportFaulty(r, tx);
     }
     return bill;
   });
@@ -7471,6 +7494,8 @@ export type TransferLine = {
   sourceLineId?: string | null;
   /** The units moving, for a serial-tracked item. They arrive with their cost. */
   serials?: string[];
+  /** The batches moving, chosen. Unset, the earliest expiry goes first. */
+  batches?: BatchPick[];
 };
 export type TransferInput = {
   companyId: string;
@@ -7611,7 +7636,7 @@ export async function postStockTransfer(input: TransferInput, outer?: Transactio
         : undefined;
       const plan = await planFifoConsumption(
         tx, companyId, line.itemId, fromLocationId, line.qty,
-        !units && input.allowNegativeStock === true, units?.map((u) => u.lotId)
+        !units && input.allowNegativeStock === true, units?.map((u) => u.lotId), line.batches
       );
       const unitCost = plan.unitCost;
       const totalCost = plan.totalCost;
@@ -7669,7 +7694,28 @@ export async function postStockTransfer(input: TransferInput, outer?: Transactio
             { kind: "TRANSFER", documentId: doc.id, from: fromLocationId, to: toLocationId });
         }
       } else {
-        await createFifoLot(tx, companyId, line.itemId, toLocationId, receivedAt, unitCost, line.qty, inMovement.id);
+        // Dated goods keep their batch and expiry on the new shelf: one layer per batch that left.
+        const lots = await tx`
+          select id, batch_no, to_char(expiry_date, 'YYYY-MM-DD') as expiry_date from stock_lot
+           where id = any(${plan.draws.map((d) => d.lotId)}) and (batch_no is not null or expiry_date is not null)`;
+        const dated = new Map(lots.map((l) => [l.id as string, l]));
+        const groups = new Map<string, { batchNo: string | null; expiryDate: string | null; qty: number; cost: number }>();
+        for (const d of plan.draws) {
+          const l = dated.get(d.lotId);
+          if (!l) continue;
+          const g = groups.get(`${l.batch_no}|${l.expiry_date}`) ?? { batchNo: l.batch_no, expiryDate: l.expiry_date, qty: 0, cost: 0 };
+          g.qty = round4(g.qty + d.qty); g.cost += d.qty * d.unitCost;
+          groups.set(`${l.batch_no}|${l.expiry_date}`, g);
+        }
+        const plain = round4(line.qty - [...groups.values()].reduce((n, g) => n + g.qty, 0));
+        const plainCost = totalCost - [...groups.values()].reduce((n, g) => n + g.cost, 0);
+        for (const g of groups.values()) {
+          await createFifoLot(tx, companyId, line.itemId, toLocationId, receivedAt, round4(g.cost / g.qty), g.qty, inMovement.id, g);
+        }
+        if (plain > 0) {
+          await createFifoLot(tx, companyId, line.itemId, toLocationId, receivedAt,
+            groups.size ? round4(plainCost / plain) : unitCost, plain, inMovement.id);
+        }
       }
 
       const [fromAcct] = await tx`
@@ -14097,6 +14143,8 @@ export type FaultReportInput = {
   receiptId: string;
   reason: string;
   outcome: "REPLACE" | "CREDIT";
+  /** Seen as the goods came in with their bill, not on a later day. */
+  onArrival?: boolean;
   userId?: string | null;
   /** Per receipt line: the units (serial-tracked) or how many (otherwise). */
   lines: { receiptLineId: string; serials?: string[]; qty?: number }[];
@@ -14171,8 +14219,14 @@ export async function reportFaulty(input: FaultReportInput, outer?: TransactionS
         if (qty > rl.qty - Number(done.q)) {
           throw new Error(`${rl.code}: ${rl.qty} arrived on this line and ${done.q} already reported — ${qty} is more than that.`);
         }
+        // Dated goods: the batch that came in on this line, not the oldest one on the shelf.
+        const [lot] = await tx`
+          select sl.batch_no, to_char(sl.expiry_date, 'YYYY-MM-DD') as expiry_date
+            from stock_lot sl join stock_movement sm on sm.id = sl.stock_movement_id
+           where sm.document_line_id = ${rl.id} and (sl.batch_no is not null or sl.expiry_date is not null) limit 1`;
         const m = moveAt(rl.location_id);
-        m.lines.push({ itemId: rl.item_id, qty });
+        m.lines.push({ itemId: rl.item_id, qty,
+          ...(lot ? { batches: [{ batchNo: lot.batch_no, expiryDate: lot.expiry_date, qty }] } : {}) });
         m.reports.push({ lineId: rl.id, qty });
       }
     }
@@ -14183,7 +14237,7 @@ export async function reportFaulty(input: FaultReportInput, outer?: TransactionS
       const t = await postStockTransfer({
         companyId, fromLocationId: m.from, toLocationId: bin.id, docDate: today.d,
         reference: gr.doc_no,
-        memo: `Found faulty after receipt ${gr.doc_no}: ${reason}. Supplier to ${input.outcome === "REPLACE" ? "replace" : "credit"}.`,
+        memo: `${input.onArrival ? "Arrived bad on" : "Found faulty after"} receipt ${gr.doc_no}: ${reason}. Supplier to ${input.outcome === "REPLACE" ? "replace" : "credit"}.`,
         lines: m.lines,
       }, tx);
       transfers.push(t.id);
