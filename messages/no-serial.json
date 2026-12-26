@@ -89,14 +89,14 @@
       "modelKind": "Product · {n} variants",
       "saveModel": "Save product",
       "modelName": "Product name",
-      "modelCode": "Product code",
+      "modelCode": "Item code",
       "stockOfModel": "Stock and purchases of this product"
     },
     "itemFormUi": {
       "typeModel": "Product name"
     },
     "actions": {
-      "modelCodeInvalid": "Type a product code of letters and digits, e.g. DRK."
+      "modelCodeInvalid": "Type an item code of letters and digits, e.g. DRK."
     }
   },
   "my": {

@@ -36,13 +36,15 @@ function asChain(initial: { uomId: string; factor: number }[]): { of: string; pe
  * receipts saying 24.
  */
 export function PackSizes({
-  uoms, baseUomId, initial, spareParts = false, buyUomId = null, priced = true, layout = "grid",
+  uoms, baseUomId, initial, spareParts = false, buyUomId = null, priced = true, askPrice = false, layout = "grid",
 }: {
   /** "rows": the product edit page (2026-11-25 preview): Unit · Holds · Of · In PCS · Barcode, one line each,
    *  the chain in one sentence, and Bought in. Other forms keep the grid. */
   layout?: "grid" | "rows";
   /** False where the product's prices are set elsewhere on the page (the edit page's price grid). */
   priced?: boolean;
+  /** The new-product form: each pack also takes its default retail price; blank sells at piece price × size. */
+  askPrice?: boolean;
   /** The unit purchase lines start in (0214); null is the stock unit. */
   buyUomId?: string | null;
   /** A spare-parts shop: a selling price per pack, and the ladder underneath. */
@@ -92,7 +94,7 @@ export function PackSizes({
   const payload = JSON.stringify(
     packs
       .filter((p) => p.uomId && total(p) > 0)
-      .map((p) => ({ uomId: p.uomId, factor: r6(total(p)), price: !spareParts || !priced || p.price === "" ? null : Number(p.price),
+      .map((p) => ({ uomId: p.uomId, factor: r6(total(p)), price: !(askPrice || (spareParts && priced)) || p.price === "" ? null : Number(p.price),
                      barcode: spareParts ? p.barcode.trim() || null : null })),
   );
   const [buy, setBuy] = useState(buyUomId ?? "");
@@ -200,7 +202,7 @@ export function PackSizes({
             </select>
             <span className="packrow-eq">{pk("holds")}</span>
             {holds(p)}
-            {spareParts && <>
+            {(spareParts || askPrice) && <>
               <span className="packrow-eq">{pk("sellsAt")}</span>
               <input
                 type="number" min="0" step="any" value={p.price} placeholder={pk("pricePlaceholder")}

@@ -165,6 +165,8 @@ export function ItemForm({
   const [hasVariants, setHasVariants] = useState(d?.hasVariants ?? false);
   // Without serial numbers, warranty is all this section holds: open it.
   const [showWarranty, setShowWarranty] = useState(d?.showWarranty ?? !serial);
+  // A wholesaler (no serial numbers, and not a phone retailer) gives no warranty: that card is only batches and expiry.
+  const byBatch = !serial && !retail;
   // A service or charge (Error Fee, screen wipe): sold, never stocked, so no tracking or warranty.
   const [stocked, setStocked] = useState(d?.stocked ?? true);
   // Controlled only so the variant preview can name the product it is
@@ -269,8 +271,8 @@ export function ItemForm({
     if (!form) return;
     const fd = new FormData(form);
     const text = (k: string) => String(fd.get(k) ?? "");
-    let packsNow: { uomId: string; factor: number }[] = [];
-    try { packsNow = (JSON.parse(text("packs") || "[]") as { uomId: string; factor: number }[]).map((p) => ({ uomId: p.uomId, factor: p.factor })); } catch {}
+    let packsNow: ItemDraftPayload["packs"] = [];
+    try { packsNow = (JSON.parse(text("packs") || "[]") as ItemDraftPayload["packs"]).map((p) => ({ uomId: p.uomId, factor: p.factor, price: p.price })); } catch {}
     const payload: ItemDraftPayload = {
       v: 1, chain, itemName, nameMy: text("name_my"), shortName: text("short_name"), brandId, baseUomId, salePrice: text("sale_price"), packs: packsNow,
       stocked: retail ? stocked : fd.has("is_stocked"), hasVariants, showWarranty, trackOverride,
@@ -309,7 +311,7 @@ export function ItemForm({
   const steps = [
     { id: "pf-info", label: tx("productInfo"), done: infoDone },
     { id: "pf-codes", label: tx("itemCodes"), done: codesDone },
-    ...(stockedEff ? [{ id: "pf-tracking", label: serial ? tx("traceability") : tx("warranty"), done: true }] : []),
+    ...(stockedEff ? [{ id: "pf-tracking", label: byBatch ? tx("batches") : serial ? tx("traceability") : tx("warranty"), done: true }] : []),
     ...(hasVariants ? [
       { id: "pf-variants", label: tx("variants"), done: plan.kept.length > 0 },
       { id: "pf-review", label: tx("review"), done: plan.ready && plan.kept.length > 0 },
@@ -481,7 +483,7 @@ export function ItemForm({
 
                 {packs && (
                   <div className="pf2-wide">
-                    <PackSizes key={baseUomId} uoms={uoms} baseUomId={baseUomId}
+                    <PackSizes key={baseUomId} uoms={uoms} baseUomId={baseUomId} askPrice={!notForSale}
                       initial={d && d.baseUomId === baseUomId ? d.packs ?? [] : []} />
                   </div>
                 )}
@@ -578,12 +580,12 @@ export function ItemForm({
             <div className="pf2-head">
               <span className="pf2-step">3</span>
               <div className="pf2-title">
-                <h2>{serial ? tx("traceability") : tx("warranty")}</h2>
+                <h2>{byBatch ? tx("batches") : serial ? tx("traceability") : tx("warranty")}</h2>
                 {serial && <HelpHint label={tx("aboutTrace")}>
                   {tx("aboutTraceText")}
                 </HelpHint>}
               </div>
-              {!showWarranty && (
+              {!showWarranty && !byBatch && (
                 <button type="button" className="pf2-link" onClick={() => setShowWarranty(true)}>
                   <Plus size={13} aria-hidden="true" /> {tx("addWarranty")}
                 </button>
@@ -606,7 +608,7 @@ export function ItemForm({
                 })}
               </div>}
 
-              {showWarranty && (
+              {showWarranty && !byBatch && (
                 <div className="pf2-fields" style={{ marginTop: 10 }}>
                   <div className="field">
                     <label htmlFor="warranty_months">{tx("customerWarranty")}
@@ -621,14 +623,14 @@ export function ItemForm({
                 </div>
               )}
 
-              <div className="pf2-fields" style={{ marginTop: 10 }}>
+              {!byBatch && <div className="pf2-fields" style={{ marginTop: 10 }}>
                   <div className="field">
                     <label htmlFor="weight_kg">{tx("weight")}
                       <HelpHint label={tx("aboutWeight")}>{tx("weightHint")}</HelpHint>
                     </label>
                     <input id="weight_kg" name="weight_kg" type="number" inputMode="decimal" min="0" step="any" placeholder={tx("weightPh")} defaultValue={d?.weightKg ?? ""} />
                   </div>
-              </div>
+              </div>}
 
               {!retail && (<>
                 <label className="trackbox-opt" htmlFor="tracks_batch">

@@ -146,7 +146,7 @@ export default async function EditItem({ params, searchParams }: {
       <Breadcrumbs trail={[{ label: "Products", href: "/products" }, { label: item.name }]} />
       {/* Tracking and warranty belong to the product (and so to all its variants). */}
       <ItemEditor item={data} action={saveItemEdit} photosOn={hasModule(company, "product_photos")}
-        tracking={item.is_stocked ? <PhoneSettings item={item} embedded serial={serialTrackingOn(company)} /> : null} />
+        tracking={item.is_stocked && (serialTrackingOn(company) || company.retail_mode) ? <PhoneSettings item={item} embedded serial={serialTrackingOn(company)} /> : null} />
       <div className="ie4-history"><RecordHistory tables={["item", "item_price"]} id={id} /></div>
     </div>
   );

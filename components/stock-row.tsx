@@ -127,7 +127,7 @@ export function StockRow({ item, columnCount, unitColumns, showExpiry, showConsi
         {unitColumns.map((code) => (
           <td key={code} className={`r stk-unitcol stk-onhand${code !== item.uomCode && item.units?.[code] ? "" : " stk-none"}`}>{code !== item.uomCode && item.units?.[code] ? qty(item.units[code]) : DASH}</td>
         ))}
-        <td className={`r stk-onhand${unitColumns.length > 0 && !item.units?.[item.uomCode] ? " stk-none" : ""}`}>
+        <td className={`r stk-onhand${unitColumns.length > 0 ? " stk-qtycol" : ""}${unitColumns.length > 0 && !item.units?.[item.uomCode] ? " stk-none" : ""}`}>
           {unitColumns.length === 0 ? inUnit(item.onHand)
             : item.units?.[item.uomCode] ? <>{qty(item.units[item.uomCode])} <span className="uq">{item.uomCode}</span></> : DASH}
           {quarantine}
@@ -136,10 +136,10 @@ export function StockRow({ item, columnCount, unitColumns, showExpiry, showConsi
           <td className="r">{item.consignedQty > 0
             ? <Link href="/inventory/consignment" style={{ color: "var(--link)" }}>{qty(item.consignedQty)}</Link> : DASH}</td>
         )}
-        <td className="r" style={{ color: item.reservedQty > 0 ? "var(--warn)" : undefined }}>
+        <td className={unitColumns.length > 0 ? "r stk-qtycol" : "r"} style={{ color: item.reservedQty > 0 ? "var(--warn)" : undefined }}>
           {item.reservedQty > 0 ? inUnit(item.reservedQty) : DASH}
         </td>
-        <td className="r" style={{ fontWeight: 600 }}>{inUnit(item.available)}</td>
+        <td className={unitColumns.length > 0 ? "r stk-qtycol" : "r"} style={{ fontWeight: 600 }}>{inUnit(item.available)}</td>
         {item.showCost && <td className="r">{avg === null ? DASH : <UnitCost cost={avg} packs={item.packs} base={item.uomCode} />}</td>}
         {item.showCost && <td className="r">{money(item.valueOnHand)}</td>}
         {showExpiry && <td>{!nextExpiry ? DASH : item.expiryHref ? <Link href={item.expiryHref} className="stk-explink">{nextExpiry}</Link> : nextExpiry}</td>}

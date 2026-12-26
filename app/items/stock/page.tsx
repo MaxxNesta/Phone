@@ -277,8 +277,8 @@ export default async function Stock({
       {alerts && <div className="grid2 stk-below">
         <div className="card">
           <div className="card-head">
-            <h2 id="low-stock">{t("stk.lowTitle")}</h2>
-            <span className="page-sub">{t("stk.lowSub")}</span>
+            <span className="headwith"><h2 id="low-stock">{t("stk.lowTitle")}</h2>
+              <HelpHint label={t("stk.lowTitle")}>{t("stk.lowSub")}</HelpHint></span>
           </div>
           {lowStock.length === 0 ? <div className="empty">{tx("nothingLow")}</div> : (
             <div className="tablewrap">
@@ -313,11 +313,10 @@ export default async function Stock({
 
         <div className="card">
           <div className="card-head">
-            <h2>{t("stk.reorderPoints")}</h2>
-            <span className="page-sub">{t("stk.nPlanned", { n: points.length, m: setByHand })}</span>
-            <span className="page-sub" style={{ flexBasis: "100%" }}>
+            <span className="headwith"><h2>{t("stk.reorderPoints")}</h2><HelpHint label={t("stk.reorderPoints")}>
               {t("stk.floorNote")}{planIncludes(company.plan, "replenishment") && <> <Link href="/inventory/replenishment">{t("stk.floorLink")} →</Link></>}
-            </span>
+            </HelpHint></span>
+            <span className="page-sub">{t("stk.nPlanned", { n: points.length, m: setByHand })}</span>
             <span className="dt-spacer" />
             <AddReorderPointForm
               action={createReorderPoint}

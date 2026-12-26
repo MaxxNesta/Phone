@@ -4145,6 +4145,9 @@ table.stocktable tbody tr:nth-child(even) > td { background: transparent; }
 }
 .packrow select { min-width: 150px; }
 .packrow input { width: 110px; }
+/* The new-product form: unit, size and price of a pack on one line. */
+.pf2 .packrow > select { flex: 0 1 170px; width: auto; }
+.pf2 .packrow > input { width: 150px; }
 .packrow-eq { color: var(--muted); font-size: var(--t-sm); }
 
 /* A field the document you came from has already decided: shown as the fact
@@ -7638,6 +7641,11 @@ a.inv-export { display: inline-flex; align-items: center; gap: 6px; height: 36px
 /* The name takes what the figures leave; each figure takes only what it needs. */
 .stocktable > thead > tr > th:nth-child(3) { width: 99%; }
 .stocktable > tbody > tr.stockrow > td:nth-child(3) { min-width: 15rem; }
+/* With a column per unit the figures are many: the name keeps a fifth and they share the rest. */
+.stocktable:has(td.stk-unitcol) > thead > tr > th:nth-child(3) { width: 20%; }
+/* Every count the same width: a column per unit, reserved, available. */
+.stocktable > tbody > tr.stockrow > td:is(.stk-unitcol, .stk-qtycol) { width: 8.5%; }
+.stocktable td.stk-qtycol > .subline { white-space: normal; }
 .stocktable > thead > tr > th:not(:nth-child(3)), .stocktable > tbody > tr.stockrow > td:not(:nth-child(3)) { white-space: nowrap; }
 .stocktable > tbody > tr.stockrow > td.stk-unitcol { min-width: 3.25rem; }
 

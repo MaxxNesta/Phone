@@ -16,7 +16,7 @@ export type ItemDraftPayload = {
   brandId: string;
   baseUomId: string;
   salePrice: string;
-  packs: { uomId: string; factor: number }[];
+  packs: { uomId: string; factor: number; price?: number | null }[];
   stocked: boolean;
   hasVariants: boolean;
   showWarranty: boolean;
