@@ -2542,9 +2542,13 @@ export async function createSalesInvoice(_prev: unknown, fd: FormData): Promise<
     // The till's rule: discount, typed price, free goods and the voucher, against the price list.
     const voucher = str(fd, "voucher_discount_kind") === "pct" ? { pct: num(fd, "voucher_discount") } : { amount: num(fd, "voucher_discount") };
     const buyer = str(fd, "partner_id") || null, at = str(fd, "location_id") || null;
-    // Sold at purchase price (0295): the engine holds every price to the cost, so no manager is asked.
+    // Sold at purchase price (0295): the engine holds goods to their cost, so no manager is asked.
+    // It does not price a service, so a service keeps the usual guard.
     const atCost = await buysAtCost(co, buyer);
-    const problem = atCost ? null : await priceProblem(seller, co, withVoucher(lines, voucher), buyer,
+    const services = !atCost ? null : new Set((await sql`
+      select id from item where company_id = ${co} and not is_stocked and id = any(${lines.map((l) => l.itemId)})`).map((r) => r.id as string));
+    const guarded = services ? lines.filter((l) => services.has(l.itemId)) : withVoucher(lines, voucher);
+    const problem = await priceProblem(seller, co, guarded, buyer,
       (ids) => priceFacts(co, ids, buyer, at && isUuid(at) ? at : null));
     if (problem) return { error: (await serverT("pos"))(problem.key, problem.values) };
     if (!str(fd, "partner_id")) return { error: "Choose a customer" };
