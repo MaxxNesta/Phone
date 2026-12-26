@@ -1,7 +1,7 @@
 /* Open & repack (2026-12-26): the consignment space's look without its yellow.
    White cards, one black band, one soft blue card. Movement is short and stops
    for a reader who asked for none. */
-.usp { --t1: #1E3563; --t2: #2E4A86; --t3: #5877B4; --t4: #8FABD9; --ease: cubic-bezier(.2,.8,.2,1); }
+.usp { max-width: 1600px; padding-left: 0; padding-right: 0; --t1: #1E3563; --t2: #2E4A86; --t3: #5877B4; --t4: #8FABD9; --ease: cubic-bezier(.2,.8,.2,1); }
 .usp.going > :not(.csg-head):not(.usp-rail) { opacity: .55; }
 .usp > * { transition: opacity .18s; }
 .usp small { font-size: 13px; }
