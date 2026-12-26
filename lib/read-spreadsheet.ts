@@ -1,4 +1,4 @@
-import { checkSpreadsheet, checkRowCount } from "./upload-limits";
+import { checkSpreadsheet, checkRowCount, SPREADSHEET_MAX_ROWS } from "./upload-limits";
 import ExcelJS from "exceljs";
 
 /**
@@ -85,8 +85,14 @@ export async function xlsxToRows(base64: string, allSheets = false, mergedOnce =
 export async function xlsxSheets(base64: string): Promise<{ name: string; rows: string[][] }[]> {
   checkSpreadsheet(base64, "xlsx");
   const wb = await openWorkbook(base64);
-  return wb.worksheets.map((s) => ({ name: s.name, rows: sheetRows(s).filter((r) => r.some((c) => c !== "")) }));
+  // Counted before a tab is read: tabs past the row limit are left unread, not loaded and then refused.
+  let left = SPREADSHEET_MAX_ROWS;
+  return wb.worksheets.filter((s) => s.actualRowCount <= left && ((left -= s.actualRowCount), true))
+    .map((s) => ({ name: s.name, rows: sheetRows(s).filter((r) => r.some((c) => c !== "")) }));
 }
+
+/** No sheet read here has near this many: one stray cell at the far right must not pad every row out to it. */
+const MAX_COLUMNS = 500;
 
 function sheetRows(sheet: ExcelJS.Worksheet, mergedOnce = false, headings?: [string, string][]): string[][] {
   const rows: string[][] = [];
@@ -95,6 +101,7 @@ function sheetRows(sheet: ExcelJS.Worksheet, mergedOnce = false, headings?: [str
     // Only the cells that hold something, each put at its own column so a gap keeps its place:
     // a format painted across to the last column is 16,384 empty cells a row, more than the server can hold.
     row.eachCell((cell, col) => {
+      if (col > MAX_COLUMNS) return;
       const text = mergedOnce && cell.isMerged && cell.master.address !== cell.address && cell.master.row === cell.row ? "" : cellText(cell.value);
       if (!text) return;
       while (cells.length < col - 1) cells.push("");
