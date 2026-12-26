@@ -3,11 +3,13 @@
 import { useEffect, useState } from "react";
 import { HelpHint } from "./help-hint";
 import { CircleSlash, Clock, FileText, Hash, Wallet } from "lucide-react";
-import { SpreadField, postedSpread, type Spread } from "./spread-field";
+import { PerUnitField, SpreadField, perUnit, perUnitTotal, postedSpread, type Spread } from "./spread-field";
+import type { Carried } from "@/lib/pack-split";
 
 type Partner = { id: string; code?: string | null; name: string };
 
 const fmt = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 0 });
+const fmtQty = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 2 });
 
 /**
  * The courier's charge for bringing these goods in, on the receipt itself.
@@ -16,10 +18,10 @@ const fmt = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 0 
  * receipt — Dr Carriage Inward / Cr Payable (Other) under the courier, then
  * spread onto the items — so they arrive at what they really cost.
  */
-export function CarriageSection({ couriers, units, base, onBlocked, paidFrom = [] }: {
+export function CarriageSection({ couriers, goods, base, onBlocked, paidFrom = [] }: {
   couriers: Partner[];
-  /** Items on the receipt, every product, not only phones with an IMEI. */
-  units: number; base: string; onBlocked: (why: string | null) => void;
+  /** Everything on the receipt in pieces, every product, not only phones with an IMEI. */
+  goods: Carried[]; base: string; onBlocked: (why: string | null) => void;
   /** Cash and bank accounts, for a charge paid on the spot. */
   paidFrom?: { id: string; label: string }[];
 }) {
@@ -33,7 +35,11 @@ export function CarriageSection({ couriers, units, base, onBlocked, paidFrom = [
   // "" = owed to the courier, paid later; otherwise the account it was paid from now.
   const [payment, setPayment] = useState("");
   const value = Number(amount) || 0;
-  const total = method === "PER" ? value * units : value;
+  const units = goods.reduce((n, g) => n + g.qty, 0);
+  const [picked, setPicked] = useState<string | null>(null);
+  const per = perUnit(goods, picked);
+  const total = method === "PER" ? perUnitTotal(goods, per.uomId, value) : value;
+  const each = goods.some((g) => g.packs.length > 0) ? per.code ?? "piece" : null;
   const paidNow = payment !== "";
 
   // Said with the way out, so nobody is left guessing why Post is greyed out.
@@ -48,7 +54,8 @@ export function CarriageSection({ couriers, units, base, onBlocked, paidFrom = [
       <input type="hidden" name="carriage_on" value={on ? "1" : ""} />
       <input type="hidden" name="carriage_paid" value={paidNow ? "1" : ""} />
       <input type="hidden" name="carriage_paid_from" value={payment} />
-      <input type="hidden" name="carriage_amount" value={total > 0 ? String(total) : ""} />
+      <input type="hidden" name="carriage_amount" value={total > 0 ? String(method === "PER" && per.uomId ? value : total) : ""} />
+      <input type="hidden" name="carriage_per_uom" value={method === "PER" ? per.uomId : ""} />
       <input type="hidden" name="carriage_method" value={postedSpread(method)} />
       <div className="carriage-head receive-row">
         <span className="receive-q" id="carriage-q">Carriage inward for these goods? <HelpHint label="What carriage inward covers">Carriage inward is everything paid to a third party to bring these goods in: the car or driver fee, and any freight, customs and clearance the forwarder handles and bills as one amount. It is added to the items’ cost and reaches cost of sales only as each item sells.</HelpHint></span>
@@ -76,8 +83,9 @@ export function CarriageSection({ couriers, units, base, onBlocked, paidFrom = [
         <div className="card-body carriage-body">
           <div className="doc-fields">
             <SpreadField id="carriage_method" value={method} onChange={setMethod} />
+            {method === "PER" && <PerUnitField id="carriage_per" goods={goods} value={per.uomId} onChange={setPicked} />}
             <div className="field">
-              <label htmlFor="carriage_amount"><Hash size={13} aria-hidden="true" />{method === "PER" ? `Per item (${base})` : `Total charge (${base})`}</label>
+              <label htmlFor="carriage_amount"><Hash size={13} aria-hidden="true" />{method === "PER" ? `Per ${each ?? "item"} (${base})` : `Total charge (${base})`}</label>
               <input id="carriage_amount" type="number" min="0" step="any" inputMode="decimal"
                 value={amount} onChange={(e) => setAmount(e.target.value)} placeholder={method === "PER" ? "e.g. 45000" : "e.g. 900000"} />
             </div>
@@ -96,10 +104,10 @@ export function CarriageSection({ couriers, units, base, onBlocked, paidFrom = [
           {/* One line: each item's share, and where the money goes. */}
           <p className="carriage-note">
             {value > 0 && units > 0 && <>{method === "PER"
-              ? <><strong>{fmt(value)}</strong> × {units} item{units === 1 ? "" : "s"} = <strong>{fmt(total)}</strong></>
+              ? <><strong>{fmt(value)}</strong> × {fmtQty(per.count)} {each ?? (units === 1 ? "item" : "items")} = <strong>{fmt(total)}</strong></>
               : units === 1 ? <>All <strong>{fmt(value)}</strong> on the one item</>
-              : method === "EQUAL" ? <>{fmt(value)} ÷ {units} items = <strong>{fmt(value / units)}</strong> each</>
-              : <>{fmt(value)} shared across {units} items by what each {method === "WEIGHT" ? "weighs" : "cost"}</>} · </>}
+              : method === "EQUAL" ? <>{fmt(value)} ÷ {fmtQty(units)} items = <strong>{fmt(value / units)}</strong> each</>
+              : <>{fmt(value)} shared across {fmtQty(units)} items by what each {method === "WEIGHT" ? "weighs" : "cost"}</>} · </>}
             <span className="carriage-posts">{paidNow
               ? "Paid from the till now; nothing is owed."
               : "Owed to the courier until paid from Payables → Couriers."}</span>

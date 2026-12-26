@@ -4,13 +4,15 @@ import { Fragment, useActionState, useRef, useState, useTransition } from "react
 import Link from "next/link";
 import { CalendarDays, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Eye, FileText, Hash, Layers, Package, Smartphone, StickyNote, Wallet, X } from "lucide-react";
 import type { PreviewShare } from "@/lib/courier-payables";
-import { packSplit } from "@/lib/pack-split";
+import { packSplit, type Carried } from "@/lib/pack-split";
 import { useNotice } from "@/components/toast";
 import { useTranslations } from "next-intl";
-import { SpreadField, SPREAD, postedSpread, type Spread } from "./spread-field";
+import { PerUnitField, SpreadField, SPREAD, perUnit, perUnitTotal, postedSpread, type Spread } from "./spread-field";
 
 type Opt = { id: string; label: string };
-type Receipt = { id: string; no: string; date: string; supplier: string | null; warehouse: string | null; units: number; landed: number };
+type Receipt = { id: string; no: string; date: string; supplier: string | null; warehouse: string | null; units: number; landed: number;
+  /** By product with its packs; null where nothing on it has packs. */
+  goods?: Carried[] | null };
 
 const fmt = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 0 });
 
@@ -53,6 +55,12 @@ export function CourierBillForm({ action, preview, couriers, receipts, types, ca
   const [payment, setPayment] = useState("");
   const paidNow = payment !== "";
   const paidLabel = paidFrom.find((a) => a.id === payment)?.label;
+  const goods: Carried[] = receipts.filter((r) => chosen.includes(r.id))
+    .flatMap((r) => r.goods ?? [{ itemId: r.id, qty: r.units, packs: [] }]);
+  const [unit, setUnit] = useState<string | null>(null);
+  const per = perUnit(goods, unit);
+  const packed = goods.some((g) => g.packs.length > 0);
+  const each1 = packed ? per.code ?? t("piece") : null;
   const phones = receipts.filter((r) => chosen.includes(r.id)).reduce((s, r) => s + r.units, 0);
   const defaultType = types.find((t) => t.code === "CARRIAGE") ?? types[0];
   // One bill may carry several costs (carriage and insurance, 2026-12-14): each
@@ -62,7 +70,7 @@ export function CourierBillForm({ action, preview, couriers, receipts, types, ca
   const toggle = (id: string) => setPicked((p) => (p.includes(id) ? (p.length > 1 ? p.filter((x) => x !== id) : p) : types.filter((x) => x.id === id || p.includes(x.id)).map((x) => x.id)));
   const lines = types.filter((x) => picked.includes(x.id)).map((x) => {
     const v = Number(amounts[x.id]) || 0;
-    return { ...x, entered: amounts[x.id] ?? "", value: v, total: method === "PER" ? v * phones : v, carriage: x.code === "CARRIAGE" };
+    return { ...x, entered: amounts[x.id] ?? "", value: v, total: method === "PER" ? perUnitTotal(goods, per.uomId, v) : v, carriage: x.code === "CARRIAGE" };
   });
   const value = lines.reduce((t, l) => t + l.value, 0);
   const total = lines.reduce((t, l) => t + l.total, 0);
@@ -79,7 +87,7 @@ export function CourierBillForm({ action, preview, couriers, receipts, types, ca
     <form ref={formRef} action={formAction} className="form wide docsheet">
       {(previewError || state?.error) && <div className="alert">{previewError ?? state?.error}</div>}
       {lines.filter((l) => l.total > 0).map((l) => (
-        <span key={l.id} hidden><input type="hidden" name="charge_type_id" value={l.id} /><input type="hidden" name="charge_amount" value={String(l.total)} /></span>
+        <span key={l.id} hidden><input type="hidden" name="charge_type_id" value={l.id} /><input type="hidden" name="charge_amount" value={String(method === "PER" && per.uomId ? l.value : l.total)} /></span>
       ))}
       <div className="card doc-info">
         {/* With more than carriage in use, the first question is what the cost is. */}
@@ -104,7 +112,7 @@ export function CourierBillForm({ action, preview, couriers, receipts, types, ca
             </div>
             {lines.map((l) => (
               <div className="field" key={l.id}>
-                <label htmlFor={`amount-${l.id}`}><Hash size={13} aria-hidden="true" />{lines.length > 1 || types.length > 1 ? `${l.label} · ` : ""}{method === "PER" ? t("perItem") : t("totalCharge")}</label>
+                <label htmlFor={`amount-${l.id}`}><Hash size={13} aria-hidden="true" />{lines.length > 1 || types.length > 1 ? `${l.label} · ` : ""}{method !== "PER" ? t("totalCharge") : each1 ? t("perUnit", { unit: each1 }) : t("perItem")}</label>
                 <input id={`amount-${l.id}`} type="number" min="0" step="any" inputMode="decimal" value={l.entered}
                   onChange={(e) => setAmounts((a) => ({ ...a, [l.id]: e.target.value }))} placeholder={method === "PER" ? t("egPer") : t("egTotal")} required />
               </div>
@@ -119,6 +127,8 @@ export function CourierBillForm({ action, preview, couriers, receipts, types, ca
               <input type="hidden" name="paid_from" value={payment} />
             </div>
             <SpreadField id="method" value={method} onChange={setMethod} />
+            {method === "PER" && <PerUnitField id="per_unit" goods={goods} value={per.uomId} onChange={setUnit} />}
+            <input type="hidden" name="per_uom" value={method === "PER" ? per.uomId : ""} />
             <input type="hidden" name="method" value={postedSpread(method)} />
           </div>
           <div className="doc-info-foot">
@@ -168,7 +178,7 @@ export function CourierBillForm({ action, preview, couriers, receipts, types, ca
       {total > 0 && (
         <section className="card">
           <div className="card-head"><h2>{t("whatPosts")}</h2>
-            {(method === "EQUAL" || method === "PER") && each > 0 && <span className="page-sub">{t("onEach", { amount: fmt(each) })}{method === "PER" ? t("perCalc", { n: String(phones), total: fmt(total) }) : ""}</span>}</div>
+            {(method === "EQUAL" || method === "PER") && each > 0 && <span className="page-sub">{method === "PER" && each1 ? t("onEachUnit", { amount: fmt(each), unit: each1 }) : t("onEach", { amount: fmt(each) })}{method === "PER" ? (each1 ? t("perCalcUnit", { n: String(per.count), unit: each1, total: fmt(total) }) : t("perCalc", { n: String(phones), total: fmt(total) })) : ""}</span>}</div>
           <div className="tablewrap">
             <table>
               <thead><tr><th>{t("colEntry")}</th><th>{t("colAccount")}</th><th className="r">{t("colDebit")}</th><th className="r">{t("colCredit")}</th></tr></thead>
@@ -210,7 +220,7 @@ export function CourierBillForm({ action, preview, couriers, receipts, types, ca
               { icon: CalendarDays, label: t("billDate"), value: shown.date ? new Date(shown.date).toLocaleDateString("en-GB", { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" }) : "—" },
               { icon: Hash, label: t("amount"), value: lines.length > 1 ? `${lines.map((l) => `${l.label} ${fmt(l.total)}`).join(" + ")} = ${fmt(total)} MMK` : `${fmt(total)} MMK` },
               { icon: Wallet, label: t("payment"), value: paidNow ? t("paidNow", { label: String(paidLabel) }) : t("payLater") },
-              { icon: Layers, label: t("spread"), value: SPREAD[method].label },
+              { icon: Layers, label: t("spread"), value: method === "PER" && each1 ? t("fixedPer", { unit: each1 }) : SPREAD[method].label },
               { icon: FileText, label: t("reference"), value: shown.reference || "—" },
             ]}
             note={shown.note}

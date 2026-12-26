@@ -79,7 +79,7 @@ type Actor = { companyId: string; userId: string | null };
 
 // ------------------------------------------------------------- helpers --
 
-async function baseCurrency(tx: TransactionSql, companyId: string) {
+export async function baseCurrency(tx: TransactionSql, companyId: string) {
   const [r] = await tx`
     select c.base_currency as code, cu.decimal_places::int as dp
       from company c join currency cu on cu.code = c.base_currency

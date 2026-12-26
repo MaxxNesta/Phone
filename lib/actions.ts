@@ -2829,7 +2829,7 @@ export async function createPurchaseInvoice(_prev: unknown, fd: FormData): Promi
         if (!gr) throw new Error("The goods receipt for this bill was not found, so the courier charge has nowhere to go.");
         await courierBill(tx as never, {
           companyId: co, userId, partnerId: cf.carriage.partnerId, docDate: str(fd, "doc_date"),
-          receiptIds: [gr.id], amount: cf.carriage.amount, method: cf.carriage.method,
+          receiptIds: [gr.id], amount: cf.carriage.amount, method: cf.carriage.method, perUomId: cf.carriage.perUomId,
           reference: cf.carriage.reference, notes: `Courier charge on ${gr.doc_no}`,
           paidFromAccountId: cf.carriage.paidFromAccountId,
         });
@@ -3453,10 +3453,11 @@ export async function deliverPendingInvoice(_prev: unknown, fd: FormData): Promi
 
 /** The courier charge a receiving form carries, read and checked once. */
 function carriageFields(user: Parameters<typeof can>[0], fd: FormData):
-  { error: string } | { carriage: { partnerId: string; amount: number; method: "VALUE" | "EQUAL" | "WEIGHT"; reference: string | null; paidFromAccountId: string | null } | null } {
+  { error: string } | { carriage: { partnerId: string; amount: number; method: "VALUE" | "EQUAL" | "WEIGHT"; perUomId: string | null; reference: string | null; paidFromAccountId: string | null } | null } {
   const carriage = str(fd, "carriage_on") === "1" ? {
     partnerId: str(fd, "carriage_partner_id"), amount: num(fd, "carriage_amount"),
     method: (["VALUE", "WEIGHT"] as const).find((m) => m === str(fd, "carriage_method")) ?? "EQUAL" as const,
+    perUomId: str(fd, "carriage_per_uom") || null,
     reference: str(fd, "carriage_reference") || null,
     paidFromAccountId: str(fd, "carriage_paid") === "1" ? str(fd, "carriage_paid_from") || null : null,
   } : null;
@@ -3505,7 +3506,7 @@ export async function createGoodsReceipt(_prev: unknown, fd: FormData): Promise<
       if (carriage) {
         await courierBill(tx, {
           companyId: co, userId: user.id, partnerId: carriage.partnerId, docDate: str(fd, "doc_date"),
-          receiptIds: [gr.id], amount: carriage.amount, method: carriage.method,
+          receiptIds: [gr.id], amount: carriage.amount, method: carriage.method, perUomId: carriage.perUomId,
           reference: carriage.reference, notes: `Courier charge on ${gr.docNo}`,
           paidFromAccountId: carriage.paidFromAccountId,
         });

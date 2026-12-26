@@ -13,6 +13,7 @@ import { sql } from "./db";
 import type { TransactionSql } from "postgres";
 import { inTransaction, postCashVoucher, postBankVoucher, round4 } from "./posting";
 import * as L from "./landed-cost";
+import { perUnitShares } from "./pack-split";
 
 /**
  * What the section is called: "Carriage inward" while that is the only cost
@@ -187,6 +188,9 @@ export type CourierBillInput = {
   /** Several costs on one bill (carriage and insurance, 2026-12-14): each its own charge on the one
    *  landed cost, spread together. Without it the bill is the one charge `amount` of `costTypeId`. */
   charges?: { costTypeId: string | null; amount: number }[];
+  /** The amounts are for one of this unit (a carton), not the bill's total: each product
+   *  carries its own cartons' worth. Every product on the receipts must have the unit. */
+  perUomId?: string | null;
   /** Paid on the spot from this cash or bank account: nothing is owed, so no courier is needed. */
   paidFromAccountId?: string | null;
   /** Stop once every phone's share is worked out; the caller rolls back. */
@@ -198,6 +202,30 @@ export type PreviewShare = { receiptNo: string; serial: string; item: string; be
   /** The item's own packs and piece, to say 72 as 3 BOX. */
   packs?: { code: string; factor: number }[] | null; base?: string | null };
 
+/** So much a carton: what each product owes for its own cartons, and what that comes to. */
+async function perUnitCharges(tx: TransactionSql, companyId: string, receiptIds: string[], uomId: string,
+                              asked: { costTypeId: string | null; amount: number }[]) {
+  const by = new Map<string, number>();
+  for (const u of await L.eligibleUnits(tx, companyId, receiptIds)) by.set(u.item_id, (by.get(u.item_id) ?? 0) + Number(u.qty ?? 1));
+  const packs = await tx`
+    select i.id, i.name, p.factor::float as factor from item i
+      left join v_item_pack p on p.item_id = i.id and p.uom_id = ${uomId} where i.id = any(${[...by.keys()]})`;
+  const [unit] = await tx`select code from uom where id = ${uomId} and company_id = ${companyId}`;
+  if (!unit) throw new Error("That unit was not found.");
+  const without = packs.filter((p) => !(p.factor > 0)).map((p) => p.name as string);
+  if (without.length) {
+    throw new Error(`${without.join(", ")} is not counted in ${unit.code as string}, so a charge per ${unit.code as string} cannot reach it. `
+      + "Choose another unit, or type the courier's total and choose “One total, split by item cost”.");
+  }
+  const goods = packs.map((p) => ({ itemId: p.id as string, qty: by.get(p.id as string)!, packs: [{ uomId, code: unit.code as string, factor: p.factor as number }] }));
+  const { dp } = await L.baseCurrency(tx, companyId);
+  return asked.map((c) => {
+    const manual = perUnitShares(goods, uomId, c.amount, dp);
+    return { costTypeId: c.costTypeId, manual, amount: Number(manual.reduce((s, m) => s + m.amount, 0).toFixed(dp)),
+             says: `${c.amount.toLocaleString("en-US")} per ${unit.code as string}` };
+  });
+}
+
 /**
  * A courier's charge for goods already received, booked and spread in one
  * go: a landed cost with that one charge, calculated and posted inside the
@@ -207,8 +235,10 @@ export type PreviewShare = { receiptNo: string; serial: string; item: string; be
  * its courier's charge, so the receipt and the charge post or fail together.
  */
 export async function courierBill(tx: TransactionSql, input: CourierBillInput) {
-  const wanted = input.charges?.length ? input.charges : [{ costTypeId: input.costTypeId ?? null, amount: input.amount }];
-  if (!wanted.every((c) => c.amount > 0)) throw new Error("Enter the courier's charge.");
+  const asked = input.charges?.length ? input.charges : [{ costTypeId: input.costTypeId ?? null, amount: input.amount }];
+  if (!asked.every((c) => c.amount > 0)) throw new Error("Enter the courier's charge.");
+  const wanted: { costTypeId: string | null; amount: number; manual?: { itemId: string; amount: number }[]; says?: string }[] =
+    input.perUomId ? await perUnitCharges(tx, input.companyId, input.receiptIds, input.perUomId, asked) : asked;
   const paid = input.paidFromAccountId || null;
   // Owed with no name given: kept under one Unnamed courier, made the first
   // time it is needed, so the shop never has to set drivers up to pay later.
@@ -273,8 +303,10 @@ export async function courierBill(tx: TransactionSql, input: CourierBillInput) {
          where d.id = ${v.id} and jl.base_amount > 0`;
       sourceJournalLineId = line.id as string;
     }
-    charges.push({ costTypeId, partnerId: input.partnerId || null, amount: want.amount, method: input.method ?? "EQUAL",
-                   sourceJournalLineId, reference: input.reference ?? null, description: input.notes ?? null });
+    charges.push({ costTypeId, partnerId: input.partnerId || null, amount: want.amount,
+                   method: want.manual ? "MANUAL" as const : input.method ?? "EQUAL" as const, manual: want.manual,
+                   sourceJournalLineId, reference: input.reference ?? null,
+                   description: [input.notes, want.says].filter(Boolean).join(" · ") || null });
   }
 
   const lc = await L.createLandedCost({ ...actor, ...head }, tx);

@@ -1438,7 +1438,8 @@ export function InvoiceForm({
           brought the goods is asked about here, as the receipt would ask. */}
       {carriage && !isSales && receiveMode === "now" && (
         <CarriageSection couriers={partners as never} base={base} paidFrom={paidFrom}
-          units={lines.reduce((s, l) => s + (l.itemId ? arriving(l) : 0), 0)}
+          goods={lines.filter((l) => l.itemId && arriving(l) > 0).map((l) => ({ itemId: l.itemId, qty: arriving(l) * factorOf(packsOf(byId(l.itemId)), l.uomId),
+            base: byId(l.itemId)?.uom_code, packs: packsOf(byId(l.itemId)) }))}
           onBlocked={setCarriageBlock} />
       )}
 

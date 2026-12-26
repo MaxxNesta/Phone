@@ -57,6 +57,7 @@ async function billInput(u: { id: string; companyId: string }, fd: FormData) {
     companyId: u.companyId, userId: u.id, partnerId: str(fd, "partner_id"), receiptIds, amount,
     docDate: str(fd, "doc_date") || todayLocal(),
     method: (["VALUE", "WEIGHT"] as const).find((m) => m === str(fd, "method")) ?? ("EQUAL" as const),
+    perUomId: str(fd, "per_uom") || null,
     costTypeId: str(fd, "cost_type_id") || null, charges: charges.length ? charges : undefined,
     reference: str(fd, "reference") || null, notes: str(fd, "memo") || null,
     paidFromAccountId: str(fd, "paid_from") || null,

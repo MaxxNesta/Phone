@@ -1,4 +1,5 @@
 import { sql } from "./db";
+import type { Carried } from "./pack-split";
 
 /** Display status: a draft whose allocation is current reads as Calculated. */
 export const LC_STATUS: Record<string, string> = {
@@ -51,6 +52,27 @@ export async function postedReceipts(companyId: string, locs: string[] | null) {
        ${locs ? sql`and d.location_id = any(${locs})` : sql``}
      order by d.doc_date desc, d.doc_no desc
      limit 300`;
+}
+
+/**
+ * What these receipts put in stock, by product with its packs, for a charge
+ * per carton. Only receipts where some product has packs: a phone shop's come
+ * back empty.
+ */
+export async function receiptPacks(companyId: string, receiptIds: string[]): Promise<Map<string, Carried[]>> {
+  const rows = receiptIds.length ? await sql`
+    with g as (
+      select sm.document_id, sm.item_id, sum(sm.qty)::float as qty from stock_movement sm
+       where sm.company_id = ${companyId} and sm.document_id = any(${receiptIds}) and sm.qty > 0 and sm.kind is null
+       group by 1, 2),
+    p as (
+      select v.item_id, json_agg(json_build_object('uomId', v.uom_id, 'code', u.code, 'factor', v.factor::float) order by v.factor desc) as packs
+        from v_item_pack v join uom u on u.id = v.uom_id
+       where v.company_id = ${companyId} and v.factor > 1 and v.item_id in (select item_id from g) group by v.item_id)
+    select g.document_id as id, json_agg(json_build_object('itemId', g.item_id, 'qty', g.qty, 'base', u.code, 'packs', coalesce(p.packs, '[]'::json))) as goods
+      from g join item i on i.id = g.item_id left join uom u on u.id = i.base_uom_id left join p on p.item_id = g.item_id
+     group by g.document_id having count(p.item_id) > 0` : [];
+  return new Map(rows.map((r) => [r.id as string, r.goods as Carried[]]));
 }
 
 /** Everything the landed cost page shows. */

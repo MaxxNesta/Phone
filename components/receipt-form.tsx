@@ -970,7 +970,9 @@ export function ReceiptForm({
 
       {carriage && (
         <CarriageSection couriers={suppliers} base={base} paidFrom={paidFrom ?? []}
-          units={units} onBlocked={setCarriageBlock} />
+          goods={lines.filter((l) => l.itemId && pieces(l) > 0).map((l) => ({ itemId: l.itemId, qty: pieces(l),
+            base: byId(l.itemId)?.uom_code, packs: packsOf(byId(l.itemId)) }))}
+          onBlocked={setCarriageBlock} />
       )}
 
       {matchedPi && (

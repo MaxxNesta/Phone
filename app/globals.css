@@ -4114,19 +4114,17 @@ table.stocktable tbody tr:nth-child(even) > td { background: transparent; }
   background: color-mix(in srgb, var(--brand) 9%, transparent);
   border-left: 3px solid color-mix(in srgb, var(--brand) 55%, transparent);
   white-space: normal;
-  display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap;
 }
+/* The cell stays a table cell: made a flex box it ignored its colSpan and was
+   squeezed under "No." (IMEI box 2026-12-11, batch and expiry 2026-12-26). */
+.batchrow > td > * { vertical-align: middle; }
+.batchrow > td > :is(input, .batchrow-label) { display: inline-block; margin: 2px 10px 2px 0; }
 .batchrow-label { color: var(--ink); font-size: var(--t-sm); font-weight: 600; }
-/* A flex cell stops being a table cell, so colSpan is ignored and the cell
-   shrinks into the first column: the IMEI box on a goods receipt ended up
-   squeezed under "No." (2026-12-11). Rows holding the IMEI box or the
-   tracking switch stay real cells and span the whole line. */
-.rcv-table .batchrow > td:has(.serialentry), .rcv-table .batchrow > td:has(.gr-trackwrap) { display: table-cell; }
 /* On a goods receipt the box sits under the item it belongs to, wide enough
    for the scan field and its buttons. */
 .rcv-table .batchrow .serialentry { margin: 2px 0 2px 28px; max-width: 640px; }
-.batchrow input[type="text"] { width: 200px; }
-.batchrow input[type="date"] { width: 170px; }
+.form table.linetable .batchrow > td > input[type="text"] { width: 290px; max-width: 100%; }
+.form table.linetable .batchrow > td > input[type="date"] { width: 170px; }
 .batchrow .hint { display: inline; }
 
 /* The lots a line moved, under the line itself: a sub-row rather than a

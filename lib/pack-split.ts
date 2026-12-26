@@ -146,6 +146,37 @@ export function canPack(now: Record<string, number>, factor: number, packs: Pack
   return Math.floor(loose / factor + EPS);
 }
 
+/** What a courier carried of one product: pieces, and the packs it is counted in. */
+export type Carried = { itemId: string; qty: number; base?: string | null; packs: { uomId: string; code: string; factor: number }[] };
+
+/**
+ * The units a fixed carriage charge can be per: every pack that all the
+ * products have and at least one full one of arrived, biggest first, then the
+ * piece (uomId ""). A carton of 72 and a carton of 24 are both one carton, so
+ * each product counts by its own. `whole`: no product has part of one.
+ */
+export function carriageUnits(goods: Carried[]): { uomId: string; code: string | null; count: number; whole: boolean }[] {
+  const [first, ...rest] = goods;
+  const bases = new Set(goods.map((g) => g.base ?? null));
+  const shared = (first?.packs ?? []).filter((p) => p.factor > 1 && rest.every((g) => g.packs.some((x) => x.uomId === p.uomId))
+      && goods.every((g) => packsIn(g, p.uomId) > 1 - EPS))
+    .sort((a, b) => b.factor - a.factor);
+  return [
+    ...shared.map((p) => ({ uomId: p.uomId, code: p.code, count: round(goods.reduce((n, g) => n + packsIn(g, p.uomId), 0)),
+      whole: goods.every((g) => Math.abs(packsIn(g, p.uomId) - Math.round(packsIn(g, p.uomId))) < EPS) })),
+    { uomId: "", code: bases.size === 1 ? [...bases][0] : null, count: round(goods.reduce((n, g) => n + g.qty, 0)), whole: true },
+  ];
+}
+
+const packsIn = (g: Carried, uomId: string) => g.qty / g.packs.find((p) => p.uomId === uomId)!.factor;
+
+/** Each product's part of a charge of `amount` for one of `uomId`, to the money's last digit. */
+export function perUnitShares(goods: Carried[], uomId: string, amount: number, dp: number): { itemId: string; amount: number }[] {
+  const by = new Map<string, number>();
+  for (const g of goods) by.set(g.itemId, (by.get(g.itemId) ?? 0) + packsIn(g, uomId));
+  return [...by].map(([itemId, n]) => ({ itemId, amount: Number((amount * n).toFixed(dp)) }));
+}
+
 /**
  * A count of pieces as whole packs, biggest first, and the rest by the piece:
  * 84 with a box of 30 and a packet of 6 is 2 boxes and 4 packets. `from` is

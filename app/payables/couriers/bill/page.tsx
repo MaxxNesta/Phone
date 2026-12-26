@@ -2,7 +2,7 @@ import { todayLocal } from "@/lib/format";
 import { requirePermission } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { seenLocations } from "@/lib/branch-scope";
-import { postedReceipts, landedCostTypes } from "@/lib/landed-cost-queries";
+import { postedReceipts, landedCostTypes, receiptPacks } from "@/lib/landed-cost-queries";
 import { previewCourierBillAction, recordCourierBillAction } from "@/lib/courier-actions";
 import { DocHeading } from "@/components/doc-heading";
 import { HelpHint } from "@/components/help-hint";
@@ -25,6 +25,7 @@ export default async function RecordCourierBill({ searchParams }: { searchParams
     sql`select r.role, a.code || ' ' || a.name as label from system_account r join account a on a.id = r.account_id
          where r.company_id = ${user.companyId} and r.role in ('CARRIAGE_INWARD', 'OTHER_PAYABLE', 'LANDED_COST_CLEARING')`,
   ]) as [any[], any[], any[], any[]];
+  const packs = await receiptPacks(user.companyId, receipts.map((r) => r.id));
   const label = (role: string) => accounts.find((a) => a.role === role)?.label ?? null;
 
   return (
@@ -43,7 +44,7 @@ export default async function RecordCourierBill({ searchParams }: { searchParams
         action={recordCourierBillAction}
         preview={previewCourierBillAction}
         couriers={couriers.map((c) => ({ id: c.id, label: `${c.name} · ${c.code}` }))}
-        receipts={receipts.filter((r) => r.units > 0).map((r) => ({ id: r.id, no: r.doc_no, date: r.doc_date, supplier: r.supplier, warehouse: r.warehouse, units: r.units, landed: r.landed_costs }))}
+        receipts={receipts.filter((r) => r.units > 0).map((r) => ({ id: r.id, no: r.doc_no, date: r.doc_date, supplier: r.supplier, warehouse: r.warehouse, units: r.units, landed: r.landed_costs, goods: packs.get(r.id) ?? null }))}
         types={types.map((t) => ({ id: t.id, label: t.name, code: t.code, method: t.default_method }))}
         carriageAccount={label("CARRIAGE_INWARD")}
         clearingAccount={label("LANDED_COST_CLEARING")}

@@ -2429,7 +2429,8 @@ async function batchTracking(
 }
 
 /**
- * Goods arriving for a tracked item have to say which lot they are.
+ * Goods arriving for a tracked item have to say which lot they are. A goods
+ * receipt left blank has already taken its own number by the time it asks.
  *
  * Checked in the engine rather than the form, like every other rule here: an
  * import or a script receiving stock without a batch would otherwise create a
@@ -5398,7 +5399,9 @@ async function _postGoodsReceipt(tx: TransactionSql, input: FulfillmentInput) {
 
   if (!billFx) fx = await resolveFx(tx, companyId, input.currency, input.exchangeRate, docDate);
 
+  // Dated goods with no number on the box take this receipt's own (owner, 2026-12-26).
   const lines = input.lines.map((l) =>
+    tracking.get(l.itemId)?.batch && !l.batchNo?.trim() ? { ...l, batchNo: docNo as string } : l).map((l) =>
     billed.has(l.itemId) ? { ...l, unitCost: billed.get(l.itemId)! }
       // Matched to a bill, the form works in kyat (the bill's kyat prices),
       // so only a receipt in its own right converts what was typed.
