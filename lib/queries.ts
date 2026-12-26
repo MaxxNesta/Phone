@@ -1,3 +1,4 @@
+import { soldAs, type Goods } from "./pack-split";
 import { cache } from "react";
 import type { TransactionSql } from "postgres";
 import { sql } from "./db";
@@ -1702,10 +1703,13 @@ export async function rejectedOnReceipt(receiptId: string) {
   return rows;
 }
 
+/** A document's lines. A delivery or dispatch keeps its count in pieces; it reads in the unit its invoice sold: 60 PCS is 2 PKT. */
 export async function getDocumentLines(id: string) {
   return sql`
     select dl.*, i.code as item_code, i.name as item_name, i.identity as item_identity,
-           u.code as uom_code, (select bu.code from uom bu where bu.id = i.base_uom_id) as base_uom_code, f.name as foc_reason, b.name as brand_name, pr.name as promotion_name
+           coalesce(sold.qty, dl.entered_qty) as entered_qty, coalesce(sold.factor, dl.conversion_factor) as conversion_factor,
+           dl.unit_price * coalesce(sold.factor, 1) as unit_price,
+           coalesce(sold.uom, u.code) as uom_code, (select bu.code from uom bu where bu.id = i.base_uom_id) as base_uom_code, f.name as foc_reason, b.name as brand_name, pr.name as promotion_name
       from document_line dl
       left join item i on i.id = dl.item_id
       left join item p on p.id = i.parent_item_id
@@ -1713,6 +1717,12 @@ export async function getDocumentLines(id: string) {
       left join uom  u on u.id = dl.entered_uom_id
       left join foc_reason f on f.id = dl.foc_reason_id
       left join promotion pr on pr.id = dl.promotion_id
+      left join lateral (
+        select dl.base_qty / s.conversion_factor as qty, s.conversion_factor as factor, su.code as uom
+          from document_line s join document sd on sd.id = s.document_id and sd.doc_type = 'SALES_INVOICE'
+          join uom su on su.id = s.entered_uom_id join document own on own.id = dl.document_id
+         where s.id = dl.source_line_id and s.item_id = dl.item_id and own.doc_type in ('DELIVERY', 'STOCK_TRANSFER')
+           and dl.conversion_factor = 1 and s.conversion_factor > 1 and mod(dl.base_qty, s.conversion_factor) = 0) sold on true
      where dl.document_id = ${id}
      order by dl.line_no`;
 }
@@ -3637,9 +3647,12 @@ export async function getPendingDeliveryLines(companyId: string) {
   // to ship, and counting it would keep the invoice on the list forever.
   const lines = await sql`
     select dl.id, dl.document_id, dl.item_id, dl.base_qty as qty, dl.net_amount as net,
-           dl.unit_price, dl.foc_reason_id, i.code as item_code, i.name as item_name
+           dl.unit_price, dl.foc_reason_id, i.code as item_code, i.name as item_name,
+           bu.code as base, iu.code as pack, dl.conversion_factor::float as factor
       from document_line dl
       join item i on i.id = dl.item_id
+      join uom bu on bu.id = i.base_uom_id
+      left join uom iu on iu.id = dl.entered_uom_id
      where dl.document_id = any(${ids}) and i.is_stocked
      order by dl.line_no`;
 
@@ -3673,6 +3686,7 @@ export async function getPendingDeliveryLines(companyId: string) {
           itemCode: l.item_code,
           itemName: l.item_name,
           focReasonId: l.foc_reason_id as string | null,
+          base: l.base as string, pack: l.pack as string | null, factor: l.factor as number,
           qty: Math.round((Number(l.qty) - (gone.get(l.id) ?? 0)) * 10000) / 10000,
         }))
         .filter((l) => l.qty > 0);
@@ -3689,6 +3703,7 @@ export async function getPendingDeliveries(companyId: string) {
     id: d.id, doc_no: d.doc_no, doc_date: d.doc_date, partner_name: d.partner_name,
     lines: d.lines.length, location_id: d.location_id as string, ar_on_handover: !!d.ar_on_handover,
     total_qty: d.lines.reduce((s: number, l: any) => s + l.qty, 0),
+    goods: d.lines.map((l: any) => ({ item: l.itemName as string, counted: soldAs(l.qty, l) })) as Goods[],
   }));
 }
 

@@ -6,6 +6,8 @@ import { getBranches } from "@/lib/queries";
 import { moneyAccounts } from "@/lib/courier-payables";
 import { driversCash } from "@/lib/cod";
 import { receiveFromDriverAction } from "@/lib/cod-actions";
+import { money } from "@/lib/db";
+import { FigureCard } from "@/components/figure-card";
 import { HelpHint } from "@/components/help-hint";
 import { DriverHandinForm } from "@/components/driver-handin-form";
 
@@ -20,6 +22,7 @@ export default async function ReceiveFromDriver({ searchParams }: { searchParams
     moneyAccounts(user.companyId),
   ]);
 
+  const chosen = drivers.find((d) => d.driverId === driver) ?? drivers[0];
   return (
     <>
       <div className="page-head">
@@ -29,22 +32,28 @@ export default async function ReceiveFromDriver({ searchParams }: { searchParams
           Tick what is being handed in and enter the cash counted: it moves to the till. Counted short, the difference stays
           against the driver.
         </HelpHint>
+        {/* The driver list is shared with Logistics trips, but COD needs it without that add-on. */}
+        <span className="actions"><Link href="/logistics/drivers" className="btn ghost">Manage drivers</Link></span>
       </div>
-      {/* The driver list is shared with Logistics trips, but COD needs it without that add-on. */}
-      <div className="actions" style={{ justifyContent: "flex-end", marginBottom: 12 }}>
-        <Link href="/logistics/drivers" className="btn ghost">Manage drivers</Link>
-      </div>
-      {drivers.length === 0 ? (
-        <p className="page-sub">No driver is holding cash on delivery.</p>
+
+      <FigureCard label="Cash with drivers" big={money(drivers.reduce((s, d) => s + d.held, 0))} unit="MMK" tilesLabel="Drivers"
+        facts={[
+          { label: "Drivers holding cash", value: String(drivers.length) },
+          { label: "Collections not handed in", value: String(drivers.reduce((s, d) => s + d.collections.length, 0)) },
+        ]}
+        tiles={drivers.map((d) => ({ href: `/receivables/drivers?driver=${d.driverId}`, label: d.driver, n: money(d.held), on: d.driverId === chosen?.driverId }))} />
+
+      {!chosen ? (
+        <div className="card"><div className="empty">No driver is holding cash on delivery.</div></div>
       ) : (
         <DriverHandinForm
+          key={chosen.driverId}
           action={receiveFromDriverAction}
-          drivers={drivers}
+          driver={chosen}
           branches={branches.map((b) => ({ id: b.id, label: `${b.code} · ${b.name}` }))}
           // Tills first; a driver who transfers the money in hands it in to the bank or wallet instead.
           tills={[...accounts.filter((a) => !a.is_bank_account), ...accounts.filter((a) => a.is_bank_account)]
             .map((a) => ({ id: a.id, label: `${a.code} · ${a.name}` }))}
-          initialDriverId={driver}
           today={todayLocal()}
         />
       )}

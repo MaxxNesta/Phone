@@ -89,6 +89,10 @@ export default async function Stock({
     };
   });
 
+  // Reorder figures name their unit in a shop that trades in packs.
+  const uomOf = new Map(inPacks ? stocked.map((i) => [i.id, i.uom_code] as const) : []);
+  const inBase = (id: string) => uomOf.has(id) ? <span className="uq"> {uomOf.get(id)}</span> : null;
+
   const facetOptions = (vals: (string | null)[]) =>
     [...new Set(vals.filter((v): v is string => !!v))].sort().map((v) => ({ value: v, label: v }));
   const keep = {
@@ -300,9 +304,9 @@ export default async function Stock({
                         </span>
                       </td>
                       <td className="r" style={{ color: Number(r.qty_on_hand) <= 0 ? "var(--bad)" : undefined }}>
-                        {qty(r.qty_on_hand)}
+                        {qty(r.qty_on_hand)}{inBase(r.item_id)}
                       </td>
-                      <td className="r">{r.min_qty !== null ? qty(r.min_qty) : "—"}</td>
+                      <td className="r">{r.min_qty !== null ? <>{qty(r.min_qty)}{inBase(r.item_id)}</> : "—"}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -335,7 +339,7 @@ export default async function Stock({
                 </thead>
                 <tbody>
                   {points.map((p) => (
-                    <ReorderPointRow key={p.item_id} point={p} saveAction={createReorderPoint} deleteAction={deleteReorderPoint} />
+                    <ReorderPointRow key={p.item_id} point={{ ...p, uom: uomOf.get(p.item_id) }} saveAction={createReorderPoint} deleteAction={deleteReorderPoint} />
                   ))}
                 </tbody>
               </table>

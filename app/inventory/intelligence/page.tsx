@@ -322,10 +322,10 @@ async function Profitability({
                           <VariantTags variant={asVariant(r.variant)} className="vartags-inline" />
                         </div>
                       </td>
-                      <td className="r">{fmtQty(String(r.qty_sold))}</td>
+                      <td className="r">{fmtQty(String(r.qty_sold))} <span className="uq">{r.uom_code}</span></td>
                       <td className="r">{money(rev)}</td>
                       <td className="r" style={{ color: gap ? "var(--warn)" : undefined }}>
-                        {fmtQty(String(r.qty_shipped))}
+                        {fmtQty(String(r.qty_shipped))} <span className="uq">{r.uom_code}</span>
                         {gap && <div className="subline">{t("int.notSame")}</div>}
                       </td>
                       <td className="r">{money(Number(r.cogs))}</td>
@@ -647,7 +647,7 @@ async function Matched({
                           <VariantTags variant={asVariant(r.variant)} className="vartags-inline" />
                         </div>
                       </td>
-                      <td className="r">{fmtQty(String(r.qty))}</td>
+                      <td className="r">{fmtQty(String(r.qty))} <span className="uq">{r.uom_code}</span></td>
                       <td className="r">{money(n(r, "revenue"))}</td>
                       <td className="r">
                         {r.cost === null ? <span className="page-sub">—</span> : money(Number(r.cost))}

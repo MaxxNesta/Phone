@@ -3520,6 +3520,8 @@
     "help": "For stock leaving with nothing raised beforehand — goods dropped at a shop to be billed later, or samples given away with no sale at all. An order is optional: if there is one open, delivering against it keeps track of what is still owed. Stock leaves at its FIFO cost and the cost is recognised; revenue and the receivable belong to the invoice, whenever it is raised."
   },
   "salesDeliver": {
+    "searchPending": "Search invoices, customers…",
+    "nothingPending": "Every invoice has been delivered.",
     "deliveries": "Deliveries",
     "deliverGoods": "Deliver goods",
     "sales": "Sales",
@@ -3588,6 +3590,10 @@
     "toDeliverMany": "invoices marked “to deliver”"
   },
   "salesDeliverParcels": {
+    "collectAtDoor": "To collect at the door",
+    "withDrivers": "With drivers",
+    "withCouriers": "With couriers",
+    "colGoods": "Goods",
     "title": "Parcels out",
     "tab": {
       "out": "Out for delivery",

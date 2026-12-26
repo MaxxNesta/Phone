@@ -1,6 +1,6 @@
 import { seenLocations } from "@/lib/branch-scope";
 import Link from "next/link";
-import { Truck, FileText, Clock, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import { money, shortDate } from "@/lib/db";
 import {
   getCompany, getOpenSalesOrders, getPendingDeliveries, getStockByLocation,
@@ -12,9 +12,11 @@ import { FulfillOrderForm } from "@/components/fulfill-order-form";
 import { DeliverNowButton } from "@/components/deliver-now-button";
 import { getTranslations } from "next-intl/server";
 import { DataTable, type DataRow } from "@/components/data-table";
-import {
-  ErpBackCrumb, ErpPageHead, ErpSection, ErpSummary, type Summary,
-} from "@/components/erp-worklist";
+import { ErpBackCrumb, ErpPageHead } from "@/components/erp-worklist";
+import { FigureCard } from "@/components/figure-card";
+import { GoodsCell } from "@/components/goods-cell";
+import { HelpHint } from "@/components/help-hint";
+import { soldAs } from "@/lib/pack-split";
 
 type Delivery = {
   id: string; doc_no: string | null; doc_date: string; status: string; reverses_document_id: string | null;
@@ -49,7 +51,8 @@ export default async function Deliver({
    * as a complaint rather than as anything wrong in the ledger.
    */
   const onlyUndelivered = open === "undelivered";
-  const focused = onlyUnbilled || onlyUndelivered;
+  const onlyOrders = open === "orders";
+  const focused = onlyUnbilled || onlyUndelivered || onlyOrders;
   const company = await getCompany();
   if (!company) return <div className="empty">{tc("noCompany")}</div>;
 
@@ -163,11 +166,9 @@ export default async function Deliver({
 
   const awaiting: DataRow[] = [...orders.values()].map((o) => {
     const remaining = o.lines.reduce((s, l) => s + l.remainingQty, 0);
-    const unit = o.lines[0]?.uomCode;
-    const oneUnit = o.lines.every((l) => l.uomCode === unit);
     return {
       key: o.orderId,
-      searchText: [o.orderNo, o.partnerName, o.locationCode].filter(Boolean).join(" "),
+      searchText: [o.orderNo, o.partnerName, o.locationCode, ...o.lines.map((l) => l.itemName)].filter(Boolean).join(" "),
       facet: { warehouse: o.locationCode ?? "" },
       sort: {
         order_no: o.orderNo,
@@ -187,10 +188,8 @@ export default async function Deliver({
           <td className="wrap">{o.partnerName ?? "—"}</td>
           <td className="code">{o.dueDate ? shortDate(o.dueDate) : "—"}</td>
           <td className="wrap">{o.locationName ?? o.locationCode ?? "—"}</td>
-          <td className="r">
-            {/* The quantity itself. One number only when the lines share a
-                unit — 40 CTN + 12 PCS is not 52 of anything. */}
-            {oneUnit ? `${money(remaining)}${unit ? ` ${unit}` : ""}` : t("nLines", { n: o.lines.length })}
+          <td className="wrap">
+            <GoodsCell goods={o.lines.map((l) => ({ item: l.itemName, counted: soldAs(l.remainingQty, { pack: l.enteredUom, factor: l.conversionFactor, base: l.uomCode }) }))} />
           </td>
           <td className="tight">
             <Link href={`/sales/deliver?order=${o.orderId}`} className="btn primary">
@@ -263,176 +262,135 @@ export default async function Deliver({
     };
   });
 
-  const summary: Summary[] = [
-    {
-      icon: Truck,
-      label: t("deliveredValue"),
-      value: `${company.base_currency} ${money(deliveredValue)}`,
-      note: t("nPosted", { n: posted.length }),
-    },
-    {
-      icon: FileText,
-      label: t("awaitingSalesInvoice"),
-      value: String(notInvoiced),
-      note: t(notInvoiced === 1 ? "notBilledOne" : "notBilledMany"),
-      tone: notInvoiced > 0 ? "warn" : undefined,
-    },
-    {
-      icon: Clock,
-      label: t("invoicedNotDelivered"),
-      value: String(pending.length),
-      note: t(pending.length === 1 ? "toDeliverOne" : "toDeliverMany"),
-      tone: pending.length > 0 ? "warn" : undefined,
-    },
-  ];
-
+  const all = "/sales/deliver";
   return (
-    <div className="erp-page">
-      <ErpPageHead
-        eyebrow={t("delivery")}
-        title={t("deliveries")}
-        lead={
-          onlyUnbilled ? t("leadUnbilled")
-          : onlyUndelivered ? t("leadUndelivered")
-          : t("leadAll")}
-        action={<Link href="/sales/deliver/parcels" className="erp-hbtn"><Truck size={15} aria-hidden="true" /> {t("parcelsOut")}</Link>}
-      />
+    <>
+      <div className="page-head">
+        <h1>{t("deliveries")}</h1>
+        <HelpHint label={t("deliveries")}>{t("leadAll")}</HelpHint>
+        <span className="actions">
+          <Link href="/sales/deliver/parcels" className="btn ghost">{t("parcelsOut")}</Link>
+          <Link href="/sales/deliver/new" className="btn"><Plus size={15} aria-hidden="true" /> {t("deliverWithout")}</Link>
+        </span>
+      </div>
 
-      {!focused && (
-        <ErpSection
-          title={t("ordersAwaiting")}
-          count={orders.size}
-          lead={t("chooseOrder")}
-          action={
-            <Link href="/sales/deliver/new" className="erp-hbtn">
-              <Plus size={15} aria-hidden="true" /> {t("deliverWithout")}
-            </Link>
-          }
-          foot={
-            orders.size > 0
-              ? <span>{t("checkQty")}</span>
-              : undefined
-          }
-        >
-          {orders.size === 0 ? (
-            <div className="empty">
-              {t.rich("nothingOutstanding", {
-                new: (c) => <Link href="/sales/orders/new" style={{ color: "var(--link)" }}>{c}</Link>,
-                without: (c) => <Link href="/sales/deliver/new" style={{ color: "var(--link)" }}>{c}</Link>,
-              })}
+      <FigureCard label={t("deliveredValue")} big={money(deliveredValue)} unit={String(company.base_currency)} tilesLabel={t("deliverySummary")}
+        facts={[{ label: t("deliveries"), value: String(posted.length) }]}
+        tiles={[
+          { href: all, label: t("deliveryHistory"), n: history.length, on: !focused },
+          { href: `${all}?open=orders`, label: t("ordersAwaiting"), n: orders.size, on: onlyOrders, tone: "warn" },
+          { href: `${all}?open=undelivered`, label: t("invoicedNotDelivered"), n: pending.length, on: onlyUndelivered, tone: "warn" },
+          { href: `${all}?open=uninvoiced`, label: t("awaitingSalesInvoice"), n: notInvoiced, on: onlyUnbilled, tone: "warn" },
+        ]} />
+
+      {onlyOrders && (
+        <section>
+          <div className="card">
+            <div className="card-head">
+              <span className="headwith"><h2>{t("ordersAwaiting")}</h2><HelpHint label={t("ordersAwaiting")}>{t("chooseOrder")}</HelpHint></span>
             </div>
-          ) : (
-            <DataTable
-              rows={awaiting}
-              columns={[
-                { key: "order_no", label: t("colSalesOrder"), sortable: true },
-                { key: "partner_name", label: t("colCustomer"), sortable: true },
-                { key: "due_date", label: t("colPromisedBy"), sortable: true },
-                { key: "warehouse", label: t("colWarehouse") },
-                { key: "remaining", label: t("colRemaining"), sortable: true, align: "r" as const },
-                { key: "action", label: t("colAction") },
-              ]}
-              filters={[{ key: "warehouse", allLabel: t("allWarehouses"), options: warehouses }]}
-              searchPlaceholder={t("searchOrders")}
-              defaultSort={{ key: "due_date", dir: "asc" }}
-              emptyLabel={t("noOrderMatch")}
-            />
-          )}
-        </ErpSection>
+            {orders.size === 0 ? (
+              <div className="empty">
+                {t.rich("nothingOutstanding", {
+                  new: (c) => <Link href="/sales/orders/new" style={{ color: "var(--link)" }}>{c}</Link>,
+                  without: (c) => <Link href="/sales/deliver/new" style={{ color: "var(--link)" }}>{c}</Link>,
+                })}
+              </div>
+            ) : (
+              <DataTable
+                rows={awaiting}
+                columns={[
+                  { key: "order_no", label: t("colSalesOrder"), sortable: true },
+                  { key: "partner_name", label: t("colCustomer"), sortable: true },
+                  { key: "due_date", label: t("colPromisedBy"), sortable: true },
+                  { key: "warehouse", label: t("colWarehouse") },
+                  { key: "remaining", label: t("colRemaining"), sortable: true },
+                  { key: "action", label: "" },
+                ]}
+                filters={[{ key: "warehouse", allLabel: t("allWarehouses"), options: warehouses }]}
+                searchPlaceholder={t("searchOrders")}
+                defaultSort={{ key: "due_date", dir: "asc" }}
+                emptyLabel={t("noOrderMatch")}
+              />
+            )}
+          </div>
+        </section>
       )}
 
       {/* Invoices raised before the goods went out. The purchase side has no
           equivalent — a bill arriving before its goods is a GR/IR balance,
-          not a queue of things to do — so this card is sales-only. */}
-      {pending.length > 0 && !onlyUnbilled && (
-        <ErpSection
-          title={onlyUndelivered ? t("invoicedNotYet") : t("invoicedWaiting")}
-          count={pending.length}
-          lead={onlyUndelivered
-            ? t("leadPendingFocused")
-            : t("leadPending")}
-          foot={onlyUndelivered
-            ? <Link href="/sales/deliver">{t("showWhole")}</Link>
-            : undefined}
-        >
-          <div className="tablewrap">
-            <table>
-              <thead>
-                <tr><th>{t("colInvoice")}</th><th>{t("colCustomer")}</th><th>{t("colDate")}</th><th className="r">{t("colLines")}</th><th /></tr>
-              </thead>
-              <tbody>
-                {(pending as any[]).map((p) => (
-                  <tr key={p.id}>
-                    <td className="code">
-                      <Link href={`/documents/${p.id}`} style={{ color: "var(--link)" }}>{p.doc_no}</Link>
-                    </td>
+          not a queue of things to do — so this list is sales-only. */}
+      {onlyUndelivered && (
+        <section>
+          <div className="card">
+            <div className="card-head">
+              <span className="headwith"><h2>{t("invoicedNotYet")}</h2><HelpHint label={t("invoicedNotYet")}>{t("leadPendingFocused")}</HelpHint></span>
+            </div>
+            <DataTable
+              rows={pending.map((p): DataRow => ({
+                key: p.id,
+                searchText: [p.doc_no, p.partner_name, ...p.goods.map((g) => g.item)].join(" "),
+                sort: { doc_no: p.doc_no, partner_name: p.partner_name, doc_date: toTime(p.doc_date) },
+                node: (
+                  <tr>
+                    <td className="code"><Link href={`/documents/${p.id}`} style={{ color: "var(--link)" }}>{p.doc_no}</Link></td>
                     <td className="wrap">{p.partner_name}</td>
                     <td className="code">{shortDate(p.doc_date)}</td>
-                    <td className="r">{p.lines}</td>
-                    <td className="tight">
-                      <DeliverNowButton invoiceId={p.id} action={deliverPendingInvoice} />
-                    </td>
+                    <td className="wrap"><GoodsCell goods={p.goods} /></td>
+                    <td className="tight"><DeliverNowButton invoiceId={p.id} action={deliverPendingInvoice} /></td>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                ),
+              }))}
+              columns={[
+                { key: "doc_no", label: t("colInvoice"), sortable: true },
+                { key: "partner_name", label: t("colCustomer"), sortable: true },
+                { key: "doc_date", label: t("colDate"), sortable: true },
+                { key: "goods", label: t("colRemaining") },
+                { key: "action", label: "" },
+              ]}
+              searchPlaceholder={t("searchPending")}
+              defaultSort={{ key: "doc_date", dir: "asc" }}
+              emptyLabel={t("nothingPending")}
+            />
           </div>
-        </ErpSection>
+        </section>
       )}
 
-      <ErpSection title={t("deliverySummary")}>
-        <ErpSummary stats={summary} />
-      </ErpSection>
-
-      {!onlyUndelivered && (
-        <ErpSection
-          title={onlyUnbilled ? t("deliveredNotInvoiced") : t("deliveryHistory")}
-          lead={onlyUnbilled
-            ? t("leadHistoryUnbilled")
-            : t("leadHistory")}
-          foot={
-            onlyUnbilled ? (
-              <>
-                <span>
-                  {t("awaitingAnInvoice", { n: rows.length })}
-                </span>
-                <Link href="/sales/deliver">{t("showEvery")}</Link>
-              </>
-            ) : posted.length > 0 ? (
-              <>
-                <span>{t("nPosted", { n: posted.length })}</span>
-                <span>{t.rich("totalAmount", { amount: `${company.base_currency} ${money(deliveredValue)}`, b: (c) => <strong>{c}</strong> })}</span>
-              </>
-            ) : undefined
-          }
-        >
-          <DataTable
-            rows={rows}
-            columns={[
-              { key: "doc_no", label: t("colDelivery"), sortable: true },
-              { key: "doc_date", label: t("colDeliveredDate"), sortable: true },
-              { key: "partner_name", label: t("colCustomer"), sortable: true },
-              { key: "location_code", label: t("colWarehouse"), sortable: true },
-              { key: "source_no", label: t("colSource"), sortable: true },
-              { key: "gross_total", label: t("colValue", { currency: String(company.base_currency) }),
-                sortable: true, align: "r" as const },
-              { key: "invoiced", label: t("colInvoiceStatus"), sortable: true },
-            ]}
-            filters={[{
-              key: "status",
-              allLabel: t("allStatuses"),
-              options: [
-                { value: "invoiced", label: t("fullyInvoiced") },
-                { value: "awaiting", label: t("awaitingInvoice") },
-                { value: "voided", label: t("voided") },
-              ],
-            }]}
-            searchPlaceholder={t("searchDeliveries")}
-            defaultSort={{ key: "doc_date", dir: "desc" }}
-            emptyLabel={t("nothingDelivered")}
-          />
-        </ErpSection>
+      {!onlyUndelivered && !onlyOrders && (
+        <section>
+          <div className="card">
+            <div className="card-head">
+              <span className="headwith"><h2>{onlyUnbilled ? t("deliveredNotInvoiced") : t("deliveryHistory")}</h2>
+                <HelpHint label={t("deliveryHistory")}>{onlyUnbilled ? t("leadHistoryUnbilled") : t("leadHistory")}</HelpHint></span>
+            </div>
+            <DataTable
+              rows={rows}
+              columns={[
+                { key: "doc_no", label: t("colDelivery"), sortable: true },
+                { key: "doc_date", label: t("colDeliveredDate"), sortable: true },
+                { key: "partner_name", label: t("colCustomer"), sortable: true },
+                { key: "location_code", label: t("colWarehouse"), sortable: true },
+                { key: "source_no", label: t("colSource"), sortable: true },
+                { key: "gross_total", label: t("colValue", { currency: String(company.base_currency) }),
+                  sortable: true, align: "r" as const },
+                { key: "invoiced", label: t("colInvoiceStatus"), sortable: true },
+              ]}
+              filters={onlyUnbilled ? [] : [{
+                key: "status",
+                allLabel: t("allStatuses"),
+                options: [
+                  { value: "invoiced", label: t("fullyInvoiced") },
+                  { value: "awaiting", label: t("awaitingInvoice") },
+                  { value: "voided", label: t("voided") },
+                ],
+              }]}
+              searchPlaceholder={t("searchDeliveries")}
+              defaultSort={{ key: "doc_date", dir: "desc" }}
+              emptyLabel={t("nothingDelivered")}
+            />
+          </div>
+        </section>
       )}
-    </div>
+    </>
   );
 }

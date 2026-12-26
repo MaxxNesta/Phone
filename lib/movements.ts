@@ -70,6 +70,7 @@ export async function movementFlow(co: string, f: MoveFilter, bucket: Bucket) {
 export type MoveRow = {
   id: string; movement_date: string; qty: number; unit_cost: number; total_cost: number; batch_no: string | null;
   doc_no: string | null; doc_type: string | null; document_id: string | null; reversal: boolean;
+  base: string; factor: number | null; pack: string | null;
   location_code: string; is_quarantine: boolean; item_code: string; item_name: string; kind: MoveKind;
   /** Running balance from the window's start (one item only); add the opening balance. */
   run: number; total: number;
@@ -83,17 +84,25 @@ export type MoveRow = {
 export async function movementList(co: string, f: MoveFilter, o: { kind: MoveKind | null; day: string | null; newestFirst: boolean; limit: number; offset: number }) {
   const order = o.newestFirst ? sql`movement_date desc, created_at desc, id desc` : sql`movement_date, created_at, id`;
   const rows = await sql`
-    select *, count(*) over ()::int as total from (
+    with page as (select *, count(*) over ()::int as total from (
       select sm.id, sm.movement_date::text, sm.qty::float, sm.unit_cost::float, sm.total_cost::float, sm.batch_no, sm.created_at,
              d.doc_no, d.doc_type, d.id as document_id, (d.reverses_document_id is not null) as reversal,
              l.code as location_code, l.is_quarantine, i.code as item_code, i.name as item_name, ${kindOf} as kind,
+             sm.item_id, sm.document_line_id as line_id,
              sum(sm.qty) over (order by sm.movement_date, sm.created_at, sm.id)::float as run
         ${base(co, f)}
     ) x
      where (${o.kind}::text is null or x.kind = ${o.kind})
        and (${o.day}::date is null or x.movement_date::date = ${o.day}::date)
      order by ${order}
-     limit ${o.limit} offset ${o.offset}`;
+     limit ${o.limit} offset ${o.offset})
+    -- The unit it was bought, sold or sent in: its own line's pack, or the one of the line it answers.
+    select page.*, bu.code as base, case when dl.conversion_factor > 1 then dl.conversion_factor else sl.conversion_factor end::float as factor,
+           case when dl.conversion_factor > 1 then du.code else su.code end as pack
+      from page join item i on i.id = page.item_id join uom bu on bu.id = i.base_uom_id
+      left join document_line dl on dl.id = page.line_id left join uom du on du.id = dl.entered_uom_id
+      left join document_line sl on sl.id = dl.source_line_id and sl.item_id = dl.item_id left join uom su on su.id = sl.entered_uom_id
+     order by ${order}`;
   return rows as unknown as MoveRow[];
 }
 

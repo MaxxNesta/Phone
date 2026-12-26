@@ -1,4 +1,4 @@
-import { packSplit } from "@/lib/pack-split";
+import { packSplit, soldAs } from "@/lib/pack-split";
 import { listHrefFor } from "@/lib/doc-lists";
 import { getTranslations } from "next-intl/server";
 import { StatusBanner } from "@/components/status-banner";
@@ -6,7 +6,7 @@ import { hasModule } from "@/lib/plans";
 import { canPostFa } from "@/lib/fa-access";
 import { unregisteredPurchases } from "@/lib/fa-reconcile";
 import { DISPLAY_TZ, todayLocal } from "@/lib/format";
-import { ordersAndDeliveriesOn } from "@/lib/features";
+import { ordersAndDeliveriesOn, unitPacksOn } from "@/lib/features";
 import { DocSection, DocPanelSection, DocPaymentMeter, DocTimeline, DocPanelList, DocFlow,
   type StatusTone, type DocEventIcon } from "@/components/doc-layout";
 import { Smartphone, Package, Landmark } from "lucide-react";
@@ -719,7 +719,7 @@ export default async function DocumentPage({
   // net_amount is where that is kept.
   const unitValue = (l: any) => {
     if (!valuedAtCost) return l.unit_price;
-    const q = Number(l.base_qty ?? 0);
+    const q = Number(l.entered_qty ?? l.base_qty ?? 0);
     return q === 0 ? l.unit_price : Number(l.net_amount ?? 0) / q;
   };
 
@@ -846,6 +846,13 @@ export default async function DocumentPage({
   // assumed: "40" means nothing and "40 PCS" means something. These totals
   // are all counted in pieces, whatever pack a line was entered in.
   const unitWord = (lines[0] as any)?.base_uom_code ?? undefined;
+  // A matched quantity in the unit its line is written in, where the shop trades in packs: "2 PKT", not 60.
+  const inPacks = unitPacksOn(company);
+  const lineUnits = new Map((lines as any[]).map((l) => [l.id as string, l]));
+  const said = (lineId: string, n: number | string) => {
+    const l = inPacks ? lineUnits.get(lineId) : null;
+    return l?.base_uom_code ? soldAs(Number(n), { pack: l.uom_code, factor: Number(l.conversion_factor), base: l.base_uom_code }) : qty(n as never);
+  };
   if (movesGoods && match) {
     const total = match.lines.reduce((t, l) => t + Number(l.qty), 0);
     const done = match.lines.reduce((t, l) => t + Number(l.settled), 0);
@@ -2339,11 +2346,11 @@ export default async function DocumentPage({
                       <td className="wrap">
                         <span className="code">{l.itemCode}</span> {l.itemName}
                       </td>
-                      <td className="r">{qty(l.qty)}</td>
-                      <td className="r">{l.settled > 0 ? qty(l.settled) : l.rejected > 0 ? <span className="dl-quiet">{tx("rejected")}</span> : "—"}</td>
+                      <td className="r">{said(l.lineId, l.qty)}</td>
+                      <td className="r">{l.settled > 0 ? said(l.lineId, l.settled) : l.rejected > 0 ? <span className="dl-quiet">{tx("rejected")}</span> : "—"}</td>
                       <td className="r">
                         {l.remaining > 0
-                          ? <strong>{qty(l.remaining)}</strong>
+                          ? <strong>{said(l.lineId, l.remaining)}</strong>
                           : <span style={{ color: "var(--muted)" }}>—</span>}
                       </td>
                     </tr>
@@ -2355,7 +2362,7 @@ export default async function DocumentPage({
                           {m.kind === "RETURN" && tx("returnedToSupplier")}
                         </td>
                         <td className="r">—</td>
-                        <td className="r">{m.kind === "RETURN" ? <span className="dl-quiet">{tx("nReturned", { n: qty(m.qty) })}</span> : qty(m.qty)}</td>
+                        <td className="r">{m.kind === "RETURN" ? <span className="dl-quiet">{tx("nReturned", { n: said(l.lineId, m.qty) })}</span> : said(l.lineId, m.qty)}</td>
                         <td className="r">—</td>
                       </tr>
                     ))}

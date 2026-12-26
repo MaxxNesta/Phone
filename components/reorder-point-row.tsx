@@ -19,11 +19,13 @@ export type ReorderPoint = {
   item_code: string; item_name: string; location_code: string;
   /** The reorder point in force: calculated, never below a floor; or the Min–max minimum. */
   rop: number;
+  /** The product's base unit, named where the shop trades in packs. */
+  uom?: string;
   min: number | null; max: number | null;
   source: "calc" | "floor" | "minmax" | "manual";
 };
 
-const n = (v: number | null) => (v === null ? "—" : v.toLocaleString("en-US"));
+const n = (v: number | null, uom?: string) => (v === null ? "—" : `${v.toLocaleString("en-US")}${uom ? ` ${uom}` : ""}`);
 
 export function ReorderPointRow({
   point,
@@ -76,8 +78,8 @@ export function ReorderPointRow({
       <td className="code">{point.item_code}</td>
       <td className="wrap">{point.item_name}</td>
       <td><span className={`pill ${pill}`}>{t(`stk.src.${point.source}`)}</span></td>
-      <td className="r">{point.source === "manual" ? "—" : n(point.rop)}</td>
-      <td className="r">{n(point.max)}</td>
+      <td className="r">{point.source === "manual" ? "—" : n(point.rop, point.uom)}</td>
+      <td className="r">{n(point.max, point.uom)}</td>
       <td>
         <span className="actions">
           {point.location_id && (

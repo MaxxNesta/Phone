@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { money, moneyOrTrace } from "@/lib/db";
+import { money } from "@/lib/db";
+import { FigureCard } from "@/components/figure-card";
 import { codCouriers, courierParcels } from "@/lib/cod-couriers";
 import { collectText } from "@/lib/cod";
 import { DataTable, type DataRow } from "@/components/data-table";
@@ -17,7 +18,6 @@ export async function CodCouriersView({ companyId }: { companyId: string }) {
   const totalOut = couriers.reduce((s, c) => s + c.out, 0);
   const totalHeld = couriers.reduce((s, c) => s + c.held, 0);
   const totalRemitted = couriers.reduce((s, c) => s + c.remitted, 0);
-  const anyDue = couriers.some((c) => c.held > 0.005 || c.outCount > 0);
 
   const rows: DataRow[] = couriers.map((c) => ({
     key: c.id,
@@ -57,36 +57,21 @@ export async function CodCouriersView({ companyId }: { companyId: string }) {
 
   return (
     <>
-      <div className="kpis">
-        <div className="kpi">
-          <span className="kpi-label">Out for delivery</span>
-          <span className="kpi-value">{moneyOrTrace(totalOut)}</span>
-          <span className="kpi-note">{plural(parcels.length, "parcel")}, nothing owed until handed over</span>
-        </div>
-        <div className="kpi">
-          <span className="kpi-label">Held by couriers</span>
-          <span className="kpi-value">{moneyOrTrace(totalHeld)}</span>
-          <span className="kpi-note">in COD Receivable</span>
-        </div>
-        <div className="kpi">
-          <span className="kpi-label">Paid in to date</span>
-          <span className="kpi-value">{money(totalRemitted)}</span>
-          <span className="kpi-note">fees included</span>
-        </div>
-      </div>
+      <FigureCard label="Held by couriers" hint="Collected at the door and not paid in yet (COD Receivable under each courier)." big={money(totalHeld)} unit="MMK" tilesLabel="Couriers"
+        facts={[
+          { label: "Out for delivery", value: money(totalOut) },
+          { label: "Parcels out", value: String(parcels.length) },
+          { label: "Paid in to date, fees included", value: money(totalRemitted) },
+        ]} />
 
       <section>
         <div className="card">
           <div className="card-head">
             <h2>Couriers</h2>
-            <span className="actions">
-              <Link href="/partners/new?role=courier" className="btn ghost">Add courier</Link>
-              {anyDue && <Link href="/receivables/couriers/pay" className="btn">Pay in</Link>}
-            </span>
           </div>
           <DataTable
             rows={rows}
-            emptyLabel="No courier yet. Add a partner with Courier ticked, then choose it under Delivered by on a cash-on-delivery invoice."
+            emptyLabel="No courier yet. Use Add courier above, then choose it under Delivered by on a cash-on-delivery invoice."
             searchPlaceholder="Search couriers…"
             defaultSort={{ key: "held", dir: "desc" }}
             columns={[

@@ -24,7 +24,7 @@ import { sql } from "./db";
 import type { TransactionSql } from "postgres";
 import { collect } from "./cod-collect";
 import { lookupKeys } from "./imei";
-import { soldAs } from "./pack-split";
+import { soldAs, type Goods } from "./pack-split";
 export { collectText, collectTotal } from "./cod-collect";
 import {
   applyAdvance, inTransaction, postBankVoucher, postCashVoucher, postCustomerReceipt, postDelivery, postStockAdjustment, postStockTransfer, round4,
@@ -558,31 +558,20 @@ export async function codSheet(invoiceId: string, companyId: string): Promise<Co
   };
 }
 
-/** COD invoices with goods still in the warehouse, waiting to be dispatched. One query. */
+/** COD invoices with goods still in the warehouse, waiting to be dispatched, and what those goods are. One query. */
 export async function codAwaitingDispatch(companyId: string) {
-  return (await sql`
+  const rows = await sql`
     select d.id, d.doc_no as no, d.doc_date::text as date, d.location_id as "warehouseId", bp.name as customer,
-           d.driver_id is not null or d.courier_id is not null as "carrierChosen",
            coalesce(dr.name, cr.name) as carrier,
-           sum(dl.base_qty - coalesce((
-             select sum(case when tb.is_transit then tl.base_qty else -tl.base_qty end)
-               from document_line tl join document t on t.id = tl.document_id and t.status = 'POSTED' and t.doc_type = 'STOCK_TRANSFER'
-               join location tb on tb.id = t.to_location_id join location fb on fb.id = t.location_id
-              where tl.source_line_id = dl.id and (tb.is_transit or fb.is_transit)), 0)
-           + coalesce((select sum(ll.base_qty) from document_line ll
-                         join dispatch_event le on le.parcel_id = ll.document_id and le.kind = 'LOST'
-                         join document led on led.id = le.document_id and led.status = 'POSTED'
-                        where ll.source_line_id = dl.id), 0))::float as qty
+           json_agg(json_build_object('item', it.name, 'qty', left_over.qty, 'base', bu.code, 'pack', iu.code, 'factor', dl.conversion_factor::float)
+                    order by dl.line_no) as lines
       from document d
       join business_partner bp on bp.id = d.partner_id
       join document_line dl on dl.document_id = d.id
       join item it on it.id = dl.item_id and it.is_stocked
-      left join driver dr on dr.id = d.driver_id
-      left join business_partner cr on cr.id = d.courier_id
-     where d.company_id = ${companyId} and d.doc_type = 'SALES_INVOICE' and d.ar_on_handover and d.status = 'POSTED'
-       and d.reversed_by_document_id is null
-     group by d.id, bp.name, dr.name, cr.name
-    having sum(dl.base_qty - coalesce((
+      join uom bu on bu.id = it.base_uom_id
+      left join uom iu on iu.id = dl.entered_uom_id
+      cross join lateral (select (dl.base_qty - coalesce((
              select sum(case when tb.is_transit then tl.base_qty else -tl.base_qty end)
                from document_line tl join document t on t.id = tl.document_id and t.status = 'POSTED' and t.doc_type = 'STOCK_TRANSFER'
                join location tb on tb.id = t.to_location_id join location fb on fb.id = t.location_id
@@ -590,8 +579,18 @@ export async function codAwaitingDispatch(companyId: string) {
            + coalesce((select sum(ll.base_qty) from document_line ll
                          join dispatch_event le on le.parcel_id = ll.document_id and le.kind = 'LOST'
                          join document led on led.id = le.document_id and led.status = 'POSTED'
-                        where ll.source_line_id = dl.id), 0)) > 0
-     order by d.doc_date, d.doc_no`) as unknown as { id: string; no: string; date: string; warehouseId: string; customer: string; carrier: string | null; qty: number }[];
+                        where ll.source_line_id = dl.id), 0))::float as qty) left_over
+      left join driver dr on dr.id = d.driver_id
+      left join business_partner cr on cr.id = d.courier_id
+     where d.company_id = ${companyId} and d.doc_type = 'SALES_INVOICE' and d.ar_on_handover and d.status = 'POSTED'
+       and d.reversed_by_document_id is null and left_over.qty > 0
+     group by d.id, bp.name, dr.name, cr.name
+     order by d.doc_date, d.doc_no`;
+  return rows.map((r) => ({
+    id: r.id as string, no: r.no as string, date: r.date as string, warehouseId: r.warehouseId as string,
+    customer: r.customer as string, carrier: r.carrier as string | null,
+    goods: (r.lines as { item: string; qty: number; base: string; pack: string | null; factor: number }[]).map((l) => ({ item: l.item, counted: soldAs(l.qty, l) })) as Goods[],
+  }));
 }
 
 /**

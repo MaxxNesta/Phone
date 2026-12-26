@@ -17002,3 +17002,15 @@ button.till-net { cursor: pointer; min-height: 0; }
 .cbp-qty { white-space: nowrap; } .cbp td .subline { display: block; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) :is(.bg-tag.on, .bg-bad strong) { color: #F2A58A; } :root:not([data-theme="light"]) .bg-tag.on { background: #4A2417; } }
 :root[data-theme="dark"] :is(.bg-tag.on, .bg-bad strong) { color: #F2A58A; } :root[data-theme="dark"] .bg-tag.on { background: #4A2417; }
+
+/* Delivery pages in the Stock page's look (2026-12-27): goods in the units sold, and the driver's hand-in beside what they collected. */
+.stk-tile:only-child { max-width: 320px; }
+.goods-line, .goods-line > .subline { display: block; } .goods-line + .goods-line { margin-top: 4px; }
+.handin { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: var(--s3); align-items: start; }
+.handin > .card { margin: 0; } .handin-body > .btn { justify-content: center; text-align: center; }
+.handin-body { display: grid; gap: 14px; padding: 16px 20px 20px; } .handin-body .field { margin: 0; } .handin-body :is(input, select) { width: 100%; }
+.handin-body .handin-count { font-size: 1.5rem; font-weight: 500; height: 52px; text-align: right; font-variant-numeric: tabular-nums; }
+.handin-body .cod-remit-sum { margin: 0; max-width: none; width: 100%; }
+.handin-two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+@media (max-width: 900px) { .handin { grid-template-columns: minmax(0, 1fr); } }
+.mv-row :is(.mv-qty, .mv-cost, .mv-bal) small { display: block; font-size: 11.5px; font-weight: 400; color: var(--mv-sub); }

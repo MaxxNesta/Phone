@@ -14,6 +14,8 @@ import { todayLocal } from "@/lib/format";
 import { getTranslations } from "next-intl/server";
 import { KINDS, bucketFor, movementFlow, movementList, movementMonths, type MoveKind, type MoveFilter } from "@/lib/movements";
 
+import { unitPacksOn } from "@/lib/features";
+import { soldAs } from "@/lib/pack-split";
 import { SearchSelect } from "@/components/search-select";
 /**
  * Stock movements (2026-12-06, owner-approved preview): what came in and went
@@ -86,6 +88,7 @@ export default async function StockMovements({ searchParams }: { searchParams: P
 
   const f: MoveFilter = { itemId: selected?.id ?? null, categoryId: category?.id ?? null, locs, from, to, cond, q };
   const bucket = bucketFor(from, to);
+  const inPacks = unitPacksOn(company);
   const page = Math.max(1, Math.floor(Number(sp.page)) || 1);
   const [flow, rows, opening] = await Promise.all([
     movementFlow(company.id, f, bucket),
@@ -255,9 +258,10 @@ export default async function StockMovements({ searchParams }: { searchParams: P
                     <small><code>{r.item_code}</code>{r.batch_no ? ` · ${r.batch_no}` : ""}{r.is_quarantine && <em>{tx("defective")}</em>}</small></span>
                   {r.document_id ? <Link href={`/documents/${r.document_id}`} className="mv-doc">{r.doc_no ?? r.doc_type?.replace(/_/g, " ").toLowerCase()}</Link> : <span className="mv-doc">—</span>}
                   <span className="mv-loc">{r.location_code}</span>
-                  <span className={`mv-qty ${r.qty > 0 ? "in" : r.qty < 0 ? "out" : ""}`}>{r.qty > 0 ? "+" : r.qty < 0 ? "−" : ""}{r.qty === 0 ? tx("value") : qty(String(Math.abs(r.qty)))}</span>
-                  {seeCost && <span className="mv-cost">{money(String(r.qty === 0 ? r.total_cost : r.unit_cost))}</span>}
-                  {selected && <span className="mv-bal">{qty(String(opening + r.run))}</span>}
+                  <span className={`mv-qty ${r.qty > 0 ? "in" : r.qty < 0 ? "out" : ""}`}>{r.qty > 0 ? "+" : r.qty < 0 ? "−" : ""}{r.qty === 0 ? tx("value") : inPacks ? soldAs(Math.abs(r.qty), r) : qty(String(Math.abs(r.qty)))}
+                    {inPacks && r.pack && r.pack !== r.base && r.qty % (r.factor || 1) === 0 && <small>{qty(String(Math.abs(r.qty)))} {r.base}</small>}</span>
+                  {seeCost && <span className="mv-cost">{money(String(r.qty === 0 ? r.total_cost : r.unit_cost))}{inPacks && r.qty !== 0 && <small>/ {r.base}</small>}</span>}
+                  {selected && <span className="mv-bal">{qty(String(opening + r.run))}{inPacks && <small>{r.base}</small>}</span>}
                 </div>
               ))}
             </div>

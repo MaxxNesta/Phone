@@ -9,6 +9,7 @@
  */
 
 import { sql } from "./db";
+import { soldAs, type Goods } from "./pack-split";
 import { invoiceParcels, openParcels, parcel as codParcel, collectText, type Parcel } from "./cod";
 
 export type Carried = {
@@ -133,4 +134,20 @@ export async function carriedOut(companyId: string): Promise<Carried[]> {
     ...cod.map((p) => { const x = party.get(p.id); return fromParcel(p, x?.trip_driver ?? null, x?.phone ?? null, x?.address || null); }),
     ...dels,
   ].sort((a, b) => a.date.localeCompare(b.date) || a.no.localeCompare(b.no));
+}
+
+/** What each of these parcels or deliveries holds, in the units it was sold in. */
+export async function goodsOn(ids: string[]): Promise<Map<string, Goods[]>> {
+  const map = new Map<string, Goods[]>();
+  if (ids.length === 0) return map;
+  const rows = await sql`
+    select dl.document_id as doc, it.name as item, dl.base_qty::float as qty, bu.code as base,
+           case when sl.conversion_factor > dl.conversion_factor then sl.conversion_factor else dl.conversion_factor end::float as factor,
+           case when sl.conversion_factor > dl.conversion_factor then su.code else du.code end as pack
+      from document_line dl join item it on it.id = dl.item_id join uom bu on bu.id = it.base_uom_id
+      left join uom du on du.id = dl.entered_uom_id
+      left join document_line sl on sl.id = dl.source_line_id left join uom su on su.id = sl.entered_uom_id
+     where dl.document_id = any(${ids}::uuid[]) order by dl.document_id, dl.line_no`;
+  for (const r of rows) map.set(r.doc, [...(map.get(r.doc) ?? []), { item: r.item, counted: soldAs(r.qty, r as unknown as { pack: string | null; factor: number; base: string }) }]);
+  return map;
 }

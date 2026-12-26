@@ -126,6 +126,9 @@ export function shelfUnits<E extends ShelfEvent>(events: E[], packs: PackSize[],
   return counts();
 }
 
+/** One line of goods as a person reads it: "MAMA instant noodle", "2 PKT". */
+export type Goods = { item: string; counted: string };
+
 /** Pieces in the unit they were sold in: 60 sold by the packet of 30 is "2 PKT". A part pack is said in pieces. */
 export function soldAs(pieces: number, line: { pack?: string | null; factor?: number | null; base: string }): string {
   const n = pieces / (line.factor || 1);

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { requirePermission } from "@/lib/auth";
 import { HelpHint } from "@/components/help-hint";
 import { CodCouriersView } from "../cod-couriers-view";
@@ -16,6 +17,10 @@ export default async function CodCouriers() {
           paid in yet (COD Receivable under its name), and what it has paid in. Its fee is Carriage Outward,
           kept back from the pay-in or billed separately, as the courier is set up.
         </HelpHint>
+        <span className="actions">
+          <Link href="/partners/new?role=courier" className="btn ghost">Add courier</Link>
+          <Link href="/receivables/couriers/pay" className="btn">Pay in</Link>
+        </span>
       </div>
       <CodCouriersView companyId={user.companyId} />
     </>
