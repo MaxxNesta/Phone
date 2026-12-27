@@ -75,6 +75,16 @@ const lastHeader = (): string[] | undefined => {
 const AI_BATCH = 40;
 const AI_LANES = 6;
 
+/** The request never got an answer: the internet dropped. Chrome says "Failed to fetch", Safari "Load failed". */
+const noAnswer = (e: unknown) => e instanceof TypeError && /fetch|load failed|network/i.test(e.message);
+
+/** Checking only reads, so a lost connection is asked once more before anybody is told. */
+const preview: typeof previewItemImport = (...a) => previewItemImport(...a).catch(async (e) => {
+  if (!noAnswer(e)) throw e;
+  await new Promise((r) => setTimeout(r, 2000));
+  return previewItemImport(...a);
+});
+
 export function ItemImport({ action }: {
   action: (prev: unknown, fd: FormData) => Promise<ActionResult>;
 }) {
@@ -109,7 +119,7 @@ export function ItemImport({ action }: {
   const [adding, setAdding] = useState(0);
   const [checks, setChecks] = useState(0);
   const addingBrands = adding > 0, checking = checks > 0;
-  const showError = (e: unknown) => setReadError(e instanceof Error ? e.message : String(e));
+  const showError = (e: unknown) => setReadError(noAnswer(e) ? t("noAnswer") : e instanceof Error ? e.message : String(e));
   const startBrands = (fn: () => Promise<void>) => { setAdding((n) => n + 1); void fn().catch(showError).finally(() => setAdding((n) => n - 1)); };
   const startChecking = (fn: () => Promise<void>) => { setChecks((n) => n + 1); void fn().catch(showError).finally(() => setChecks((n) => n - 1)); };
   const [pendingName, setPendingName] = useState<string | null>(null);
@@ -138,7 +148,7 @@ export function ItemImport({ action }: {
           "item-import-template.xlsx"
         );
       } catch (e) {
-        setReadError(e instanceof Error ? e.message : String(e));
+        showError(e);
       }
     });
   }
@@ -154,7 +164,7 @@ export function ItemImport({ action }: {
     setReadError(null);
     startChecking(async () => {
       try {
-        const res = await previewItemImport(u.content, u.name, u.format, undefined, u.looks, lastHeader(), track);
+        const res = await preview(u.content, u.name, u.format, undefined, u.looks, lastHeader(), track);
         // Remembered on this computer: the next category, copied without its heading row, reads the same way.
         if (res.pastedHeader) try { localStorage.setItem(LAST_HEADER, JSON.stringify(res.pastedHeader)); } catch { /* private mode */ }
         setPlan(res.plan as unknown as Plan);
@@ -165,7 +175,7 @@ export function ItemImport({ action }: {
         // Not awaited: the AI works with its own bar while the buttons stay usable.
         if (ask && res.ai.length) void fillWithAi(res.ai, run);
       } catch (e) {
-        setReadError(e instanceof Error ? e.message : String(e));
+        showError(e);
       }
     });
   }
@@ -182,13 +192,13 @@ export function ItemImport({ action }: {
     setSheet(next);
     startChecking(async () => {
       try {
-        const res = await previewItemImport(toTsv(next), filename, "tsv", next[0], undefined, undefined, tr);
+        const res = await preview(toTsv(next), filename, "tsv", next[0], undefined, undefined, tr);
         setPlan(res.plan as unknown as Plan);
         setNewGroups(res.newGroups);
         setUsedCats(res.used);
         setSheet(res.sheet);
       } catch (e) {
-        setReadError(e instanceof Error ? e.message : String(e));
+        showError(e);
       }
     });
   }
@@ -365,7 +375,12 @@ export function ItemImport({ action }: {
               </p>
             )}
             {checking && <p className="page-sub">{t("checking")}</p>}
-            {readError && <div className="alert">{readError}</div>}
+            {readError && (
+              <div className="alert">
+                {readError}{" "}
+                {source && !checking && <button type="button" className="linkish" onClick={() => (sheet ? recheck() : read(source, true))}>{t("tryAgain")}</button>}
+              </div>
+            )}
           </div>
         </div>
       </section>
