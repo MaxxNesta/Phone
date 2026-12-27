@@ -5,8 +5,7 @@ import { requirePermission, can } from "@/lib/auth";
 import { getCompany } from "@/lib/queries";
 import { hasModule } from "@/lib/plans";
 import { productCatalogue } from "@/lib/catalogue";
-import { EXPORT_COLUMNS } from "@/lib/products";
-import { sql } from "@/lib/db";
+import { EXPORT_COLUMNS, otherLevels } from "@/lib/products";
 import { ProductExport } from "@/components/product-tools";
 import { BulkDelete } from "@/components/bulk-delete";
 import { ProductCatalogue } from "@/components/product-catalogue";
@@ -34,13 +33,11 @@ export default async function Products({ searchParams }: { searchParams: Promise
   const photosOn = hasModule(company, "product_photos");
   const [cat, levelRows, drafts] = await Promise.all([
     productCatalogue(user.companyId, sp, photosOn, user.branchId),
-    sql<{ id: string; name: string }[]>`
-      select id, name from price_level where company_id = ${user.companyId}
-       order by (code = 'RETAIL' and (select retail_mode from company where id = ${user.companyId})) desc, sort_order, code`,
+    otherLevels(user.companyId),
     itemDrafts(user.companyId),
   ]);
 
-  // Export's columns: code and name first, the price levels (S1, S2, S3…) after the selling price.
+  // Export's columns: code and name first, the other price levels (S1, S2, S3…) after the sale price.
   const seeCost = can(user, "cost.view");
   const base = EXPORT_COLUMNS.filter((c) => seeCost || c.key !== "last_price").map((c) => ({ key: c.key as string, label: c.label as string }));
   const at = base.findIndex((c) => c.key === "price") + 1;

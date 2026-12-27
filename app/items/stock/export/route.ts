@@ -3,12 +3,12 @@ import { requirePermission, can } from "@/lib/auth";
 import { getCompany } from "@/lib/queries";
 import { seenLocations } from "@/lib/branch-scope";
 import { loadStockPosition } from "@/lib/stock-position";
-import { stockWorkbook, openingStockRows, type OpeningRow } from "@/lib/stock-export-workbook";
+import { stockWorkbook, openingStockRows, byCode, type OpeningRow } from "@/lib/stock-export-workbook";
 import { asVariant } from "@/components/variant-tags";
 
 /**
  * Stock position as an Excel workbook: every row the page's warehouse, stock,
- * search and filters match, in its sort, not only the page on screen. Read by
+ * search and filters match, by item code, not only the page on screen. Read by
  * the same loadStockPosition as the page, so the two always agree. Cost,
  * value and the Opening format sheet only for someone who may see cost.
  */
@@ -24,16 +24,18 @@ export async function GET(req: Request) {
   const rows = matched.map(({ i }) => ({
     code: i.code, product: i.model,
     variant: (asVariant(i.variant) ?? []).map((v) => `${v.a} ${v.o}`).join(" / "),
-    category: i.parent_group_name ? `${i.parent_group_name} / ${i.group_name}` : i.group_name,
+    category: i.parent_group_name ?? i.group_name, subcategory: i.parent_group_name ? i.group_name : "",
     brand: i.brand_name ?? "", unit: i.uom_code,
     warehouses: warehousesOf(i.id).map((w) => `${w.code} ${w.onHand}`).join("; "),
     onHand: i.onHand, consigned: i.consignedQty, reserved: i.reservedQty, available: i.available, incoming: i.incomingQty,
     avgCost: seeCost && i.onHand > 0 ? Math.round(i.valueOnHand / i.onHand) : null,
-    lastPurchase: seeCost && i.last_purchase_price != null ? Math.round(Number(i.last_purchase_price)) : null,
+    // The last supplier bill; goods with none yet, such as opening stock, at their average cost.
+    lastPurchase: !seeCost ? null : i.last_purchase_price != null ? Math.round(Number(i.last_purchase_price))
+      : i.onHand > 0 ? Math.round(i.valueOnHand / i.onHand) : null,
     salePrice: i.sale_price != null ? Number(i.sale_price) : null,
     value: seeCost ? Math.round(i.valueOnHand) : 0,
     status: STATUS[i.status],
-  }));
+  })).sort(byCode);
 
   // The Opening format sheet: owned stock of the same products and warehouse,
   // a phone per row with its own IMEI and cost, anything else per warehouse at its average.

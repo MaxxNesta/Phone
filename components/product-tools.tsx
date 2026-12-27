@@ -79,7 +79,7 @@ export function ProductExport({ columns, total }: { columns: Col[]; total: numbe
             ))}
             <button type="button" className="dt-cols-go" disabled={on.length === 0}
               onClick={() => { window.location.href = href(); setOpen(false); }}>
-              Download CSV · {total.toLocaleString("en-US")} rows
+              Download Excel · {total.toLocaleString("en-US")} rows
             </button>
           </div>
         </>

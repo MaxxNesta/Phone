@@ -1,45 +1,59 @@
-import { csvCell } from "@/lib/csv";
 import { requirePermission, can } from "@/lib/auth";
+import { todayLocal } from "@/lib/format";
+import { getCompany } from "@/lib/queries";
 import { productList, EXPORT_COLUMNS } from "@/lib/products";
+import { productsWorkbook, byCode, PURCHASE_NOTE, type SheetCol } from "@/lib/stock-export-workbook";
 
 const TRACK: Record<string, string> = { IMEI: "IMEI", SERIAL: "Serial", OPTIONAL: "Optional serial", NONE: "Quantity" };
 const STATUS: Record<string, string> = { HEALTHY: "In stock", LOW: "Low stock", OUT: "Out of stock" };
 
-/** All products as CSV: the page's filters, the columns chosen in Export, SKU first. */
+type Row = Awaited<ReturnType<typeof productList>>["list"][number];
+const money = (v: unknown) => (v == null ? null : Math.round(Number(v)));
+
+/** How each column is written; the order and the choice are the page's Export menu. */
+const CELL: Record<(typeof EXPORT_COLUMNS)[number]["key"], Omit<SheetCol<Row>, "h">> = {
+  code: { w: 14, v: (r) => r.code },
+  product: { w: 34, v: (r) => r.model },
+  variant: { w: 18, v: (r) => r.variant ?? "" },
+  category: { w: 20, v: (r) => r.top_category ?? "" },
+  subcategory: { w: 20, v: (r) => (r.category !== r.top_category ? r.category ?? "" : "") },
+  brand: { w: 14, v: (r) => r.brand ?? "" },
+  tracking: { w: 12, v: (r) => TRACK[r.identity] ?? r.identity ?? "" },
+  price: { w: 13, num: true, v: (r) => money(r.price) },
+  last_price: { w: 15, num: true, v: (r) => money(r.last_price) },
+  on_hand: { w: 11, num: true, sum: true, v: (r) => Number(r.qty) },
+  available: { w: 12, num: true, sum: true, v: (r) => Number(r.available) },
+  status: { w: 13, v: (r) => STATUS[r.status] ?? r.status },
+  last_purchase: { w: 15, v: (r) => (r.last_bought ? new Date(r.last_bought).toISOString().slice(0, 10) : "") },
+};
+
+/** All products as an Excel workbook, item code A to Z: the page's filters, the columns chosen in Export. */
 export async function GET(req: Request) {
   const user = await requirePermission("items.manage");
+  const company = await getCompany();
+  if (!company) return new Response("No company", { status: 404 });
   const sp = Object.fromEntries(new URL(req.url).searchParams) as Record<string, string>;
   const { list, levels } = await productList(user.companyId, sp);
   const seeCost = can(user, "cost.view");
 
-  const all = [...EXPORT_COLUMNS.filter((c) => seeCost || c.key !== "last_price"), ...levels.map((l) => ({ key: `level:${l.id}`, label: l.name }))];
-  const asked = new Set((sp.cols ?? "").split(",").filter(Boolean));
-  // In the order Export listed them: SKU first, the price levels after Selling price.
-  const cols = asked.size
-    ? [...asked].map((k) => all.find((c) => c.key === k)).filter((c): c is (typeof all)[number] => !!c)
-    : all;
+  const all: (SheetCol<Row> & { key: string })[] = EXPORT_COLUMNS.filter((c) => seeCost || c.key !== "last_price")
+    .flatMap((c) => [
+      { key: c.key, h: c.label, ...CELL[c.key] },
+      ...(c.key === "price" ? levels.map((l) => ({ key: `level:${l.id}`, h: l.name, w: 13, num: true, v: (r: Row) => money(r.levels[l.id]) })) : []),
+    ]);
+  // In the order Export listed them.
+  const chosen = (sp.cols ?? "").split(",").map((k) => all.find((c) => c.key === k)).filter((c) => !!c);
+  const cols = chosen.length ? chosen : all;
 
-  const value = (r: any, k: string): unknown => {
-    if (k.startsWith("level:")) return r.levels[k.slice(6)] ?? "";
-    switch (k) {
-      case "code": return r.code;
-      case "product": return r.model;
-      case "variant": return r.variant ?? "";
-      case "brand": return r.brand ?? "";
-      case "category": return r.category ?? "";
-      case "tracking": return TRACK[r.identity] ?? r.identity ?? "";
-      case "price": return r.price ?? "";
-      case "available": return r.available;
-      case "on_hand": return r.qty;
-      case "status": return STATUS[r.status] ?? r.status;
-      case "last_price": return seeCost ? (r.last_price ?? "") : "";
-      case "last_purchase": return r.last_bought ? new Date(r.last_bought).toISOString().slice(0, 10) : "";
-    }
-    return "";
-  };
-  const quote = csvCell;
-  const lines = [cols.map((c) => quote(c.label)).join(","), ...list.map((r) => cols.map((c) => quote(value(r, c.key))).join(","))];
-  return new Response("﻿" + lines.join("\n") + "\n", {
-    headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="products.csv"` },
+  const body = await productsWorkbook<Row>({
+    company: company.name, cols, rows: [...list].sort(byCode),
+    sub: [`${list.length.toLocaleString("en-US")} products`, ...(sp.q?.trim() ? [`search “${sp.q.trim()}”`] : []),
+      `figures in ${company.base_currency}`, ...(cols.some((c) => c.key === "last_price") ? [PURCHASE_NOTE] : [])].join(" · "),
+  });
+  return new Response(body, {
+    headers: {
+      "content-type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "content-disposition": `attachment; filename="products-${todayLocal()}.xlsx"`,
+    },
   });
 }

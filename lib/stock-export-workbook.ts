@@ -1,5 +1,5 @@
 /**
- * The Stock position workbook: the official-report look of the invoice
+ * The stock and products workbooks: the official-report look of the invoice
  * export (lib/invoice-export-workbook.ts) — a title block, a black header bar,
  * totals — and, for someone who may see cost, a second sheet in the opening
  * stock paste's own columns, so it pastes straight into Opening.
@@ -11,7 +11,7 @@ const DARK = "FF1D1D1F", SOFT = "FFF2F2F7", RULE = "FFD1D1D6", MUTED = "FF6E6E73
 const fmtDate = (d: string) => new Date(d + "T00:00:00Z").toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" });
 
 export type StockSheetRow = {
-  code: string; product: string; variant: string; category: string; brand: string; unit: string;
+  code: string; product: string; variant: string; category: string; subcategory: string; brand: string; unit: string;
   warehouses: string; onHand: number; consigned: number; reserved: number; available: number; incoming: number;
   avgCost: number | null; lastPurchase: number | null; salePrice: number | null; value: number; status: string;
 };
@@ -25,50 +25,23 @@ function myanmar(cell: { value: unknown; font?: Record<string, unknown> }) {
   if (typeof cell.value === "string" && MY.test(cell.value)) cell.font = { ...(cell.font ?? {}), name: "Myanmar Text" };
 }
 
-export async function stockWorkbook(o: {
-  company: string; currency: string; scope: string; search: string | null;
-  rows: StockSheetRow[]; seeCost: boolean; anyConsigned: boolean; opening: OpeningRow[] | null;
-  /** Set when every row sits in this one warehouse: its column then says nothing and is left out. */
-  onlyWarehouse?: string | null;
-}): Promise<ArrayBuffer> {
-  const ExcelJS = (await import("exceljs")).default;
-  const wb = new ExcelJS.Workbook();
-  const ws = wb.addWorksheet("Stock");
-  const cur = o.currency;
+/** What the Purchase price column holds, said under the title of both files. */
+export const PURCHASE_NOTE = "purchase price is the last supplier bill, or average cost when there is none";
 
-  // Which columns, in order: money ones only for someone who may see cost.
-  type Col = { h: string; w: number; v: (r: StockSheetRow) => string | number | null; num?: boolean; sum?: boolean };
-  const cols: Col[] = [
-    { h: "No", w: 6, v: () => null },
-    { h: "Code", w: 14, v: (r) => r.code },
-    { h: "Product", w: 34, v: (r) => r.product },
-    { h: "Variant", w: 18, v: (r) => r.variant },
-    { h: "Category", w: 22, v: (r) => r.category },
-    { h: "Brand", w: 12, v: (r) => r.brand },
-    { h: "Unit", w: 7, v: (r) => r.unit },
-    ...(o.onlyWarehouse ? [] : [{ h: "Warehouses", w: 20, v: (r: StockSheetRow) => r.warehouses }]),
-    { h: "On hand", w: 11, v: (r) => r.onHand, num: true, sum: true },
-    ...(o.anyConsigned ? [{ h: "Consigned", w: 12, v: (r: StockSheetRow) => r.consigned, num: true, sum: true }] : []),
-    { h: "Reserved", w: 12, v: (r) => r.reserved, num: true, sum: true },
-    { h: "Available", w: 12, v: (r) => r.available, num: true, sum: true },
-    { h: "Incoming", w: 12, v: (r) => r.incoming, num: true, sum: true },
-    ...(o.seeCost ? [
-      { h: "Avg cost", w: 13, v: (r: StockSheetRow) => r.avgCost, num: true },
-      { h: "Last purchase", w: 15, v: (r: StockSheetRow) => r.lastPurchase, num: true },
-    ] : []),
-    { h: "Sale price", w: 13, v: (r) => r.salePrice, num: true },
-    ...(o.seeCost ? [{ h: "Value at cost", w: 16, v: (r: StockSheetRow) => r.value, num: true, sum: true }] : []),
-    { h: "Value at sale price", w: 19, v: (r) => (r.salePrice != null ? r.salePrice * r.onHand : null), num: true, sum: true },
-    { h: "Status", w: 12, v: (r) => r.status },
-  ];
+export type SheetCol<R> = { h: string; w: number; v: (r: R) => string | number | null; num?: boolean; sum?: boolean };
+/** Item codes A to Z, with A2 before A10. */
+export const byCode = (a: { code: string }, b: { code: string }) => a.code.localeCompare(b.code, "en", { numeric: true });
+
+/** One report sheet: title block, black header bar, striped rows, ruled-off totals. The first column is the row number. */
+function reportSheet<R>(ws: import("exceljs").Worksheet, o: { company: string; title: string; sub: string; cols: SheetCol<R>[]; rows: R[]; freeze: number }) {
+  const { cols } = o;
   ws.columns = cols.map((c) => ({ width: c.w }));
   const n = cols.length;
 
   // The title block, as on the invoice report.
   const t = ws.addRow([o.company]); t.font = { bold: true, size: 15 };
-  const t2 = ws.addRow(["Stock position"]); t2.font = { bold: true, size: 12 };
-  const whereNote = o.onlyWarehouse && !o.scope.startsWith(o.onlyWarehouse) ? ` · all in ${o.onlyWarehouse}` : "";
-  const sub = ws.addRow([`${o.scope}${whereNote}${o.search ? ` · search “${o.search}”` : ""} · ${o.rows.length.toLocaleString("en-US")} products · figures in ${cur} · exported ${fmtDate(todayLocal())}`]);
+  const t2 = ws.addRow([o.title]); t2.font = { bold: true, size: 12 };
+  const sub = ws.addRow([o.sub]);
   sub.font = { color: { argb: MUTED } };
   ws.addRow([]);
 
@@ -108,10 +81,53 @@ export async function stockWorkbook(o: {
     cell.border = { top: { style: "thin", color: { argb: DARK } }, bottom: { style: "double", color: { argb: DARK } } };
   });
 
-  ws.views = [{ state: "frozen", ySplit: head.number, xSplit: 3 }];
+  ws.views = [{ state: "frozen", ySplit: head.number, xSplit: o.freeze }];
   if (o.rows.length) ws.autoFilter = { from: { row: head.number, column: 1 }, to: { row: last, column: n } };
   ws.pageSetup = { orientation: "landscape", fitToPage: true, fitToWidth: 1, fitToHeight: 0, printTitlesRow: `${head.number}:${head.number}` };
-  ws.headerFooter = { oddFooter: `&L${o.company} · Stock position&RPage &P of &N` };
+  ws.headerFooter = { oddFooter: `&L${o.company} · ${o.title}&RPage &P of &N` };
+}
+
+export async function stockWorkbook(o: {
+  company: string; currency: string; scope: string; search: string | null;
+  rows: StockSheetRow[]; seeCost: boolean; anyConsigned: boolean; opening: OpeningRow[] | null;
+  /** Set when every row sits in this one warehouse: its column then says nothing and is left out. */
+  onlyWarehouse?: string | null;
+}): Promise<ArrayBuffer> {
+  const ExcelJS = (await import("exceljs")).default;
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet("Stock");
+  const cur = o.currency;
+
+  // Which columns, in order: money ones only for someone who may see cost.
+  const cols: SheetCol<StockSheetRow>[] = [
+    { h: "No", w: 6, v: () => null },
+    { h: "Item code", w: 14, v: (r) => r.code },
+    { h: "Product", w: 34, v: (r) => r.product },
+    { h: "Variant", w: 18, v: (r) => r.variant },
+    { h: "Category", w: 20, v: (r) => r.category },
+    { h: "Subcategory", w: 20, v: (r) => r.subcategory },
+    { h: "Brand", w: 12, v: (r) => r.brand },
+    { h: "Unit", w: 7, v: (r) => r.unit },
+    ...(o.onlyWarehouse ? [] : [{ h: "Warehouses", w: 20, v: (r: StockSheetRow) => r.warehouses }]),
+    { h: "On hand", w: 11, v: (r) => r.onHand, num: true, sum: true },
+    ...(o.anyConsigned ? [{ h: "Consigned", w: 12, v: (r: StockSheetRow) => r.consigned, num: true, sum: true }] : []),
+    { h: "Reserved", w: 12, v: (r) => r.reserved, num: true, sum: true },
+    { h: "Available", w: 12, v: (r) => r.available, num: true, sum: true },
+    { h: "Incoming", w: 12, v: (r) => r.incoming, num: true, sum: true },
+    ...(o.seeCost ? [
+      { h: "Avg cost", w: 13, v: (r: StockSheetRow) => r.avgCost, num: true },
+      { h: "Purchase price", w: 15, v: (r: StockSheetRow) => r.lastPurchase, num: true },
+    ] : []),
+    { h: "Sale price", w: 13, v: (r) => r.salePrice, num: true },
+    ...(o.seeCost ? [{ h: "Value at cost", w: 16, v: (r: StockSheetRow) => r.value, num: true, sum: true }] : []),
+    { h: "Value at sale price", w: 19, v: (r) => (r.salePrice != null ? r.salePrice * r.onHand : null), num: true, sum: true },
+    { h: "Status", w: 12, v: (r) => r.status },
+  ];
+  const whereNote = o.onlyWarehouse && !o.scope.startsWith(o.onlyWarehouse) ? ` · all in ${o.onlyWarehouse}` : "";
+  reportSheet(ws, {
+    company: o.company, title: "Stock position", cols, rows: o.rows, freeze: 3,
+    sub: `${o.scope}${whereNote}${o.search ? ` · search “${o.search}”` : ""} · ${o.rows.length.toLocaleString("en-US")} products · figures in ${cur}${o.seeCost ? ` · ${PURCHASE_NOTE}` : ""} · exported ${fmtDate(todayLocal())}`,
+  });
 
   if (o.opening) {
     // Exactly the opening paste's columns, no title block: select all, copy, paste into Opening → Stock.
@@ -131,6 +147,17 @@ export async function stockWorkbook(o: {
     op.views = [{ state: "frozen", ySplit: 1 }];
   }
 
+  return (await wb.xlsx.writeBuffer()) as ArrayBuffer;
+}
+
+/** All products in the same look; which columns, and in what order, is the page's Export choice. */
+export async function productsWorkbook<R>(o: { company: string; sub: string; cols: SheetCol<R>[]; rows: R[] }): Promise<ArrayBuffer> {
+  const ExcelJS = (await import("exceljs")).default;
+  const wb = new ExcelJS.Workbook();
+  reportSheet(wb.addWorksheet("Products"), {
+    company: o.company, title: "Products", cols: [{ h: "No", w: 6, v: () => null }, ...o.cols], rows: o.rows, freeze: 2,
+    sub: `${o.sub} · exported ${fmtDate(todayLocal())}`,
+  });
   return (await wb.xlsx.writeBuffer()) as ArrayBuffer;
 }
 

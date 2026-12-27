@@ -12,9 +12,7 @@ export async function productList(co: string, sp: Search) {
   const facets = await catalogFacets(co, sp.category || undefined, sp.brand || undefined);
   const [{ rows }, levels, lastBuy, prices, invoiced] = await Promise.all([
     inventorySummary(co, { q: sp.q || undefined, groupId: sp.category || undefined, ...catalogSelection(sp, facets) }),
-    sql<{ id: string; name: string }[]>`
-      select id, name from price_level where company_id = ${co}
-       order by (code = 'RETAIL' and (select retail_mode from company where id = ${co})) desc, sort_order, code`,
+    otherLevels(co),
     sql`select dl.item_id, max(d.posting_date) as d from document_line dl
           join document d on d.id = dl.document_id
          where d.company_id = ${co} and d.doc_type = 'GOODS_RECEIPT' and d.status = 'POSTED'
@@ -24,6 +22,7 @@ export async function productList(co: string, sp: Search) {
            and uom_id = (select base_uom_id from item where item.id = item_price.item_id)
          order by item_id, price_level_id, valid_from desc`,
     // What the supplier last charged, read from the posted invoice (never kept on the item).
+    // Goods with no bill yet, such as opening stock, show their average cost instead (below).
     sql`select distinct on (dl.item_id) dl.item_id, (dl.unit_price / coalesce(nullif(dl.conversion_factor, 0), 1))::float as price
           from document_line dl join document d on d.id = dl.document_id
          where d.company_id = ${co} and d.doc_type = 'PURCHASE_INVOICE' and d.status = 'POSTED'
@@ -38,22 +37,29 @@ export async function productList(co: string, sp: Search) {
   const list = (rows as any[])
     .filter((r) => !sp.tracking || identity(r) === sp.tracking)
     .filter((r) => !sp.status || r.status === sp.status)
-    .map((r) => ({ ...r, last_bought: bought.get(r.id) ?? null, last_price: lastPrice.get(r.id) ?? null, levels: priceAt.get(r.id) ?? {} }));
+    .map((r) => ({ ...r, last_bought: bought.get(r.id) ?? null, last_price: lastPrice.get(r.id) ?? r.avg_cost ?? null, levels: priceAt.get(r.id) ?? {} }));
   return { all: rows as any[], list, facets, levels: [...levels] };
 }
 
-/** Every column Export can write, SKU first. */
+/** The price levels besides the one Sale price already shows (RETAIL_PRICE in lib/phone.ts), so no price is exported twice. */
+export const otherLevels = (co: string) => sql<{ id: string; name: string }[]>`
+  select id, name from price_level where company_id = ${co}
+     and id <> (select l.id from price_level l where l.company_id = ${co} order by (l.code = 'RETAIL') desc, l.sort_order, l.code limit 1)
+   order by sort_order, code`;
+
+/** Every column Export can write, item code first. */
 export const EXPORT_COLUMNS = [
-  { key: "code", label: "SKU" },
+  { key: "code", label: "Item code" },
   { key: "product", label: "Product" },
   { key: "variant", label: "Variant" },
-  { key: "brand", label: "Brand" },
   { key: "category", label: "Category" },
+  { key: "subcategory", label: "Subcategory" },
+  { key: "brand", label: "Brand" },
   { key: "tracking", label: "Tracking" },
-  { key: "price", label: "Selling price" },
-  { key: "available", label: "Available" },
+  { key: "price", label: "Sale price" },
+  { key: "last_price", label: "Purchase price" },
   { key: "on_hand", label: "On hand" },
+  { key: "available", label: "Available" },
   { key: "status", label: "Status" },
-  { key: "last_purchase", label: "Last purchase" },
-  { key: "last_price", label: "Latest purchase price" },
+  { key: "last_purchase", label: "Last purchased" },
 ] as const;
