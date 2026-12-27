@@ -15,6 +15,7 @@ import { DocHeading } from "@/components/doc-heading";
 import { getTranslations } from "next-intl/server";
 import { unitPacksOn } from "@/lib/features";
 import { packsOfItems } from "@/lib/item-packs";
+import { seenLocations, seenRows } from "@/lib/branch-scope";
 
 export default async function NewDelivery({
   searchParams,
@@ -38,7 +39,9 @@ export default async function NewDelivery({
    */
   if (match_invoice_id) {
     const invoice = await getInvoiceDeliveryContext(co.id, match_invoice_id);
-    if (invoice) {
+    const seen = await seenLocations();
+    // Another branch's invoice is not this person's to deliver: the plain form opens.
+    if (invoice && (!seen || seen.includes(invoice.locationId as string))) {
       const related = await getRelatedDocuments(invoice.id);
       const orderId = invoice.lines.find((l) => l.orderId)?.orderId ?? null;
       const inPacks = unitPacksOn(co);
@@ -61,8 +64,8 @@ export default async function NewDelivery({
   }
   const [categories, openOrders, stockByLocation, focReasons, ownership, pickLayers] = await Promise.all([
     allCategories(co.id),
-    getOpenSalesOrders(co.id),
-    getStockByLocation(co.id),
+    getOpenSalesOrders(co.id).then((r) => seenRows(r as never)),
+    getStockByLocation(co.id).then((r) => seenRows(r as never)),
     sql`select id, code, name from foc_reason where company_id = ${co.id} and applies_to = 'SALE' order by code`,
     // Consigned stock on hand, so the line can offer whose goods it is
     // issuing. Owned and consigned sit in the same warehouse and nothing

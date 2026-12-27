@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Check, Plus } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 import { requirePermission } from "@/lib/auth";
-import { seenLocations } from "@/lib/branch-scope";
+import { seenLocations, seenRows } from "@/lib/branch-scope";
 import { money, shortDate, sql } from "@/lib/db";
 import { getCompany, getOpenSalesOrders, getStockByLocation, getOpenDeliveries } from "@/lib/queries";
 import { createDelivery } from "@/lib/actions";
@@ -39,7 +39,7 @@ export default async function Deliver({
     getTranslations("salesDeliver"), getTranslations("deliveriesBoard"), getTranslations("deliveryBoard"), getTranslations("common"), getLocale(), getCompany(), seenLocations(),
   ]);
   if (!company) return <div className="empty">{tc("noCompany")}</div>;
-  const openLines = await getOpenSalesOrders(company.id);
+  const openLines = await seenRows(await getOpenSalesOrders(company.id) as never);
 
   const orders = new Map<string, {
     orderId: string; orderNo: string; partnerId: string; partnerName: string;
@@ -75,7 +75,7 @@ export default async function Deliver({
 
   if (order) {
     const [stockByLocation, focReasons] = await Promise.all([
-      getStockByLocation(company.id),
+      getStockByLocation(company.id).then((r) => seenRows(r as never)),
       // Why units might leave free — a delivery can carry a giveaway alongside
       // what was ordered, and the reason decides where its cost lands.
       sql`select id, code, name from foc_reason

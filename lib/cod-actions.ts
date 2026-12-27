@@ -17,7 +17,7 @@ import { postOnce } from "./idempotency";
 import {
   confirmHandover, lostInTransit, parcel, receiveFromDriver, receiveReturn, recordDeposit, refused, type Payment,
 } from "./cod";
-import { sendGoods, tryAgain, tryFailed } from "./send-goods";
+import { markDelivered, sendGoods, tryAgain, tryFailed } from "./send-goods";
 
 type Result = { error?: string; ok?: string } | null;
 const fail = (e: unknown): Result => ({ error: e instanceof Error ? e.message : String(e) });
@@ -159,7 +159,7 @@ export async function refusedAction(_prev: Result, fd: FormData): Promise<Result
   const u = await requirePermission("sales.post");
   try {
     const p = await parcelInBranch(u.companyId, str(fd, "parcel_id"));
-    await refused(sql, { companyId: u.companyId, parcelId: p.id, reason: str(fd, "reason"), userId: u.id });
+    await sql.begin((tx) => refused(tx, { companyId: u.companyId, parcelId: p.id, reason: str(fd, "reason"), userId: u.id }));
     refresh(p.invoiceId);
     return { ok: "Refused · coming back to the shop" };
   } catch (e) { return fail(e); }
@@ -188,11 +188,7 @@ export async function confirmDeliveredAction(_prev: Result, fd: FormData): Promi
        where d.id = ${id} and d.company_id = ${u.companyId} and d.doc_type = 'DELIVERY'`;
     if (!d || d.status !== "POSTED") return { error: "That delivery is not posted." };
     await assertMyBranch(d.location_id as string);
-    await sql`
-      insert into dispatch_event (company_id, parcel_id, invoice_id, kind, acted_by)
-      select ${u.companyId}, ${d.id}, ${d.source_document_id}, 'DELIVERED', ${u.id}
-       where not exists (select 1 from dispatch_event where parcel_id = ${d.id} and kind = 'DELIVERED')`;
-    await sql`update delivery_trip_stop set status = 'DELIVERED', delivered_at = now() where document_id = ${d.id}`;
+    await markDelivered({ companyId: u.companyId, id: d.id as string, userId: u.id });
     refresh(d.source_document_id as string, d.id as string);
     return { ok: "Delivered" };
   } catch (e) { return fail(e); }
@@ -205,9 +201,12 @@ export async function receiveFromDriverAction(_prev: Result, fd: FormData): Prom
     await assertMyBranch(locationId);
     const counted = Number(str(fd, "counted") || 0);
     if (!Number.isFinite(counted)) return { error: "Enter the cash counted as a number." };
+    const receiptIds = fd.getAll("receipt_id").map(String);
+    const at = await sql`select location_id from document where id = any(${receiptIds}::uuid[]) and company_id = ${u.companyId}`;
+    await assertMyBranch(...at.map((d) => d.location_id as string));
     const v = await postOnce(u.companyId, key(fd), (tx) => receiveFromDriver({
       companyId: u.companyId, driverId: str(fd, "driver_id"), docDate: str(fd, "doc_date") || todayLocal(), locationId,
-      tillAccountId: str(fd, "till_account_id"), counted, receiptIds: fd.getAll("receipt_id").map(String), memo: str(fd, "memo") || null,
+      tillAccountId: str(fd, "till_account_id"), counted, receiptIds, memo: str(fd, "memo") || null,
     }, tx));
     refresh();
     return { ok: `Received · ${v.docNo}` };

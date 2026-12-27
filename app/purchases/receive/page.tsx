@@ -1,4 +1,4 @@
-import { seenLocations } from "@/lib/branch-scope";
+import { seenLocations, seenRows } from "@/lib/branch-scope";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Package, FileText, FileClock, Plus } from "lucide-react";
@@ -41,7 +41,7 @@ export default async function Receive({
   // twice before — once capped at 200 for the lists, once whole for the totals).
   const [openLines, history, stillToBill, collisionRows, openBills, raisedFrom] =
     await Promise.all([
-    getOpenPurchaseOrders(company.id),
+    getOpenPurchaseOrders(company.id).then((r) => seenRows(r as never)),
     getGoodsReceiptHistory(company.id, await seenLocations()) as unknown as Promise<Receipt[]>,
     getOpenGoodsReceipts(company.id, null) as unknown as Promise<
       { id: string; lines: { qty: number; enteredQty: number; unitPrice: number }[] }[]>,

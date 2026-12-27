@@ -23,7 +23,7 @@ export default async function DriverCashPage({ searchParams }: { searchParams: P
   const user = await requirePermission("sales.post");
   const [t, { driver }, seen] = await Promise.all([getTranslations("driverCash"), searchParams, seenLocations()]);
   const [holding, parcels, branches, tools, history] = await Promise.all([
-    driversCash(user.companyId), openParcels(user.companyId),
+    driversCash(user.companyId, undefined, seen), openParcels(user.companyId, null, seen),
     getBranches(user.companyId).then((b) => onlyMyLocations(b as unknown as { id: string; code: string; name: string }[])),
     boardTools(user), driverHandins(user.companyId, seen),
   ]);

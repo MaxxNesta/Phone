@@ -35,6 +35,7 @@ export function CodRemitForm({ action, couriers, parcels, branches, accounts, in
   // How this courier charges, from its record; staff may say otherwise for this one settlement.
   const [feeMode, setFeeMode] = useState<"DEDUCTED" | "BILLED">(courier?.feeMode ?? "DEDUCTED");
   const [received, setReceived] = useState<string | null>(null);
+  const [attempt] = useState(() => crypto.randomUUID());
 
   const held = courier?.held ?? 0;
   // Each invoice's deposit and charge once, however many of its parcels are ticked.
@@ -47,6 +48,7 @@ export function CodRemitForm({ action, couriers, parcels, branches, accounts, in
 
   return (
     <form action={formAction} className="form wide docsheet">
+      <input type="hidden" name="idempotency_key" value={attempt} />
       {state?.error && <div className="alert">{state.error}</div>}
       <div className="card doc-info">
         <div className="card-head"><h2>{t("details")}</h2></div>

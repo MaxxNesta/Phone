@@ -65,7 +65,7 @@ export async function salesHub(co: string, locs: string[] | null, opts: { branch
     overdue(co, "SALES_INVOICE", locs),
     getDueWithin(co, "SALES_INVOICE", 7, locs),
     getAdvanceBalances(co, "CUSTOMER", opts.branch),
-    opts.cod ? openParcels(co) : Promise.resolve([]),
+    opts.cod ? openParcels(co, null, locs) : Promise.resolve([]),
     docCounts(co, ["SALES_INVOICE", "DELIVERY", "SALES_RETURN", "CREDIT_NOTE", "CUSTOMER_REFUND"], locs),
   ]);
   const held = [...advances.values()].filter((v) => v > 0.005);

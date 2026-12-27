@@ -159,15 +159,16 @@ export async function invoiceParcels(invoiceId: string, db: Db = sql): Promise<P
   return (await PARCELS(db, sql`t.source_document_id = ${invoiceId}`)).map(toParcel);
 }
 
-/** One parcel, locked when inside a transaction that will close it. */
+/** One parcel as it stands. A transaction that answers for it takes lockedParcel. */
 export async function parcel(parcelId: string, db: Db = sql): Promise<Parcel | null> {
   const [r] = await PARCELS(db, sql`t.id = ${parcelId}`);
   return r ? toParcel(r) : null;
 }
 
-/** Parcels still out (not handed over or back in the warehouse), for one courier or every collector. */
-export async function openParcels(companyId: string, courierId?: string | null): Promise<Parcel[]> {
+/** Parcels still out (not handed over or back in the warehouse), for one courier or every collector, from the locations given (null = all). */
+export async function openParcels(companyId: string, courierId?: string | null, seen: string[] | null = null): Promise<Parcel[]> {
   return (await PARCELS(sql, sql`t.company_id = ${companyId} ${courierId ? sql`and t.courier_id = ${courierId}` : sql``}
+      ${seen ? sql`and t.location_id = any(${seen})` : sql``}
       and not exists (select 1 from dispatch_event e join document ed on ed.id = e.document_id and ed.status = 'POSTED'
                        where e.parcel_id = t.id and e.kind in ('HANDED_OVER', 'RETURNED', 'LOST'))`)).map(toParcel);
 }
@@ -187,6 +188,29 @@ export async function boardParcels(companyId: string, since: string, couriersOnl
                          and ((e.created_at at time zone 'Asia/Yangon')::date >= ${since}::date
                               or (r.id is not null and not exists (select 1 from driver_handin_item h join document hd on hd.id = h.handin_id and hd.status = 'POSTED'
                                                                     where h.receipt_id = r.id)))))`)).map(toParcel);
+}
+
+/**
+ * A parcel, locked until the caller's transaction ends: whoever else answers
+ * for it (handed over, not home, refused, back) waits, then sees what was
+ * recorded. Read after the lock, never before.
+ */
+async function lockedParcel(tx: TransactionSql, companyId: string, parcelId: string): Promise<Parcel> {
+  const [lock] = await tx`select id from document where id = ${parcelId} and company_id = ${companyId} for update`;
+  if (!lock) throw new Error("That parcel no longer exists.");
+  const p = await parcel(parcelId, tx);
+  if (!p) throw new Error("That is not a cash-on-delivery parcel.");
+  return p;
+}
+
+/** One entry per invoice line: the same line named twice in one request is one quantity, checked once. */
+export function onePerLine<T extends { lineId: string; qty: number; serials?: string[] }>(lines: T[]): T[] {
+  const by = new Map<string, T>();
+  for (const l of lines) {
+    const had = by.get(l.lineId);
+    by.set(l.lineId, had ? { ...had, qty: round4(had.qty + l.qty), serials: [...(had.serials ?? []), ...(l.serials ?? [])] } : l);
+  }
+  return [...by.values()];
 }
 
 async function collectorOf(db: Db, companyId: string, c: { driverId?: string | null; courierId?: string | null }) {
@@ -241,7 +265,7 @@ export async function codDispatch(tx: TransactionSql, input: {
   await collectorOf(tx, input.companyId, input);
   const open = await undispatched(inv.id, tx);
   const wanted = input.lines ?? open.filter((l) => l.qty > 0).map((l) => ({ lineId: l.lineId, qty: l.qty, serials: [] as string[] }));
-  const lines = wanted.filter((w) => w.qty > 0).map((w) => {
+  const lines = onePerLine(wanted.filter((w) => w.qty > 0)).map((w) => {
     const o = open.find((l) => l.lineId === w.lineId);
     if (!o) throw new Error("That line is not on this invoice.");
     if (w.qty > o.qty + 0.0001) throw new Error(`${o.item}: only ${soldAs(o.qty, o)} left to dispatch.`);
@@ -304,11 +328,8 @@ async function paymentTarget(db: Db, companyId: string, p: Parcel, pay: Payment)
 export async function confirmHandover(tx: TransactionSql, input: {
   companyId: string; parcelId: string; docDate: string; payment: Payment; userId?: string | null;
 }) {
-  // Locked first: two confirmations of one parcel queue here, and the second sees it handed over.
-  const [lock] = await tx`select id from document where id = ${input.parcelId} and company_id = ${input.companyId} for update`;
-  if (!lock) throw new Error("That parcel no longer exists.");
-  const p = await parcel(input.parcelId, tx);
-  if (!p) throw new Error("That is not a cash-on-delivery parcel.");
+  // Two confirmations of one parcel queue here, and the second sees it handed over.
+  const p = await lockedParcel(tx, input.companyId, input.parcelId);
   if (p.state === "HANDED_OVER") throw new Error(`${p.no} was already handed over (${p.closedByNo}).`);
   if (p.state === "RETURNED") throw new Error(`${p.no} came back to the shop (${p.closedByNo}).`);
   if (p.state === "REFUSED") throw new Error(`${p.no} was refused and is on its way back. Receive it, then dispatch again.`);
@@ -394,9 +415,8 @@ export async function confirmHandover(tx: TransactionSql, input: {
 export async function recordDeposit(tx: TransactionSql, input: {
   companyId: string; parcelId: string; docDate: string; payment: Payment; memo?: string;
 }) {
-  const p = await parcel(input.parcelId, tx);
-  if (!p) throw new Error("That is not a cash-on-delivery parcel.");
-  if (p.state === "HANDED_OVER" || p.state === "RETURNED") throw new Error(`${p.no} is closed.`);
+  const p = await lockedParcel(tx, input.companyId, input.parcelId);
+  if (p.state === "HANDED_OVER" || p.state === "RETURNED" || p.state === "LOST") throw new Error(`${p.no} is closed.`);
   const amount = input.payment.amount === "DUE" ? 0 : round4(input.payment.amount);
   if (!(amount > 0)) throw new Error("Enter the amount paid.");
   const target = await paymentTarget(tx, input.companyId, p, input.payment);
@@ -410,38 +430,35 @@ export async function recordDeposit(tx: TransactionSql, input: {
 }
 
 /** The customer was not there: the parcel stays with its driver or courier for another try. */
-export async function notHome(db: Db, input: { companyId: string; parcelId: string; reason: string; retryOn?: string | null; userId?: string | null }) {
-  const p = await parcel(input.parcelId, db);
-  if (!p) throw new Error("That is not a cash-on-delivery parcel.");
+export async function notHome(tx: TransactionSql, input: { companyId: string; parcelId: string; reason: string; retryOn?: string | null; userId?: string | null }) {
+  const p = await lockedParcel(tx, input.companyId, input.parcelId);
   if (p.state !== "OUT" && p.state !== "NOT_HOME") throw new Error(`${p.no} is not out for delivery.`);
   if (!input.reason.trim()) throw new Error("Say what happened: nobody home, no answer, wrong address.");
-  await db`
+  await tx`
     insert into dispatch_event (company_id, parcel_id, invoice_id, kind, reason, retry_on, holder, acted_by)
     values (${input.companyId}, ${p.id}, ${p.invoiceId}, 'NOT_HOME', ${input.reason.trim()}, ${input.retryOn || null},
             ${p.collector?.name ?? null}, ${input.userId ?? null})`;
-  await db`update delivery_trip_stop set status = 'FAILED', failure_reason = ${input.reason.trim()} where document_id = ${p.id}`;
+  await tx`update delivery_trip_stop set status = 'FAILED', failure_reason = ${input.reason.trim()} where document_id = ${p.id}`;
 }
 
 /** Out for another try after "not home", with whoever still has it (0296). */
-export async function sendAgain(db: Db, input: { companyId: string; parcelId: string; userId?: string | null }) {
-  const p = await parcel(input.parcelId, db);
-  if (!p) throw new Error("That is not a cash-on-delivery parcel.");
+export async function sendAgain(tx: TransactionSql, input: { companyId: string; parcelId: string; userId?: string | null }) {
+  const p = await lockedParcel(tx, input.companyId, input.parcelId);
   if (p.state !== "NOT_HOME") throw new Error(`${p.no} is not waiting for another try.`);
-  await db`
+  await tx`
     insert into dispatch_event (company_id, parcel_id, invoice_id, kind, holder, acted_by)
     values (${input.companyId}, ${p.id}, ${p.invoiceId}, 'SENT', ${p.collector?.name ?? null}, ${input.userId ?? null})`;
 }
 
 /** The customer refused it: it comes back. The phone stays out of stock until it is scanned in. */
-export async function refused(db: Db, input: { companyId: string; parcelId: string; reason: string; userId?: string | null }) {
-  const p = await parcel(input.parcelId, db);
-  if (!p) throw new Error("That is not a cash-on-delivery parcel.");
+export async function refused(tx: TransactionSql, input: { companyId: string; parcelId: string; reason: string; userId?: string | null }) {
+  const p = await lockedParcel(tx, input.companyId, input.parcelId);
   if (p.state !== "OUT" && p.state !== "NOT_HOME") throw new Error(`${p.no} is not out for delivery.`);
   if (!input.reason.trim()) throw new Error("Say why the customer refused it.");
-  await db`
+  await tx`
     insert into dispatch_event (company_id, parcel_id, invoice_id, kind, reason, holder, acted_by)
     values (${input.companyId}, ${p.id}, ${p.invoiceId}, 'REFUSED', ${input.reason.trim()}, ${p.collector?.name ?? null}, ${input.userId ?? null})`;
-  await db`update delivery_trip_stop set status = 'FAILED', failure_reason = ${`Refused: ${input.reason.trim()}`} where document_id = ${p.id}`;
+  await tx`update delivery_trip_stop set status = 'FAILED', failure_reason = ${`Refused: ${input.reason.trim()}`} where document_id = ${p.id}`;
 }
 
 /**
@@ -455,10 +472,7 @@ export async function receiveReturn(tx: TransactionSql, input: {
   counted?: Record<string, number>;
   userId?: string | null;
 }) {
-  const [lock] = await tx`select id from document where id = ${input.parcelId} and company_id = ${input.companyId} for update`;
-  if (!lock) throw new Error("That parcel no longer exists.");
-  const p = await parcel(input.parcelId, tx);
-  if (!p) throw new Error("That is not a cash-on-delivery parcel.");
+  const p = await lockedParcel(tx, input.companyId, input.parcelId);
   if (p.state === "RETURNED") throw new Error(`${p.no} is already back (${p.closedByNo}).`);
   if (p.state !== "REFUSED" && p.state !== "NOT_HOME") throw new Error(`Mark ${p.no} refused or not home before receiving it back.`);
   const expect = p.lines.flatMap((l) => l.serials);
@@ -488,8 +502,8 @@ export async function receiveReturn(tx: TransactionSql, input: {
 export type DriverCash = { driverId: string; driver: string; held: number;
   collections: { id: string; no: string; date: string; amount: number; customer: string; customerId: string; memo: string | null; branchId: string | null; parcelId: string | null; parcelNo: string | null }[] };
 
-/** Cash each driver holds, and the collections not yet handed in. */
-export async function driversCash(companyId: string, db: Db = sql): Promise<DriverCash[]> {
+/** Cash each driver holds, and the collections not yet handed in, taken at the locations given (null = all). */
+export async function driversCash(companyId: string, db: Db = sql, seen: string[] | null = null): Promise<DriverCash[]> {
   const cwd = await role(db, companyId, "CASH_WITH_DRIVERS");
   if (!cwd) return [];
   const rows = await db`
@@ -498,7 +512,8 @@ export async function driversCash(companyId: string, db: Db = sql): Promise<Driv
              (select coalesce(l.parent_id, l.id) from location l where l.id = coalesce(jl.location_id, d.location_id)) as branch_id
         from journal_line jl join journal_entry je on je.id = jl.journal_entry_id
         join document d on d.id = je.source_id
-       where jl.company_id = ${companyId} and jl.account_id = ${cwd} and d.driver_id is not null)
+       where jl.company_id = ${companyId} and jl.account_id = ${cwd} and d.driver_id is not null
+         ${seen ? db`and coalesce(jl.location_id, d.location_id) = any(${seen})` : db``})
     select dr.id as "driverId", dr.name as driver, coalesce(sum(l.base_amount), 0)::float as held,
            coalesce(json_agg(json_build_object('id', l.id, 'no', l.doc_no, 'date', l.doc_date::text, 'amount', l.base_amount::float,
                                                'customer', bp.name, 'customerId', bp.id, 'memo', l.memo, 'branchId', l.branch_id,
@@ -565,13 +580,21 @@ export async function receiveFromDriver(input: {
         join document d on d.id = je.source_id
        where jl.account_id = ${cwd} and d.driver_id = ${input.driverId}`;
     if (counted > round4(Number(h.v)) + 0.005) throw new Error(`The driver holds ${Number(h.v).toLocaleString("en-US")}; ${counted.toLocaleString("en-US")} is more than that.`);
+    // Each collection is this driver's and handed in once; the driver is locked, so a second cashier sees the first one's.
+    const receipts = [...new Set(input.receiptIds)];
+    const [mine] = await tx`
+      select count(*)::int as n from document r
+       where r.id = any(${receipts}::uuid[]) and r.company_id = ${input.companyId} and r.driver_id = ${input.driverId}
+         and r.doc_type = 'CUSTOMER_RECEIPT' and r.status = 'POSTED'
+         and not exists (select 1 from driver_handin_item h join document hd on hd.id = h.handin_id and hd.status = 'POSTED' where h.receipt_id = r.id)`;
+    if (mine.n !== receipts.length) throw new Error("One of those collections was already handed in or voided. Refresh the page and tick again.");
     const [dr] = await tx`select name from driver where id = ${input.driverId}`;
     const v = await (till.is_bank_account ? postBankVoucher : postCashVoucher)({
       companyId: input.companyId, docDate: input.docDate, locationId: input.locationId, driverId: input.driverId,
       memo: input.memo || `Cash on delivery handed in by ${dr.name}`,
       lines: [{ accountId: till.id as string, amount: counted }, { accountId: cwd, amount: -counted }],
     }, tx);
-    for (const r of input.receiptIds) {
+    for (const r of receipts) {
       await tx`insert into driver_handin_item (company_id, handin_id, receipt_id) values (${input.companyId}, ${v.id}, ${r})`;
     }
     return v;
@@ -704,10 +727,7 @@ export async function lostInTransit(tx: TransactionSql, input: {
   companyId: string; parcelId: string; docDate: string; reason: string;
   bearer: "SHOP" | "CARRIER"; userId?: string | null;
 }) {
-  const [lock] = await tx`select id from document where id = ${input.parcelId} and company_id = ${input.companyId} for update`;
-  if (!lock) throw new Error("That parcel no longer exists.");
-  const p = await parcel(input.parcelId, tx);
-  if (!p) throw new Error("That is not a cash-on-delivery parcel.");
+  const p = await lockedParcel(tx, input.companyId, input.parcelId);
   if (p.state === "HANDED_OVER" || p.state === "RETURNED" || p.state === "LOST") throw new Error(`${p.no} is closed (${p.closedByNo}).`);
   if (!input.reason.trim()) throw new Error("Say what happened: stolen, damaged beyond repair, lost by the courier.");
   let charge: { accountId: string; partnerId: string | null; driverId: string | null } | null = null;

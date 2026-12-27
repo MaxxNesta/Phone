@@ -280,6 +280,25 @@ try {
     check("mixed units: the parcel holds what was sold, 1 box, 2 packets, 5 pieces",
       JSON.stringify(shelfUnits(out, packs, "PCS")) === JSON.stringify({ BOX: 1, PKT: 2, PCS: 5 }), shelfUnits(out, packs, "PCS"));
 
+    console.log("\n  J  the same thing said twice");
+    const tw = await P.postSalesInvoice({ companyId: co.id, partnerId: cust.id, locationId: wh.id, docDate: day, dueDate: day,
+      paymentType: "COD", toDeliver: true, codOnHandover: true, lines: [{ itemId: noodle.id, qty: 4, unitPrice: 2000 }] }, tx);
+    const twl = await lineOf(tw);
+    const over = await attempt((s) => C.codDispatch(s, { companyId: co.id, invoiceId: tw.id, docDate: day, driverId: driver.id,
+      lines: [{ lineId: twl, qty: 3 }, { lineId: twl, qty: 3 }] }));
+    check("one line sent as 3 and 3 of its 4 is refused", /only 4/.test(over), over);
+    const ptw = await C.codDispatch(tx, { companyId: co.id, invoiceId: tw.id, docDate: day, driverId: driver.id, lines: [{ lineId: twl, qty: 2 }, { lineId: twl, qty: 2 }] });
+    check("as 2 and 2 it goes out once, 4 in all", near((await one(tx`select sum(base_qty)::float as q from document_line where document_id = ${ptw.id}`)).q, 4), 0);
+    await C.confirmHandover(tx, { companyId: co.id, parcelId: ptw.id, docDate: day, payment: { to: "DRIVER", amount: 8000 } });
+    const got = (await C.driversCash(co.id, tx)).find((c) => c.driverId === driver.id).collections.map((c) => c.id).slice(0, 1);
+    const handIn = (s) => C.receiveFromDriver({ companyId: co.id, driverId: driver.id, docDate: day, locationId: wh.id, tillAccountId: till.id, counted: 1000, receiptIds: got }, s);
+    await handIn(tx);
+    const twice = await attempt(handIn);
+    check("a collection handed in twice is refused", /already handed in/.test(twice), twice);
+    check("another branch sees neither the parcels nor the driver's cash",
+      !(await C.openParcels(co.id, null, ["00000000-0000-0000-0000-000000000000"])).length
+      && !(await C.driversCash(co.id, tx, ["00000000-0000-0000-0000-000000000000"])).some((d) => d.collections.length), 0);
+
     const tb = await one(tx`select coalesce(sum(balance), 0)::float as v from v_trial_balance where company_id = ${co.id}`);
     check("the trial balance nets to zero", near(tb.v, 0), tb);
     throw new Rollback();

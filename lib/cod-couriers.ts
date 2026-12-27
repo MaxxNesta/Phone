@@ -36,8 +36,8 @@ async function roleAccount(db: typeof sql | TransactionSql, companyId: string, r
   return (r?.account_id as string | undefined) ?? null;
 }
 
-/** Every courier, with what it is carrying, holding and has paid in. */
-export async function codCouriers(companyId: string): Promise<CodCourier[]> {
+/** Every courier, with what it is carrying, holding and has paid in, at the locations given (null = all). */
+export async function codCouriers(companyId: string, seen: string[] | null = null): Promise<CodCourier[]> {
   const [rows, parcels] = await Promise.all([sql`
     with held as (
       select jl.partner_id, sum(jl.base_amount) as held,
@@ -46,6 +46,7 @@ export async function codCouriers(companyId: string): Promise<CodCourier[]> {
         from journal_line jl join journal_entry je on je.id = jl.journal_entry_id
        where jl.company_id = ${companyId}
          and jl.account_id = (select account_id from system_account where company_id = ${companyId} and role = 'COD_RECEIVABLE')
+         ${seen ? sql`and jl.location_id = any(${seen})` : sql``}
        group by jl.partner_id)
     select bp.id, bp.code, bp.name, bp.phone, bp.cod_fee_mode as "feeMode",
            coalesce(held.held, 0)::float as held, coalesce(held.remitted, 0)::float as remitted,
@@ -54,8 +55,9 @@ export async function codCouriers(companyId: string): Promise<CodCourier[]> {
       left join held on held.partner_id = bp.id
      where bp.company_id = ${companyId}
        and (bp.is_courier and bp.is_active or abs(coalesce(held.held, 0)) > 0.005
-            or exists (select 1 from document t where t.courier_id = bp.id and t.doc_type = 'STOCK_TRANSFER'))`,
-    openParcels(companyId)]);
+            or exists (select 1 from document t where t.courier_id = bp.id and t.doc_type = 'STOCK_TRANSFER'
+                          ${seen ? sql`and t.location_id = any(${seen})` : sql``}))`,
+    openParcels(companyId, null, seen)]);
   const list = (rows as unknown as Omit<CodCourier, "out" | "outCount">[]).map((c) => {
     const mine = parcels.filter((p) => p.collector?.kind === "COURIER" && p.collector.id === c.id && p.state !== "REFUSED");
     return { ...c, out: collectTotal(mine), outCount: mine.length };
@@ -64,8 +66,8 @@ export async function codCouriers(companyId: string): Promise<CodCourier[]> {
 }
 
 /** Parcels out with couriers (not refused), oldest first. */
-export async function courierParcels(companyId: string, courierId: string | null): Promise<Parcel[]> {
-  return (await openParcels(companyId, courierId))
+export async function courierParcels(companyId: string, courierId: string | null, seen: string[] | null = null): Promise<Parcel[]> {
+  return (await openParcels(companyId, courierId, seen))
     .filter((p) => p.collector?.kind === "COURIER" && p.state !== "REFUSED");
 }
 

@@ -1,6 +1,6 @@
 import { todayLocal } from "@/lib/format";
 import { requirePermission } from "@/lib/auth";
-import { onlyMyLocations } from "@/lib/branch-scope";
+import { onlyMyLocations, seenLocations } from "@/lib/branch-scope";
 import { getBranches } from "@/lib/queries";
 import { moneyAccounts } from "@/lib/courier-payables";
 import { codCouriers, courierParcels } from "@/lib/cod-couriers";
@@ -14,10 +14,10 @@ export const metadata = { title: "Courier pay-in" };
 
 export default async function CourierPayIn({ searchParams }: { searchParams: Promise<{ courier?: string }> }) {
   const user = await requirePermission("sales.post");
-  const { courier } = await searchParams;
+  const [{ courier }, seen] = await Promise.all([searchParams, seenLocations()]);
   const [couriers, parcels, branches, accounts] = await Promise.all([
-    codCouriers(user.companyId),
-    courierParcels(user.companyId, null),
+    codCouriers(user.companyId, seen),
+    courierParcels(user.companyId, null, seen),
     getBranches(user.companyId).then((b) => onlyMyLocations(b as unknown as { id: string; code: string; name: string }[])),
     moneyAccounts(user.companyId),
   ]);

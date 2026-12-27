@@ -27,7 +27,7 @@ const TAB: Record<string, Stage> = { out: "ROAD", waiting: "WAITING", retry: "RE
 export default async function ParcelsOut({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   const user = await requirePermission("sales.view");
   const [t, s, d, { tab }, company, seen] = await Promise.all([getTranslations("deliveryBoard"), getTranslations("salesDeliverParcels"), getTranslations("driverCash"), searchParams, getCompany(), seenLocations()]);
-  const [rows, cash, tools] = await Promise.all([deliveryBoard(user.companyId, seen), deliveryCash(user.companyId), boardTools(user)]);
+  const [rows, cash, tools] = await Promise.all([deliveryBoard(user.companyId, seen), deliveryCash(user.companyId, seen), boardTools(user)]);
   // Many stops for one driver: a trip (Logistics, in Standard and up).
   const trips = hasModule(company as never, "logistics") && can(user, "settings.manage");
   const open = rows.flatMap((r) => (r.parcel && (r.stage === "ROAD" || r.stage === "RETRY") ? [r.parcel] : []));

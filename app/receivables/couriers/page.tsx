@@ -21,7 +21,7 @@ export default async function CodCouriers({ searchParams }: { searchParams: Prom
   const user = await requirePermission("sales.view");
   const [t, b, { courier }, seen, tools] = await Promise.all([getTranslations("courierBoard"), getTranslations("deliveryBoard"), searchParams, seenLocations(), boardTools(user)]);
   const monthAgo = new Date(Date.parse(tools.today) - 30 * 86400000).toISOString().slice(0, 10);
-  const [couriers, rows] = await Promise.all([codCouriers(user.companyId), deliveryBoard(user.companyId, seen, { since: monthAgo, couriersOnly: true })]);
+  const [couriers, rows] = await Promise.all([codCouriers(user.companyId, seen), deliveryBoard(user.companyId, seen, { since: monthAgo, couriersOnly: true })]);
   const chosen = couriers.find((c) => c.id === courier) ?? couriers[0];
   const held = couriers.reduce((s, c) => s + c.held, 0), out = couriers.reduce((s, c) => s + c.outCount, 0);
   const plain = (c: { name: string }) => plainName(c.name);

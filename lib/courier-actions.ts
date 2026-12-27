@@ -9,6 +9,7 @@ import { can } from "./auth-core";
 import { sql } from "./db";
 import { inTransaction } from "./posting";
 import { assertMyBranch } from "./branch-scope";
+import { postOnce } from "./idempotency";
 import { payCourier, courierBill, type PreviewShare } from "./courier-payables";
 import { remitCourier } from "./cod-couriers";
 
@@ -113,13 +114,16 @@ export async function remitCourierAction(_prev: Result, fd: FormData): Promise<R
     await assertMyBranch(locationId);
     if (!courierId) return { error: "Choose the courier paying in." };
     const n = (k: string) => { const v = Number(str(fd, k) || 0); if (!Number.isFinite(v)) throw new Error("Enter amounts as numbers."); return v; };
-    done = await remitCourier({
+    const parcelIds = fd.getAll("parcel_id").map(String).filter(Boolean);
+    const from = await sql`select location_id from document where id = any(${parcelIds}::uuid[]) and company_id = ${u.companyId}`;
+    await assertMyBranch(...from.map((d) => d.location_id as string));
+    done = await postOnce(u.companyId, str(fd, "idempotency_key") || null, (tx) => remitCourier({
       companyId: u.companyId, courierId, docDate: str(fd, "doc_date") || todayLocal(), locationId,
       moneyAccountId: str(fd, "money_account_id"), received: n("received"), fee: str(fd, "fee_mode") === "BILLED" ? 0 : n("fee"),
       feeMode: str(fd, "fee_mode") === "BILLED" ? "BILLED" : "DEDUCTED",
-      collectParcelIds: fd.getAll("parcel_id").map(String).filter(Boolean),
+      collectParcelIds: parcelIds,
       reference: str(fd, "reference") || null, memo: str(fd, "memo") || null,
-    });
+    }, tx));
   } catch (e) {
     return { error: e instanceof Error ? e.message : String(e) };
   }

@@ -1,3 +1,4 @@
+import { seenLocations, seenRows } from "@/lib/branch-scope";
 import { hasModule } from "@/lib/plans";
 import { todayLocal } from "@/lib/format";
 import { getFormData, createGoodsReceipt, saveReceiptDraft } from "@/lib/actions";
@@ -35,7 +36,8 @@ export default async function NewGoodsReceipt({
    */
   if (match_invoice_id) {
     const bill = await getBillReceiptContext(co.id, match_invoice_id);
-    if (bill) {
+    const seen = await seenLocations();
+    if (bill && (!seen || seen.includes(bill.locationId as string))) {
       const related = await getRelatedDocuments(bill.id);
       const orderId = bill.lines.find((l) => l.orderId)?.orderId ?? null;
       const now = new Date().toTimeString().slice(0, 5);
@@ -56,7 +58,7 @@ export default async function NewGoodsReceipt({
   const categories = await allCategories(co.id);
   const paidFrom = await moneyAccounts(co.id);
   const draftRow = draftId ? await getDocumentDraft(co.id, draftId) : null;
-  const purchaseInvoices = await getOpenPurchaseInvoices(co.id);
+  const purchaseInvoices = await seenRows(await getOpenPurchaseInvoices(co.id) as never) as unknown as Awaited<ReturnType<typeof getOpenPurchaseInvoices>>;
 
   // Goods waiting on a bill and a bill waiting on goods for the same items:
   // halves of one purchase that never found each other. Keyed by supplier, so
@@ -71,7 +73,7 @@ export default async function NewGoodsReceipt({
   // received for good: nothing in the record connects the two, and guessing
   // by item afterwards would close the wrong order as readily as the right
   // one. So it is asked here, while the answer is still known.
-  const openOrders = await getOpenPurchaseOrders(co.id) as unknown as Array<{
+  const openOrders = await seenRows(await getOpenPurchaseOrders(co.id) as never) as unknown as Array<{
     order_id: string; order_no: string; partner_id: string;
     item_id: string; item_code: string; remaining_qty: string;
   }>;

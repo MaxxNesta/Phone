@@ -249,15 +249,16 @@ export async function deliveryBoard(companyId: string, seen: string[] | null, op
     || (a.stage === "DELIVERED" ? (b.when?.iso ?? "").localeCompare(a.when?.iso ?? "") : (a.when?.iso ?? a.date).localeCompare(b.when?.iso ?? b.date)));
 }
 
-/** Cash held by drivers and couriers now, and what came into the shop's own accounts from deliveries today. */
-export async function deliveryCash(companyId: string) {
+/** Cash held by drivers and couriers now, and what came into the shop's own accounts from deliveries today, at the locations given (null = all). */
+export async function deliveryCash(companyId: string, seen: string[] | null) {
+  const here = seen ? sql`and jl.location_id = any(${seen})` : sql``;
   const [r] = await sql`
     with roles as (select (select account_id from system_account where company_id = ${companyId} and role = 'CASH_WITH_DRIVERS') as driver,
                           (select account_id from system_account where company_id = ${companyId} and role = 'COD_RECEIVABLE') as courier)
-    select coalesce((select sum(jl.base_amount) from journal_line jl, roles where jl.company_id = ${companyId} and jl.account_id = roles.driver), 0)::float as drivers,
-           coalesce((select sum(jl.base_amount) from journal_line jl, roles where jl.company_id = ${companyId} and jl.account_id = roles.courier), 0)::float as couriers,
+    select coalesce((select sum(jl.base_amount) from journal_line jl, roles where jl.company_id = ${companyId} and jl.account_id = roles.driver ${here}), 0)::float as drivers,
+           coalesce((select sum(jl.base_amount) from journal_line jl, roles where jl.company_id = ${companyId} and jl.account_id = roles.courier ${here}), 0)::float as couriers,
            coalesce((select sum(jl.base_amount) from journal_line jl join journal_entry je on je.id = jl.journal_entry_id join account a on a.id = jl.account_id, roles
-                      where jl.company_id = ${companyId} and je.entry_date = fn_shop_today() and (a.is_cash_account or a.is_bank_account) and a.id is distinct from roles.driver
+                      where jl.company_id = ${companyId} and je.entry_date = fn_shop_today() and (a.is_cash_account or a.is_bank_account) and a.id is distinct from roles.driver ${here}
                         and (exists (select 1 from journal_line o where o.journal_entry_id = je.id and o.account_id in (roles.driver, roles.courier))
                              or exists (select 1 from document d left join document i on i.id = d.source_document_id
                                          where d.id = je.source_id and d.doc_type = 'CUSTOMER_RECEIPT'

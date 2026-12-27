@@ -7,7 +7,7 @@
 
 import type { TransactionSql } from "postgres";
 import { sql } from "./db";
-import { codDispatch, notHome, parcel, sendAgain, type ToSend } from "./cod";
+import { codDispatch, notHome, onePerLine, parcel, sendAgain, type ToSend } from "./cod";
 import { postDelivery } from "./posting";
 import { getPendingDeliveryLines } from "./queries";
 import { soldAs } from "./pack-split";
@@ -46,10 +46,10 @@ export async function sendGoods(tx: TransactionSql, input: {
     const [k] = await tx`select 1 from business_partner where id = ${input.by.courierId} and company_id = ${input.companyId} and is_courier and is_active`;
     if (!k) throw new Error("That courier is not on the courier list.");
   }
-  // What is left is read before the lock; the posting refuses more than was invoiced, so two people sending at once cannot send it twice.
+  // Read with the invoice locked, so two people sending at once cannot send it twice.
   const open = await linesToSend(input.companyId, inv.id);
   const wanted = input.lines ?? open.map((l) => ({ lineId: l.lineId, qty: l.qty, serials: [] as string[] }));
-  const lines = wanted.filter((w) => w.qty > 0).map((w) => {
+  const lines = onePerLine(wanted.filter((w) => w.qty > 0)).map((w) => {
     const o = open.find((l) => l.lineId === w.lineId);
     if (!o) throw new Error("That line is not on this invoice, or all of it has gone.");
     if (w.qty > o.qty + 0.0001) throw new Error(`${o.item}: only ${soldAs(o.qty, o)} left to send.`);
@@ -68,11 +68,13 @@ export async function sendGoods(tx: TransactionSql, input: {
   return d;
 }
 
-/** A delivery already posted (not cash on delivery), and whether it is still on its way. */
-async function deliveryOut(companyId: string, id: string) {
-  const [d] = await sql`
+/** A delivery already posted (not cash on delivery) and still on its way, locked so two answers for it cannot both be kept. */
+async function deliveryOut(tx: TransactionSql, companyId: string, id: string) {
+  await tx`select id from document where id = ${id} and company_id = ${companyId} for update`;
+  const [d] = await tx`
     select d.id, d.doc_no, d.source_document_id, d.location_id, dr.name as driver, cr.name as courier,
-           exists (select 1 from dispatch_event e where e.parcel_id = d.id and e.kind in ('DELIVERED', 'HANDED_OVER')) as arrived
+           exists (select 1 from dispatch_event e where e.parcel_id = d.id and e.kind in ('DELIVERED', 'HANDED_OVER')) as arrived,
+           (select e.kind from dispatch_event e where e.parcel_id = d.id order by e.created_at desc, e.id desc limit 1) as last
       from document d left join driver dr on dr.id = d.driver_id left join business_partner cr on cr.id = d.courier_id
      where d.id = ${id} and d.company_id = ${companyId} and d.doc_type = 'DELIVERY' and d.status = 'POSTED' and d.reverses_document_id is null`;
   if (!d) throw new Error("That delivery is not posted. It may have been voided: refresh the page.");
@@ -82,19 +84,36 @@ async function deliveryOut(companyId: string, id: string) {
 
 /** Nobody home, for a parcel or an ordinary delivery. */
 export async function tryFailed(input: { companyId: string; id: string; reason: string; retryOn?: string | null; userId?: string | null }) {
-  if (await parcel(input.id)) return notHome(sql, { ...input, parcelId: input.id });
-  const d = await deliveryOut(input.companyId, input.id);
-  const reason = input.reason.trim();
-  if (!reason) throw new Error("Say what happened: nobody home, no answer, wrong address.");
-  await sql`insert into dispatch_event (company_id, parcel_id, invoice_id, kind, reason, retry_on, holder, acted_by)
-            values (${input.companyId}, ${d.id}, ${d.source_document_id}, 'NOT_HOME', ${reason}, ${input.retryOn || null}, ${d.driver ?? d.courier ?? null}, ${input.userId ?? null})`;
-  await sql`update delivery_trip_stop set status = 'FAILED', failure_reason = ${reason} where document_id = ${d.id} and status = 'PENDING'`;
+  await sql.begin(async (tx) => {
+    if (await parcel(input.id, tx)) return notHome(tx, { ...input, parcelId: input.id });
+    const d = await deliveryOut(tx, input.companyId, input.id);
+    const reason = input.reason.trim();
+    if (!reason) throw new Error("Say what happened: nobody home, no answer, wrong address.");
+    await tx`insert into dispatch_event (company_id, parcel_id, invoice_id, kind, reason, retry_on, holder, acted_by)
+             values (${input.companyId}, ${d.id}, ${d.source_document_id}, 'NOT_HOME', ${reason}, ${input.retryOn || null}, ${d.driver ?? d.courier ?? null}, ${input.userId ?? null})`;
+    await tx`update delivery_trip_stop set status = 'FAILED', failure_reason = ${reason} where document_id = ${d.id} and status = 'PENDING'`;
+  });
 }
 
 /** Out for another try, for a parcel or an ordinary delivery. */
 export async function tryAgain(input: { companyId: string; id: string; userId?: string | null }) {
-  if (await parcel(input.id)) return sendAgain(sql, { ...input, parcelId: input.id });
-  const d = await deliveryOut(input.companyId, input.id);
-  await sql`insert into dispatch_event (company_id, parcel_id, invoice_id, kind, holder, acted_by)
-            values (${input.companyId}, ${d.id}, ${d.source_document_id}, 'SENT', ${d.driver ?? d.courier ?? null}, ${input.userId ?? null})`;
+  await sql.begin(async (tx) => {
+    if (await parcel(input.id, tx)) return sendAgain(tx, { ...input, parcelId: input.id });
+    const d = await deliveryOut(tx, input.companyId, input.id);
+    if (d.last !== "NOT_HOME") throw new Error(`${d.doc_no} is not waiting for another try.`);
+    await tx`insert into dispatch_event (company_id, parcel_id, invoice_id, kind, holder, acted_by)
+             values (${input.companyId}, ${d.id}, ${d.source_document_id}, 'SENT', ${d.driver ?? d.courier ?? null}, ${input.userId ?? null})`;
+  });
+}
+
+/** An ordinary delivery reached the customer. Said twice, it is kept once. */
+export async function markDelivered(input: { companyId: string; id: string; userId?: string | null }) {
+  await sql.begin(async (tx) => {
+    const [d] = await tx`select id, source_document_id from document where id = ${input.id} and company_id = ${input.companyId} for update`;
+    if (!d) throw new Error("That delivery no longer exists.");
+    await tx`insert into dispatch_event (company_id, parcel_id, invoice_id, kind, acted_by)
+             select ${input.companyId}, ${d.id}, ${d.source_document_id}, 'DELIVERED', ${input.userId ?? null}
+              where not exists (select 1 from dispatch_event where parcel_id = ${d.id} and kind = 'DELIVERED')`;
+    await tx`update delivery_trip_stop set status = 'DELIVERED', delivered_at = now() where document_id = ${d.id}`;
+  });
 }

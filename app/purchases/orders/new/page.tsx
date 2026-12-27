@@ -1,3 +1,4 @@
+import { seenRows } from "@/lib/branch-scope";
 import { todayLocal } from "@/lib/format";
 import { getFormData, createPurchaseOrder, saveInvoiceDraft } from "@/lib/actions";
 import { allCategories } from "@/lib/tree";
@@ -19,7 +20,7 @@ export default async function NewPurchaseOrder({
   const co = await getCompany();
   if (!co) return <div className="empty">No company found.</div>;
   const categories = await allCategories(co.id);
-  const awaiting = await getUntouchedOpenOrders(co.id, "PURCHASE_ORDER");
+  const awaiting = await seenRows(await getUntouchedOpenOrders(co.id, "PURCHASE_ORDER"));
   const today = todayLocal();
 
   // Resuming an unfinished order. Gone meanwhile means a blank form, not an

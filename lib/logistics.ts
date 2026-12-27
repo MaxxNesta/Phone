@@ -164,8 +164,7 @@ export async function answerStop(p: DriverPhone, input: { stopId: string; outcom
         const r = await confirmHandover(tx, { companyId: p.co, parcelId: s.document_id, docDate: todayLocal(), payment: { to: "DRIVER", amount: "DUE" } });
         return { id: r.delivery.id, docNo: r.delivery.docNo };
       });
-    } else if (input.outcome === "NOT_HOME") await notHome(sql, { companyId: p.co, parcelId: s.document_id, reason });
-    else await refused(sql, { companyId: p.co, parcelId: s.document_id, reason });
+    } else await sql.begin((tx) => (input.outcome === "NOT_HOME" ? notHome : refused)(tx, { companyId: p.co, parcelId: s.document_id, reason }));
     return { ok: true };
   }
   if (input.outcome === "DONE" && s.doc_type === "DELIVERY") {
