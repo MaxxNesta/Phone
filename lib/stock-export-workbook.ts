@@ -35,8 +35,12 @@ export const byCode = (a: { code: string }, b: { code: string }) => a.code.local
 /** One report sheet: title block, black header bar, striped rows, ruled-off totals. The first column is the row number. */
 function reportSheet<R>(ws: import("exceljs").Worksheet, o: { company: string; title: string; sub: string; cols: SheetCol<R>[]; rows: R[]; freeze: number }) {
   const { cols } = o;
-  ws.columns = cols.map((c) => ({ width: c.w }));
+  // Item codes are never cut off: that column is as wide as its longest code.
+  ws.columns = cols.map((c) => ({ width: c.h !== "Item code" ? c.w
+    : Math.min(32, o.rows.reduce((w, r) => Math.max(w, String(c.v(r) ?? "").length + 3), c.w)) }));
   const n = cols.length;
+  // Text right after a figure steps in a little, so the two do not touch.
+  const indent = cols.map((c, i) => (!c.num && i > 1 && cols[i - 1].num ? 1 : 0));
 
   // The title block, as on the invoice report.
   const t = ws.addRow([o.company]); t.font = { bold: true, size: 15 };
@@ -50,7 +54,7 @@ function reportSheet<R>(ws: import("exceljs").Worksheet, o: { company: string; t
   head.eachCell((c, i) => {
     c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: DARK } };
     c.font = { bold: true, color: { argb: "FFFFFFFF" } };
-    c.alignment = { vertical: "middle", horizontal: cols[i - 1].num ? "right" : "left", wrapText: true };
+    c.alignment = { vertical: "middle", horizontal: cols[i - 1].num ? "right" : "left", indent: indent[i - 1], wrapText: true };
   });
   const first = head.number + 1;
 
@@ -59,6 +63,7 @@ function reportSheet<R>(ws: import("exceljs").Worksheet, o: { company: string; t
     cols.forEach((c, i) => {
       const cell = row.getCell(i + 1);
       if (c.num) { cell.numFmt = "#,##0"; cell.alignment = { horizontal: "right" }; }
+      else if (indent[i]) cell.alignment = { horizontal: "left", indent: 1 };
       cell.border = { bottom: { style: "hair", color: { argb: RULE } } };
       if (!c.num) myanmar(cell);
     });
