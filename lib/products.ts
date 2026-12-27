@@ -1,6 +1,7 @@
 import { sql } from "./db";
 import { inventorySummary, catalogFacets } from "./phone";
 import { catalogSelection } from "@/components/catalog-filters";
+import { seenLocations } from "./branch-scope";
 
 type Search = Record<string, string | undefined>;
 
@@ -11,7 +12,8 @@ type Search = Record<string, string | undefined>;
 export async function productList(co: string, sp: Search) {
   const facets = await catalogFacets(co, sp.category || undefined, sp.brand || undefined);
   const [{ rows }, levels, lastBuy, prices, invoiced] = await Promise.all([
-    inventorySummary(co, { q: sp.q || undefined, groupId: sp.category || undefined, ...catalogSelection(sp, facets) }),
+    // Stock and cost of the branches this person may see, as on the Stock page.
+    inventorySummary(co, { locs: await seenLocations(), q: sp.q || undefined, groupId: sp.category || undefined, ...catalogSelection(sp, facets) }),
     otherLevels(co),
     sql`select dl.item_id, max(d.posting_date) as d from document_line dl
           join document d on d.id = dl.document_id

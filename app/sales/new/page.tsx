@@ -33,7 +33,7 @@ export default async function NewSalesInvoice({
   const from = delivery_id
     ? (deliveries as { id: string; doc_no: string }[]).find((d) => d.id === delivery_id)
     : undefined;
-  const [awaiting, reserved] = await Promise.all([getOpenOrdersAwaitingGoods(co.id, "SALES_ORDER"), getReservedQty(co.id).then((r) => seenRows(r as never))]);
+  const [awaiting, reserved] = await Promise.all([getOpenOrdersAwaitingGoods(co.id, "SALES_ORDER").then((r) => seenRows(r)), getReservedQty(co.id).then((r) => seenRows(r as never))]);
   // Whose goods are on the shelf. A Take Now invoice moves stock, so the line
   // has to be able to say which pool it came out of.
   const ownership = await getOwnershipMap(co.id);

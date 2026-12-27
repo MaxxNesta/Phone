@@ -24,7 +24,7 @@ export default async function NewSalesOrder({
   const co = await getCompany();
   if (!co) return <div className="empty">{tc("noCompany")}</div>;
   const categories = await allCategories(co.id);
-  const [awaiting, reserved] = await Promise.all([getUntouchedOpenOrders(co.id, "SALES_ORDER"), getReservedQty(co.id).then((r) => seenRows(r as never))]);
+  const [awaiting, reserved] = await Promise.all([getUntouchedOpenOrders(co.id, "SALES_ORDER").then((r) => seenRows(r)), getReservedQty(co.id).then((r) => seenRows(r as never))]);
   const today = todayLocal();
 
   // Resuming an unfinished order. Gone meanwhile means a blank form, not an
