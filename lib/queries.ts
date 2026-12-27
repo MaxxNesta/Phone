@@ -4306,16 +4306,33 @@ export async function getReservedQty(companyId: string, itemIds: string[] | null
          and d.status = 'POSTED' and d.source_document_id is not null
        group by d.source_document_id, dl.item_id
     ),
+    -- Cash on delivery, with the driver: still the customer's, but in the
+    -- Out for delivery bin and no longer in the warehouse. Held there, or the
+    -- warehouse is short by goods that already left it.
+    invoice_on_road as (
+      select d.source_document_id as inv_id, m.item_id, m.location_id, sum(m.qty) as qty
+        from location bin
+        join stock_movement m on m.location_id = bin.id
+        join document d on d.id = m.document_id
+       where bin.company_id = ${companyId} and bin.is_transit
+         and d.status = 'POSTED' and d.reverses_document_id is null
+         and d.source_document_id in (select inv_id from invoice_billed)
+       group by d.source_document_id, m.item_id, m.location_id
+      having sum(m.qty) > 0
+    ),
     invoice_pending as (
       select b.item_id, b.location_id,
-             sum(greatest(b.qty - coalesce(s.qty, 0), 0)) as qty
+             sum(greatest(b.qty - coalesce(s.qty, 0) - coalesce(r.qty, 0), 0)) as qty
         from invoice_billed b
         left join invoice_shipped s
                on s.inv_id = b.inv_id and s.item_id = b.item_id
+        left join (select inv_id, item_id, sum(qty) as qty from invoice_on_road group by 1, 2) r
+               on r.inv_id = b.inv_id and r.item_id = b.item_id
        group by b.item_id, b.location_id
     )
     select item_id, location_id, sum(qty) as reserved_qty
-      from (select * from so_remaining union all select * from invoice_pending) x
+      from (select * from so_remaining union all select * from invoice_pending
+            union all select item_id, location_id, qty from invoice_on_road) x
      where ${itemIds}::uuid[] is null or item_id = any(${itemIds}::uuid[])
      group by item_id, location_id`;
 }
