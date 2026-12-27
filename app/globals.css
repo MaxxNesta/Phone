@@ -11217,6 +11217,13 @@ table.ctable.stable td.r { padding-right: 14px; }
 .paycard-note p { margin: 0 0 6px; }
 .paycard-note p:last-child { margin-bottom: 0; }
 .paycard input.readonly { background: var(--line-soft); color: var(--ink); cursor: default; }
+/* Money taken with a sales invoice: a row per payment method. */
+.tender { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 28px; gap: 10px 12px; align-items: start; }
+.tender + .tender { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line-soft); }
+.tender .field { margin: 0; }
+.tender-x { margin-top: 26px; padding: 6px; justify-self: end; }
+.row + .tenders { margin-top: 14px; }
+.tenders > .ghost { margin-top: 12px; }
 .paycard-balance { display: flex; align-items: baseline; justify-content: space-between; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line-soft); }
 .paycard-balance span { color: var(--muted); font-size: 0.88rem; }
 .paycard-balance strong { font-size: 1.25rem; font-weight: 600; letter-spacing: -0.01em; }

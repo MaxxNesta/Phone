@@ -147,6 +147,10 @@ function addDays(iso: string, days: number) {
   return d.toISOString().slice(0, 10);
 }
 
+/** One payment taken with the invoice. `amount` null follows what the other rows leave to pay. */
+type TenderRow = { key: number; channelId: string; accountId: string; reference: string; amount: string | null };
+const FIRST_TENDER: TenderRow = { key: 1, channelId: "", accountId: "", reference: "", amount: null };
+
 export function SalesVoucher({
   action, saveDraft, draft, customers, items: initialItems, locations, salesmen, couriers = [], drivers = [], cashAccounts, channels, promotions,
   volumeDiscounts,
@@ -321,10 +325,22 @@ export function SalesVoucher({
   const courier = collector.startsWith("C:") ? couriers.find((c) => `C:${c.id}` === collector) : undefined;
   const driver = collector.startsWith("D:") ? drivers.find((d) => `D:${d.id}` === collector) : undefined;
   const carrierName = courier?.name ?? driver?.name ?? null;
-  const [cashIn, setCashIn] = useState(restored?.cashIn ?? "");
   const payChannels = (channels?.[locationId] ?? []).filter((c) => c.accountId);
-  const [payChannelId, setPayChannelId] = useState("");
-  const payChannel = payChannels.find((c) => c.id === payChannelId) ?? payChannels.find((c) => c.kind === "CASH") ?? payChannels[0];
+  /** Money taken now, one row per payment method. A row with no amount typed takes whatever the others leave. */
+  const [tenders, setTenders] = useState<TenderRow[]>(() =>
+    Array.isArray(restored?.tenders) && restored!.tenders.length > 0 ? restored!.tenders as TenderRow[] : [FIRST_TENDER]);
+  const payChannelOf = (t: TenderRow) => payChannels.find((c) => c.id === t.channelId) ?? payChannels.find((c) => c.kind === "CASH") ?? payChannels[0];
+  const setTender = (key: number, change: Partial<TenderRow>) =>
+    setTenders((ts) => ts.map((t) => (t.key === key ? { ...t, ...change } : t)));
+  const addTender = () => {
+    const used = new Set(tenders.map((t) => payChannelOf(t)?.id));
+    setTenders([...tenders.map((t) => ({ ...t, channelId: payChannelOf(t)?.id ?? "" })), {
+      ...FIRST_TENDER, key: Math.max(...tenders.map((t) => t.key)) + 1,
+      channelId: (payChannels.find((c) => !used.has(c.id)) ?? payChannels[0]).id,
+      // One row follows the rest: the new one, unless an earlier one still does.
+      amount: tenders.some((t) => t.amount === null) ? "" : null,
+    }]);
+  };
   const [toDeliver, setToDeliver] = useState(!!restored?.toDeliver);
   /**
    * Whether the goods have gone, are going, or go later.
@@ -902,8 +918,12 @@ export function SalesVoucher({
   // Carriage is outside the tax for now — it is income earned for
   // delivering, and taxing it needs its own code on the header.
   const total = r(goodsNet + taxOnGoods + deliveryFee);
-  const cashAmount = Number(cashIn) || 0;
-  const balance = total - cashAmount;
+  // Taking payment by method needs one set up here; without any, one row into an account.
+  const tenderRows = payChannels.length > 0 ? tenders : tenders.slice(0, 1);
+  const toTake = Math.max(0, r(total - tenderRows.reduce((s, t) => s + (Number(t.amount) || 0), 0)));
+  const amountOf = (t: TenderRow) => (t.amount === null ? toTake : Number(t.amount) || 0);
+  const cashAmount = paymentType === "CASH" ? r(tenderRows.reduce((s, t) => s + amountOf(t), 0)) : 0;
+  const balance = r(total - cashAmount);
   /* An advance this customer paid earlier (2026-11-25): offered in a popup on
      posting, to pay what the sale leaves owing. Not for cash on delivery,
      which is owed only when handed over. */
@@ -935,18 +955,6 @@ export function SalesVoucher({
   const totalBeforeDiscount = r(lines.reduce((s, l) => s + beforeDiscount(l), 0));
   const totalDiscount = r(lines.reduce((s, l) => s + discountOn(l), 0));
 
-  // Cash means paid in full now — keep Cash in synced to the total so it
-  // isn't a redundant retype of a number already on screen. Still a plain
-  // input underneath, so it stays editable if the amount actually taken
-  // differs (a customer paying in odd notes, say).
-  useEffect(() => {
-    if (paymentType === "CASH") setCashIn(String(total));
-  }, [paymentType, total]);
-  // Credit takes nothing now: the whole amount goes on account. A part
-  // payment later is a customer receipt, not a field here.
-  useEffect(() => {
-    if (paymentType !== "CASH") setCashIn("");
-  }, [paymentType]);
   // Cash on delivery is due when it is delivered: the invoice date.
   useEffect(() => {
     if (paymentType === "COD") setDueDate(docDate);
@@ -1176,7 +1184,7 @@ export function SalesVoucher({
 
   const draftState = JSON.stringify({
     lines, customerId, locationId, reference, docDate, dueDate,
-    paymentType, cashIn, toDeliver, fee, fulfilMode: fulfilMode === "match" ? "counter" : fulfilMode, collector,
+    paymentType, tenders, toDeliver, fee, fulfilMode: fulfilMode === "match" ? "counter" : fulfilMode, collector,
     voucherValue, voucherKind,
   });
 
@@ -2006,7 +2014,7 @@ export function SalesVoucher({
         <div className="card paycard">
           <div className="card-head">
             <h2>Payment</h2>
-            <span className={`pill ${paymentType === "CASH" ? "ok" : "info"}`}>{paymentType === "CASH" ? "Cash" : paymentType === "COD" ? "Cash on delivery" : "Credit"}</span>
+            <span className={`pill ${paymentType === "CASH" && balance <= 0 ? "ok" : "info"}`}>{paymentType === "CASH" ? (balance > 0 ? "Part paid" : "Cash") : paymentType === "COD" ? "Cash on delivery" : "Credit"}</span>
           </div>
           <div className="card-body">
             {(fulfilment || paymentType === "COD") && <div className="row">
@@ -2066,63 +2074,77 @@ export function SalesVoucher({
                  customer's account, due when the header says. */
               <div className="paycard-note">
                 <p>The full amount goes on <strong>{customer?.name ?? "the customer"}</strong>&rsquo;s account
-                  {dueDate ? <>, due <strong>{day(dueDate)}</strong></> : ""}. Nothing is taken now.</p>
+                  {dueDate ? <>, due <strong>{day(dueDate)}</strong></> : ""}. Nothing is taken now.
+                  Taking part of it now? Choose <strong>Cash</strong> above and type the amount.</p>
                 {advAvail > 0 && <p className="adv-onaccount"><Wallet size={14} aria-hidden="true" /> {customer?.name} has <strong>{fmt(advAvail)}</strong> paid in advance. Posting asks whether to use it.</p>}
               </div>
             ) : (
-              <div className="row">
-                <div className="field">
-                  <label htmlFor="cash_in">Paid in full</label>
-                  <input id="cash_in" name="cash_in" type="number" min="0" step="any"
-                    value={cashIn} onChange={(e) => setCashIn(e.target.value)}
-                    readOnly className="readonly" />
-                  <span className="hint">The invoice total, taken now: nothing is left owing.</span>
-                </div>
-              {payChannels.length > 0 ? (
-                <>
-                  <div className="field">
-                    <label htmlFor="payment_channel_id">Paid by</label>
-                    <select id="payment_channel_id" name="payment_channel_id" value={payChannel?.id ?? ""}
-                      onChange={(e) => setPayChannelId(e.target.value)} disabled={cashAmount <= 0}>
-                      {payChannels.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                    </select>
-                    {payChannel && payChannel.kind !== "BANK" && <span className="hint">Into {payChannel.accountName}</span>}
-                  </div>
-                  {/* Bank: which of the shop's bank accounts it went into. */}
-                  {payChannel?.kind === "BANK" && (payChannel.accounts?.length ?? 0) > 0 && (
-                    <div className="field">
-                      <label htmlFor="payment_account_id">Into bank account</label>
-                      <select id="payment_account_id" name="payment_account_id" defaultValue={payChannel.accountId ?? ""}
-                        disabled={cashAmount <= 0}>
-                        {payChannel.accounts!.map((b) => <option key={b.id} value={b.id}>{b.code} · {b.name}</option>)}
-                      </select>
+              /* Paid now: in full, or part of it with the rest on account; by one method or several. */
+              <div className="tenders">
+                <input type="hidden" name="tenders" value={JSON.stringify(payChannels.length > 0
+                  ? tenderRows.filter((t) => amountOf(t) > 0).map((t) => ({
+                      channelId: payChannelOf(t).id, amount: amountOf(t),
+                      reference: payChannelOf(t).kind === "CASH" ? "" : t.reference,
+                      accountId: payChannelOf(t).kind === "BANK" ? t.accountId : "",
+                    })) : [])} />
+                {tenderRows.map((t, i) => {
+                  const ch = payChannels.length > 0 ? payChannelOf(t) : null;
+                  return (
+                    <div className="tender" key={t.key}>
+                      <div className="field">
+                        <label htmlFor={`tender_by_${t.key}`}>{ch ? "Paid by" : "Into account"}</label>
+                        {ch ? (
+                          <select id={`tender_by_${t.key}`} value={ch.id}
+                            onChange={(e) => setTender(t.key, { channelId: e.target.value, accountId: "", reference: "" })}>
+                            {payChannels.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                          </select>
+                        ) : (
+                          <select id={`tender_by_${t.key}`} name="cash_account_id" defaultValue={cashAccounts[0]?.id ?? ""}>
+                            {cashAccounts.map((a) => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}
+                          </select>
+                        )}
+                        {ch && ch.kind !== "BANK" && <span className="hint">Into {ch.accountName}</span>}
+                      </div>
+                      <div className="field">
+                        <label htmlFor={`tender_amt_${t.key}`}>Amount taken now</label>
+                        <input id={`tender_amt_${t.key}`} name={ch ? undefined : "cash_in"} type="number" min="0" step="any" inputMode="decimal"
+                          required value={t.amount ?? String(toTake)} onChange={(e) => setTender(t.key, { amount: e.target.value })} />
+                      </div>
+                      {tenderRows.length > 1 ? (
+                        <button type="button" className="ghost tiny tender-x" aria-label={`Remove payment ${i + 1}`}
+                          onClick={() => setTenders(tenders.filter((x) => x.key !== t.key))}><X size={14} aria-hidden="true" /></button>
+                      ) : <span />}
+                      {/* Bank: which of the shop's bank accounts it went into. */}
+                      {ch?.kind === "BANK" && (ch.accounts?.length ?? 0) > 0 && (
+                        <div className="field">
+                          <label htmlFor={`tender_acc_${t.key}`}>Into bank account</label>
+                          <select id={`tender_acc_${t.key}`} value={t.accountId || (ch.accountId ?? "")}
+                            onChange={(e) => setTender(t.key, { accountId: e.target.value })}>
+                            {ch.accounts!.map((b) => <option key={b.id} value={b.id}>{b.code} · {b.name}</option>)}
+                          </select>
+                        </div>
+                      )}
+                      {ch && ch.kind !== "CASH" && amountOf(t) > 0 && (
+                        <div className="field">
+                          <label htmlFor={`tender_ref_${t.key}`}>Transaction ID</label>
+                          <input id={`tender_ref_${t.key}`} maxLength={80} autoComplete="off" required={ch.requiresReference}
+                            value={t.reference} onChange={(e) => setTender(t.key, { reference: e.target.value })} />
+                        </div>
+                      )}
                     </div>
-                  )}
-                  {payChannel && payChannel.kind !== "CASH" && cashAmount > 0 && (
-                    <div className="field">
-                      <label htmlFor="payment_reference">Transaction ID{payChannel.requiresReference && " *"}</label>
-                      <input id="payment_reference" name="payment_reference" maxLength={80} autoComplete="off"
-                        required={payChannel.requiresReference} />
-                    </div>
-                  )}
-                </>
-              ) : (
-                <div className="field">
-                  <label htmlFor="cash_account_id">Into account</label>
-                  <select id="cash_account_id" name="cash_account_id"
-                    defaultValue={cashAccounts[0]?.id ?? ""} disabled={cashAmount <= 0}>
-                    {cashAccounts.map((a) => (
-                      <option key={a.id} value={a.id}>{a.code} · {a.name}</option>
-                    ))}
-                  </select>
-                </div>
-              )}
+                  );
+                })}
+                {payChannels.length > 0 && tenderRows.length < 10 && (
+                  <button type="button" className="ghost tiny" onClick={addTender}>
+                    <Plus size={14} aria-hidden="true" /> Add payment method</button>
+                )}
               </div>
             )}
 
             <div className="paycard-balance">
-              <span>{balance > 0 ? "Owed on account" : "Nothing owed"}</span>
-              <strong className={balance > 0 ? "owed" : "clear"}>{fmt(Math.max(0, balance))}</strong>
+              <span>{balance > 0 ? `Owed on account${dueDate && paymentType === "CASH" ? `, due ${day(dueDate)}` : ""}`
+                : balance < 0 ? "More than the invoice by" : "Nothing owed"}</span>
+              <strong className={balance === 0 ? "clear" : "owed"}>{fmt(Math.abs(balance))}</strong>
             </div>
           </div>
         </div>
@@ -2351,7 +2373,7 @@ export function SalesVoucher({
       )}
 
       {cashTooMuch && (
-        <div className="alert">Cash in is more than the invoice total.</div>
+        <div className="alert">The payments add up to {fmt(-balance)} more than the invoice total. Lower one of them.</div>
       )}
 
       {/* The customer's standing, stated before it is a problem rather than

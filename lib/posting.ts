@@ -219,6 +219,8 @@ export type SalesInvoiceInput = InvoiceInput & {
   /** Taken at the counter. Creates a receipt document allocated to this invoice. */
   cashIn?: number;
   cashAccountId?: string | null;
+  /** Taken now as well, by other payment methods: the caller posts each as its own receipt in this transaction. */
+  paidBesides?: number;
 
   /**
    * Delivery charged to the customer, posted as Dr AR / Cr delivery income
@@ -4651,7 +4653,7 @@ async function _postSalesInvoice(
      Goods billed against a delivery already counted as unbilled exposure add
      nothing new either: this invoice replaces that exposure rather than
      stacking on it. */
-  const cashAtCounter = round4(input.cashIn ?? 0);
+  const cashAtCounter = round4((input.cashIn ?? 0) + (input.paidBesides ?? 0));
   const alreadyExposed = input.deliveryId
     ? Number((await tx`select value from v_unbilled_delivery where document_id = ${input.deliveryId}`)[0]?.value ?? 0)
     : 0;
@@ -5026,9 +5028,10 @@ async function _postSalesInvoice(
   // A correction to a lower total re-takes only the new total: the rest went back to the customer.
   if (input.amendOf && cashIn > grossTotal) cashIn = grossTotal;
   if (cashIn > 0) {
-    if (cashIn > grossTotal) {
+    const taken = round4(cashIn + (input.paidBesides ?? 0));
+    if (taken > grossTotal) {
       throw new Error(
-        `Cash in (${cashIn}) is more than the invoice total (${grossTotal})`
+        `Cash in (${taken}) is more than the invoice total (${grossTotal})`
       );
     }
 

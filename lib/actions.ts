@@ -2,7 +2,7 @@
 import type { BatchPick } from "@/lib/batch-pick";
 import { asActor } from "./actor";
 import { currentUser } from "./auth";
-import { str, num, isUuid } from "./input";
+import { str, num, isUuid, cleanStr, cleanNum } from "./input";
 import { todayLocal } from "@/lib/format";
 import { ordersAndDeliveriesOn, serialTrackingOn, unitPacksOn, whtOn } from "./features";
 
@@ -63,7 +63,8 @@ import { priceFacts, priceProblem, withVoucher } from "./price-guard";
 import { managesPriceLists, notMyPriceLists } from "./price-rights";
 import { openingPriceChanges, openingPriceTargets, saveOpeningPrices, type PriceChange, type PriceTo, type SheetPrice } from "./opening-prices";
 import { earnPoints } from "./members";
-import { resolveTenders, stampReceipt } from "./payment-channels";
+import { resolveTenders, stampReceipt, type Tender } from "./payment-channels";
+import { postMoreTenders } from "./pos-sale";
 import { postReturnWithRefund, refundReturn, dryRun, type RefundSpec, type MoneyPreview } from "./refund";
 /**
  * A message for the person who caused it, in their interface language
@@ -2576,7 +2577,7 @@ export async function createSalesInvoice(_prev: unknown, fd: FormData): Promise<
     // COD: nothing is taken at posting (the driver collects it at the door),
     // and it is due on delivery, the invoice date unless one is given.
     const dueDate = str(fd, "due_date") || (paymentType === "COD" ? str(fd, "doc_date") || null : null);
-    const cashIn = paymentType === "COD" ? 0 : num(fd, "cash_in");
+    let cashIn = paymentType === "COD" ? 0 : num(fd, "cash_in");
     // Who carries it (0233): "D:<driver>" or "C:<courier>", for a dispatch.
     const carrier = str(fd, "collector");
     const driverId = carrier.startsWith("D:") ? carrier.slice(2) : null;
@@ -2595,17 +2596,23 @@ export async function createSalesInvoice(_prev: unknown, fd: FormData): Promise<
 
     // Money taken now, by payment channel: its account at this location's
     // branch is where the receipt posts; the receipt is labelled after.
-    const payChannelId = cashIn > 0 ? str(fd, "payment_channel_id") : "";
-    let payRef: string | null = null;
-    if (payChannelId) {
-      const r = await resolveTenders(co, str(fd, "location_id"),
-        [{ channelId: payChannelId, amount: cashIn, reference: str(fd, "payment_reference"), accountId: str(fd, "payment_account_id") || null }], null);
+    // Several methods, or part of the total, are both fine: the first is the
+    // invoice's own receipt, the rest follow it, and what is left is owed.
+    const sent: unknown = JSON.parse((paymentType === "CASH" && str(fd, "tenders")) || "[]");
+    if (!Array.isArray(sent) || sent.length > 10) return { error: "Take one payment by 10 methods at most." };
+    let tenders: Tender[] = [];
+    if (sent.length > 0) {
+      const r = await resolveTenders(co, str(fd, "location_id"), sent.map((x) => ({
+        channelId: cleanStr(x?.channelId, "Paid by", 60), amount: cleanNum(x?.amount, "Amount"),
+        reference: cleanStr(x?.reference, "Transaction ID", 80), accountId: cleanStr(x?.accountId, "Bank account", 60) || null,
+      })), null);
       if (!r.ok) {
         const tr = await serverT("pos");
         return { error: tr(`tender.${r.problem.key}`, r.problem.values) };
       }
-      fd.set("cash_account_id", r.tenders[0].channel.accountId as string);
-      payRef = r.tenders[0].reference;
+      tenders = r.tenders;
+      cashIn = tenders[0].amount;
+      fd.set("cash_account_id", tenders[0].channel.accountId as string);
     }
 
     const input = {
@@ -2629,6 +2636,7 @@ export async function createSalesInvoice(_prev: unknown, fd: FormData): Promise<
       toDeliver,
       cashIn,
       cashAccountId: str(fd, "cash_account_id") || null,
+      paidBesides: tenders.slice(1).reduce((s, p) => s + Math.round(p.amount * 100), 0) / 100,
       deliveryFee,
       // The voucher discount on the whole bill, typed as an amount or a rate.
       voucherDiscountAmount: str(fd, "voucher_discount_kind") === "pct" ? null : (num(fd, "voucher_discount") || null),
@@ -2714,10 +2722,11 @@ export async function createSalesInvoice(_prev: unknown, fd: FormData): Promise<
           : retail
             ? postRetailSale(input, tx)
             : postSaleWithDelivery(input, tx));
-      if (payChannelId) {
+      if (tenders.length > 0) {
         const [rc] = await tx`
           select id from document where source_document_id = ${posted.id} and doc_type = 'CUSTOMER_RECEIPT'`;
-        if (rc) await stampReceipt(tx as never, rc.id, payChannelId, payRef, userId);
+        if (rc) await stampReceipt(tx as never, rc.id, tenders[0].channel.id, tenders[0].reference, userId);
+        await postMoreTenders(tx as never, { ...input, id: posted.id, docNo: posted.docNo, userId }, tenders.slice(1));
       }
       // A member earns points on the invoice (0271); owned by it, so a void takes them back.
       if (!atCost) {
@@ -2728,6 +2737,12 @@ export async function createSalesInvoice(_prev: unknown, fd: FormData): Promise<
       // Answered yes on the form's popup: what the invoice still owes comes out of the customer's advance.
       if (str(fd, "use_advance") === "1") await useAdvanceOnAccount(tx, co, posted.id, input.partnerId, "receive", input.docDate);
       await needsDueDate(tx, posted.id, dueDate);
+      // Part paid, the rest on account: a credit sale, as the POS records it, so nobody is told to collect it at the door.
+      if (paymentType === "CASH") {
+        await tx`
+          update document d set payment_type = 'CREDIT' from v_open_item o
+           where d.id = ${posted.id} and o.document_id = d.id and o.outstanding > 0.005`;
+      }
       // The customer took it at the counter: its delivery was a handover, so it says delivered (0233).
       if (fulfil === "counter" && !retail && !deliveryId && !toDeliver) {
         await tx`

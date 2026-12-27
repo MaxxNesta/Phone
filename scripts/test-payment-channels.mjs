@@ -36,7 +36,7 @@ await takeTestLock(sql, "test-payment-channels.mjs");
 const P = await import("../lib/posting.ts");
 const Q = await import("../lib/queries.ts");
 const C = await import("../lib/payment-channels.ts");
-const { postTillSale } = await import("../lib/pos-sale.ts");
+const { postTillSale, postMoreTenders } = await import("../lib/pos-sale.ts");
 const { splitTender } = await import("../lib/pos-cash.ts");
 
 let bad = 0;
@@ -94,7 +94,7 @@ try {
   const cleanMasters = async () => {
     await sql`delete from item where company_id = ${co.id} and code like '98%'`;
     await sql`delete from item_group where company_id = ${co.id} and segment = '98'`;
-    await sql`delete from business_partner where company_id = ${co.id} and code in ('PC-SUP', 'PC-CUST')`;
+    await sql`delete from business_partner where company_id = ${co.id} and code in ('PC-SUP', 'PC-CUST', 'PC-LIMIT')`;
   };
   await cleanMasters();
   const [grp] = await sql`insert into item_group (company_id, segment, code, name) values (${co.id}, '98', 'x', 'Payment test') returning id`;
@@ -110,7 +110,7 @@ try {
   const channel = async (code) => (await sql`select id from payment_channel where company_id = ${co.id} and code = ${code}`)[0].id;
   // A shop that dropped KBZPay gets one for the suite, removed again afterwards.
   [madeKbz] = await sql`insert into payment_channel (company_id, code, name, kind, requires_reference, sort_order)
-    select ${co.id}, 'KBZPAY', 'KBZPay', 'WALLET', true, 30
+    select ${co.id}, 'KBZPAY', 'KBZPay (test)', 'WALLET', true, 30
      where not exists (select 1 from payment_channel where company_id = ${co.id} and code = 'KBZPAY') returning id`;
   const CASH = await channel("CASH"), KBZ = await channel("KBZPAY"), BANK = await channel("BANK");
   // The wallet's own account: reused if the chart has it, else made, as Settings does.
@@ -223,6 +223,39 @@ try {
   const again = await sale(1_850_000, [{ channelId: KBZ, amount: 1_850_000, reference: "KBZ-0006" }]);
   check("  its reference can be recorded again", Boolean(again.id));
 
+  // ---- a sales invoice paid by several methods -------------------------------
+  section("a sales invoice paid part cash, part wallet");
+  const [limited] = await sql`insert into business_partner (company_id, code, name, is_customer, payment_terms_days, credit_limit)
+    values (${co.id}, 'PC-LIMIT', 'Payment test limit', true, 30, 100000) returning id`;
+  // As createSalesInvoice posts it: the first method with the invoice, the rest right after.
+  const invoice = async (first, rest) => {
+    const t = await C.resolveTenders(co.id, loc.id, [{ channelId: CASH, amount: first }, ...rest], null);
+    return sql.begin(async (tx) => {
+      const doc = await P.postRetailSale({ companyId: co.id, partnerId: limited.id, locationId: loc.id, docDate: today, dueDate: today, paymentType: "CASH",
+        lines: [{ itemId: item.id, qty: 1, unitPrice: 500_000 }], cashIn: first, cashAccountId: cashAcct,
+        paidBesides: t.tenders.slice(1).reduce((s, x) => s + x.amount, 0) }, tx);
+      await postMoreTenders(tx, { companyId: co.id, partnerId: limited.id, locationId: loc.id, docDate: today, id: doc.id, docNo: doc.docNo, userId: null }, t.tenders.slice(1));
+      return doc;
+    });
+  };
+  const owedOn = async (id) => n((await sql`select outstanding from v_open_item where document_id = ${id}`)[0]?.outstanding);
+  c0 = await bal(cashAcct); w0 = await bal(wallet.id);
+  const full = await invoice(200_000, [{ channelId: KBZ, amount: 300_000, reference: "KBZ-0010" }]);
+  check("200,000 cash + 300,000 KBZPay settles 500,000, though the credit limit is 100,000",
+    near(await owedOn(full.id), 0) && near(await bal(cashAcct) - c0, 200_000) && near(await bal(wallet.id) - w0, 300_000));
+  const part = await invoice(200_000, [{ channelId: KBZ, amount: 250_000, reference: "KBZ-0011" }]);
+  check("  50,000 short is owed, inside the limit", near(await owedOn(part.id), 50_000));
+  d0 = await docs();
+  e = await invoice(200_000, [{ channelId: KBZ, amount: 150_000, reference: "KBZ-0012" }]).then(() => null, (x) => x.message);
+  check("  150,000 more on account is past the limit and refused", /limit/i.test(e ?? ""), e ?? "posted");
+  e = await invoice(200_000, [{ channelId: KBZ, amount: 400_000, reference: "KBZ-0013" }]).then(() => null, (x) => x.message);
+  check("  more than the total is refused", /more than the invoice total/.test(e ?? ""), e ?? "posted");
+  check("  and neither leaves anything behind", (await docs()) === d0);
+  await P.voidDocument({ documentId: part.id, reason: "test", goodsBack: true });
+  rc = await receiptsOf(part.id);
+  check("  voiding it gives back the money of both", (await sql`select status from document where source_document_id = ${part.id} and doc_type = 'CUSTOMER_RECEIPT'`)
+    .every((x) => x.status === "REVERSED") && rc.length === 2 && rc.every((x) => x.status === "REVERSED"), rc.map((x) => x.status).join(","));
+
   // ---- wallet to bank ------------------------------------------------------
   section("wallet money moved to the bank");
   r0 = await revenue();
@@ -275,7 +308,7 @@ try {
   });
   const custLedger = (await Q.getAdvanceLedger(co.id, "CUSTOMER")).find((a) => a.id === custAdv.id);
   check("a customer advance by KBZPay is listed with its method and ID",
-    custLedger?.method === "KBZPay" && custLedger?.reference === "KBZ-ADV1" && /KBZPay/.test(custLedger?.account ?? ""),
+    /^KBZPay/.test(custLedger?.method ?? "") && custLedger?.reference === "KBZ-ADV1" && /KBZPay/.test(custLedger?.account ?? ""),
     `${custLedger?.method} ${custLedger?.reference} ${custLedger?.account}`);
 
   const b0 = await bal(bankAcct);
@@ -301,7 +334,7 @@ try {
   section("the dashboard chart groups by channel");
   const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
   const by = await Q.getReceiptsByAccount(co.id, today, tomorrow);
-  const kbzRow = by.find((x) => x.name === "KBZPay");
+  const kbzRow = by.find((x) => /^KBZPay/.test(x.name));
   check("KBZPay is its own slice", Boolean(kbzRow), by.map((x) => `${x.name}:${x.revenue}`).join(" "));
 } catch (err) {
   bad++;
@@ -317,7 +350,7 @@ try {
   await resetTransactions(sql).catch(() => {});
   await sql`delete from item where code like '98%'`.catch(() => {});
   await sql`delete from item_group where segment = '98'`.catch(() => {});
-  await sql`delete from business_partner where code in ('PC-SUP', 'PC-CUST')`.catch(() => {});
+  await sql`delete from business_partner where code in ('PC-SUP', 'PC-CUST', 'PC-LIMIT')`.catch(() => {});
   await releaseTestLock(sql);
   await sql.end();
   const { sql: appSql } = await import("../lib/db.ts");

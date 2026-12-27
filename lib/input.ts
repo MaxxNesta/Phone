@@ -37,7 +37,7 @@ const MB = 1024 * 1024;
 export const PAYLOAD_MAX: Record<string, number> = {
   photo_data: 12 * MB, file: 8 * MB, csv: 8 * MB, payload: 2 * MB, lines: 2 * MB,
   allocations: 2 * MB, orders: 2 * MB, suggestions: 2 * MB, prices: 2 * MB, packs: MB,
-  variant_plan: MB, settings: MB, axes: 10_000, fingerprint: 100_000,
+  tenders: 10_000, variant_plan: MB, settings: MB, axes: 10_000, fingerprint: 100_000,
 };
 
 /** A text field: trimmed, no control characters, within its length limit. */

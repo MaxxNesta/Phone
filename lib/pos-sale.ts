@@ -1,7 +1,7 @@
 import { sql } from "./db";
 import { postOnce } from "./idempotency";
 import { postRetailSale, postCustomerReceipt, type InvoiceLine } from "./posting";
-import { resolveTenders, stampReceipt, type TenderIn } from "./payment-channels";
+import { resolveTenders, stampReceipt, type Tender, type TenderIn } from "./payment-channels";
 import { tierOf } from "./offers";
 import { earnPoints, pointsHeld } from "./members";
 import { lockCardFor } from "./gift-cards";
@@ -50,6 +50,25 @@ export async function walkIn(companyId: string): Promise<string> {
 /** The posting key a till attempt is held under. */
 export const tillAttemptKey = (attempt: string | null | undefined) =>
   attempt ? `POS:${String(attempt).slice(0, 96)}` : null;
+
+/**
+ * The payments after a sale's first — card after cash — each its own receipt,
+ * owned by the sale so voiding it undoes them. POS and sales invoice alike.
+ */
+export async function postMoreTenders(tx: typeof sql, sale: {
+  companyId: string; partnerId: string; locationId: string; docDate: string; id: string; docNo: string; userId: string | null;
+}, tenders: Tender[]) {
+  for (const p of tenders) {
+    const r = await postCustomerReceipt({
+      companyId: sale.companyId, partnerId: sale.partnerId, docDate: sale.docDate, cashAccountId: p.channel.accountId as string,
+      locationId: sale.locationId,
+      allocations: [{ invoiceId: sale.id, amount: p.amount }],
+      memo: `Payment against ${sale.docNo}`,
+    }, tx as never);
+    await tx`update document set lifecycle_owner_id = ${sale.id} where id = ${(r as { id: string }).id}`;
+    await stampReceipt(tx as never, (r as { id: string }).id, p.channel.id, p.reference, sale.userId);
+  }
+}
 
 export async function postTillSale(sale: TillSale, tr: Tr): Promise<{ id: string; docNo: string; short?: boolean }> {
   const co = sale.companyId;
@@ -126,18 +145,10 @@ export async function postTillSale(sale: TillSale, tr: Tr): Promise<{ id: string
       await stampReceipt(tx as never, r.id, first.channel.id, first.reference, sale.userId);
     }
 
-    // Further tenders — card after cash — are receipts the sale owns, so
-    // voiding the sale undoes them with it.
-    for (const p of rest) {
-      const r = await postCustomerReceipt({
-        companyId: co, partnerId, docDate: today, cashAccountId: p.channel.accountId as string,
-        locationId: sale.locationId,
-        allocations: [{ invoiceId: posted.id, amount: p.amount }],
-        memo: `Payment against ${posted.docNo}`,
-      }, tx as never);
-      await tx`update document set lifecycle_owner_id = ${posted.id} where id = ${(r as { id: string }).id}`;
-      await stampReceipt(tx as never, (r as { id: string }).id, p.channel.id, p.reference, sale.userId);
-    }
+    await postMoreTenders(tx as never, {
+      companyId: co, partnerId, locationId: sale.locationId, docDate: today,
+      id: posted.id as string, docNo: posted.docNo as string, userId: sale.userId,
+    }, rest);
 
     if (pointsPaid > 0) {
       if (partnerId === walkInId || !(await tierOf(tx as never, co, partnerId))) throw new Error(tr("pointsNeedMember"));
