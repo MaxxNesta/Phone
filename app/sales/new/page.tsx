@@ -1,7 +1,7 @@
 import { todayLocal } from "@/lib/format";
 import { getFormData, createSalesInvoice, saveInvoiceDraft } from "@/lib/actions";
 import { ordersAndDeliveriesOn, unitPacksOn } from "@/lib/features";
-import { getOpenDeliveries, getOwnershipMap, getOpenOrdersAwaitingGoods, getDocumentDraft, getAdvanceTotals, getPickOrder } from "@/lib/queries";
+import { getOpenDeliveries, getOwnershipMap, getOpenOrdersAwaitingGoods, getDocumentDraft, getAdvanceTotals, getPickOrder, getReservedQty } from "@/lib/queries";
 import { allCategories } from "@/lib/tree";
 import { sql } from "@/lib/db";
 import { SalesVoucher } from "@/components/sales-voucher";
@@ -32,7 +32,7 @@ export default async function NewSalesInvoice({
   const from = delivery_id
     ? (deliveries as { id: string; doc_no: string }[]).find((d) => d.id === delivery_id)
     : undefined;
-  const awaiting = await getOpenOrdersAwaitingGoods(co.id, "SALES_ORDER");
+  const [awaiting, reserved] = await Promise.all([getOpenOrdersAwaitingGoods(co.id, "SALES_ORDER"), getReservedQty(co.id)]);
   // Whose goods are on the shelf. A Take Now invoice moves stock, so the line
   // has to be able to say which pool it came out of.
   const ownership = await getOwnershipMap(co.id);
@@ -123,6 +123,7 @@ export default async function NewSalesInvoice({
         advances={company ? await getAdvanceTotals(company.id, "CUSTOMER_RECEIPT") : {}}
         openInvoices={d.openInvoices as never}
         stockByLocation={d.stockByLocation as never}
+        reserved={reserved as never}
         itemPrices={d.itemPrices as never}
         priceLevels={d.priceLevels as never}
         categories={categories}

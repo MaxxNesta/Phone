@@ -2,7 +2,7 @@ import { todayLocal } from "@/lib/format";
 import { getFormData, createSalesOrder, saveInvoiceDraft } from "@/lib/actions";
 import { allCategories } from "@/lib/tree";
 import { sql } from "@/lib/db";
-import { getUntouchedOpenOrders, getDocumentDraft, getCompany } from "@/lib/queries";
+import { getUntouchedOpenOrders, getDocumentDraft, getCompany, getReservedQty } from "@/lib/queries";
 import { OrderForm } from "@/components/order-form";
 import { ErpCrumbs } from "@/components/erp-worklist";
 import { DocHeading } from "@/components/doc-heading";
@@ -23,7 +23,7 @@ export default async function NewSalesOrder({
   const co = await getCompany();
   if (!co) return <div className="empty">{tc("noCompany")}</div>;
   const categories = await allCategories(co.id);
-  const awaiting = await getUntouchedOpenOrders(co.id, "SALES_ORDER");
+  const [awaiting, reserved] = await Promise.all([getUntouchedOpenOrders(co.id, "SALES_ORDER"), getReservedQty(co.id)]);
   const today = todayLocal();
 
   // Resuming an unfinished order. Gone meanwhile means a blank form, not an
@@ -75,6 +75,8 @@ export default async function NewSalesOrder({
         priceLevels={d.priceLevels as never}
         items={(d.items as { purchase_only?: boolean }[]).filter((i) => !i.purchase_only) as never}
         locations={d.locations as never}
+        stockByLocation={d.stockByLocation as never}
+        reserved={reserved as never}
         categories={categories}
         uoms={d.uoms as never}
         today={today}

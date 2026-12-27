@@ -29,8 +29,10 @@ const qty = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 4 
  * required, 0 recorded, −10 projected" is.
  */
 export function NegativeStockConfirm({
-  open, shortfalls, onCancel, onConfirm,
+  open, shortfalls, onCancel, onConfirm, promised = false,
 }: {
+  /** The goods are there but reserved for other customers: `recorded` is then what is available. */
+  promised?: boolean;
   open: boolean;
   shortfalls: Shortfall[];
   onCancel: () => void;
@@ -63,9 +65,9 @@ export function NegativeStockConfirm({
         <div className="confirm-icon" aria-hidden="true">
           <AlertTriangle size={19} strokeWidth={2.25} />
         </div>
-        <h2 className="confirm-title">{t("neg.insufficientTitle")}</h2>
+        <h2 className="confirm-title">{t(promised ? "neg.promisedTitle" : "neg.insufficientTitle")}</h2>
         <p className="confirm-detail">
-          {t("neg.confirmBody", { which: shortfalls.length === 1 ? t("neg.thisItem") : t("neg.theseItems") })}
+          {t(promised ? "neg.promisedBody" : "neg.confirmBody", { which: shortfalls.length === 1 ? t("neg.thisItem") : t("neg.theseItems") })}
         </p>
 
         <div className="tablewrap" style={{ marginTop: "0.6rem" }}>
@@ -74,8 +76,8 @@ export function NegativeStockConfirm({
               <tr>
                 <th>{t("item")}</th>
                 <th className="r">{t("neg.required")}</th>
-                <th className="r">{t("neg.recordedStock")}</th>
-                <th className="r">{t("neg.projected")}</th>
+                <th className="r">{t(promised ? "neg.availableStock" : "neg.recordedStock")}</th>
+                <th className="r">{t(promised ? "neg.shortBy" : "neg.projected")}</th>
               </tr>
             </thead>
             <tbody>
@@ -88,7 +90,7 @@ export function NegativeStockConfirm({
                   <td className="r">{qty(s.required)} {s.uomCode}</td>
                   <td className="r">{qty(s.recorded)} {s.uomCode}</td>
                   <td className="r" style={{ color: "var(--bad)" }}>
-                    <strong>{qty(s.recorded - s.required)}</strong> {s.uomCode}
+                    <strong>{qty(promised ? s.required - s.recorded : s.recorded - s.required)}</strong> {s.uomCode}
                   </td>
                 </tr>
               ))}
@@ -96,13 +98,13 @@ export function NegativeStockConfirm({
           </table>
         </div>
 
-        <p className="confirm-detail" style={{ marginTop: "0.6rem" }}>
+        {!promised && <p className="confirm-detail" style={{ marginTop: "0.6rem" }}>
           {t("neg.confirmFoot")}
-        </p>
+        </p>}
 
         <div className="confirm-actions">
           <button type="button" className="ghost" onClick={onCancel}>{c("cancel")}</button>
-          <button type="button" className="warn" onClick={onConfirm}>{t("neg.yesContinue")}</button>
+          <button type="button" className="warn" onClick={onConfirm}>{t(promised ? "neg.sellAnyway" : "neg.yesContinue")}</button>
         </div>
       </div>
     </dialog>

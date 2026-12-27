@@ -43,7 +43,10 @@ export function ItemPicker({
   onPick,
   onCreated,
   mode,
+  available,
 }: {
+  /** Selling: what can still be sold here, shown instead of the company's stock on hand. */
+  available?: (itemId: string) => number;
   items: PickerItem[];
   categories: Node[];
   uoms: Uom[];
@@ -225,7 +228,7 @@ export function ItemPicker({
                 </span>
                 <span className="picker-meta">
                   {i.is_stocked
-                    ? pk("nOnHand", { n: fmt(Number(i.on_hand)) })
+                    ? available ? pk("nAvailable", { n: fmt(available(i.id)) }) : pk("nOnHand", { n: fmt(Number(i.on_hand)) })
                     : pk("service")}
                 </span>
               </button>

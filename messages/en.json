@@ -1596,6 +1596,11 @@
       "recordedStock": "Recorded stock",
       "projected": "Projected stock",
       "insufficientTitle": "Insufficient recorded stock",
+      "promisedTitle": "Reserved for other customers",
+      "promisedBody": "The goods are in the warehouse, but part of {which} is reserved for other orders or invoices waiting to go out. Selling them leaves those customers short.",
+      "availableStock": "Available",
+      "shortBy": "Taken from reserved",
+      "sellAnyway": "Sell anyway",
       "confirmBody": "This will result in negative stock for {which}. Recorded stock is insufficient — please confirm that the goods physically exist and are available for delivery.",
       "thisItem": "this item",
       "theseItems": "these items",
@@ -2232,6 +2237,7 @@
     "scanOrType": "Scan, or type a code or name…",
     "findItem": "Find an item",
     "nOnHand": "{n} on hand",
+    "nAvailable": "{n} available",
     "service": "service",
     "noMatch": "No item matches “{query}”",
     "createAs": "+ Create “{name}” as a new item",
@@ -4644,6 +4650,7 @@
     "settled": "Settled"
   },
   "orderForm": {
+    "nAvailable": "{n} available",
     "orderDetails": "Order details",
     "customer": "Customer",
     "supplier": "Supplier",

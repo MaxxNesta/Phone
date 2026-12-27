@@ -9,6 +9,7 @@ import { UnitToggle, AddPackInline, PerUnit, UnitSteps, startLine, listPrice, pr
 import { addItemPack } from "@/lib/actions";
 import { ItemPicker } from "./item-picker";
 import { AddItemsBar, type Pick } from "./add-items-bar";
+import { availableAt, type ReservedRow } from "@/lib/available";
 import { Package, Plus, Building2, CalendarClock, CalendarDays, StickyNote, User, Warehouse } from "lucide-react";
 import { CurrencyRate, useFxSwitch, convertPrice, type FxOption } from "./currency-rate";
 import { PartnerPicker } from "./partner-picker";
@@ -61,8 +62,12 @@ export function OrderForm({
   categories,
   uoms,
   awaiting = [],
+  stockByLocation = [], reserved = [],
   fx,
 }: {
+  /** Selling: stock and what is held of it, so the form shows what can still be promised. */
+  stockByLocation?: { item_id: string; location_id: string; qty_on_hand: string }[];
+  reserved?: ReservedRow[];
   /** Currencies and their latest rates: a purchase order can be placed in the supplier's. */
   fx?: { base: string; options: FxOption[] };
   kind: "sales" | "purchase";
@@ -128,6 +133,9 @@ export function OrderForm({
   const [dueDate, setDueDate] = useState(restored?.dueDate ?? "");
 
   const isSales = kind === "sales";
+  const [locationId, setLocationId] = useState(locations[0]?.id ?? "");
+  const free = useMemo(() => availableAt(stockByLocation, reserved, locationId), [stockByLocation, reserved, locationId]);
+  const availHere = (itemId: string) => Math.max(0, free.get(itemId) ?? 0);
 
   /**
    * Saving a draft, and remembering which row it became, so pressing Save
@@ -298,7 +306,7 @@ export function OrderForm({
 
             <div className="field">
               <label htmlFor="location_id"><Warehouse size={13} aria-hidden="true" />{t("warehouse")}</label>
-              <WarehouseSelect locations={locations} id="location_id" name="location_id" defaultValue={locations[0]?.id ?? ""} required />
+              <WarehouseSelect locations={locations} id="location_id" name="location_id" value={locationId} onChange={(e) => setLocationId(e.target.value)} required />
             </div>
 
             <div className="field">
@@ -343,7 +351,7 @@ export function OrderForm({
           <h2><Package size={18} aria-hidden="true" /> {t("items")}</h2>
           <button type="button" className="ghost tiny" onClick={() => document.getElementById("add-items-search")?.focus()}><Plus size={15} aria-hidden="true" /> {t("addItem")}</button>
         </div>
-        <AddItemsBar items={items} categories={categories} onAdd={addPicks} units={isSales ? "line" : "buying"}
+        <AddItemsBar items={items} categories={categories} onAdd={addPicks} units={isSales ? "line" : "buying"} available={isSales ? availHere : undefined}
           title={isSales ? t("addBarSales") : t("addBarPurchase")}
           sub={t("addBarSub")} />
 
@@ -371,6 +379,7 @@ export function OrderForm({
                     <td className="vc-item">
                       <ItemPicker
                         mode={kind}
+                        available={isSales ? availHere : undefined}
                         items={items}
                         categories={categories}
                         uoms={uoms}
@@ -378,6 +387,11 @@ export function OrderForm({
                         onPick={(id) => pickItem(l.key, id)}
                         onCreated={addItem}
                       />
+                      {isSales && item?.is_stocked && (
+                        <span className={`vavail${(Number(l.qty) || 0) * (packsFor(item).find((x) => x.uomId === l.uomId)?.factor ?? 1) > availHere(item.id) ? " short" : ""}`}>
+                          {t("nAvailable", { n: fmt(availHere(item.id)) })}
+                        </span>
+                      )}
                       <AlreadyAwaited
                         lines={awaited.filter((a) => a.item_id === l.itemId)}
                         sales={isSales}

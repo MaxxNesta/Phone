@@ -8,6 +8,7 @@ import { AdvanceDialog } from "./advance-dialog";
 import { atCostPricesAction, type ActionResult, type PickerItem } from "@/lib/actions";
 import type { Channel } from "@/lib/payment-channels";
 import { NegativeStockConfirm, type Shortfall } from "./negative-stock-confirm";
+import { availableAt, type ReservedRow } from "@/lib/available";
 import { StockSourceDialog, poolsFor, type OwnershipSplit } from "./stock-source";
 import { priceLines, type VolumeBand } from "@/lib/discount";
 import { applyOffers, type Offer } from "@/lib/offers";
@@ -152,7 +153,7 @@ export function SalesVoucher({
   currencyScale = 4,
   currency = "",
   focReasons, openInvoices, nextInvoiceNo, today, categories, uoms,
-  itemPrices, priceLevels, stockByLocation, deliveries, initialDeliveryId,
+  itemPrices, priceLevels, stockByLocation, reserved = [], deliveries, initialDeliveryId,
   taxCodes = [],
   customerCredit = [],
   advances = {},
@@ -186,6 +187,8 @@ export function SalesVoucher({
   uoms: Uom[];
   locations: Location[];
   stockByLocation: StockRow[];
+  /** Held for open orders and invoices waiting to go out: not for sale to anyone else. */
+  reserved?: ReservedRow[];
   salesmen: Salesman[];
   /** Courier companies and the shop's own drivers who can carry a dispatch (0232, 0233). */
   couriers?: { id: string; name: string }[];
@@ -304,6 +307,9 @@ export function SalesVoucher({
   // the posting engine is told a person confirmed rather than inferring it
   // from the fact that stock happened to be short.
   const [negativeConfirmed, setNegativeConfirmed] = useState(false);
+  /** Same question for goods that are there but reserved for somebody else. */
+  const [promisedConfirmed, setPromisedConfirmed] = useState(false);
+  const [askPromised, setAskPromised] = useState(false);
   const [negativeReason, setNegativeReason] = useState("");
   const [askNegative, setAskNegative] = useState(false);
   const [docDate, setDocDate] = useState(restored?.docDate ?? today);
@@ -357,6 +363,16 @@ export function SalesVoucher({
     return m;
   }, [stockByLocation, locationId]);
   const onHandHere = (itemId: string) => onHandByItem.get(itemId) ?? 0;
+  const freeByStock = useMemo(() => availableAt(stockByLocation, reserved, locationId), [stockByLocation, reserved, locationId]);
+  /** On hand less reserved: what this sale may take. The order being billed holds its own goods, so they count as free to it. */
+  const availHere = (itemId: string) => {
+    const own = lines.reduce((s, l) => {
+      if (!l.orderLineId || l.itemId !== itemId) return s;
+      const at = (awaiting ?? []).find((a) => a.order_line_id === l.orderLineId) as (AwaitingLine & { location_id?: string | null }) | undefined;
+      return !at || (at.location_id && at.location_id !== locationId) ? s : s + Number(at.outstanding);
+    }, 0);
+    return Math.max(0, Math.min(onHandHere(itemId), (freeByStock.get(itemId) ?? 0) + own));
+  };
 
   const customer = customers.find((c) => c.id === customerId);
   const atCost = !!customer?.at_cost;
@@ -947,7 +963,7 @@ export function SalesVoucher({
   // Free units go on as separate zero-price lines carrying the promotion
   // reason, so their cost lands in promotion expense instead of COGS.
   const splitFor = (itemId: string): OwnershipSplit => ({
-    owned: onHandHere(itemId),
+    owned: availHere(itemId),
     consigned: (ownership ?? [])
       .filter((o) => o.item_id === itemId && o.location_id === locationId)
       .map((o) => ({
@@ -1113,10 +1129,21 @@ export function SalesVoucher({
   // Answering yes and then editing the lines must not carry the old answer
   // forward — the figures it was given no longer describe what is about to
   // post. Cleared whenever the shortage picture changes.
-  const shortfallKey = shortfalls
+  /* There, but reserved for another customer: asked, not refused. */
+  const promised: Shortfall[] = toDeliver || matchedDeliveryId ? [] : lines.flatMap((l) => {
+    const item = byId(l.itemId);
+    const required = (Number(l.qty) + freeQty(l)) * factorOf(l);
+    return item?.is_stocked && required > availHere(l.itemId) && required <= onHandHere(l.itemId)
+      ? [{ itemCode: item.code, itemName: item.name, uomCode: item.uom_code, required, recorded: availHere(l.itemId) }] : [];
+  });
+  const askFirst = shortages.length > 0 && !negativeConfirmed ? () => setAskNegative(true)
+    : promised.length > 0 && !promisedConfirmed ? () => setAskPromised(true) : null;
+
+  const shortfallKey = [...shortfalls, ...promised]
     .map((s) => `${s.itemCode}:${s.required}:${s.recorded}`).join("|");
   useEffect(() => {
     setNegativeConfirmed(false);
+    setPromisedConfirmed(false);
   }, [shortfallKey]);
 
   const customerInvoices = useMemo(
@@ -1495,7 +1522,7 @@ export function SalesVoucher({
           <>
             <AddItemsBar items={items} categories={categories}
               onAdd={(picks: Pick[]) => picks.forEach((p) => addProduct(p.itemId, p.qty, p.uomId ?? null))}
-              onEnter={toDeliver ? undefined : scanUnit} available={onHandHere} stockToggle units="line"
+              onEnter={toDeliver ? undefined : scanUnit} available={availHere} stockToggle units="line"
               title="Add items from available stock" sub="Tick several, set how many, add them together" />
             {scanMsg && <p className="hint low" role="status" style={{ padding: "0 16px" }}>{scanMsg}</p>}
           </>
@@ -1522,8 +1549,8 @@ export function SalesVoucher({
               {lines.flatMap((l, i) => {
                 const item = byId(l.itemId);
                 const free = freeQty(l);
-                const short = !toDeliver && !matchedDeliveryId && item?.is_stocked
-                  && (Number(l.qty) + free) * factorOf(l) > onHandHere(l.itemId);
+                const short = !matchedDeliveryId && item?.is_stocked
+                  && (Number(l.qty) + free) * factorOf(l) > availHere(l.itemId);
                 const promo = promoFor(l.itemId);
                 const bp = batchPlans.of(l.key);
 
@@ -1600,6 +1627,7 @@ export function SalesVoucher({
                         <div className="vpick">
                           <ItemPicker
                             mode="sales"
+                            available={availHere}
                             items={items}
                             categories={categories}
                             uoms={uoms}
@@ -1623,7 +1651,7 @@ export function SalesVoucher({
                             </span>
                             <span className="vcode">{item.code}{l.allFree && ` (Free · ${freeBadge})`}</span>
                             <span className={`vavail${short ? " short" : ""}`}>
-                              {item.is_stocked ? `${fmt(onHandHere(item.id))} available` : "Service"}
+                              {item.is_stocked ? `${fmt(availHere(item.id))} available` : "Service"}
                             </span>
                           </span>
                         </span>
@@ -1903,9 +1931,9 @@ export function SalesVoucher({
                       </div>
                     )}
                     {item?.is_stocked && !toDeliver && !matchedDeliveryId
-                      && ((Number(l.qty) || 0) + freeQty(l)) * factorOf(l) > onHandHere(l.itemId) && (
+                      && ((Number(l.qty) || 0) + freeQty(l)) * factorOf(l) > availHere(l.itemId) && (
                       <p className="le-warn">
-                        Only {fmt(onHandHere(l.itemId))} in stock here: {fmt(Number(l.qty) || 0)} {l.allFree ? "free" : "billed"}
+                        Only {fmt(availHere(l.itemId))} available here: {fmt(Number(l.qty) || 0)} {l.allFree ? "free" : "billed"}
                         {freeQty(l) > 0 ? ` + ${fmt(freeQty(l))} free` : ""} needs {fmt(((Number(l.qty) || 0) + freeQty(l)) * factorOf(l))}.
                       </p>
                     )}
@@ -2434,6 +2462,13 @@ export function SalesVoucher({
         onCancel={() => setAskNegative(false)}
         onConfirm={() => { setNegativeConfirmed(true); setAskNegative(false); }}
       />
+      <NegativeStockConfirm
+        promised
+        open={askPromised}
+        shortfalls={promised}
+        onCancel={() => setAskPromised(false)}
+        onConfirm={() => { setPromisedConfirmed(true); setAskPromised(false); }}
+      />
 
       {imeiShort.length > 0 && (
         <p className="hint low" role="status">
@@ -2454,10 +2489,9 @@ export function SalesVoucher({
           place on every purchase and sales document. */}
       <div className="actions form-commit">
         <button
-          type={(shortages.length > 0 && !negativeConfirmed) || (advUse > 0 && !advAnswer) ? "button" : "submit"}
+          type={askFirst || (advUse > 0 && !advAnswer) ? "button" : "submit"}
           onClick={
-            shortages.length > 0 && !negativeConfirmed
-              ? () => setAskNegative(true)
+            askFirst ? askFirst
               : advUse > 0 && !advAnswer ? () => setAskAdvance(true)
               : undefined
           }
