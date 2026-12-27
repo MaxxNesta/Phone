@@ -1637,7 +1637,7 @@ export default async function DocumentPage({
               payment={progress.payment as never}
               unit={progress.unit}
               receiveHref={isSalesInvoice
-                ? `/sales/deliver?invoice=${doc.id}`
+                ? `/sales/deliver/parcels`
                 : `/purchases/receive/new?match_invoice_id=${doc.id}`}
               payHref={isSalesInvoice
                 ? `/receivables/receive?partner=${doc.partner_id}&invoice=${doc.id}`

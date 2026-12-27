@@ -13,6 +13,7 @@
  *                     money (Cash with Drivers, a verified bank or wallet, or
  *                     COD Receivable under the courier). All or nothing.
  *   notHome / refused events only; a refused parcel is returning.
+ *   sendAgain         after "not home": back on the road, nothing moves (0296).
  *   receiveReturn     the same IMEIs scanned back in: a transfer from the bin
  *                     to the warehouse.
  *
@@ -44,8 +45,8 @@ export type Parcel = {
   state: ParcelState; lastReason: string | null; retryOn: string | null; lastAt: string | null;
   /** The delivery that handed it over, or the transfer that brought it back. */
   closedBy: string | null; closedByNo: string | null;
-  /** qty is in pieces; counted says it in the unit it was sold in, "2 PKT". */
-  lines: { lineId: string; itemId: string; item: string; qty: number; counted: string; serials: string[]; focReasonId: string | null }[];
+  /** qty is in pieces; counted says it in the unit it was sold in, "2 PKT", and per is the pieces in one of those. */
+  lines: { lineId: string; itemId: string; item: string; qty: number; per: number; counted: string; serials: string[]; focReasonId: string | null }[];
   /** What handing it over bills: its goods at the invoice's prices, with the charge and services if nothing was handed over before. */
   due: number;
   /** Its goods alone, the charge and services still unbilled, the invoice's unused deposit, and the goods on its other open parcels. */
@@ -54,6 +55,10 @@ export type Parcel = {
   others: string[];
   /** Cash to take at the door: handed over now, and if every other open parcel goes first. */
   collectNow: number; collectLast: number;
+  /** What would pay the whole invoice, goods still to be sent included, after its deposits. */
+  payAll: number;
+  /** When it left the warehouse, and when it went out again after its last failed try (ISO). */
+  sentAt: string; sentAgainAt: string | null;
 };
 
 const PARCELS = (db: Db, where: ReturnType<typeof sql>) => db`
@@ -104,7 +109,14 @@ const PARCELS = (db: Db, where: ReturnType<typeof sql>) => db`
                              where h.invoice_id = i.id) then 0
                else coalesce(i.delivery_fee, 0) + coalesce((select sum(il.gross_amount) from document_line il join item it on it.id = il.item_id
                                                              where il.document_id = i.id and not it.is_stocked and il.foc_reason_id is null), 0)
-          end)::float as extras
+          end)::float as extras,
+         -- The whole invoice, less what its handovers have billed.
+         (select coalesce(sum(il.gross_amount), 0)::float + coalesce(i.delivery_fee, 0)::float from document_line il
+           where il.document_id = i.id and il.foc_reason_id is null)
+         - (select coalesce(sum(h.amount), 0)::float from sales_billed_on_handover h join document hd on hd.id = h.document_id and hd.status = 'POSTED'
+             where h.invoice_id = i.id) as unbilled,
+         t.created_at as sent_at,
+         (select max(e.created_at) from dispatch_event e where e.parcel_id = t.id and e.kind = 'SENT') as sent_again_at
     from document t
     join document i on i.id = t.source_document_id and i.ar_on_handover
     join location b on b.id = t.to_location_id and b.is_transit
@@ -132,10 +144,13 @@ function toParcel(r: Record<string, unknown>): Parcel {
     closedBy: state === "HANDED_OVER" || state === "RETURNED" || state === "LOST" ? last!.doc : null,
     closedByNo: state === "HANDED_OVER" || state === "RETURNED" || state === "LOST" ? last!.docNo : null,
     lines: ((r.lines as Array<{ lineId: string; itemId: string; item: string; qty: number; serials: string[]; foc: string | null; base: string; pack: string | null; factor: number | null }>) ?? [])
-      .map((l) => ({ lineId: l.lineId, itemId: l.itemId, item: l.item, qty: Number(l.qty), counted: soldAs(Number(l.qty), l), serials: l.serials ?? [], focReasonId: l.foc })),
+      .map((l) => ({ lineId: l.lineId, itemId: l.itemId, item: l.item, qty: Number(l.qty), per: l.pack && Number.isInteger(round4(Number(l.qty) / (l.factor || 1))) ? l.factor || 1 : 1, counted: soldAs(Number(l.qty), l), serials: l.serials ?? [], focReasonId: l.foc })),
     due: round4(Number(r.goods) + Number(r.extras)),
     ...collect(Number(r.goods), Number(r.extras), Number(r.deposit), Number(r.others_goods)),
     others: (r.others as string[]) ?? [],
+    payAll: round4(Math.max(0, Number(r.unbilled) - Number(r.deposit))),
+    sentAt: new Date(r.sent_at as string).toISOString(),
+    sentAgainAt: r.sent_again_at ? new Date(r.sent_again_at as string).toISOString() : null,
   };
 }
 
@@ -157,6 +172,23 @@ export async function openParcels(companyId: string, courierId?: string | null):
                        where e.parcel_id = t.id and e.kind in ('HANDED_OVER', 'RETURNED', 'LOST'))`)).map(toParcel);
 }
 
+/**
+ * The delivery board's parcels: every one still open, those handed over on or
+ * after `since` (a shop day), and any older one whose cash its driver has not
+ * handed in. One courier's, or all couriers', when asked.
+ */
+export async function boardParcels(companyId: string, since: string, couriersOnly = false): Promise<Parcel[]> {
+  return (await PARCELS(sql, sql`t.company_id = ${companyId} ${couriersOnly ? sql`and t.courier_id is not null` : sql``}
+      and (not exists (select 1 from dispatch_event e join document ed on ed.id = e.document_id and ed.status = 'POSTED'
+                        where e.parcel_id = t.id and e.kind in ('HANDED_OVER', 'RETURNED', 'LOST'))
+           or exists (select 1 from dispatch_event e join document ed on ed.id = e.document_id and ed.status = 'POSTED'
+                        left join document r on r.id = e.receipt_id and r.status = 'POSTED' and r.driver_id is not null
+                       where e.parcel_id = t.id and e.kind = 'HANDED_OVER'
+                         and ((e.created_at at time zone 'Asia/Yangon')::date >= ${since}::date
+                              or (r.id is not null and not exists (select 1 from driver_handin_item h join document hd on hd.id = h.handin_id and hd.status = 'POSTED'
+                                                                    where h.receipt_id = r.id)))))`)).map(toParcel);
+}
+
 async function collectorOf(db: Db, companyId: string, c: { driverId?: string | null; courierId?: string | null }) {
   if (!!c.driverId === !!c.courierId) throw new Error("Choose who carries it: one of your drivers, or a courier company.");
   if (c.driverId) {
@@ -168,10 +200,14 @@ async function collectorOf(db: Db, companyId: string, c: { driverId?: string | n
   }
 }
 
+/** One line still to go out: pieces, and the unit it was sold in. */
+export type ToSend = { lineId: string; itemId: string; item: string; serial: boolean; qty: number; base: string; pack: string | null; factor: number };
+
 /** What each line of a COD invoice still has to go out: ordered, less what is out or handed over, plus what came back. */
 export async function undispatched(invoiceId: string, db: Db = sql) {
   return (await db`
     select dl.id as "lineId", dl.item_id as "itemId", it.code || ' · ' || it.name as item, it.tracks_serial as serial,
+           bu.code as base, iu.code as pack, dl.conversion_factor::float as factor,
            (dl.base_qty - coalesce((
               select sum(case when tb.is_transit then tl.base_qty else -tl.base_qty end)
                 from document_line tl join document t on t.id = tl.document_id and t.status = 'POSTED' and t.doc_type = 'STOCK_TRANSFER'
@@ -182,9 +218,10 @@ export async function undispatched(invoiceId: string, db: Db = sql) {
                          join dispatch_event le on le.parcel_id = ll.document_id and le.kind = 'LOST'
                          join document led on led.id = le.document_id and led.status = 'POSTED'
                         where ll.source_line_id = dl.id), 0))::float as qty
-      from document_line dl join item it on it.id = dl.item_id
+      from document_line dl join item it on it.id = dl.item_id join uom bu on bu.id = it.base_uom_id
+      left join uom iu on iu.id = dl.entered_uom_id
      where dl.document_id = ${invoiceId} and it.is_stocked
-     order by dl.line_no`) as unknown as { lineId: string; itemId: string; item: string; serial: boolean; qty: number }[];
+     order by dl.line_no`) as unknown as ToSend[];
 }
 
 /**
@@ -207,7 +244,7 @@ export async function codDispatch(tx: TransactionSql, input: {
   const lines = wanted.filter((w) => w.qty > 0).map((w) => {
     const o = open.find((l) => l.lineId === w.lineId);
     if (!o) throw new Error("That line is not on this invoice.");
-    if (w.qty > o.qty + 0.0001) throw new Error(`${o.item}: only ${o.qty} left to dispatch.`);
+    if (w.qty > o.qty + 0.0001) throw new Error(`${o.item}: only ${soldAs(o.qty, o)} left to dispatch.`);
     if (o.serial && (w.serials?.length ?? 0) !== w.qty) throw new Error(`${o.item}: scan the ${w.qty} IMEI${w.qty === 1 ? "" : "s"} going out.`);
     return { itemId: o.itemId, qty: w.qty, serials: o.serial ? w.serials : undefined, sourceLineId: o.lineId };
   });
@@ -277,6 +314,19 @@ export async function confirmHandover(tx: TransactionSql, input: {
   if (p.state === "REFUSED") throw new Error(`${p.no} was refused and is on its way back. Receive it, then dispatch again.`);
   const target = await paymentTarget(tx, input.companyId, p, input.payment);
 
+  /* Paid for more than this parcel: part of the order was sent and the
+     customer paid for the rest with it. The money is kept once, as a deposit
+     for the invoice; this handover takes its share and the next one the rest. */
+  const offered = input.payment.amount === "DUE" ? p.collectNow : round4(input.payment.amount);
+  if (offered > p.payAll + 0.005) {
+    throw new Error(`${p.no} comes to ${p.collectNow.toLocaleString("en-US")} after deposits${p.payAll > p.collectNow + 0.005 ? `, and all of ${p.invoiceNo} to ${p.payAll.toLocaleString("en-US")}` : ""}; `
+      + `${offered.toLocaleString("en-US")} is more than that.`);
+  }
+  const ahead = offered > p.collectNow + 0.005
+    ? await recordDeposit(tx, { companyId: input.companyId, parcelId: p.id, docDate: input.docDate, payment: { ...input.payment, amount: offered },
+                                memo: `Cash on delivery · ${p.no} · ${p.invoiceNo} · paid ahead` })
+    : null;
+
   const delivery = await postDelivery({
     companyId: input.companyId, partnerId: p.customerId, locationId: p.binId, journalLocationId: p.warehouseId,
     docDate: input.docDate, sourceDocumentId: p.invoiceId, cod: true,
@@ -308,7 +358,7 @@ export async function confirmHandover(tx: TransactionSql, input: {
   }
 
   const due = round4(billed - applied);
-  const paid = input.payment.amount === "DUE" ? due : round4(input.payment.amount);
+  const paid = ahead || input.payment.amount === "DUE" ? due : offered;
   if (paid + 0.005 < due) {
     throw new Error(`${p.no} comes to ${due.toLocaleString("en-US")} after deposits; ${paid.toLocaleString("en-US")} does not cover it. `
       + `The goods stay with the ${p.collector?.kind === "COURIER" ? "courier" : "driver"}: record what was paid as a partial payment.`);
@@ -329,19 +379,20 @@ export async function confirmHandover(tx: TransactionSql, input: {
   }
 
   await tx`
-    insert into dispatch_event (company_id, parcel_id, invoice_id, kind, holder, document_id, acted_by)
-    values (${input.companyId}, ${p.id}, ${p.invoiceId}, 'HANDED_OVER', ${p.collector?.name ?? null}, ${delivery.id}, ${input.userId ?? null})`;
+    insert into dispatch_event (company_id, parcel_id, invoice_id, kind, holder, document_id, acted_by, receipt_id)
+    values (${input.companyId}, ${p.id}, ${p.invoiceId}, 'HANDED_OVER', ${p.collector?.name ?? null}, ${delivery.id}, ${input.userId ?? null},
+            ${(ahead ?? receipt)?.id ?? null})`;
   await tx`update delivery_trip_stop set status = 'DELIVERED', delivered_at = now(), failure_reason = null where document_id = ${p.id}`;
-  return { delivery, receipt, billed, deposits: applied, due };
+  return { delivery, receipt: receipt ?? ahead, billed, deposits: applied, due };
 }
 
 /**
- * Money taken before the phone is handed over: a partial payment, or a transfer
+ * Money taken before the goods are handed over: a partial payment, or a transfer
  * that arrived before the driver did. Kept as a deposit for the invoice and
  * applied once, at handover.
  */
 export async function recordDeposit(tx: TransactionSql, input: {
-  companyId: string; parcelId: string; docDate: string; payment: Payment;
+  companyId: string; parcelId: string; docDate: string; payment: Payment; memo?: string;
 }) {
   const p = await parcel(input.parcelId, tx);
   if (!p) throw new Error("That is not a cash-on-delivery parcel.");
@@ -354,7 +405,7 @@ export async function recordDeposit(tx: TransactionSql, input: {
     cashAccountId: target.accountId, cashPartnerId: target.partnerId, driverId: target.driverId,
     allocations: [], advance: amount, locationId: p.warehouseId, sourceDocumentId: p.invoiceId,
     reference: input.payment.reference ?? null,
-    memo: `Deposit for ${p.invoiceNo} · ${p.no}`,
+    memo: input.memo ?? `Deposit for ${p.invoiceNo} · ${p.no}`,
   }, tx);
 }
 
@@ -369,6 +420,16 @@ export async function notHome(db: Db, input: { companyId: string; parcelId: stri
     values (${input.companyId}, ${p.id}, ${p.invoiceId}, 'NOT_HOME', ${input.reason.trim()}, ${input.retryOn || null},
             ${p.collector?.name ?? null}, ${input.userId ?? null})`;
   await db`update delivery_trip_stop set status = 'FAILED', failure_reason = ${input.reason.trim()} where document_id = ${p.id}`;
+}
+
+/** Out for another try after "not home", with whoever still has it (0296). */
+export async function sendAgain(db: Db, input: { companyId: string; parcelId: string; userId?: string | null }) {
+  const p = await parcel(input.parcelId, db);
+  if (!p) throw new Error("That is not a cash-on-delivery parcel.");
+  if (p.state !== "NOT_HOME") throw new Error(`${p.no} is not waiting for another try.`);
+  await db`
+    insert into dispatch_event (company_id, parcel_id, invoice_id, kind, holder, acted_by)
+    values (${input.companyId}, ${p.id}, ${p.invoiceId}, 'SENT', ${p.collector?.name ?? null}, ${input.userId ?? null})`;
 }
 
 /** The customer refused it: it comes back. The phone stays out of stock until it is scanned in. */
@@ -410,7 +471,7 @@ export async function receiveReturn(tx: TransactionSql, input: {
   if (missing.length) throw new Error(`Scan every phone in ${p.no}: ${missing.join(", ")} not scanned.`);
   for (const l of p.lines.filter((x) => x.serials.length === 0)) {
     const n = Number(input.counted?.[l.lineId] ?? NaN);
-    if (n !== l.qty) throw new Error(`${l.item}: ${l.qty} went out; count all ${l.qty} back${Number.isFinite(n) ? ` (${n} counted)` : ""}.`);
+    if (Math.abs(n - l.qty) > 0.0001 || !Number.isFinite(n)) throw new Error(`${l.item}: ${l.counted} went out; count all of it back${Number.isFinite(n) ? ` (${n / l.per} counted)` : ""}.`);
   }
   const back = await postStockTransfer({
     companyId: input.companyId, fromLocationId: p.binId, toLocationId: p.warehouseId, docDate: input.docDate,
@@ -425,7 +486,7 @@ export async function receiveReturn(tx: TransactionSql, input: {
 }
 
 export type DriverCash = { driverId: string; driver: string; held: number;
-  collections: { id: string; no: string; date: string; amount: number; customer: string; memo: string | null; branchId: string | null }[] };
+  collections: { id: string; no: string; date: string; amount: number; customer: string; customerId: string; memo: string | null; branchId: string | null; parcelId: string | null; parcelNo: string | null }[] };
 
 /** Cash each driver holds, and the collections not yet handed in. */
 export async function driversCash(companyId: string, db: Db = sql): Promise<DriverCash[]> {
@@ -440,18 +501,45 @@ export async function driversCash(companyId: string, db: Db = sql): Promise<Driv
        where jl.company_id = ${companyId} and jl.account_id = ${cwd} and d.driver_id is not null)
     select dr.id as "driverId", dr.name as driver, coalesce(sum(l.base_amount), 0)::float as held,
            coalesce(json_agg(json_build_object('id', l.id, 'no', l.doc_no, 'date', l.doc_date::text, 'amount', l.base_amount::float,
-                                               'customer', bp.name, 'memo', l.memo, 'branchId', l.branch_id) order by l.doc_date, l.doc_no)
+                                               'customer', bp.name, 'customerId', bp.id, 'memo', l.memo, 'branchId', l.branch_id,
+                                               'parcelId', pc.id, 'parcelNo', pc.doc_no) order by l.doc_date, l.doc_no)
              filter (where l.doc_type = 'CUSTOMER_RECEIPT' and l.base_amount > 0
                        and not exists (select 1 from driver_handin_item h join document hd on hd.id = h.handin_id and hd.status = 'POSTED'
                                         where h.receipt_id = l.id)
                        and not exists (select 1 from document rv where rv.id = l.id and rv.status <> 'POSTED')), '[]') as collections
       from driver dr join lines l on l.driver_id = dr.id
       left join business_partner bp on bp.id = l.partner_id
+      left join lateral (select t.id, t.doc_no from dispatch_event e join document t on t.id = e.parcel_id where e.receipt_id = l.id limit 1) pc on true
      where dr.company_id = ${companyId}
      group by dr.id, dr.name
     having round(sum(l.base_amount), 2) <> 0
      order by dr.name`;
   return rows as unknown as DriverCash[];
+}
+
+export type Handin = { id: string; no: string; date: string; driverId: string; driver: string; into: string; customers: string[]; receipts: number;
+  /** What was ticked; null when it paid back an earlier shortage and no receipt was named. */
+  expected: number | null; counted: number };
+
+/** Cash drivers have handed in, newest first. */
+export async function driverHandins(companyId: string, seen: string[] | null, db: Db = sql): Promise<Handin[]> {
+  const cwd = await role(db, companyId, "CASH_WITH_DRIVERS");
+  if (!cwd) return [];
+  const rows = await db`
+    select d.id, d.doc_no as no, d.doc_date::text as date, dr.id as "driverId", dr.name as driver, -cw.v as counted, ti.name as into,
+           coalesce(r.n, 0)::int as receipts, r.expected, coalesce(r.customers, '{}') as customers
+      from document d join driver dr on dr.id = d.driver_id
+      join lateral (select sum(jl.base_amount)::float as v from journal_line jl join journal_entry je on je.id = jl.journal_entry_id
+                     where je.source_id = d.id and jl.account_id = ${cwd}) cw on cw.v < 0
+      left join lateral (select a.name from journal_line jl join journal_entry je on je.id = jl.journal_entry_id join account a on a.id = jl.account_id
+                          where je.source_id = d.id and jl.base_amount > 0 limit 1) ti on true
+      left join lateral (select count(*) as n, sum(x.gross_total)::float as expected, array_agg(distinct bp.name) as customers
+                           from driver_handin_item h join document x on x.id = h.receipt_id join business_partner bp on bp.id = x.partner_id
+                          where h.handin_id = d.id) r on true
+     where d.company_id = ${companyId} and d.doc_type in ('CASH_VOUCHER', 'BANK_VOUCHER') and d.status = 'POSTED' and d.reverses_document_id is null
+       ${seen ? db`and (d.location_id is null or d.location_id = any(${seen}))` : db``}
+     order by d.doc_date desc, d.created_at desc limit 300`;
+  return rows as unknown as Handin[];
 }
 
 /**
@@ -563,8 +651,15 @@ export async function codAwaitingDispatch(companyId: string) {
   const rows = await sql`
     select d.id, d.doc_no as no, d.doc_date::text as date, d.location_id as "warehouseId", bp.name as customer,
            coalesce(dr.name, cr.name) as carrier,
-           json_agg(json_build_object('item', it.name, 'qty', left_over.qty, 'base', bu.code, 'pack', iu.code, 'factor', dl.conversion_factor::float)
-                    order by dl.line_no) as lines
+           json_agg(json_build_object('lineId', dl.id, 'itemId', it.id, 'item', it.name, 'serial', it.tracks_serial, 'qty', left_over.qty,
+                                      'base', bu.code, 'pack', iu.code, 'factor', dl.conversion_factor::float)
+                    order by dl.line_no) as lines,
+           bool_or(left_over.qty < dl.base_qty) as some_sent, bp.id as "customerId", bp.phone, d.driver_id, d.courier_id, d.created_at as at,
+           -- Came back from a try: refused, or brought back after nobody was home.
+           (select coalesce(b.reason, '') from dispatch_event e join document ed on ed.id = e.document_id and ed.status = 'POSTED'
+             left join lateral (select x.reason from dispatch_event x where x.parcel_id = e.parcel_id and x.kind in ('REFUSED', 'NOT_HOME')
+                                 order by x.created_at desc limit 1) b on true
+             where e.invoice_id = d.id and e.kind = 'RETURNED' order by e.created_at desc limit 1) as "cameBack"
       from document d
       join business_partner bp on bp.id = d.partner_id
       join document_line dl on dl.document_id = d.id
@@ -584,12 +679,15 @@ export async function codAwaitingDispatch(companyId: string) {
       left join business_partner cr on cr.id = d.courier_id
      where d.company_id = ${companyId} and d.doc_type = 'SALES_INVOICE' and d.ar_on_handover and d.status = 'POSTED'
        and d.reversed_by_document_id is null and left_over.qty > 0
-     group by d.id, bp.name, dr.name, cr.name
+     group by d.id, bp.id, dr.name, cr.name
      order by d.doc_date, d.doc_no`;
   return rows.map((r) => ({
     id: r.id as string, no: r.no as string, date: r.date as string, warehouseId: r.warehouseId as string,
-    customer: r.customer as string, carrier: r.carrier as string | null,
-    goods: (r.lines as { item: string; qty: number; base: string; pack: string | null; factor: number }[]).map((l) => ({ item: l.item, counted: soldAs(l.qty, l) })) as Goods[],
+    customer: r.customer as string, customerId: r.customerId as string, phone: r.phone as string | null, carrier: r.carrier as string | null,
+    by: r.driver_id ? `D:${r.driver_id}` : r.courier_id ? `C:${r.courier_id}` : "",
+    someSent: !!r.some_sent, at: new Date(r.at as string).toISOString(), cameBack: r.cameBack as string | null,
+    lines: r.lines as ToSend[],
+    goods: (r.lines as ToSend[]).map((l) => ({ item: l.item, counted: soldAs(l.qty, l) })) as Goods[],
   }));
 }
 

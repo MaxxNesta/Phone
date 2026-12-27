@@ -1,28 +1,75 @@
 import Link from "next/link";
+import { getTranslations } from "next-intl/server";
 import { requirePermission } from "@/lib/auth";
+import { seenLocations } from "@/lib/branch-scope";
+import { codCouriers } from "@/lib/cod-couriers";
+import { deliveryBoard, whenOf } from "@/lib/delivery-board";
+import { boardTools } from "@/lib/delivery-tools";
+import { money, shortDate } from "@/lib/db";
 import { HelpHint } from "@/components/help-hint";
-import { CodCouriersView } from "../cod-couriers-view";
+import { Face, Paper, plainName } from "@/components/delivery-ui";
+import { ParcelTable } from "@/components/parcel-table";
+import { RoadCard } from "@/components/road-card";
 
-export const metadata = { title: "COD couriers" };
+export async function generateMetadata() {
+  const t = await getTranslations("courierBoard");
+  return { title: t("title") };
+}
 
 /** Courier companies carrying cash on delivery: what each carries, holds and has paid in (Delivery menu). */
-export default async function CodCouriers() {
+export default async function CodCouriers({ searchParams }: { searchParams: Promise<{ courier?: string }> }) {
   const user = await requirePermission("sales.view");
+  const [t, b, { courier }, seen, tools] = await Promise.all([getTranslations("courierBoard"), getTranslations("deliveryBoard"), searchParams, seenLocations(), boardTools(user)]);
+  const monthAgo = new Date(Date.parse(tools.today) - 30 * 86400000).toISOString().slice(0, 10);
+  const [couriers, rows] = await Promise.all([codCouriers(user.companyId), deliveryBoard(user.companyId, seen, { since: monthAgo, couriersOnly: true })]);
+  const chosen = couriers.find((c) => c.id === courier) ?? couriers[0];
+  const held = couriers.reduce((s, c) => s + c.held, 0), out = couriers.reduce((s, c) => s + c.outCount, 0);
+  const plain = (c: { name: string }) => plainName(c.name);
   return (
-    <>
-      <div className="page-head">
-        <h1>COD couriers</h1>
-        <HelpHint>
-          Cash on delivery carried by courier companies: what each is carrying, what it has collected and not
-          paid in yet (COD Receivable under its name), and what it has paid in. Its fee is Carriage Outward,
-          kept back from the pay-in or billed separately, as the courier is set up.
-        </HelpHint>
-        <span className="actions">
-          <Link href="/partners/new?role=courier" className="btn ghost">Add courier</Link>
-          <Link href="/receivables/couriers/pay" className="btn">Pay in</Link>
+    <div className="dv">
+      <div className="pl-top">
+        <div className="page-head">
+          <span className="eyebrow">{t("lead", { held: money(held), out })}</span>
+          <h1>{t("title")}</h1><HelpHint label={t("title")}>{t("help")}</HelpHint>
+        </div>
+        <span className="iv-head-acts">
+          <Link href="/partners/new?role=courier" className="pl-ghost ci-btn">{t("add")}</Link>
+          {tools.canPost && <Link href="/receivables/couriers/pay" className="pl-export">{t("payIn")}</Link>}
         </span>
       </div>
-      <CodCouriersView companyId={user.companyId} />
-    </>
+      {!chosen ? <section className="dv-card dv-none"><p>{t("noCourier")}</p></section> : (
+        <div className="dv-top">
+          <section className="dv-card">
+            <h2>{t("held", { amount: money(held) })}</h2>
+            <p>{t("heldSub")}</p>
+            <nav className="dv-people" aria-label={t("title")}>
+              {couriers.map((c) => (
+                <Link key={c.id} href={`/receivables/couriers?courier=${c.id}`} scroll={false} className={c === chosen ? "on" : ""} aria-current={c === chosen ? "true" : undefined}>
+                  <Face name={c.name} courier />
+                  <span><b>{plain(c)}</b><small>{t("nOut", { n: c.outCount })}</small></span>
+                  <strong>{money(c.held)}</strong>
+                </Link>
+              ))}
+            </nav>
+          </section>
+          <RoadCard rows={rows} today={tools.today} nowMin={whenOf(new Date()).min} t={b} />
+          <Paper label={plain(chosen)} foot={tools.canPost && (chosen.held > 0.005 || chosen.outCount > 0)
+            ? <Link href={`/receivables/couriers/pay?courier=${chosen.id}`} className="dv-go">{t("receiveFrom", { name: plain(chosen) })}</Link> : undefined}>
+            <small><Link href={`/partners/${chosen.id}`}>{plain(chosen)}</Link></small>
+            <strong className="dv-big">{money(chosen.held)}</strong>
+            <ul>
+              <li><span>{t("collectedNot")}</span><span>{money(chosen.held)}</span></li>
+              <li><span>{t("onRoad")}</span><span>{money(chosen.out)}</span></li>
+            </ul>
+            <hr />
+            <ul className="sum"><li><span>{t("paidIn")}</span><span>{money(chosen.remitted)}</span></li></ul>
+            <p>{chosen.lastRemitted ? t("lastPaid", { date: shortDate(chosen.lastRemitted) }) : t("neverPaid")}</p>
+            <p>{chosen.feeMode === "BILLED" ? t("feeBilled") : t("feeKept")}</p>
+          </Paper>
+        </div>
+      )}
+      {/* A courier chosen above narrows the list to its parcels. */}
+      <ParcelTable key={courier ?? "all"} rows={rows} tools={tools} title={t("list")} sub={t("listSub")} carrier={courier && chosen ? chosen.name : undefined} />
+    </div>
   );
 }

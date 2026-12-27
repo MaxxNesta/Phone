@@ -1,13 +1,12 @@
 "use client";
 
-import { useActionState, useEffect, useMemo, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { ConfirmDelete } from "./confirm-delete";
-import { useNotice } from "@/components/toast";
+import { DateField, Step } from "./cod-step";
+import { SendDialog } from "./send-goods";
 import {
-  depositAction, dispatchCodAction, handoverAction, lostInTransitAction, notHomeAction, receiveReturnAction, refusedAction,
+  depositAction, handoverAction, lostInTransitAction, notHomeAction, receiveReturnAction, refusedAction,
 } from "@/lib/cod-actions";
 import type { CodSheet, Parcel } from "@/lib/cod";
 import { collectText } from "@/lib/cod-collect";
@@ -15,47 +14,22 @@ import { RowMenu } from "./row-menu";
 
 type Opt = { id: string; name: string };
 type Account = { id: string; label: string };
-type Act = (prev: { error?: string; ok?: string } | null, fd: FormData) => Promise<{ error?: string; ok?: string } | null>;
 
 const fmt = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 2 });
 const TONE: Record<Parcel["state"], string> = { OUT: "info", NOT_HOME: "warn", REFUSED: "warn", RETURNED: "", HANDED_OVER: "ok", LOST: "bad" };
-
-/** One dialog bound to one server action; reopens fresh after it succeeds. */
-function Step({ action, children, ...rest }: { action: Act; children: React.ReactNode } & Omit<Parameters<typeof ConfirmDelete>[0], "action" | "pending" | "error" | "children">) {
-  const t = useTranslations("codPanel");
-  const router = useRouter();
-  const [state, run, pending] = useActionState(action, null);
-  const [round, setRound] = useState(0);
-  useNotice(state, { errors: false });
-  useEffect(() => { if (state?.ok) { setRound((r) => r + 1); router.refresh(); } }, [state, router]);
-  const [key] = useState(() => crypto.randomUUID());
-  return (
-    <ConfirmDelete key={round} action={run} pending={pending} error={state?.error ?? null} failTitle={t("notDone")} confirmClassName="" {...rest}>
-      <input type="hidden" name="idempotency_key" value={`${key}-${round}`} />
-      <div className="cod-collect">{children}</div>
-    </ConfirmDelete>
-  );
-}
-
-function DateField({ today }: { today: string }) {
-  const t = useTranslations("codPanel");
-  return (
-    <div className="field">
-      <label>{t("date")}</label>
-      <input name="doc_date" type="date" defaultValue={today} max={today} required />
-    </div>
-  );
-}
 
 /**
  * How the customer paid. To whoever carried it (cash, or the driver's own
  * wallet or QR: the driver holds it either way and hands it in), or straight
  * into the company's own bank, wallet or MMQR, seen to have arrived.
  */
-function PayFields({ parcel, amount, accounts, deposit }: { parcel: Parcel; amount: number; accounts: Account[]; deposit?: boolean }) {
+export function PayFields({ parcel, amount, accounts, deposit }: { parcel: Parcel; amount: number; accounts: Account[]; deposit?: boolean }) {
   const t = useTranslations("codPanel");
   const carrier = parcel.collector?.kind === "COURIER" ? "COURIER" : "DRIVER";
   const [to, setTo] = useState<"DRIVER" | "COURIER" | "ACCOUNT">(carrier);
+  const [paid, setPaid] = useState(deposit ? "" : String(amount));
+  // Only part of the order is in this parcel: the customer may pay for the rest with it.
+  const all = !deposit && parcel.payAll > amount + 0.005 ? parcel.payAll : null;
   return (
     <>
       <div className="field">
@@ -69,8 +43,15 @@ function PayFields({ parcel, amount, accounts, deposit }: { parcel: Parcel; amou
       </div>
       <div className="field">
         <label>{deposit ? t("amountPaid") : t("amountCollected")}</label>
-        <input name="amount" type="number" min="0" step="any" defaultValue={deposit ? undefined : amount} required />
+        <input name="amount" type="number" min="0" step="any" value={paid} onChange={(e) => setPaid(e.target.value)} required />
       </div>
+      {all !== null && (
+        <div className="cod-wide pay-pick" role="group" aria-label={t("amountCollected")}>
+          <button type="button" className={Number(paid) === amount ? "on" : ""} onClick={() => setPaid(String(amount))}>{t("payParcel", { amount: fmt(amount) })}</button>
+          <button type="button" className={Number(paid) === all ? "on" : ""} onClick={() => setPaid(String(all))}>{t("payWhole", { amount: fmt(all) })}</button>
+          {Number(paid) > amount && <span className="hint">{t("payWholeNote")}</span>}
+        </div>
+      )}
       {to !== "ACCOUNT" && (
         <div className="field cod-wide">
           <label>{t("txnId")}</label>
@@ -95,13 +76,26 @@ function PayFields({ parcel, amount, accounts, deposit }: { parcel: Parcel; amou
   );
 }
 
+/** Counted back in the unit it went out in: 2 PKT, not 60 pieces. */
+function CountBack({ l }: { l: Parcel["lines"][number] }) {
+  const t = useTranslations("codPanel");
+  const [n, setN] = useState("");
+  return (
+    <>
+      <label htmlFor={`back_${l.lineId}`}>{t("wentOut", { item: l.item, n: l.counted })}</label>
+      <input id={`back_${l.lineId}`} type="number" min="0" step="any" required placeholder={t("countBack")} value={n} onChange={(e) => setN(e.target.value)} />
+      <input type="hidden" name={`count_${l.lineId}`} value={n === "" ? "" : Number(n) * l.per} />
+    </>
+  );
+}
+
 /** Back to the shop, refused or nobody home: the same IMEIs scanned, anything else counted. */
-function ReceiveBack({ p, today, primary }: { p: Parcel; today: string; primary?: boolean }) {
+export function ReceiveBack({ p, today, primary, className }: { p: Parcel; today: string; primary?: boolean; className?: string }) {
   const t = useTranslations("codPanel");
   const imeis = p.lines.flatMap((l) => l.serials);
   const counted = p.lines.filter((l) => l.serials.length === 0);
   return (
-    <Step action={receiveReturnAction} className={primary ? "btn primary" : ""}
+    <Step action={receiveReturnAction} className={className ?? (primary ? "btn primary" : "")}
       label={primary ? t("receiveReturned") : t("backToShop")} pendingLabel={t("posting")}
       title={t("receiveBackTitle", { no: p.no })}
       detail={t("receiveBackDetail")}
@@ -117,8 +111,7 @@ function ReceiveBack({ p, today, primary }: { p: Parcel; today: string; primary?
       )}
       {counted.map((l) => (
         <div key={l.lineId} className="field">
-          <label>{t("wentOut", { item: l.item, n: String(l.qty) })}</label>
-          <input name={`count_${l.lineId}`} type="number" min="0" step="1" required placeholder={t("countBack")} />
+          <CountBack l={l} />
         </div>
       ))}
     </Step>
@@ -126,25 +119,66 @@ function ReceiveBack({ p, today, primary }: { p: Parcel; today: string; primary?
 }
 
 /** Paid at the door: this parcel, its IMEIs, and the cash it takes now (deposit and charge already counted). */
-function Handover({ p, today, accounts, primary }: { p: Parcel; today: string; accounts: Account[]; primary?: boolean }) {
+export function Handover({ p, today, accounts, primary, label, className }: { p: Parcel; today: string; accounts: Account[]; primary?: boolean; label?: string; className?: string }) {
   const t = useTranslations("codPanel");
   return (
-    <Step action={handoverAction} className={primary ? "btn primary" : "btn tiny"}
-      label={primary ? t("confirmHandover") : t("handOver")} pendingLabel={t("posting")}
+    <Step action={handoverAction} className={className ?? (primary ? "btn primary" : "btn tiny")}
+      label={label ?? (primary ? t("confirmHandover") : t("handOver"))} pendingLabel={t("posting")}
       title={t("handOverTitle", { no: p.no })}
       detail={`${p.lines.map((l) => `${l.item} (${l.serials.length ? l.serials.join(", ") : l.counted})`).join("; ")}. `
-        + `${t("toCollect", { amount: fmt(p.collectNow) })}${p.deposit > 0 ? t("afterDeposit", { amount: fmt(Math.min(p.deposit, p.goods + p.extras)) }) : ""}. `
-        + t("releasedOnlyPaid")}
-      confirmLabel={t("paidHandOver")}>
+        + (p.collectNow > 0.005
+          ? `${t("toCollect", { amount: fmt(p.collectNow) })}${p.deposit > 0 ? t("afterDeposit", { amount: fmt(Math.min(p.deposit, p.goods + p.extras)) }) : ""}. ${t("releasedOnlyPaid")}`
+          : t("paidBeforeHandover", { amount: fmt(Math.min(p.deposit, p.goods + p.extras)) }))}
+      confirmLabel={p.collectNow > 0.005 ? t("paidHandOver") : t("handOver")}>
       <input type="hidden" name="parcel_id" value={p.id} />
       <DateField today={today} />
-      <PayFields parcel={p} amount={p.collectNow} accounts={accounts} />
+      {/* Paid already, and nothing more to pay on the invoice: only the date is asked. */}
+      {p.collectNow > 0.005 || p.payAll > 0.005 ? <PayFields parcel={p} amount={p.collectNow} accounts={accounts} />
+        : <><input type="hidden" name="amount" value="0" /><input type="hidden" name="pay_to" value={p.collector?.kind === "COURIER" ? "COURIER" : "DRIVER"} /></>}
+    </Step>
+  );
+}
+
+/** Money before the handover: kept as a deposit; the goods stay with the driver. */
+export function PartPayment({ p, today, accounts }: { p: Parcel; today: string; accounts: Account[] }) {
+  const t = useTranslations("codPanel");
+  return (
+    <Step action={depositAction} className="" label={t("partialPayment")} pendingLabel={t("posting")}
+      title={t("partialTitle", { no: p.no })} detail={t("partialDetail")} confirmLabel={t("keepDeposit")}>
+      <input type="hidden" name="parcel_id" value={p.id} />
+      <DateField today={today} />
+      <PayFields parcel={p} amount={0} accounts={accounts} deposit />
+    </Step>
+  );
+}
+
+/** Nobody home: a parcel or an ordinary delivery, kept for another try. */
+export function NotHome({ id, no, carrier, today, className = "", label }: { id: string; no: string; carrier: string | null; today: string; className?: string; label?: string }) {
+  const t = useTranslations("codPanel");
+  return (
+    <Step action={notHomeAction} className={className} label={label ?? t("notHome")} pendingLabel={t("saving")}
+      title={t("notHomeTitle", { no })} detail={t("notHomeDetail", { name: carrier ?? t("theCarrier") })} confirmLabel={t("keepRetry")}>
+      <input type="hidden" name="parcel_id" value={id} />
+      <div className="field"><label>{t("whatHappened")}</label><input name="reason" required placeholder={t("notHomePlaceholder")} /></div>
+      <div className="field"><label>{t("retryOnLabel")}</label><input name="retry_on" type="date" min={today} /></div>
+    </Step>
+  );
+}
+
+/** The customer said no: it comes back. */
+export function Refused({ p }: { p: Parcel }) {
+  const t = useTranslations("codPanel");
+  return (
+    <Step action={refusedAction} className="" label={t("refused")} pendingLabel={t("saving")}
+      title={t("refusedTitle", { no: p.no })} detail={t("refusedDetail")} confirmLabel={t("returnToShop")}>
+      <input type="hidden" name="parcel_id" value={p.id} />
+      <div className="field cod-wide"><label>{t("why")}</label><input name="reason" required placeholder={t("refusedPlaceholder")} /></div>
     </Step>
   );
 }
 
 /** Never arrived, not coming back: written off at cost, borne by the shop or by whoever carried it. */
-function LostInTransit({ p, today }: { p: Parcel; today: string }) {
+export function LostInTransit({ p, today }: { p: Parcel; today: string }) {
   const t = useTranslations("codPanel");
   return (
     <Step action={lostInTransitAction} className="" label={t("lostInTransit")} pendingLabel={t("posting")}
@@ -179,13 +213,6 @@ export function CodNextStep({ invoiceId, invoiceNo, sheet, drivers, couriers, ac
   const open = sheet.parcels.filter((p) => p.state === "OUT" || p.state === "NOT_HOME");
   const returning = sheet.parcels.filter((p) => p.state === "REFUSED");
   const left = sheet.toDispatch.filter((l) => l.qty > 0);
-  const [dispatchLines, setDispatchLines] = useState(() =>
-    Object.fromEntries(left.map((l) => [l.lineId, { qty: l.qty, serials: "" }])));
-  const linesJson = useMemo(() => JSON.stringify(left.map((l) => ({
-    lineId: l.lineId, qty: Number(dispatchLines[l.lineId]?.qty ?? 0),
-    serials: (dispatchLines[l.lineId]?.serials ?? "").split(/[\s,]+/).filter(Boolean),
-  })).filter((l) => l.qty > 0)), [left, dispatchLines]);
-
   const first = open[0];
 
   /* One primary action: whatever moves this sale forward next. */
@@ -196,36 +223,8 @@ export function CodNextStep({ invoiceId, invoiceNo, sheet, drivers, couriers, ac
     // One parcel out: its handover is the next step. With several, each row has its own.
     primary = <Handover p={first} today={today} accounts={accounts} primary />;
   } else if (canPost && left.length > 0) {
-    primary = (
-      <Step action={dispatchCodAction} className="btn primary" label={t("dispatch")} pendingLabel={t("posting")}
-        title={t("dispatchTitle", { no: invoiceNo })} detail={t("dispatchDetail")}
-        confirmLabel={t("dispatch")}>
-        <input type="hidden" name="invoice_id" value={invoiceId} />
-        <input type="hidden" name="lines" value={linesJson} />
-        <div className="field">
-          <label>{t("deliveredBy")}</label>
-          <select name="collector" defaultValue={defaultCollector} required>
-            <option value="" disabled>{t("choose")}</option>
-            {drivers.length > 0 && <optgroup label={t("ourDrivers")}>{drivers.map((d) => <option key={d.id} value={`D:${d.id}`}>{d.name}</option>)}</optgroup>}
-            {couriers.length > 0 && <optgroup label={t("courierCompanies")}>{couriers.map((c) => <option key={c.id} value={`C:${c.id}`}>{c.name}</option>)}</optgroup>}
-          </select>
-        </div>
-        <DateField today={today} />
-        {left.map((l) => (
-          <div key={l.lineId} className="field cod-wide">
-            <label>{t("toGo", { item: l.item, n: String(l.qty) })}</label>
-            <div className="cod-line">
-              <input type="number" min="0" max={l.qty} step="1" value={dispatchLines[l.lineId]?.qty ?? 0} aria-label={t("quantity")}
-                onChange={(e) => setDispatchLines((m) => ({ ...m, [l.lineId]: { ...m[l.lineId], qty: Number(e.target.value) } }))} />
-              {l.serial && (
-                <textarea rows={2} placeholder={t("scanGoingOut")} value={dispatchLines[l.lineId]?.serials ?? ""}
-                  onChange={(e) => setDispatchLines((m) => ({ ...m, [l.lineId]: { ...m[l.lineId], serials: e.target.value } }))} />
-              )}
-            </div>
-          </div>
-        ))}
-      </Step>
-    );
+    primary = <SendDialog cod invoiceId={invoiceId} invoiceNo={invoiceNo} lines={left} drivers={drivers} couriers={couriers}
+      defaultBy={defaultCollector} today={today} className="btn primary" />;
   } else if (open.length === 0 && sheet.driverHolds[0]) {
     primary = <Link href={`/receivables/drivers?driver=${sheet.driverHolds[0].driverId}`} className="btn primary">{t("receiveFromDriver")}</Link>;
   } else if (open.length === 0 && sheet.courierHolds[0]) {
@@ -308,27 +307,10 @@ export function CodPanel({ sheet, accounts, today, canPost, canAdjust = false }:
                       <span className="cod-row-actions">
                         {open.length > 1 && <Handover p={p} today={today} accounts={accounts} />}
                         <RowMenu label={t("moreFor", { no: p.no })}>
-                        <Step action={depositAction} className="" label={t("partialPayment")} pendingLabel={t("posting")}
-                          title={t("partialTitle", { no: p.no })} detail={t("partialDetail")}
-                          confirmLabel={t("keepDeposit")}>
-                          <input type="hidden" name="parcel_id" value={p.id} />
-                          <DateField today={today} />
-                          <PayFields parcel={p} amount={0} accounts={accounts} deposit />
-                        </Step>
-                        <Step action={notHomeAction} className="" label={t("notHome")} pendingLabel={t("saving")}
-                          title={t("notHomeTitle", { no: p.no })} detail={t("notHomeDetail", { name: p.collector?.name ?? t("theCarrier") })}
-                          confirmLabel={t("keepRetry")}>
-                          <input type="hidden" name="parcel_id" value={p.id} />
-                          <div className="field"><label>{t("whatHappened")}</label><input name="reason" required placeholder={t("notHomePlaceholder")} /></div>
-                          <div className="field"><label>{t("retryOnLabel")}</label><input name="retry_on" type="date" min={today} /></div>
-                        </Step>
+                        <PartPayment p={p} today={today} accounts={accounts} />
+                        <NotHome id={p.id} no={p.no} carrier={p.collector?.name ?? null} today={today} />
                         {p.state === "NOT_HOME" && <ReceiveBack p={p} today={today} />}
-                        <Step action={refusedAction} className="" label={t("refused")} pendingLabel={t("saving")}
-                          title={t("refusedTitle", { no: p.no })} detail={t("refusedDetail")}
-                          confirmLabel={t("returnToShop")}>
-                          <input type="hidden" name="parcel_id" value={p.id} />
-                          <div className="field cod-wide"><label>{t("why")}</label><input name="reason" required placeholder={t("refusedPlaceholder")} /></div>
-                        </Step>
+                        <Refused p={p} />
                         {canAdjust && <LostInTransit p={p} today={today} />}
                         </RowMenu>
                       </span>

@@ -3405,64 +3405,6 @@ export async function createDelivery(_prev: unknown, fd: FormData): Promise<Acti
   redirectWithToast(`/documents/${docId}`, toastMsg);
 }
 
-/**
- * One click from the "pending deliveries" list: delivers exactly what a
- * to_deliver invoice already billed, no re-keying. Service lines on that
- * invoice have nothing to deliver and are skipped.
- */
-export async function deliverPendingInvoice(_prev: unknown, fd: FormData): Promise<ActionResult> {
-  await requirePermission("sales.post");
-  let docId: string;
-  let toastMsg = "Delivery posted";
-
-  try {
-    const co = await companyId();
-    const invoiceId = str(fd, "invoice_id");
-    if (!invoiceId) return { error: "Choose an invoice" };
-
-    // What is still to go, not what was invoiced. Shipping the invoiced
-    // quantity again after a partial delivery sends the whole order twice —
-    // and the second one posts, because a delivery is free to move stock the
-    // invoice has already been billed for.
-    const pending = await getPendingDeliveryLines(co);
-    const invoice = pending.find((d: any) => d.id === invoiceId) as any;
-    if (!invoice) {
-      const [exists] = await sql`
-        select id from document
-         where id = ${invoiceId} and company_id = ${co} and doc_type = 'SALES_INVOICE'`;
-      return { error: exists
-        ? "Everything on this invoice has been delivered"
-        : "That invoice no longer exists" };
-    }
-
-    const result = await postOnce(co, attemptKey(fd), (tx) => postDelivery({
-      companyId: co,
-      partnerId: invoice.partner_id,
-      locationId: invoice.location_id,
-      docDate: todayLocal(),
-      reference: `Against invoice`,
-      sourceDocumentId: invoice.id,
-      // Each line says which invoice line it answers, so the next delivery
-      // reads what is left rather than inferring it.
-      lines: invoice.lines.map((l: any) => ({
-        itemId: l.itemId, qty: l.qty, focReasonId: l.focReasonId,
-        sourceLineId: l.lineId,
-      })),
-    }, tx));
-
-    docId = result.id;
-    toastMsg = `Delivery ${result.docNo} posted`;
-  } catch (e) {
-    return { error: e instanceof Error ? e.message : String(e) };
-  }
-
-  revalidatePath("/documents");
-  revalidatePath("/sales/deliver");
-  revalidatePath("/items");
-  revalidatePath("/items/stock");
-  redirectWithToast(`/documents/${docId}`, toastMsg);
-}
-
 /** The courier charge a receiving form carries, read and checked once. */
 function carriageFields(user: Parameters<typeof can>[0], fd: FormData):
   { error: string } | { carriage: { partnerId: string; amount: number; method: "VALUE" | "EQUAL" | "WEIGHT"; perUomId: string | null; reference: string | null; paidFromAccountId: string | null } | null } {

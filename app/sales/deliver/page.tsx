@@ -1,78 +1,45 @@
-import { seenLocations } from "@/lib/branch-scope";
 import Link from "next/link";
-import { Plus } from "lucide-react";
-import { money, shortDate } from "@/lib/db";
-import {
-  getCompany, getOpenSalesOrders, getPendingDeliveries, getStockByLocation,
-  getDeliveryHistory, getOpenDeliveries,
-} from "@/lib/queries";
-import { sql } from "@/lib/db";
-import { createDelivery, deliverPendingInvoice } from "@/lib/actions";
+import { Check, Plus } from "lucide-react";
+import { getLocale, getTranslations } from "next-intl/server";
+import { requirePermission } from "@/lib/auth";
+import { seenLocations } from "@/lib/branch-scope";
+import { money, shortDate, sql } from "@/lib/db";
+import { getCompany, getOpenSalesOrders, getStockByLocation, getOpenDeliveries } from "@/lib/queries";
+import { createDelivery } from "@/lib/actions";
+import { deliveryBoard } from "@/lib/delivery-board";
+import { deliveredWeek, deliveryHistory, HISTORY_LIMIT } from "@/lib/delivery-history";
+import { boardTools } from "@/lib/delivery-tools";
+import { soldAs } from "@/lib/pack-split";
 import { FulfillOrderForm } from "@/components/fulfill-order-form";
-import { DeliverNowButton } from "@/components/deliver-now-button";
-import { getTranslations } from "next-intl/server";
 import { DataTable, type DataRow } from "@/components/data-table";
+import { DeliveryHistory } from "@/components/delivery-history";
+import { GoodsChips, ParcelBox } from "@/components/delivery-ui";
 import { ErpBackCrumb, ErpPageHead } from "@/components/erp-worklist";
-import { FigureCard } from "@/components/figure-card";
 import { GoodsCell } from "@/components/goods-cell";
 import { HelpHint } from "@/components/help-hint";
-import { soldAs } from "@/lib/pack-split";
-
-type Delivery = {
-  id: string; doc_no: string | null; doc_date: string; status: string; reverses_document_id: string | null;
-  gross_total: string; partner_name: string | null; location_code: string | null;
-  source_id: string | null; source_no: string | null;
-  line_count: number;
-};
+import { ParcelTable } from "@/components/parcel-table";
+import { PartnerCell } from "@/components/balance-hero";
+import { SendDialog } from "@/components/send-goods";
 
 const toTime = (v: unknown) => (v ? new Date(v as string).getTime() : 0);
 
+/**
+ * What left the warehouse for a customer, and the three ways goods, orders
+ * and invoices can disagree: an order not delivered, an invoice not
+ * delivered, a delivery not invoiced. Each opens its own list (?open=).
+ */
 export default async function Deliver({
   searchParams,
 }: {
   searchParams: Promise<{ order?: string; open?: string }>;
 }) {
   const { order, open } = await searchParams;
-  const t = await getTranslations("salesDeliver");
-  const tc = await getTranslations("common");
-  /**
-   * Only the deliveries that have gone out and never been billed.
-   *
-   * The dashboard counts these because they are goods given away: stock left,
-   * cost of sale was booked, and no receivable was ever raised — so the
-   * customer owes nothing, appears on no aging report, and nothing about the
-   * books looks wrong. A count is only useful if clicking it lands on those
-   * deliveries rather than on every delivery ever recorded.
-   */
-  const onlyUnbilled = open === "uninvoiced";
-  /**
-   * The mirror: invoices raised as “to deliver” whose goods never went out.
-   * The customer owes the money and has nothing to show for it, which surfaces
-   * as a complaint rather than as anything wrong in the ledger.
-   */
-  const onlyUndelivered = open === "undelivered";
-  const onlyOrders = open === "orders";
-  const focused = onlyUnbilled || onlyUndelivered || onlyOrders;
-  const company = await getCompany();
-  if (!company) return <div className="empty">{tc("noCompany")}</div>;
-
-  const [openLines, allPending, stockByLocation, history, stillToBill, focReasons] = await Promise.all([
-    getOpenSalesOrders(company.id),
-    getPendingDeliveries(company.id),
-    getStockByLocation(company.id),
-    getDeliveryHistory(company.id, await seenLocations()) as unknown as Promise<Delivery[]>,
-    // What each delivery still has to bill, read off the same function the
-    // invoice form offers from — and which counts an invoice naming the
-    // delivery as well as a delivery line naming the invoice. Either bills it.
-    getOpenDeliveries(company.id, null) as unknown as Promise<{ id: string }[]>,
-    // Why units might leave free — a delivery can carry a giveaway alongside
-    // what was ordered, and the reason decides where its cost lands.
-    sql`select id, code, name from foc_reason
-         where company_id = ${company.id} and applies_to = 'SALE' order by code`,
+  const user = await requirePermission("sales.view");
+  const [t, b, g, tc, locale, company, seen] = await Promise.all([
+    getTranslations("salesDeliver"), getTranslations("deliveriesBoard"), getTranslations("deliveryBoard"), getTranslations("common"), getLocale(), getCompany(), seenLocations(),
   ]);
-
-  // Cash on delivery goes out from its own invoice, as parcels (0233), not from here.
-  const pending = allPending.filter((p) => !p.ar_on_handover);
+  if (!company) return <div className="empty">{tc("noCompany")}</div>;
+  const openLines = await getOpenSalesOrders(company.id);
 
   const orders = new Map<string, {
     orderId: string; orderNo: string; partnerId: string; partnerName: string;
@@ -99,13 +66,6 @@ export default async function Deliver({
     });
   }
 
-  // A reversal and the document it cancels both stay out of the total (2026-11-29): counting
-  // only POSTED ones took in the reversal's minus but not the original's plus.
-  const posted = history.filter((d) => d.status === "POSTED" && !d.reverses_document_id);
-  const deliveredValue = posted.reduce((s, d) => s + Number(d.gross_total), 0);
-  const unbilled = new Set(stillToBill.map((d) => d.id));
-  const notInvoiced = posted.filter((d) => unbilled.has(d.id)).length;
-
   /**
    * One order asked for by name — from its own document page, or from the row
    * above. The reader has already chosen; showing them the worklist again and
@@ -114,6 +74,13 @@ export default async function Deliver({
   const chosen = order ? orders.get(order) : undefined;
 
   if (order) {
+    const [stockByLocation, focReasons] = await Promise.all([
+      getStockByLocation(company.id),
+      // Why units might leave free — a delivery can carry a giveaway alongside
+      // what was ordered, and the reason decides where its cost lands.
+      sql`select id, code, name from foc_reason
+           where company_id = ${company.id} and applies_to = 'SALE' order by code`,
+    ]);
     return (
       <div className="erp-page">
         <ErpBackCrumb
@@ -164,233 +131,126 @@ export default async function Deliver({
     );
   }
 
-  const awaiting: DataRow[] = [...orders.values()].map((o) => {
-    const remaining = o.lines.reduce((s, l) => s + l.remainingQty, 0);
-    return {
-      key: o.orderId,
-      searchText: [o.orderNo, o.partnerName, o.locationCode, ...o.lines.map((l) => l.itemName)].filter(Boolean).join(" "),
-      facet: { warehouse: o.locationCode ?? "" },
-      sort: {
-        order_no: o.orderNo,
-        partner_name: o.partnerName ?? "",
-        due_date: toTime(o.dueDate),
-        remaining,
-      },
-      node: (
-        <tr>
-          <td>
-            <Link href={`/documents/${o.orderId}`} className="code"
-                  style={{ color: "var(--link)" }}>{o.orderNo}</Link>
-            <span className="erp-row-sub">
-              {t("linesAwaiting", { n: o.lines.length })}
-            </span>
-          </td>
-          <td className="wrap">{o.partnerName ?? "—"}</td>
-          <td className="code">{o.dueDate ? shortDate(o.dueDate) : "—"}</td>
-          <td className="wrap">{o.locationName ?? o.locationCode ?? "—"}</td>
-          <td className="wrap">
-            <GoodsCell goods={o.lines.map((l) => ({ item: l.itemName, counted: soldAs(l.remainingQty, { pack: l.enteredUom, factor: l.conversionFactor, base: l.uomCode }) }))} />
-          </td>
-          <td className="tight">
-            <Link href={`/sales/deliver?order=${o.orderId}`} className="btn primary">
-              {t("deliverGoods")}
-            </Link>
-          </td>
-        </tr>
-      ),
-    };
-  });
+  const [board, stillToBill, tools] = await Promise.all([
+    deliveryBoard(company.id, seen),
+    // What each delivery still has to bill, read off the same function the
+    // invoice form offers from — and which counts an invoice naming the
+    // delivery as well as a delivery line naming the invoice. Either bills it.
+    getOpenDeliveries(company.id, null) as unknown as Promise<{ id: string }[]>,
+    boardTools(user),
+  ]);
+  const waiting = board.filter((r) => r.stage === "WAITING").sort((x, y) => x.date.localeCompare(y.date));
+  const road = new Set(board.flatMap((r) => (r.kind === "DELIVERY" && (r.stage === "ROAD" || r.stage === "RETRY") ? [r.id!] : [])));
+  const [week, history] = await Promise.all([
+    deliveredWeek(company.id, seen, [...road]),
+    deliveryHistory(company.id, seen, { road, unbilled: new Set(stillToBill.map((d) => d.id)), part: new Set([...waiting.map((r) => r.invoiceId!), ...orders.keys()]) }),
+  ]);
+  const unbilled = history.filter((d) => d.marks.includes("UNBILLED")).length;
+  const currency = String(company.base_currency);
+  const view = open === "orders" || open === "undelivered" || open === "uninvoiced" ? open : null;
+  const next = waiting[0];
+  const most = Math.max(1, ...week.map((d) => d.value));
+  const checks = [
+    { n: orders.size, href: "/sales/deliver?open=orders", ok: b("ordersOk"), not: b("ordersOpen", { n: orders.size }) },
+    { n: waiting.length, href: "/sales/deliver?open=undelivered", ok: b("invoicesOk"), not: b("invoicesOpen", { n: waiting.length }) },
+    { n: unbilled, href: "/sales/deliver?open=uninvoiced", ok: b("billedOk"), not: b("billedOpen", { n: unbilled }) },
+  ];
 
-  const warehouses = [...new Map(
-    [...orders.values()]
-      .filter((o) => o.locationCode)
-      .map((o) => [o.locationCode!, o.locationName ?? o.locationCode!])
-  ).entries()].map(([value, label]) => ({ value, label }));
+  const awaiting: DataRow[] = [...orders.values()].map((o) => ({
+    key: o.orderId,
+    searchText: [o.orderNo, o.partnerName, o.locationName, ...o.lines.map((l) => l.itemName)].filter(Boolean).join(" "),
+    facet: { warehouse: o.locationCode ?? "" },
+    sort: { partner_name: o.partnerName ?? "", order_no: o.orderNo, due_date: toTime(o.dueDate) },
+    node: (
+      <tr>
+        <td><PartnerCell id={o.partnerId ?? o.orderId} name={o.partnerName ?? "—"} code={null} /></td>
+        <td className="code"><Link href={`/documents/${o.orderId}`} className="dv-no">{o.orderNo}</Link></td>
+        <td>{o.dueDate ? shortDate(o.dueDate) : "—"}</td>
+        <td className="wrap">{o.locationName ?? o.locationCode ?? "—"}</td>
+        <td className="wrap">
+          <GoodsCell goods={o.lines.map((l) => ({ item: l.itemName, counted: soldAs(l.remainingQty, { pack: l.enteredUom, factor: l.conversionFactor, base: l.uomCode }) }))} />
+        </td>
+        <td className="tight">{tools.canPost && <Link href={`/sales/deliver?order=${o.orderId}`} className="dv-go">{t("deliverGoods")}</Link>}</td>
+      </tr>
+    ),
+  }));
+  const warehouses = [...new Map([...orders.values()].filter((o) => o.locationCode).map((o) => [o.locationCode!, o.locationName ?? o.locationCode!]))]
+    .map(([value, label]) => ({ value, label }));
 
-  const shown = onlyUnbilled
-    ? history.filter((d) => d.status === "POSTED" && unbilled.has(d.id))
-    : history;
-
-  const rows: DataRow[] = shown.map((d) => {
-    const voided = d.status !== "POSTED";
-    const short = unbilled.has(d.id);
-    return {
-      key: d.id,
-      searchText: [d.doc_no, d.partner_name, d.source_no, d.location_code]
-        .filter(Boolean).join(" "),
-      facet: { status: voided ? "voided" : short ? "awaiting" : "invoiced" },
-      sort: {
-        doc_no: d.doc_no ?? "",
-        doc_date: toTime(d.doc_date),
-        partner_name: d.partner_name ?? "",
-        location_code: d.location_code ?? "",
-        source_no: d.source_no ?? "",
-        gross_total: Number(d.gross_total),
-        invoiced: voided ? 2 : short ? 1 : 0,
-      },
-      node: (
-        <tr className="link">
-          <td className="code">
-            <Link href={`/documents/${d.id}`} style={{ color: "var(--link)" }}>
-              {d.doc_no ?? t("draft")}
-            </Link>
-          </td>
-          <td className="code">{shortDate(d.doc_date)}</td>
-          <td className="wrap">{d.partner_name ?? "—"}</td>
-          <td className="code">{d.location_code ?? "—"}</td>
-          <td className="code">
-            {d.source_no ? (
-              <Link href={`/documents/${d.source_id}`} style={{ color: "inherit" }}>
-                {d.source_no}
-              </Link>
-            ) : (
-              <span style={{ color: "var(--muted)" }}>{t("noOrder")}</span>
-            )}
-          </td>
-          <td className="r">{money(d.gross_total)}</td>
-          <td>
-            {voided ? (
-              <span className="pill draft">{t("voided")}</span>
-            ) : short ? (
-              <span className="pill warn">{t("awaitingInvoice")}</span>
-            ) : (
-              <span className="pill ok">{t("fullyInvoiced")}</span>
-            )}
-          </td>
-        </tr>
-      ),
-    };
-  });
-
-  const all = "/sales/deliver";
   return (
-    <>
-      <div className="page-head">
-        <h1>{t("deliveries")}</h1>
-        <HelpHint label={t("deliveries")}>{t("leadAll")}</HelpHint>
-        <span className="actions">
-          <Link href="/sales/deliver/parcels" className="btn ghost">{t("parcelsOut")}</Link>
-          <Link href="/sales/deliver/new" className="btn"><Plus size={15} aria-hidden="true" /> {t("deliverWithout")}</Link>
+    <div className="dv">
+      <div className="pl-top">
+        <div className="page-head">
+          <span className="eyebrow">{b("lead", { n: history.filter((d) => d.stage !== "VOID").length, waiting: waiting.length })}</span>
+          <h1>{b("title")}</h1><HelpHint label={b("title")}>{b("help")}</HelpHint>
+        </div>
+        <span className="iv-head-acts">
+          <Link href="/sales/deliver/parcels" className="pl-ghost ci-btn">{b("parcelsOut")}</Link>
+          <Link href="/sales/deliver/new" className="pl-export"><Plus size={15} aria-hidden="true" /> {b("newDelivery")}</Link>
         </span>
       </div>
 
-      <FigureCard label={t("deliveredValue")} big={money(deliveredValue)} unit={String(company.base_currency)} tilesLabel={t("deliverySummary")}
-        facts={[{ label: t("deliveries"), value: String(posted.length) }]}
-        tiles={[
-          { href: all, label: t("deliveryHistory"), n: history.length, on: !focused },
-          { href: `${all}?open=orders`, label: t("ordersAwaiting"), n: orders.size, on: onlyOrders, tone: "warn" },
-          { href: `${all}?open=undelivered`, label: t("invoicedNotDelivered"), n: pending.length, on: onlyUndelivered, tone: "warn" },
-          { href: `${all}?open=uninvoiced`, label: t("awaitingSalesInvoice"), n: notInvoiced, on: onlyUnbilled, tone: "warn" },
-        ]} />
-
-      {onlyOrders && (
-        <section>
-          <div className="card">
-            <div className="card-head">
-              <span className="headwith"><h2>{t("ordersAwaiting")}</h2><HelpHint label={t("ordersAwaiting")}>{t("chooseOrder")}</HelpHint></span>
-            </div>
-            {orders.size === 0 ? (
-              <div className="empty">
-                {t.rich("nothingOutstanding", {
-                  new: (c) => <Link href="/sales/orders/new" style={{ color: "var(--link)" }}>{c}</Link>,
-                  without: (c) => <Link href="/sales/deliver/new" style={{ color: "var(--link)" }}>{c}</Link>,
-                })}
-              </div>
-            ) : (
-              <DataTable
-                rows={awaiting}
-                columns={[
-                  { key: "order_no", label: t("colSalesOrder"), sortable: true },
-                  { key: "partner_name", label: t("colCustomer"), sortable: true },
-                  { key: "due_date", label: t("colPromisedBy"), sortable: true },
-                  { key: "warehouse", label: t("colWarehouse") },
-                  { key: "remaining", label: t("colRemaining"), sortable: true },
-                  { key: "action", label: "" },
-                ]}
-                filters={[{ key: "warehouse", allLabel: t("allWarehouses"), options: warehouses }]}
-                searchPlaceholder={t("searchOrders")}
-                defaultSort={{ key: "due_date", dir: "asc" }}
-                emptyLabel={t("noOrderMatch")}
-              />
-            )}
+      <div className="dv-top">
+        <section className="dv-card dv-next">
+          <div className="dv-next-head">
+            <div><h2>{b("toDeliver", { n: waiting.length })}</h2><p>{next ? b("toDeliverSub", { date: shortDate(next.date) }) : b("noneSub")}</p></div>
+            <ParcelBox size={72} />
           </div>
+          {next && (
+            <>
+              <dl>
+                <div><dt>{next.customer}</dt><dd>{next.money.collect || next.money.owed ? `${money(next.money.collect || next.money.owed)} ${currency}` : b("alreadyPaid")}</dd></div>
+                <div><dt><GoodsChips goods={next.goods} t={g} /></dt><dd><Link href={`/documents/${next.invoiceId}`}>{next.invoiceNo}</Link></dd></div>
+              </dl>
+              {tools.canPost && <SendDialog cod={next.kind === "COD"} invoiceId={next.invoiceId!} invoiceNo={next.invoiceNo!} lines={next.send!.lines} drivers={tools.drivers} couriers={tools.couriers}
+                defaultBy={next.send!.by} today={tools.today} className="dv-send" label={b("deliverNow")} />}
+              {waiting.length > 1 && <Link className="dv-more" href="/sales/deliver?open=undelivered">{b("seeWaiting", { n: waiting.length })}</Link>}
+            </>
+          )}
         </section>
-      )}
+        <section className="dv-card">
+          <h2>{money(week.reduce((s, d) => s + d.value, 0))} <small>{currency}</small></h2>
+          <p>{b("weekSub", { n: week.reduce((s, d) => s + d.n, 0) })}</p>
+          <ol className="dv-week">
+            {week.map((d, i) => (
+              <li key={d.date} title={`${shortDate(d.date)}: ${money(d.value)} ${currency}, ${d.n}`}>
+                <span aria-hidden="true"><i style={{ height: `${d.value > 0 ? Math.max(6, (d.value / most) * 100) : 0}%` }} /></span>
+                <small className={i === 6 ? "on" : ""}>{i === 6 ? b("today") : new Date(d.date).toLocaleDateString(locale === "my" ? "my-MM" : "en-GB", { weekday: "short", timeZone: "UTC" })}</small>
+                <span className="sr-only">{money(d.value)} {currency}</span>
+              </li>
+            ))}
+          </ol>
+        </section>
+        <section className="dv-card">
+          <h2>{b("toMatch", { n: checks.reduce((s, c) => s + c.n, 0) })}</h2>
+          <p>{b("toMatchSub")}</p>
+          <ul className="dv-checks">
+            {checks.map((c) => (
+              <li key={c.href}>{c.n ? <Link href={c.href} className={view && c.href.endsWith(view) ? "on" : ""}><i className="not" aria-hidden="true">!</i>{c.not}</Link>
+                : <span><i aria-hidden="true"><Check size={13} strokeWidth={3} /></i>{c.ok}</span>}</li>
+            ))}
+          </ul>
+        </section>
+      </div>
 
-      {/* Invoices raised before the goods went out. The purchase side has no
-          equivalent — a bill arriving before its goods is a GR/IR balance,
-          not a queue of things to do — so this list is sales-only. */}
-      {onlyUndelivered && (
-        <section>
-          <div className="card">
-            <div className="card-head">
-              <span className="headwith"><h2>{t("invoicedNotYet")}</h2><HelpHint label={t("invoicedNotYet")}>{t("leadPendingFocused")}</HelpHint></span>
-            </div>
-            <DataTable
-              rows={pending.map((p): DataRow => ({
-                key: p.id,
-                searchText: [p.doc_no, p.partner_name, ...p.goods.map((g) => g.item)].join(" "),
-                sort: { doc_no: p.doc_no, partner_name: p.partner_name, doc_date: toTime(p.doc_date) },
-                node: (
-                  <tr>
-                    <td className="code"><Link href={`/documents/${p.id}`} style={{ color: "var(--link)" }}>{p.doc_no}</Link></td>
-                    <td className="wrap">{p.partner_name}</td>
-                    <td className="code">{shortDate(p.doc_date)}</td>
-                    <td className="wrap"><GoodsCell goods={p.goods} /></td>
-                    <td className="tight"><DeliverNowButton invoiceId={p.id} action={deliverPendingInvoice} /></td>
-                  </tr>
-                ),
-              }))}
-              columns={[
-                { key: "doc_no", label: t("colInvoice"), sortable: true },
-                { key: "partner_name", label: t("colCustomer"), sortable: true },
-                { key: "doc_date", label: t("colDate"), sortable: true },
-                { key: "goods", label: t("colRemaining") },
-                { key: "action", label: "" },
-              ]}
-              searchPlaceholder={t("searchPending")}
-              defaultSort={{ key: "doc_date", dir: "asc" }}
-              emptyLabel={t("nothingPending")}
-            />
-          </div>
-        </section>
-      )}
+      {view && <p className="dv-backall"><Link href="/sales/deliver">{b("backAll")}</Link></p>}
 
-      {!onlyUndelivered && !onlyOrders && (
-        <section>
-          <div className="card">
-            <div className="card-head">
-              <span className="headwith"><h2>{onlyUnbilled ? t("deliveredNotInvoiced") : t("deliveryHistory")}</h2>
-                <HelpHint label={t("deliveryHistory")}>{onlyUnbilled ? t("leadHistoryUnbilled") : t("leadHistory")}</HelpHint></span>
-            </div>
-            <DataTable
-              rows={rows}
-              columns={[
-                { key: "doc_no", label: t("colDelivery"), sortable: true },
-                { key: "doc_date", label: t("colDeliveredDate"), sortable: true },
-                { key: "partner_name", label: t("colCustomer"), sortable: true },
-                { key: "location_code", label: t("colWarehouse"), sortable: true },
-                { key: "source_no", label: t("colSource"), sortable: true },
-                { key: "gross_total", label: t("colValue", { currency: String(company.base_currency) }),
-                  sortable: true, align: "r" as const },
-                { key: "invoiced", label: t("colInvoiceStatus"), sortable: true },
-              ]}
-              filters={onlyUnbilled ? [] : [{
-                key: "status",
-                allLabel: t("allStatuses"),
-                options: [
-                  { value: "invoiced", label: t("fullyInvoiced") },
-                  { value: "awaiting", label: t("awaitingInvoice") },
-                  { value: "voided", label: t("voided") },
-                ],
-              }]}
-              searchPlaceholder={t("searchDeliveries")}
-              defaultSort={{ key: "doc_date", dir: "desc" }}
-              emptyLabel={t("nothingDelivered")}
-            />
-          </div>
+      {view === "orders" ? (
+        <section className="pl-main bal2 dv-list">
+          <div className="pl-head"><div><h2>{b("ordersTitle")}</h2><p>{b("ordersSub")}</p></div></div>
+          <DataTable tableClassName="pl-table dv-table" rows={awaiting} emptyLabel={b("ordersOk")} searchPlaceholder={t("searchOrders")} defaultSort={{ key: "due_date", dir: "asc" }}
+            filters={[{ key: "warehouse", allLabel: t("allWarehouses"), options: warehouses }]}
+            columns={[
+              { key: "partner_name", label: t("colCustomer"), sortable: true }, { key: "order_no", label: t("colSalesOrder"), sortable: true }, { key: "due_date", label: t("colPromisedBy"), sortable: true },
+              { key: "warehouse", label: t("colWarehouse") }, { key: "remaining", label: t("colRemaining") }, { key: "action", label: "" },
+            ]} />
         </section>
+      ) : view === "undelivered" ? (
+        <ParcelTable rows={waiting} tools={tools} title={b("waitingTitle")} sub={b("waitingSub")} />
+      ) : (
+        <DeliveryHistory key={view ?? "all"} rows={history} currency={currency} mark={view === "uninvoiced" ? "UNBILLED" : undefined}
+          sub={history.length < HISTORY_LIMIT ? b("historySub", { n: history.length }) : b("historyLatest", { n: history.length })} />
       )}
-    </>
+    </div>
   );
 }

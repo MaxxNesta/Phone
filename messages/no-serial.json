@@ -97,6 +97,9 @@
     },
     "actions": {
       "modelCodeInvalid": "Type an item code of letters and digits, e.g. DRK."
+    },
+    "deliveryBoard": {
+      "needsImei": "Scan its serial numbers with Send in the list"
     }
   },
   "my": {
@@ -197,6 +200,9 @@
     },
     "actions": {
       "modelCodeInvalid": "ပစ္စည်းကုဒ်ကို စာလုံးနှင့် ဂဏန်းဖြင့် ရိုက်ပါ (ဥပမာ DRK)။"
+    },
+    "deliveryBoard": {
+      "needsImei": "စာရင်းရှိ ပို့ရန် မှ serial number များ scan ဖတ်ပါ"
     }
   }
 }

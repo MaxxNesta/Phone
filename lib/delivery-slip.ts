@@ -9,8 +9,7 @@
  */
 
 import { sql } from "./db";
-import { soldAs, type Goods } from "./pack-split";
-import { invoiceParcels, openParcels, parcel as codParcel, collectText, type Parcel } from "./cod";
+import { invoiceParcels, parcel as codParcel, collectText, type Parcel } from "./cod";
 
 export type Carried = {
   id: string; no: string; date: string; kind: "COD" | "DELIVERY";
@@ -26,7 +25,7 @@ export type Carried = {
   parcel: Parcel | null;
 };
 
-const TRIP_DRIVER = (doc: ReturnType<typeof sql>) => sql`(
+export const TRIP_DRIVER = (doc: ReturnType<typeof sql>) => sql`(
   select dr.name from delivery_trip_stop ts join delivery_trip tr on tr.id = ts.trip_id join driver dr on dr.id = tr.driver_id
    where ts.document_id = ${doc} and tr.status <> 'CANCELLED' order by tr.trip_date desc, tr.created_at desc limit 1)`;
 
@@ -41,8 +40,14 @@ function fromParcel(p: Parcel, tripDriver: string | null, phone: string | null, 
   };
 }
 
-/** Deliveries (not COD handovers) by id, or every one still out when ids is null. */
-async function deliveries(companyId: string, ids: string[] | null): Promise<Carried[]> {
+/** A delivery that is not cash on delivery, with what the board shows of it. */
+type OutDelivery = Carried & { customerId: string; carrierKind: "DRIVER" | "COURIER"; at: string; reason: string | null; retryOn: string | null; took: number | null };
+
+/** Deliveries still out, and those that arrived on or after `since` (a shop day). */
+export const deliveriesOut = (companyId: string, since: string) => deliveries(companyId, null, since);
+
+/** Deliveries (not COD handovers) by id, or every one still out when ids is null (and those arrived since a day, when given). */
+async function deliveries(companyId: string, ids: string[] | null, since: string | null = null): Promise<OutDelivery[]> {
   const rows = await sql`
     select d.id, d.doc_no, d.doc_date::text as date, d.location_id,
            bp.name as customer, bp.phone, concat_ws(', ', nullif(bp.address, ''), nullif(bp.township, ''), nullif(bp.region, '')) as address,
@@ -50,8 +55,12 @@ async function deliveries(companyId: string, ids: string[] | null): Promise<Carr
            inv.id as invoice_id, inv.doc_no as invoice_no, inv.payment_type, coalesce(o.outstanding, 0)::float as outstanding,
            exists (select 1 from dispatch_event e where e.parcel_id = d.id and e.kind in ('DELIVERED', 'HANDED_OVER'))
              or exists (select 1 from delivery_trip_stop ts where ts.document_id = d.id and ts.status = 'DELIVERED') as arrived,
-           exists (select 1 from delivery_trip_stop ts join delivery_trip tr on tr.id = ts.trip_id
-                    where ts.document_id = d.id and ts.status = 'FAILED') as failed
+           -- Not home: the last thing said about it, or a trip stop that failed since it was last sent out (0296).
+           coalesce(ev.kind = 'NOT_HOME', false) or exists (select 1 from delivery_trip_stop ts join delivery_trip tr on tr.id = ts.trip_id
+                    where ts.document_id = d.id and ts.status = 'FAILED' and (ev.kind is distinct from 'SENT' or ts.created_at > ev.created_at)) as failed,
+           d.partner_id, coalesce(d.driver_id, idr.id) is null and coalesce(d.courier_id, inv.courier_id) is not null as by_courier,
+           coalesce(ev.created_at, d.created_at) as at, coalesce(sent.at, d.created_at) as sent_at, ev.reason, ev.retry_on::text as retry_on,
+           (select max(ts.delivered_at) from delivery_trip_stop ts where ts.document_id = d.id and ts.status = 'DELIVERED') as stop_at
       from document d
       join business_partner bp on bp.id = d.partner_id
       left join driver dr on dr.id = d.driver_id
@@ -64,9 +73,15 @@ async function deliveries(companyId: string, ids: string[] | null): Promise<Carr
       left join driver idr on idr.id = inv.driver_id
       left join business_partner icr on icr.id = inv.courier_id
       left join v_open_item o on o.document_id = inv.id
+      left join lateral (select e.kind, e.created_at, e.reason, e.retry_on from dispatch_event e where e.parcel_id = d.id
+                          order by e.created_at desc, e.id desc limit 1) ev on true
+      left join lateral (select max(e.created_at) as at from dispatch_event e where e.parcel_id = d.id and e.kind = 'SENT') sent on true
      where d.company_id = ${companyId} and d.doc_type = 'DELIVERY' and d.status = 'POSTED'
        and d.reverses_document_id is null and coalesce(inv.ar_on_handover, false) = false
-       ${ids ? sql`and d.id = any(${ids}::uuid[])` : sql`
+       ${ids ? sql`and d.id = any(${ids}::uuid[])` : since ? sql`
+       and ((not exists (select 1 from dispatch_event e where e.parcel_id = d.id and e.kind in ('DELIVERED', 'HANDED_OVER'))
+             and not exists (select 1 from delivery_trip_stop ts where ts.document_id = d.id and ts.status = 'DELIVERED'))
+            or (coalesce(ev.created_at, d.created_at) at time zone 'Asia/Yangon')::date >= ${since}::date)` : sql`
        and not exists (select 1 from dispatch_event e where e.parcel_id = d.id and e.kind in ('DELIVERED', 'HANDED_OVER'))
        and not exists (select 1 from delivery_trip_stop ts where ts.document_id = d.id and ts.status = 'DELIVERED')`}
      order by d.doc_date, d.doc_no`;
@@ -83,16 +98,20 @@ async function deliveries(companyId: string, ids: string[] | null): Promise<Carr
       carrier: r.carrier as string | null,
       state: r.arrived ? "DONE" as const : r.failed ? "NOT_HOME" as const : "OUT" as const,
       instruction, signer: "Received by (customer)", warehouseId: r.location_id as string, parcel: null,
+      customerId: r.partner_id as string, carrierKind: r.by_courier ? "COURIER" as const : "DRIVER" as const,
+      at: new Date(r.arrived && r.stop_at ? r.stop_at : r.at).toISOString(), reason: (r.reason as string) ?? null, retryOn: (r.retry_on as string) ?? null,
+      took: r.arrived ? Math.round((new Date(r.stop_at ?? r.at).getTime() - new Date(r.sent_at).getTime()) / 60000) : null,
     };
   });
 }
 
-async function partyOf(ids: string[]) {
+export async function partyOf(ids: string[]) {
+  if (!ids.length) return new Map<string, { phone: string | null; address: string | null; trip_driver: string | null }>();
   const rows = await sql`
     select t.id, bp.phone, concat_ws(', ', nullif(bp.address, ''), nullif(bp.township, ''), nullif(bp.region, '')) as address,
            ${TRIP_DRIVER(sql`t.id`)} as trip_driver
       from document t join business_partner bp on bp.id = t.partner_id where t.id = any(${ids}::uuid[])`;
-  return new Map(rows.map((r) => [r.id as string, r]));
+  return new Map(rows.map((r) => [r.id as string, r as unknown as { phone: string | null; address: string | null; trip_driver: string | null }]));
 }
 
 /** One slip: a COD parcel or a delivery, by id. */
@@ -126,28 +145,3 @@ export async function carriedMany(companyId: string, ids: string[]): Promise<Map
   return map;
 }
 
-/** Everything out with a carrier and not yet delivered or back: COD parcels and deliveries. */
-export async function carriedOut(companyId: string): Promise<Carried[]> {
-  const [cod, dels] = await Promise.all([openParcels(companyId), deliveries(companyId, null)]);
-  const party = await partyOf(cod.map((p) => p.id));
-  return [
-    ...cod.map((p) => { const x = party.get(p.id); return fromParcel(p, x?.trip_driver ?? null, x?.phone ?? null, x?.address || null); }),
-    ...dels,
-  ].sort((a, b) => a.date.localeCompare(b.date) || a.no.localeCompare(b.no));
-}
-
-/** What each of these parcels or deliveries holds, in the units it was sold in. */
-export async function goodsOn(ids: string[]): Promise<Map<string, Goods[]>> {
-  const map = new Map<string, Goods[]>();
-  if (ids.length === 0) return map;
-  const rows = await sql`
-    select dl.document_id as doc, it.name as item, dl.base_qty::float as qty, bu.code as base,
-           case when sl.conversion_factor > dl.conversion_factor then sl.conversion_factor else dl.conversion_factor end::float as factor,
-           case when sl.conversion_factor > dl.conversion_factor then su.code else du.code end as pack
-      from document_line dl join item it on it.id = dl.item_id join uom bu on bu.id = it.base_uom_id
-      left join uom du on du.id = dl.entered_uom_id
-      left join document_line sl on sl.id = dl.source_line_id left join uom su on su.id = sl.entered_uom_id
-     where dl.document_id = any(${ids}::uuid[]) order by dl.document_id, dl.line_no`;
-  for (const r of rows) map.set(r.doc, [...(map.get(r.doc) ?? []), { item: r.item, counted: soldAs(r.qty, r as unknown as { pack: string | null; factor: number; base: string }) }]);
-  return map;
-}

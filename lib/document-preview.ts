@@ -15,11 +15,12 @@ export async function invoicePreview(id: string) {
     getDocumentOutstanding(id),
     sql`
       select pay.id, pay.doc_no, pay.doc_type, to_char(pay.posting_date, 'YYYY-MM-DD') as date, pay.status,
-             pa.base_amount::float as amount, pc.name as channel, pay.posted_at
+             sum(pa.base_amount)::float as amount, pc.name as channel, pay.posted_at
         from payment_allocation pa
         join document pay on pay.id = pa.payment_id
         left join payment_channel pc on pc.id = pay.payment_channel_id
        where pa.invoice_id = ${id} and pay.status = 'POSTED'
+       group by pay.id, pc.name
        order by pay.posting_date, pay.doc_no`,
     sql`select dl.id as line_id, count(si.*)::int as n
           from document_line dl

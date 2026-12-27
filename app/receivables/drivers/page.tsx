@@ -1,62 +1,75 @@
 import Link from "next/link";
-import { todayLocal } from "@/lib/format";
+import { getTranslations } from "next-intl/server";
 import { requirePermission } from "@/lib/auth";
-import { onlyMyLocations } from "@/lib/branch-scope";
+import { onlyMyLocations, seenLocations } from "@/lib/branch-scope";
 import { getBranches } from "@/lib/queries";
-import { moneyAccounts } from "@/lib/courier-payables";
-import { driversCash } from "@/lib/cod";
+import { collectTotal, driverHandins, driversCash, openParcels } from "@/lib/cod";
+import { goodsChips } from "@/lib/delivery-board";
+import { boardTools } from "@/lib/delivery-tools";
 import { receiveFromDriverAction } from "@/lib/cod-actions";
 import { money } from "@/lib/db";
-import { FigureCard } from "@/components/figure-card";
 import { HelpHint } from "@/components/help-hint";
+import { Face, plainName } from "@/components/delivery-ui";
 import { DriverHandinForm } from "@/components/driver-handin-form";
+import { HandinHistory } from "@/components/handin-history";
 
-export const metadata = { title: "Receive from driver" };
+export async function generateMetadata() {
+  const t = await getTranslations("driverCash");
+  return { title: t("title") };
+}
 
-export default async function ReceiveFromDriver({ searchParams }: { searchParams: Promise<{ driver?: string }> }) {
+/** Cash collected at the door, under each driver until the office counts it in. */
+export default async function DriverCashPage({ searchParams }: { searchParams: Promise<{ driver?: string }> }) {
   const user = await requirePermission("sales.post");
-  const { driver } = await searchParams;
-  const [drivers, branches, accounts] = await Promise.all([
-    driversCash(user.companyId),
+  const [t, { driver }, seen] = await Promise.all([getTranslations("driverCash"), searchParams, seenLocations()]);
+  const [holding, parcels, branches, tools, history] = await Promise.all([
+    driversCash(user.companyId), openParcels(user.companyId),
     getBranches(user.companyId).then((b) => onlyMyLocations(b as unknown as { id: string; code: string; name: string }[])),
-    moneyAccounts(user.companyId),
+    boardTools(user), driverHandins(user.companyId, seen),
   ]);
-
+  const out = parcels.filter((p) => p.collector?.kind === "DRIVER" && p.state !== "REFUSED");
+  // Drivers with cash first, then those still out with parcels to collect.
+  const drivers = [...holding, ...tools.drivers.filter((d) => !holding.some((h) => h.driverId === d.id) && out.some((p) => p.collector!.id === d.id))
+    .map((d) => ({ driverId: d.id, driver: d.name, held: 0, collections: [] }))]
+    .map((d) => { const mine = out.filter((p) => p.collector!.id === d.driverId); return { ...d, out: mine.length, toCollect: collectTotal(mine) }; });
   const chosen = drivers.find((d) => d.driverId === driver) ?? drivers[0];
+  const goods = Object.fromEntries(await goodsChips(chosen?.collections.flatMap((c) => (c.parcelId ? [c.parcelId] : [])) ?? []));
+  const held = holding.reduce((s, d) => s + d.held, 0), open = holding.reduce((s, d) => s + d.collections.length, 0);
   return (
-    <>
-      <div className="page-head">
-        <h1>Driver cash</h1>
-        <HelpHint>
-          Cash on delivery a driver collected at the door sits in Cash with Drivers under that driver until it is handed in.
-          Tick what is being handed in and enter the cash counted: it moves to the till. Counted short, the difference stays
-          against the driver.
-        </HelpHint>
-        {/* The driver list is shared with Logistics trips, but COD needs it without that add-on. */}
-        <span className="actions"><Link href="/logistics/drivers" className="btn ghost">Manage drivers</Link></span>
+    <div className="dv">
+      <div className="pl-top">
+        <div className="page-head">
+          <span className="eyebrow">{holding.length ? t("lead", { amount: money(held), n: holding.length, c: open }) : t("leadNone")}</span>
+          <h1>{t("title")}</h1><HelpHint label={t("title")}>{t("help")}</HelpHint>
+        </div>
+        <span className="iv-head-acts">
+          <Link href="/sales/deliver/parcels" className="pl-ghost ci-btn">{t("parcelsOut")}</Link>
+          {/* The driver list is shared with Logistics trips, but COD needs it without that add-on. */}
+          <Link href="/logistics/drivers" className="pl-ghost ci-btn">{t("manage")}</Link>
+        </span>
       </div>
 
-      <FigureCard label="Cash with drivers" big={money(drivers.reduce((s, d) => s + d.held, 0))} unit="MMK" tilesLabel="Drivers"
-        facts={[
-          { label: "Drivers holding cash", value: String(drivers.length) },
-          { label: "Collections not handed in", value: String(drivers.reduce((s, d) => s + d.collections.length, 0)) },
-        ]}
-        tiles={drivers.map((d) => ({ href: `/receivables/drivers?driver=${d.driverId}`, label: d.driver, n: money(d.held), on: d.driverId === chosen?.driverId }))} />
-
-      {!chosen ? (
-        <div className="card"><div className="empty">No driver is holding cash on delivery.</div></div>
-      ) : (
-        <DriverHandinForm
-          key={chosen.driverId}
-          action={receiveFromDriverAction}
-          driver={chosen}
-          branches={branches.map((b) => ({ id: b.id, label: `${b.code} · ${b.name}` }))}
-          // Tills first; a driver who transfers the money in hands it in to the bank or wallet instead.
-          tills={[...accounts.filter((a) => !a.is_bank_account), ...accounts.filter((a) => a.is_bank_account)]
-            .map((a) => ({ id: a.id, label: `${a.code} · ${a.name}` }))}
-          today={todayLocal()}
-        />
+      {!chosen ? <section className="dv-card dv-none"><p>{t("nobody")}</p></section> : (
+        <div className="dv-hand">
+          <section className="dv-card">
+            <h2>{t("withDrivers", { amount: money(held) })}</h2>
+            <p>{t("pick")}</p>
+            <nav className="dv-people" aria-label={t("pick")}>
+              {drivers.map((d) => (
+                <Link key={d.driverId} href={`/receivables/drivers?driver=${d.driverId}`} scroll={false} className={d === chosen ? "on" : ""} aria-current={d === chosen ? "true" : undefined}>
+                  <Face name={d.driver} />
+                  <span><b>{plainName(d.driver)}</b>
+                    <small>{d.held > 0.005 || !d.out ? t("nCollections", { n: d.collections.length }) : null}{d.held > 0.005 && d.out ? " · " : ""}{d.out ? t("stillOut", { n: d.out, amount: money(d.toCollect) }) : null}</small></span>
+                  <strong>{money(d.held)}</strong>
+                </Link>
+              ))}
+            </nav>
+          </section>
+          <DriverHandinForm key={chosen.driverId} action={receiveFromDriverAction} driver={chosen} goods={goods}
+            branches={branches.map((b) => ({ id: b.id, label: `${b.code} · ${b.name}` }))} tills={tools.tills} today={tools.today} />
+        </div>
       )}
-    </>
+      <HandinHistory rows={history} />
+    </div>
   );
 }

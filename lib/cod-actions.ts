@@ -15,8 +15,9 @@ import { sql } from "./db";
 import { assertMyBranch } from "./branch-scope";
 import { postOnce } from "./idempotency";
 import {
-  codDispatch, confirmHandover, lostInTransit, notHome, parcel, receiveFromDriver, receiveReturn, recordDeposit, refused, type Payment,
+  confirmHandover, lostInTransit, parcel, receiveFromDriver, receiveReturn, recordDeposit, refused, type Payment,
 } from "./cod";
+import { sendGoods, tryAgain, tryFailed } from "./send-goods";
 
 type Result = { error?: string; ok?: string } | null;
 const fail = (e: unknown): Result => ({ error: e instanceof Error ? e.message : String(e) });
@@ -25,13 +26,17 @@ const key = (fd: FormData) => { const k = str(fd, "idempotency_key"); return k &
 function refresh(...ids: (string | null | undefined)[]) {
   for (const id of ids) if (id) revalidatePath(`/documents/${id}`);
   revalidatePath("/receivables");
+  revalidatePath("/receivables/drivers");
+  revalidatePath("/receivables/couriers");
+  revalidatePath("/sales/deliver");
+  revalidatePath("/sales/deliver/parcels");
   revalidatePath("/sales/invoices");
 }
 
-/** "D:<driver>" or "C:<courier>", as the Delivered by select sends it. */
+/** "D:<driver>", "C:<courier>" or "PICKUP", as the form sends it. */
 function collector(fd: FormData) {
   const v = str(fd, "collector");
-  return { driverId: v.startsWith("D:") ? v.slice(2) : null, courierId: v.startsWith("C:") ? v.slice(2) : null };
+  return { driverId: v.startsWith("D:") ? v.slice(2) : null, courierId: v.startsWith("C:") ? v.slice(2) : null, pickup: v === "PICKUP" };
 }
 
 function payment(fd: FormData): Payment {
@@ -50,7 +55,8 @@ async function parcelInBranch(companyId: string, parcelId: string) {
   return p;
 }
 
-export async function dispatchCodAction(_prev: Result, fd: FormData): Promise<Result> {
+/** One invoice's goods out with a driver or courier, some of them or all: cash on delivery, paid or on credit. */
+export async function sendGoodsAction(_prev: Result, fd: FormData): Promise<Result> {
   const u = await requirePermission("sales.post");
   try {
     const invoiceId = str(fd, "invoice_id");
@@ -58,12 +64,58 @@ export async function dispatchCodAction(_prev: Result, fd: FormData): Promise<Re
     if (!inv) return { error: "That invoice no longer exists." };
     await assertMyBranch(inv.location_id as string);
     const lines = JSON.parse(str(fd, "lines") || "[]") as { lineId: string; qty: number; serials?: string[] }[];
-    const t = await postOnce(u.companyId, key(fd), (tx) => codDispatch(tx, {
-      companyId: u.companyId, invoiceId, docDate: str(fd, "doc_date") || todayLocal(), ...collector(fd),
+    if (lines.some((l) => !Number.isFinite(Number(l.qty)) || Number(l.qty) < 0)) return { error: "Enter each quantity as a number." };
+    if (!lines.some((l) => Number(l.qty) > 0)) return { error: "Nothing is chosen to send. Enter how many go out on at least one line." };
+    const by = collector(fd);
+    const t = await postOnce(u.companyId, key(fd), (tx) => sendGoods(tx, {
+      companyId: u.companyId, invoiceId, docDate: str(fd, "doc_date") || todayLocal(), by, userId: u.id,
       lines: lines.map((l) => ({ lineId: String(l.lineId), qty: Number(l.qty), serials: (l.serials ?? []).map(String) })),
     }));
     refresh(invoiceId);
-    return { ok: `Dispatched · ${t.docNo}` };
+    return { ok: by.pickup ? `Picked up · ${t.docNo}` : `Sent · ${t.docNo}` };
+  } catch (e) { return fail(e); }
+}
+
+/** Several invoices, everything left on each, with one driver or courier. All of them go or none does. */
+export async function sendManyAction(_prev: Result, fd: FormData): Promise<Result> {
+  const u = await requirePermission("sales.post");
+  try {
+    const ids = [...new Set(fd.getAll("invoice_id").map(String))].slice(0, 50);
+    if (!ids.length) return { error: "Tap the parcels to send first." };
+    const by = collector(fd);
+    if (!by.driverId && !by.courierId) return { error: "Choose who carries them." };
+    const found = await sql`select id, doc_no, location_id from document where id = any(${ids}::uuid[]) and company_id = ${u.companyId}`;
+    if (found.length !== ids.length) return { error: "One of those invoices no longer exists. Refresh the page." };
+    await assertMyBranch(...found.map((d) => d.location_id as string));
+    await postOnce(u.companyId, key(fd), async (tx) => {
+      let last = { id: "", docNo: "" };
+      for (const id of ids) {
+        try { last = await sendGoods(tx, { companyId: u.companyId, invoiceId: id, docDate: todayLocal(), by, userId: u.id }); }
+        catch (e) { throw new Error(`${found.find((d) => d.id === id)?.doc_no}: ${e instanceof Error ? e.message : String(e)} Nothing was sent.`); }
+      }
+      return last;
+    });
+    refresh(...ids);
+    return { ok: ids.length === 1 ? "1 parcel sent" : `${ids.length} parcels sent` };
+  } catch (e) { return fail(e); }
+}
+
+/** The parcel or delivery asked for, checked against the reader's branch: its invoice and its warehouse. */
+async function carriedInBranch(companyId: string, id: string) {
+  const [d] = await sql`select source_document_id, location_id from document where id = ${id} and company_id = ${companyId}`;
+  if (!d) throw new Error("That parcel no longer exists.");
+  await assertMyBranch(d.location_id as string);
+  return d.source_document_id as string | null;
+}
+
+export async function sendAgainAction(_prev: Result, fd: FormData): Promise<Result> {
+  const u = await requirePermission("sales.post");
+  try {
+    const id = str(fd, "parcel_id");
+    const invoiceId = await carriedInBranch(u.companyId, id);
+    await tryAgain({ companyId: u.companyId, id, userId: u.id });
+    refresh(invoiceId, id);
+    return { ok: "Out again" };
   } catch (e) { return fail(e); }
 }
 
@@ -95,9 +147,10 @@ export async function depositAction(_prev: Result, fd: FormData): Promise<Result
 export async function notHomeAction(_prev: Result, fd: FormData): Promise<Result> {
   const u = await requirePermission("sales.post");
   try {
-    const p = await parcelInBranch(u.companyId, str(fd, "parcel_id"));
-    await notHome(sql, { companyId: u.companyId, parcelId: p.id, reason: str(fd, "reason"), retryOn: str(fd, "retry_on") || null, userId: u.id });
-    refresh(p.invoiceId);
+    const id = str(fd, "parcel_id");
+    const invoiceId = await carriedInBranch(u.companyId, id);
+    await tryFailed({ companyId: u.companyId, id, reason: str(fd, "reason"), retryOn: str(fd, "retry_on") || null, userId: u.id });
+    refresh(invoiceId, id);
     return { ok: "Not home · kept for another try" };
   } catch (e) { return fail(e); }
 }
@@ -156,7 +209,7 @@ export async function receiveFromDriverAction(_prev: Result, fd: FormData): Prom
       companyId: u.companyId, driverId: str(fd, "driver_id"), docDate: str(fd, "doc_date") || todayLocal(), locationId,
       tillAccountId: str(fd, "till_account_id"), counted, receiptIds: fd.getAll("receipt_id").map(String), memo: str(fd, "memo") || null,
     }, tx));
-    revalidatePath("/receivables");
+    refresh();
     return { ok: `Received · ${v.docNo}` };
   } catch (e) { return fail(e); }
 }

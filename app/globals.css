@@ -5928,6 +5928,7 @@ span.dt-step[aria-disabled="true"] { opacity: 0.35; }
 .alert-items li + li { border-top: 1px solid var(--line-soft); }
 .confirm.alertish .confirm-actions { justify-content: stretch; }
 .confirm.alertish .confirm-actions > * { flex: 1; }
+.confirm.alertish .confirm-actions > button { justify-content: center; text-align: center; }
 
 .offorder-note {
   display: flex; align-items: center; gap: 6px; margin: 0 0 var(--s3);
@@ -17055,3 +17056,213 @@ table.stocktable tbody tr.stockrow.has-shelf[data-open] > td, table.stocktable t
 /* On a small screen the table scrolls sideways; the opened part keeps to the screen. */
 @media (max-width: 1100px) { .tablewrap:has(> .stocktable .shelf) { container-type: inline-size; } .shelf { width: 100cqw; box-sizing: border-box; } }
 @media (max-width: 760px) { .shelf { padding: 4px 14px 6px; } .shelf-cols { grid-template-columns: minmax(0, 1fr); } }
+
+/* ── Delivery pages (2026-12-27): parcels out, deliveries, driver cash, COD couriers ── */
+.dv { --dv-soft: color-mix(in srgb, var(--ink) 7%, var(--surface)); --dv-road: var(--blue); --dv-road-fg: #fff; --dv-retry: color-mix(in srgb, var(--warn) 15%, var(--surface)); }
+.dv-card, .dv-slot { gap: 0; }
+.dv-top { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1.45fr) minmax(250px, .85fr); gap: 14px; margin-bottom: 14px; align-items: stretch; }
+.dv-card { background: var(--surface); border: 1px solid var(--line-soft); border-radius: 20px; padding: 18px 20px; min-width: 0; display: flex; flex-direction: column; }
+.dv-card h2 { font-size: 24px; font-weight: 600; letter-spacing: -.02em; margin: 0; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.dv-card h2 small { font-size: 14px; font-weight: 400; letter-spacing: 0; color: var(--muted); }
+.dv-card > p { margin: 3px 0 0; font-size: 14px; color: var(--muted); }
+.dv-empty { color: var(--muted); font-size: 14px; }
+.dv-list { gap: 4px; }
+
+/* Buttons: one height, one shape. Black does the next thing, grey the other one. */
+.dv-go, .dv-soft, .dv-send { display: inline-flex; align-items: center; justify-content: center; min-height: 36px; padding: 0 16px; border: 0; border-radius: 99px; font: inherit; font-size: 13.5px; font-weight: 500; line-height: 1.2; cursor: pointer; text-decoration: none; white-space: nowrap; transition: background .15s, transform .1s; }
+.dv-go { background: var(--brand); color: var(--brand-fg); }
+.dv-soft { background: var(--dv-soft, color-mix(in srgb, var(--ink) 7%, var(--surface))); color: var(--ink); }
+.dv-send { background: var(--blue); color: #fff; }
+:root[data-theme="dark"] .dv-send, :root[data-theme="dark"] .dv-dot.out { color: #0B0E14; }
+.dv-send:disabled { background: var(--dv-soft); color: color-mix(in srgb, var(--ink) 55%, var(--surface)); cursor: default; }
+.dv-go:active, .dv-soft:active, .dv-send:active:not(:disabled) { transform: scale(.97); }
+.dv-go:focus-visible, .dv-soft:focus-visible, .dv-send:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.dv-acts { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; }
+.dv-item, .rowmenu-list a.dv-item { display: block; padding: 7px 12px; font-size: 14px; color: var(--ink); text-decoration: none; border-radius: 8px; white-space: nowrap; }
+.dv-item:hover { background: var(--ground); }
+
+/* The shelf */
+.dv-boxes { display: flex; gap: 6px 10px; align-items: flex-end; overflow-x: auto; margin: 14px 0 0; min-height: 128px; padding-top: 6px; scrollbar-width: thin; background: linear-gradient(var(--line), var(--line)) 0 calc(100% - 26px) / 100% 3px no-repeat local; }
+.dv-boxes > button { position: relative; flex: 0 0 108px; border: 0; background: none; padding: 0; font: inherit; font-size: 13px; color: var(--muted); cursor: pointer; display: flex; flex-direction: column; align-items: center; }
+/* More than fit: the next one shows in part, so the row is seen to slide. */
+.dv-boxes[data-more] > button { flex-basis: 98px; }
+.dv-boxes > button > span { height: 26px; line-height: 30px; max-width: 108px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 3px; }
+.dv-boxes > button svg.dv-box { transition: transform .18s cubic-bezier(.3,1.6,.6,1); }
+.dv-boxes > button.on { color: var(--ink); font-weight: 500; }
+.dv-boxes > button.on svg.dv-box { transform: translateY(-9px); }
+.dv-boxes > button:disabled { cursor: not-allowed; opacity: .55; }
+.dv-boxes > button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; border-radius: 12px; }
+.dv-boxes > button > i { position: absolute; z-index: 1; top: -2px; right: 12px; width: 22px; height: 22px; border-radius: 50%; background: var(--blue); color: #fff; display: grid; place-items: center; }
+.dv-boxes > .dv-empty { align-self: center; padding-bottom: 26px; }
+.dv-load { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; padding-top: 14px; }
+.dv-load select { min-height: 36px; border-radius: 99px; padding: 0 30px 0 14px; border: 1px solid var(--line); background-color: var(--surface); font: inherit; font-size: 13.5px; color: var(--ink); flex: 1 1 130px; min-width: 0; }
+.dv-load .dv-send { flex: 1 0 84px; }
+
+/* The day on the road */
+.dv-lanes { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; }
+.dv-lane > div:first-child { display: flex; align-items: center; gap: 8px; font-size: 14.5px; margin-bottom: 5px; }
+.dv-lane b { font-weight: 500; }
+.dv-lane > div:first-child > span:last-child { margin-left: auto; font-size: 13px; color: var(--muted); }
+.dv-face { width: 28px; height: 28px; flex: none; border-radius: 50%; display: grid; place-items: center; font-size: 11.5px; font-weight: 600; background: var(--brand); color: var(--brand-fg); }
+.dv-face.courier { background: color-mix(in srgb, var(--blue) 16%, var(--surface)); color: var(--blue-ink); }
+.dv-track { position: relative; height: 34px; border-radius: 10px; background: var(--dv-soft); }
+.dv-dot { position: absolute; top: 4px; min-width: 62px; height: 26px; border-radius: 8px; padding: 0 8px; display: grid; grid-auto-flow: column; place-content: center; gap: 3px; font-size: 12.5px; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dv-dot sup { font-size: 10.5px; line-height: 1; align-self: center; }
+.dv-dot.out { background: var(--blue); color: #fff; }
+.dv-dot.done { background: var(--brand); color: var(--brand-fg); }
+.dv-dot.retry { background: var(--dv-retry); color: color-mix(in srgb, var(--warn) 78%, var(--ink)); }
+.dv-now { position: absolute; z-index: 1; top: -5px; bottom: -5px; width: 2px; border-radius: 2px; background: var(--warn); }
+.dv-axis { display: flex; justify-content: space-between; font-size: 12.5px; color: var(--muted); margin-top: 8px; font-variant-numeric: tabular-nums; }
+.dv-key { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: auto; padding-top: 10px; font-size: 12px; color: var(--muted); }
+.dv-key span::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 5px; background: var(--blue); }
+.dv-key .done::before { background: var(--brand); }
+.dv-key .retry::before { background: color-mix(in srgb, var(--warn) 45%, var(--surface)); }
+
+/* A strip of till paper on its rail */
+.dv-slot { background: color-mix(in srgb, var(--ink) 11%, var(--surface)); border-radius: 20px; padding: 14px 16px 18px; min-width: 0; display: flex; flex-direction: column; }
+.dv-rail { height: 6px; border-radius: 99px; background: color-mix(in srgb, var(--ink) 38%, var(--surface)); flex: none; }
+.dv-paper { --teeth: 7px; margin: -3px 8px 0; background: var(--surface); padding: 16px 14px 20px; font-size: 14px; animation: dv-feed .35s ease-out;
+  -webkit-mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / calc(2 * var(--teeth)) 100%; mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / calc(2 * var(--teeth)) 100%; }
+@keyframes dv-feed { from { clip-path: inset(0 0 70% 0); } to { clip-path: inset(0 0 0 0); } }
+@media (prefers-reduced-motion: reduce) { .dv-paper { animation: none; } .dv-boxes > button svg.dv-box { transition: none; } }
+.dv-paper > small { font-size: 13px; color: var(--muted); }
+.dv-big { display: block; font-size: 28px; font-weight: 600; letter-spacing: -.02em; line-height: 1.15; font-variant-numeric: tabular-nums; margin-bottom: 8px; }
+.dv-paper p { margin: 0; color: var(--muted); }
+.dv-paper ul { list-style: none; margin: 0; padding: 0; }
+.dv-paper li { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; }
+.dv-paper li > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: inherit; }
+.dv-paper li > :last-child { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dv-paper li a { text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
+.dv-paper li a:hover { text-decoration-color: currentColor; }
+.dv-paper li.done { color: color-mix(in srgb, var(--ink) 62%, var(--surface)); }
+.dv-paper hr { border: 0; border-top: 1px dashed color-mix(in srgb, var(--ink) 40%, var(--surface)); margin: 8px 0; }
+.dv-paper hr.solid { border-top: 1px solid var(--ink); }
+.dv-paper .sum { font-weight: 500; }
+.dv-paper .bad { color: var(--bad); }
+.dv-slot-foot { display: flex; gap: 8px; margin-top: 12px; }
+.dv-slot-foot > * { flex: 1; }
+.dv-slot-foot .dv-soft { background: var(--surface); }
+
+/* The table: goods as chips, four steps, the money */
+.dv-marks { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 2px 0 6px; font-size: 13px; }
+.dv-marks > span { color: var(--muted); margin-right: 2px; }
+.dv-marks button { border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 99px; font: inherit; font-size: 12.5px; min-height: 28px; padding: 0 11px; cursor: pointer; }
+.dv-marks button b { font-weight: 600; font-variant-numeric: tabular-nums; margin-left: 2px; }
+.dv-marks button.on { background: var(--brand); border-color: var(--brand); color: var(--brand-fg); }
+.dv-marks button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.dv-table td { vertical-align: middle; }
+.dv-table td.tight { text-align: right; }
+.dv-no { color: var(--ink); text-decoration: none; }
+.dv-no:hover { text-decoration: underline; }
+.dv-table a.subline { display: block; text-decoration: none; }
+.dv-goods { display: flex; flex-direction: column; gap: 5px; }
+.dv-goods > div > span:first-child { display: block; font-size: 13.5px; margin-bottom: 3px; }
+.dv-goods > small { font-size: 12px; color: var(--muted); }
+.dv-chips { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.dv-chips i { font-style: normal; font-size: 12.5px; display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px 2px 5px; border-radius: 7px; background: var(--dv-soft); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.dv-chips i::before { content: ""; width: 13px; height: 13px; border-radius: 3.5px; background: var(--blue); }
+.dv-chips i[data-size="1"]::before { background: color-mix(in srgb, var(--blue) 58%, var(--surface)); }
+.dv-chips i[data-size="2"]::before { background: color-mix(in srgb, var(--ink) 48%, var(--surface)); border-radius: 50%; }
+.dv-where { min-width: 190px; }
+.dv-where > span:first-child { display: block; font-size: 13.5px; }
+.dv-where > small { display: block; font-size: 12px; color: var(--muted); margin-top: 4px; }
+.dv-steps { display: flex; gap: 4px; margin-top: 6px; max-width: 220px; }
+.dv-steps i { flex: 1; height: 5px; border-radius: 99px; background: color-mix(in srgb, var(--ink) 11%, var(--surface)); }
+.dv-steps.go i.on { background: var(--blue); }
+.dv-steps.bad i.on { background: var(--warn); }
+.dv-steps.done i.on { background: var(--brand); }
+.dv-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+.dv-tags em { font-style: normal; font-size: 11.5px; font-weight: 500; padding: 1px 8px; border-radius: 99px; background: color-mix(in srgb, var(--warn) 12%, var(--surface)); color: color-mix(in srgb, var(--warn) 80%, var(--ink)); }
+.dv-tags em[data-mark="PAID_AHEAD"] { background: color-mix(in srgb, var(--blue) 13%, var(--surface)); color: var(--blue-ink); }
+.dv-money b { display: block; font-weight: 600; font-size: 14.5px; }
+.dv-money small { display: block; font-size: 12px; color: var(--muted); white-space: normal; }
+
+/* Sending: a line for each product */
+.sg-lines { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line-soft); }
+.sg-lines li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 9px 0; border-bottom: 1px solid var(--line-soft); }
+.sg-item { flex: 1 1 150px; min-width: 0; font-size: 14px; }
+.sg-item small { display: block; font-size: 12px; color: var(--muted); }
+.sg-qty { display: inline-flex; align-items: center; gap: 6px; }
+.sg-qty input { width: 86px; text-align: right; }
+.sg-qty select { width: auto; min-width: 82px; }
+.sg-qty b { min-width: 82px; font-weight: 500; font-size: 14px; padding-left: 4px; }
+.sg-lines textarea { flex: 1 1 100%; }
+.pay-pick { display: flex; flex-wrap: wrap; gap: 6px; }
+
+@media (max-width: 1180px) {
+  .dv-top { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .dv-top > .dv-slot { grid-column: 1 / -1; }
+}
+@media (max-width: 760px) {
+  .dv-top { grid-template-columns: minmax(0, 1fr); }
+  .dv-card { padding: 16px; }
+  .dv-card h2 { font-size: 21px; }
+}
+
+/* Deliveries: the next one, the week, what does not match, and the history with its slip */
+.dv-next-head { display: flex; justify-content: space-between; gap: 12px; }
+.dv-next-head p { margin: 3px 0 0; font-size: 14px; color: var(--muted); }
+.dv-next-head svg { flex: none; margin-top: -4px; }
+.dv-next dl { margin: 12px 0 0; padding-top: 10px; border-top: 1px solid var(--line-soft); font-size: 14.5px; }
+.dv-next dl > div { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; }
+.dv-next dt { min-width: 0; font-weight: 500; }
+.dv-next dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.dv-next dd a { color: var(--muted); font-size: 13.5px; }
+.dv-next .dv-goods { font-weight: 400; }
+.dv-next .dv-send { width: 100%; min-height: 40px; margin-top: auto; }
+.dv-next dl { margin-bottom: 14px; }
+.dv-more, .dv-backall a { font-size: 13.5px; color: var(--link); text-decoration: none; }
+.dv-more { margin-top: 10px; text-align: center; }
+.dv-more:hover, .dv-backall a:hover { text-decoration: underline; }
+.dv-backall { margin: 0 0 10px; }
+.dv-week { list-style: none; margin: auto 0 0; padding: 18px 0 0; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }
+.dv-week li { display: flex; flex-direction: column; align-items: center; gap: 7px; min-width: 0; }
+.dv-week li > span:first-child { width: 100%; height: 92px; border-radius: 10px; overflow: hidden; display: flex; align-items: flex-end; background: var(--dv-soft); }
+.dv-week i { display: block; width: 100%; background: linear-gradient(90deg, #0000 38%, color-mix(in srgb, #fff 30%, transparent) 38% 62%, #0000 62%), color-mix(in srgb, var(--blue) 72%, var(--surface)); }
+.dv-week small { font-size: 12.5px; color: var(--muted); white-space: nowrap; }
+.dv-week small.on { font-weight: 600; color: var(--ink); }
+.dv-checks { list-style: none; margin: 14px 0 0; padding: 0; font-size: 14px; }
+.dv-checks li { border-top: 1px solid var(--line-soft); }
+.dv-checks li > * { display: flex; align-items: center; gap: 10px; padding: 9px 0; color: var(--ink); text-decoration: none; }
+.dv-checks a:hover, .dv-checks a.on { text-decoration: underline; text-underline-offset: 3px; }
+.dv-checks i { width: 22px; height: 22px; flex: none; border-radius: 50%; display: grid; place-items: center; background: var(--brand); color: var(--brand-fg); font-style: normal; font-weight: 700; font-size: 13px; }
+.dv-checks i.not { background: var(--dv-retry); color: color-mix(in srgb, var(--warn) 78%, var(--ink)); }
+.dv-split { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 14px; align-items: start; }
+.dv-aside { position: sticky; top: 14px; }
+.dv-pickrow { cursor: pointer; }
+.dv-pickrow.on > td { background: color-mix(in srgb, var(--ink) 5%, var(--surface)); }
+.dv-pick { border: 0; background: none; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.dv-pick:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; border-radius: 8px; }
+.dv-pills { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.dv-paper-head { display: flex; justify-content: space-between; gap: 12px; }
+.dv-paper-head b { display: block; font-size: 16.5px; font-weight: 600; line-height: 1.25; }
+.dv-paper-head small { display: block; font-size: 12.5px; color: var(--muted); line-height: 1.55; }
+.dv-paper-head > div:last-child { text-align: right; font-variant-numeric: tabular-nums; flex: none; }
+.dv-paper-goods li > :first-child { white-space: normal; }
+.dv-paper-goods li > :last-child { white-space: normal; text-align: right; }
+.dv-paper ul + p { margin-top: 6px; font-size: 13px; }
+@media (max-width: 1180px) { .dv-split { grid-template-columns: minmax(0, 1fr); } .dv-aside { position: static; } .dv-aside .dv-slot { max-width: 440px; margin: 0 auto; } }
+
+/* Driver cash and COD couriers: who holds it, what it is for, and the count */
+.dv-people { display: flex; flex-direction: column; gap: 4px; margin: 12px -8px 0; max-height: 320px; overflow-y: auto; }
+.dv-people a { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 12px; color: var(--ink); text-decoration: none; }
+.dv-people a:hover { background: color-mix(in srgb, var(--ink) 4%, var(--surface)); }
+.dv-people a.on { background: var(--dv-soft); }
+.dv-people a:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.dv-people a > span:nth-child(2) { flex: 1; min-width: 0; }
+.dv-people b { display: block; font-size: 14.5px; font-weight: 500; }
+.dv-people small { display: block; font-size: 12.5px; color: var(--muted); }
+.dv-people strong { font-weight: 600; font-variant-numeric: tabular-nums; }
+.dv-hand { display: grid; grid-template-columns: minmax(250px, .75fr) minmax(0, 2.4fr); gap: 14px; margin-bottom: 14px; align-items: stretch; }
+.dv-handform { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 14px; align-items: stretch; margin: 0; }
+.dv-handform > section:only-of-type { grid-column: 1 / -1; }
+.dv-none { margin-bottom: 14px; }
+input.dv-count, .dv-paper input.dv-count { text-align: left; box-shadow: none; width: 100%; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; padding: 0 0 2px; margin: 0 0 8px; font: inherit; font-size: 28px; font-weight: 600; letter-spacing: -.02em; line-height: 1.2; min-height: 0; height: auto; color: var(--ink); font-variant-numeric: tabular-nums; }
+.dv-paper input.dv-count:focus { outline: none; border-bottom-color: var(--blue); box-shadow: 0 1px 0 var(--blue); }
+.dv-line { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 3px 0; font-size: 13.5px; font-weight: 400; color: var(--ink); }
+.dv-line > :last-child { width: 62%; min-height: 32px; height: 32px; padding: 0 8px; font-size: 13.5px; }
+.dv-paper .alert { margin: 4px 0; }
+.dv-who { display: inline-flex; align-items: center; gap: 9px; }
+.dv-table td.dv-bad { color: var(--bad); font-weight: 500; }
+@media (max-width: 1280px) { .dv-hand { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 900px) { .dv-handform { grid-template-columns: minmax(0, 1fr); } }

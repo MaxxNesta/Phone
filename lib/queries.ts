@@ -1414,7 +1414,7 @@ export async function getBillsRaisedFromOrders(companyId: string) {
  * The link runs in whichever direction each path actually wrote it: a
  * delivery composed atomically with its invoice (postSaleWithDelivery) has
  * the invoice's source_document_id point at the delivery, but one fulfilling
- * a "deliver later" invoice (deliverPendingInvoice) has the delivery's own
+ * a "deliver later" invoice (sendGoods) has the delivery's own
  * source_document_id point at the invoice instead — checking only one
  * direction would wrongly offer to re-invoice an already-billed delivery.
  */
@@ -2270,17 +2270,19 @@ export async function getRelatedDocuments(documentId: string): Promise<RelatedDo
     isInvoice
       ? await sql`
           select d.id, d.doc_type, d.doc_no, to_char(d.doc_date,'YYYY-MM-DD') as doc_date,
-                 d.status, pa.amount as gross_total
+                 d.status, sum(pa.amount) as gross_total
             from payment_allocation pa
             join document d on d.id = pa.payment_id
            where pa.invoice_id = ${documentId} and d.status = 'POSTED'
+           group by d.id
            order by d.doc_date, d.doc_no`
       : await sql`
           select d.id, d.doc_type, d.doc_no, to_char(d.doc_date,'YYYY-MM-DD') as doc_date,
-                 d.status, pa.amount as gross_total
+                 d.status, sum(pa.amount) as gross_total
             from payment_allocation pa
             join document d on d.id = pa.invoice_id
            where pa.payment_id = ${documentId} and d.status = 'POSTED'
+           group by d.id
            order by d.doc_date, d.doc_no`
   );
 
@@ -2947,39 +2949,6 @@ export async function getGoodsReceiptHistory(companyId: string, locs: string[] |
 }
 
 /**
- * Deliveries already posted, for the worklist that offers new ones.
- *
- * The mirror of getGoodsReceiptHistory, and deliberately the same shape: the
- * two screens ask the same question of opposite sides of the business, and a
- * delivery worklist that could only show what is outstanding left "did we
- * already send this?" unanswerable without leaving the page.
- *
- * Whether a delivery has been invoiced is NOT answered here. An invoice can
- * name the delivery as its source, or the delivery's lines can name the
- * invoice's — both bill it, and a query checking one direction reports goods
- * as unbilled that somebody has already charged for. The page reads that from
- * getOpenDeliveries instead, which is the same reckoning the invoice form
- * offers from, so what a screen calls outstanding and what a form lets you
- * bill cannot disagree.
- */
-export async function getDeliveryHistory(companyId: string, locs: string[] | null = null) {
-  return sql`
-    select d.id, d.doc_no, d.doc_date, d.status, d.gross_total, d.reverses_document_id,
-           d.partner_id, p.name as partner_name,
-           l.code as location_code,
-           src.id as source_id, src.doc_no as source_no, src.doc_type as source_type,
-           (select count(*)::int from document_line dl where dl.document_id = d.id) as line_count
-      from document d
-      left join business_partner p on p.id = d.partner_id
-      left join location l on l.id = d.location_id
-      left join document src on src.id = d.source_document_id
-     where d.company_id = ${companyId} and d.doc_type = 'DELIVERY'
-       ${locs ? sql`and d.location_id = any(${locs})` : sql``}
-     order by d.doc_date desc, d.doc_no desc
-     limit 300`;
-}
-
-/**
  * The two sides of GR/IR, separately.
  *
  * The account nets, and a net balance hides which way each part of it points.
@@ -3632,8 +3601,8 @@ export async function getInvoiceDeliveryContext(companyId: string, invoiceId: st
 
 export async function getPendingDeliveryLines(companyId: string) {
   const docs = await sql`
-    select inv.id, inv.doc_no, inv.doc_date, inv.partner_id, inv.location_id, inv.ar_on_handover,
-           p.name as partner_name
+    select inv.id, inv.doc_no, inv.doc_date, inv.partner_id, inv.location_id, inv.ar_on_handover, inv.driver_id, inv.courier_id,
+           p.name as partner_name, p.phone
       from document inv
       join business_partner p on p.id = inv.partner_id
      where inv.company_id = ${companyId} and inv.doc_type = 'SALES_INVOICE'
@@ -3648,7 +3617,7 @@ export async function getPendingDeliveryLines(companyId: string) {
   const lines = await sql`
     select dl.id, dl.document_id, dl.item_id, dl.base_qty as qty, dl.net_amount as net,
            dl.unit_price, dl.foc_reason_id, i.code as item_code, i.name as item_name,
-           bu.code as base, iu.code as pack, dl.conversion_factor::float as factor
+           bu.code as base, iu.code as pack, dl.conversion_factor::float as factor, i.tracks_serial as serial
       from document_line dl
       join item i on i.id = dl.item_id
       join uom bu on bu.id = i.base_uom_id
@@ -3686,12 +3655,12 @@ export async function getPendingDeliveryLines(companyId: string) {
           itemCode: l.item_code,
           itemName: l.item_name,
           focReasonId: l.foc_reason_id as string | null,
-          base: l.base as string, pack: l.pack as string | null, factor: l.factor as number,
+          base: l.base as string, pack: l.pack as string | null, factor: l.factor as number, serial: !!l.serial,
           qty: Math.round((Number(l.qty) - (gone.get(l.id) ?? 0)) * 10000) / 10000,
         }))
         .filter((l) => l.qty > 0);
 
-      return { ...d, lines: open };
+      return { ...d, lines: open, some_sent: gone.size > 0 };
     })
     .filter((d: any) => d.lines.length > 0);
 }

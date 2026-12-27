@@ -176,7 +176,7 @@ export async function customerInvoices(s: Scope, partnerId: string, offset = 0) 
 export async function invoiceSettlements(s: Scope, partnerId: string, invoiceId: string) {
   const { co } = await scope(s, partnerId);
   const rows = await sql`
-    select pay.id, pay.doc_no, pay.doc_type, pay.posting_date as date, pa.amount, pc.name as channel
+    select pay.id, pay.doc_no, pay.doc_type, pay.posting_date as date, sum(pa.amount) as amount, pc.name as channel
       from payment_allocation pa
       join document inv on inv.id = pa.invoice_id
       join document pay on pay.id = pa.payment_id
@@ -185,6 +185,7 @@ export async function invoiceSettlements(s: Scope, partnerId: string, invoiceId:
      where pa.invoice_id = ${invoiceId} and inv.company_id = ${co} and inv.partner_id = ${partnerId}
        and pay.status = 'POSTED' and pay.reversed_by_document_id is null
        and (pa.applied_by_document_id is null or app.status = 'POSTED')
+     group by pay.id, pc.name
     union all
     select r.id, r.doc_no, r.doc_type, r.posting_date, r.gross_total, null
       from document r
