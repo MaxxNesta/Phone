@@ -8814,6 +8814,11 @@ button.line-del:disabled { opacity: 0.3; cursor: default; }
   .vlines.vgrid td.vc-qty input[aria-label="Quantity"] { min-width: 0; }
   .vgrid td.vc-price { width: 240px; }
   .vlines.vgrid td.vc-price input[aria-label="Unit price"] { min-width: 200px; }
+  /* The free row has no boxes: its figures sit under the ones in the boxes above. */
+  .linetable.vgrid tr.vline-free > td.vc-qty:has(> .line-unit) { padding-right: 4px; }
+  .linetable.vgrid tr.vline-free .line-unit { margin-left: 24px; }
+  .linetable.vgrid tr.vline-free > td.vc-price:has(> .per-unit) { padding-right: calc(4px + 1.6rem); }
+  .linetable.vgrid tr.vline-free > td.vc-price .per-unit { padding-right: 0; }
 }
 @media (max-width: 720px) { .vlines td.vc-amt { grid-row: 3; } }
 .vdisc { font-size: 0.75rem; font-weight: 500; color: var(--muted); white-space: nowrap; }
@@ -8869,7 +8874,7 @@ button.line-del:disabled { opacity: 0.3; cursor: default; }
   .le-grid { grid-template-columns: 1fr 1fr; }
 }
 .le .segmented .seg { color: var(--ink-soft); }
-.le .segmented .seg.on { color: var(--ink); }
+.le .segmented .seg.on { color: var(--surface); }
 .vgrid .vfree .pill { background: var(--line-soft); color: var(--ink-soft); border-color: transparent; }
 
 /* IMEIs: the scan field on top, every IMEI an oval below, four to a row. */

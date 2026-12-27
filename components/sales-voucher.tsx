@@ -95,6 +95,8 @@ type Line = {
   /** The line dialog's ticks, once touched; untouched, they follow the figures. */
   hasDiscount?: boolean;
   hasFree?: boolean;
+  /** The whole line is given away: its quantity goes out at price 0, for the reason in focReasonId. */
+  allFree?: boolean;
   /** Which unit the quantity and the price are in. Empty means the item's
    *  own unit, which is every line for an item with no packs. */
   uomId?: string;
@@ -415,7 +417,7 @@ export function SalesVoucher({
       // Purchase price (0295): nothing off, nothing free, and the goods leave with the invoice.
       setVoucherValue("");
       if (fulfilMode === "later" || fulfilMode === "match") chooseFulfilMode("counter");
-      setLines((ls) => ls.map((l) => ({ ...l, source: "OWNED", discountPct: "", discountAmt: "", hasDiscount: false, focQty: "", hasFree: false })));
+      setLines((ls) => ls.map((l) => ({ ...l, source: "OWNED", discountPct: "", discountAmt: "", hasDiscount: false, focQty: "", hasFree: false, allFree: false })));
     }
     setDueDate(c.payment_terms_days > 0 ? addDays(docDate, c.payment_terms_days) : "");
     setPaymentType(c.payment_terms_days > 0 ? "CREDIT" : "CASH");
@@ -425,7 +427,7 @@ export function SalesVoucher({
     const level = c.price_level_id ?? defaultLevelId;
     setLines((ls) =>
       ls.map((l) => {
-        if (!l.itemId) return l;
+        if (!l.itemId || l.allFree) return l;
         // A cost price belongs to the customer who had it, never to the next one.
         const wasSuggested = atCost || Number(l.unitPrice) === priceFor(l.itemId, l.uomId) || !l.unitPrice;
         if (!wasSuggested) return l;
@@ -442,7 +444,7 @@ export function SalesVoucher({
     const level = defaultLevelFor(id);
     setLines((ls) =>
       ls.map((l) => {
-        if (!l.itemId) return l;
+        if (!l.itemId || l.allFree) return l;
         const wasSuggested = Number(l.unitPrice) === priceFor(l.itemId, l.uomId) || !l.unitPrice;
         if (!wasSuggested) return l;
         const p = priceFor(l.itemId, l.uomId, level, id);
@@ -456,7 +458,7 @@ export function SalesVoucher({
     setLevelOverride(id === customerLevelId ? null : id);
     setLines((ls) =>
       ls.map((l) => {
-        if (!l.itemId) return l;
+        if (!l.itemId || l.allFree) return l;
         const wasSuggested = Number(l.unitPrice) === priceFor(l.itemId, l.uomId) || !l.unitPrice;
         if (!wasSuggested) return l;
         const p = priceFor(l.itemId, l.uomId, id);
@@ -648,7 +650,7 @@ export function SalesVoucher({
       // Dispatched later, the units are chosen at dispatch: here it is a plain quantity.
       const byUnit = !!it?.tracks_serial && !toDeliver;
       // A box and a loose piece of the same product are two lines.
-      const at = ls.find((l) => l.itemId === itemId && !l.orderLineId && !l.sourceLineId && (l.uomId || null) === uomId);
+      const at = ls.find((l) => l.itemId === itemId && !l.allFree && !l.orderLineId && !l.sourceLineId && (l.uomId || null) === uomId);
       if (at && !byUnit) return ls.map((l) => (l === at ? { ...l, qty: String((Number(l.qty) || 0) + qty) } : l));
       if (at) return ls;
       const st = startLine(it, priceFor(itemId), { uomId });
@@ -676,7 +678,7 @@ export function SalesVoucher({
     if (u.location_id !== locationId) return refuse(`${u.imei} is at ${u.location_name}, not this location.`);
     if (lines.some((l) => l.serials?.some((x) => x.serial === u.imei))) return refuse(`${u.imei} is already on this voucher.`);
     setLines((ls) => {
-      const at = ls.find((l) => l.itemId === u.item_id && !l.orderLineId && !l.sourceLineId);
+      const at = ls.find((l) => l.itemId === u.item_id && !l.allFree && !l.orderLineId && !l.sourceLineId);
       if (at) {
         const serials = [...(at.serials ?? []), { serial: u.imei }];
         return ls.map((l) => (l === at ? { ...l, serials, qty: String(serials.length) } : l));
@@ -774,7 +776,7 @@ export function SalesVoucher({
   /** The quantity in the item's own unit — what stock and bands are about. */
   const baseQtyOf = (l: Line) => (Number(l.qty) || 0) * factorOf(l);
 
-  const chargedLines = lines.filter((l) => l.itemId && Number(l.qty) > 0);
+  const chargedLines = lines.filter((l) => l.itemId && !l.allFree && Number(l.qty) > 0);
 
   /* Offers and the member's tier (0271), with the same rules the engine
      posts with. Run once for what the lines earn free, then again with those
@@ -913,7 +915,7 @@ export function SalesVoucher({
   const addsToCredit = Math.max(0, onAccount - Number(openDeliveries.find((d) => d.id === matchedDeliveryId)?.exposed ?? 0));
   const wouldOwe = exposure + addsToCredit;
   const overLimit = creditLimit !== null && addsToCredit > 0 && wouldOwe > creditLimit;
-  const totalFree = lines.reduce((s, l) => s + freeQty(l), 0);
+  const totalFree = lines.reduce((s, l) => s + freeQty(l) + (l.allFree ? Number(l.qty) || 0 : 0), 0);
   const totalBeforeDiscount = r(lines.reduce((s, l) => s + beforeDiscount(l), 0));
   const totalDiscount = r(lines.reduce((s, l) => s + discountOn(l), 0));
 
@@ -1049,6 +1051,7 @@ export function SalesVoucher({
           ...pool,
           ...part(qty * factorOf(l)),
         };
+        if (l.allFree) return [{ ...paid, unitPrice: 0, discountPct: 0, discountAmount: null, focReasonId: l.focReasonId || promoReason?.id || focReasons[0]?.id }];
         // Kept as two lines when both apply, because they are two different
         // events with two different reasons — a promotion the customer
         // triggered, and a giveaway someone decided on. Merging them would
@@ -1553,8 +1556,8 @@ export function SalesVoucher({
                           </span>
                         </span>
                       </td>
-                      <td className="r vc-qty" data-label="Qty">{fmt(free)}</td>
-                      <td className="r vc-price" data-label="Unit price">0</td>
+                      <td className="r vc-qty" data-label="Qty">{fmt(free)} <LineUnit item={item} uomId={l.uomId} /></td>
+                      <td className="r vc-price" data-label="Unit price">0<PerUnit item={item} uomId={l.uomId} /></td>
                       {anyDisc && <td className="r vc-disc" data-label="Discount"><span className="subline">&ndash;</span></td>}
                       <td className="r vamount vc-amt" data-label="Amount">0</td>
                       <td className="vc-act" />
@@ -1618,7 +1621,7 @@ export function SalesVoucher({
                                 <ExternalLink size={13} aria-hidden="true" />
                               </Link>
                             </span>
-                            <span className="vcode">{item.code}</span>
+                            <span className="vcode">{item.code}{l.allFree && ` (Free · ${freeBadge})`}</span>
                             <span className={`vavail${short ? " short" : ""}`}>
                               {item.is_stocked ? `${fmt(onHandHere(item.id))} available` : "Service"}
                             </span>
@@ -1652,11 +1655,11 @@ export function SalesVoucher({
                     </td>
                     <td className="narrow vc-price" data-label="Unit price">
                       <input type="number" min="0" step="any" value={l.unitPrice} aria-label="Unit price"
-                        readOnly={l.agreedPrice != null || (atCost && !!item?.is_stocked)}
-                        title={l.agreedPrice != null
+                        readOnly={l.allFree || l.agreedPrice != null || (atCost && !!item?.is_stocked)}
+                        title={l.allFree ? "Given free" : l.agreedPrice != null
                           ? `Agreed on ${l.orderNo ?? "the order"}`
                           : atCost && item?.is_stocked ? "What it cost you" : undefined}
-                        style={l.agreedPrice != null || (atCost && item?.is_stocked)
+                        style={l.allFree || l.agreedPrice != null || (atCost && item?.is_stocked)
                           ? { background: "var(--line-soft)", cursor: "not-allowed" }
                           : undefined}
                         onChange={(e) => setLine(l.key, { unitPrice: e.target.value })} />
@@ -1764,7 +1767,15 @@ export function SalesVoucher({
           const item = byId(l.itemId);
           const parts = asVariant(item?.variant) ?? [];
           const disc = l.hasDiscount ?? discountOn(l) > 0;
-          const freeOn = l.hasFree ?? givenFree(l) > 0;
+          const freeOn = l.hasFree ?? (l.allFree || givenFree(l) > 0);
+          const freeUnit = (l.uomId && item?.packs?.find((p) => p.uomId === l.uomId)?.code) || item?.uom_code;
+          // An order's or a delivery's line keeps its agreed price: only extra units can be free on it.
+          const canAllFree = !l.sourceLineId && !l.orderLineId && l.agreedPrice == null && focReasons.length > 0;
+          const freeReason = l.focReasonId || (promoReason?.id ?? focReasons[0]?.id ?? "");
+          const wholeFree: Partial<Line> = { hasFree: true, allFree: true, focReasonId: freeReason, unitPrice: "0", focQty: "",
+            hasDiscount: false, discountPct: "", discountAmt: "" };
+          // Charged again: back to the list price.
+          const charged: Partial<Line> = l.allFree ? { allFree: false, unitPrice: String(priceFor(l.itemId, l.uomId) || "") } : {};
           const pct = (l.discountMode ?? "PCT") === "PCT";
           const promo = promoFor(l.itemId);
           const close = () => setEditKey(null);
@@ -1792,7 +1803,7 @@ export function SalesVoucher({
                         onChange={(e) => setLine(l.key, { qty: e.target.value })} />
                     </label>
                     <label className="le-field">Unit price{currency ? ` (${currency})` : ""}
-                      <input type="number" min="0" step="any" value={l.unitPrice} readOnly={l.agreedPrice != null || (atCost && !!item?.is_stocked)}
+                      <input type="number" min="0" step="any" value={l.unitPrice} readOnly={l.allFree || l.agreedPrice != null || (atCost && !!item?.is_stocked)}
                         onChange={(e) => setLine(l.key, { unitPrice: e.target.value })} />
                     </label>
                     {item && (item.packs ?? []).length > 0 && (
@@ -1804,7 +1815,7 @@ export function SalesVoucher({
                           onChange={(id: string | null) => setLine(l.key, {
                             uomId: id ?? undefined,
                             // An agreed price stays; a suggested one follows the unit.
-                            ...(l.agreedPrice != null ? {} : {
+                            ...(l.allFree || l.agreedPrice != null ? {} : {
                               unitPrice: String(priceFor(l.itemId, id) || priceInUnit(packsOf(item), l.uomId, id, Number(l.unitPrice) || 0)) }),
                           })}
                           disabled={!!l.sourceLineId || l.agreedPrice != null}
@@ -1815,12 +1826,12 @@ export function SalesVoucher({
                     )}
                     {(item?.packs ?? []).length > 0 && (
                       <div className="le-field le-units">How its units fit
-                        <PackLadder base={item!.uom_code} packs={packsOf(item!).map((p) => ({ code: p.code, factor: p.factor, price: priceFor(l.itemId, p.uomId) || null }))} />
+                        <PackLadder base={item!.uom_code} packs={packsOf(item!).map((p) => ({ code: p.code, factor: p.factor, price: l.allFree ? 0 : priceFor(l.itemId, p.uomId) || null }))} />
                       </div>
                     )}
                   </div>
 
-                  {!atCost && <><section className="le-sec">
+                  {!atCost && <>{!l.allFree && <section className="le-sec">
                     <label className="le-check">
                       <input type="checkbox" checked={disc}
                         onChange={(e) => setLine(l.key, e.target.checked
@@ -1851,22 +1862,34 @@ export function SalesVoucher({
                         )}
                       </div>
                     )}
-                  </section>
+                  </section>}
 
                   <section className="le-sec">
                     <label className="le-check">
                       <input type="checkbox" checked={freeOn}
-                        onChange={(e) => setLine(l.key, e.target.checked
-                          ? { hasFree: true, focReasonId: l.focReasonId || (promoReason?.id ?? focReasons[0]?.id ?? "") }
-                          : { hasFree: false, focQty: "" })} />
-                      <span><strong>Give units free</strong><small>On top of what is billed. Their cost goes to expense, not to cost of sales.</small></span>
+                        onChange={(e) => setLine(l.key, !e.target.checked ? { ...charged, hasFree: false, focQty: "" }
+                          : canAllFree ? wholeFree : { hasFree: true, focReasonId: freeReason })} />
+                      <span><strong>Give free (FOC)</strong><small>Price 0. The cost goes to expense, not to cost of sales.</small></span>
                     </label>
                     {freeOn && (
                       <div className="le-sub">
-                        <label className="le-field le-narrow">Free quantity
-                          <input type="number" min="0" step="any" value={l.focQty} placeholder="0" autoFocus
-                            onChange={(e) => setLine(l.key, { focQty: e.target.value })} />
-                        </label>
+                        {canAllFree && (
+                          <div className="segmented" role="radiogroup" aria-label="What is free">
+                            <button type="button" role="radio" aria-checked={!!l.allFree} className={`seg${l.allFree ? " on" : ""}`}
+                              onClick={() => setLine(l.key, wholeFree)}>This whole line</button>
+                            <button type="button" role="radio" aria-checked={!l.allFree} className={`seg${l.allFree ? "" : " on"}`}
+                              onClick={() => setLine(l.key, charged)}>Extra units on top</button>
+                          </div>
+                        )}
+                        {l.allFree
+                          ? <p className="le-note">{fmt(Number(l.qty) || 0)} {freeUnit} free at 0 per {freeUnit}. Nothing is charged for this line.</p>
+                          : <label className="le-field le-narrow le-affix">Free quantity
+                              <span className="le-input">
+                                <input type="number" min="0" step="any" value={l.focQty} placeholder="0" autoFocus
+                                  onChange={(e) => setLine(l.key, { focQty: e.target.value })} />
+                                <span className="le-unit">{freeUnit}</span>
+                              </span>
+                            </label>}
                         <fieldset className="le-reasons">
                           <legend>Why free</legend>
                           {focReasons.map((r) => (
@@ -1882,7 +1905,7 @@ export function SalesVoucher({
                     {item?.is_stocked && !toDeliver && !matchedDeliveryId
                       && ((Number(l.qty) || 0) + freeQty(l)) * factorOf(l) > onHandHere(l.itemId) && (
                       <p className="le-warn">
-                        Only {fmt(onHandHere(l.itemId))} in stock here: {fmt(Number(l.qty) || 0)} billed
+                        Only {fmt(onHandHere(l.itemId))} in stock here: {fmt(Number(l.qty) || 0)} {l.allFree ? "free" : "billed"}
                         {freeQty(l) > 0 ? ` + ${fmt(freeQty(l))} free` : ""} needs {fmt(((Number(l.qty) || 0) + freeQty(l)) * factorOf(l))}.
                       </p>
                     )}
@@ -2416,6 +2439,12 @@ export function SalesVoucher({
         <p className="hint low" role="status">
           Choose the IMEI of each phone before posting:{" "}
           {imeiShort.map((l) => `${items.find((i) => i.id === l.itemId)?.code} ${(l.serials ?? []).length}/${l.qty}`).join(", ")}
+        </p>
+      )}
+      {total === 0 && lines.some((l) => l.allFree) && lines.every((l) => !l.itemId || l.allFree) && (
+        <p className="hint low" role="status">
+          Every line is free, so there is nothing to invoice. Add an item that is charged
+          {fulfilment && <>, or give the goods on <Link href="/sales/deliver/new">a new delivery</Link></>}.
         </p>
       )}
       {batchPlans.short.length > 0 && (
