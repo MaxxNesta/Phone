@@ -73,7 +73,7 @@ try {
   };
   const a = await variant("PW1", "42MM");
   const b = await variant("PW7", "42");
-  const sn = (k) => `INVP${stamp}${String(k).padStart(4, "0")}`;
+  const sn = (k) => `35999${stamp}${String(k).padStart(4, "0")}`;
   await P.postGoodsReceipt({ companyId: co.id, partnerId: supp.id, locationId: loc.id, docDate: DAY, lines: [
     { itemId: a.id, qty: 30, unitCost: 100, serials: Array.from({ length: 30 }, (_, i) => sn(i)) },
     { itemId: b.id, qty: 20, unitCost: 120, serials: Array.from({ length: 20 }, (_, i) => sn(100 + i)) },
@@ -112,6 +112,39 @@ try {
   check("unfolded, the two rows add up to the same", apart.rows.length === 2
     && apart.rows.reduce((t, r) => t + Number(r.qty), 0) === 47);
 
+  // One reserved rule for every shop: this company sells phones by IMEI and has no unit packs.
+  console.log("\n  Reserved and available, phones by IMEI");
+  const Q = await import("../lib/queries.ts");
+  const C = await import("../lib/cod.ts");
+  const { availableAt } = await import("../lib/available.ts");
+  const seen = async (what, onHand, reserved) => {
+    const list = (await Ph.inventorySummary(co.id, { modelId: model.id })).rows.find((r) => r.id === a.id);
+    const form = availableAt(await Q.getStockByLocation(co.id), await Q.getReservedQty(co.id), loc.id).get(a.id);
+    check(`${what}: list ${onHand} on hand, ${reserved} reserved; form ${onHand - reserved} available`,
+      Number(list.qty) === onHand && Number(list.reserved) === reserved && list.available === onHand - reserved && form === onHand - reserved,
+      JSON.stringify({ qty: list.qty, reserved: list.reserved, available: list.available, form }));
+  };
+  await seen("2 held by IMEI", 27, 2);
+  const line = (qty) => ({ itemId: a.id, qty, unitPrice: 200 });
+  const common = { companyId: co.id, partnerId: cust.id, locationId: loc.id, docDate: DAY, dueDate: DAY };
+  await P.postSalesOrder({ ...common, lines: [line(4)] });
+  await seen("an order for 4", 27, 6);
+  await P.postSalesInvoice({ ...common, toDeliver: true, paymentType: "CREDIT", lines: [line(3)] });
+  await seen("Dispatch later, 3", 27, 9);
+  const cod = await P.postSalesInvoice({ ...common, toDeliver: true, codOnHandover: true, paymentType: "COD", cashIn: 0, lines: [line(1)] });
+  await seen("cash on delivery, waiting", 27, 10);
+  const [drv] = await sql`insert into driver (company_id, code, name) values (${co.id}, ${"PD" + stamp}, 'Pages driver') returning id`;
+  made.driver = drv.id;
+  const [codLine] = await sql`select id from document_line where document_id = ${cod.id}`;
+  await sql.begin((tx) => C.codDispatch(tx, { companyId: co.id, invoiceId: cod.id, docDate: DAY, driverId: drv.id, lines: [{ lineId: codLine.id, qty: 1, serials: [sn(20)] }] }));
+  const at = (await Q.getReservedQty(co.id)).filter((r) => r.item_id === a.id);
+  const free = availableAt(await Q.getStockByLocation(co.id), at, loc.id).get(a.id);
+  check("sent with the driver: the warehouse has 26, 9 reserved, 17 available", free === 17
+    && Number(at.find((r) => r.location_id === loc.id)?.reserved_qty) === 9 && at.length === 2, JSON.stringify({ free, at }));
+  const road = (await Ph.inventorySummary(co.id, { modelId: model.id })).rows.find((r) => r.id === a.id);
+  check("  and the list still has 27 of ours, 10 reserved, 17 available", Number(road.qty) === 27 && Number(road.reserved) === 10 && road.available === 17,
+    JSON.stringify({ qty: road.qty, reserved: road.reserved, available: road.available }));
+
   console.log(bad === 0 ? "\n  all checks passed\n" : `\n  ${bad} FAILED\n`);
   process.exitCode = bad === 0 ? 0 : 1;
 } catch (e) {
@@ -119,6 +152,7 @@ try {
   process.exitCode = 1;
 } finally {
   await resetTransactions(sql).catch(() => {});
+  if (made.driver) await sql`delete from driver where id = ${made.driver}`.catch(() => {});
   if (made.items.length) {
     await sql`delete from item_variant_option where item_id = any(${made.items})`.catch(() => {});
     await sql`delete from item where id = any(${made.items}) and parent_item_id is not null`.catch(() => {});

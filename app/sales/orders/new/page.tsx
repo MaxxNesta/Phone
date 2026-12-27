@@ -7,6 +7,7 @@ import { OrderForm } from "@/components/order-form";
 import { ErpCrumbs } from "@/components/erp-worklist";
 import { DocHeading } from "@/components/doc-heading";
 import { HelpHint } from "@/components/help-hint";
+import { seenRows } from "@/lib/branch-scope";
 import { getTranslations } from "next-intl/server";
 
 export default async function NewSalesOrder({
@@ -23,7 +24,7 @@ export default async function NewSalesOrder({
   const co = await getCompany();
   if (!co) return <div className="empty">{tc("noCompany")}</div>;
   const categories = await allCategories(co.id);
-  const [awaiting, reserved] = await Promise.all([getUntouchedOpenOrders(co.id, "SALES_ORDER"), getReservedQty(co.id)]);
+  const [awaiting, reserved] = await Promise.all([getUntouchedOpenOrders(co.id, "SALES_ORDER"), getReservedQty(co.id).then((r) => seenRows(r as never))]);
   const today = todayLocal();
 
   // Resuming an unfinished order. Gone meanwhile means a blank form, not an
@@ -75,7 +76,7 @@ export default async function NewSalesOrder({
         priceLevels={d.priceLevels as never}
         items={(d.items as { purchase_only?: boolean }[]).filter((i) => !i.purchase_only) as never}
         locations={d.locations as never}
-        stockByLocation={d.stockByLocation as never}
+        stockByLocation={await seenRows(d.stockByLocation as never) as never}
         reserved={reserved as never}
         categories={categories}
         uoms={d.uoms as never}

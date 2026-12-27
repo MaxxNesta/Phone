@@ -4235,7 +4235,7 @@ export async function getStockOpeningBalance(
   return Number(row?.qty ?? 0);
 }
 
-/** Reserved stock; `itemIds` keeps it to those items (one product's page) instead of the whole catalogue. */
+/** Reserved stock, one rule for every shop: open sales orders, invoices waiting to go out, and phones held by IMEI. `itemIds` keeps it to those items (one product's page) instead of the whole catalogue. */
 export async function getReservedQty(companyId: string, itemIds: string[] | null = null) {
   return sql`
     with so_remaining as (
@@ -4332,7 +4332,13 @@ export async function getReservedQty(companyId: string, itemIds: string[] | null
     )
     select item_id, location_id, sum(qty) as reserved_qty
       from (select * from so_remaining union all select * from invoice_pending
-            union all select item_id, location_id, qty from invoice_on_road) x
+            union all select item_id, location_id, qty from invoice_on_road
+            -- A phone put aside for somebody, or in repair: nobody else can be sold it.
+            union all select s.item_id, l.location_id, count(*)
+                        from stock_serial_hold h join stock_serial s on s.id = h.serial_id
+                        join stock_lot l on l.id = s.stock_lot_id join location loc on loc.id = l.location_id
+                       where h.company_id = ${companyId} and h.released_at is null and not loc.is_quarantine
+                       group by s.item_id, l.location_id) x
      where ${itemIds}::uuid[] is null or item_id = any(${itemIds}::uuid[])
      group by item_id, location_id`;
 }

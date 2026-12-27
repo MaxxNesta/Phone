@@ -2,7 +2,7 @@ import { imeiFromImeisv, lookupKeys } from "./imei";
 import { lowStockToday } from "./replenish-data";
 import { cache } from "react";
 import { sql } from "./db";
-import { getBrandsInUse } from "./queries";
+import { getBrandsInUse, getReservedQty } from "./queries";
 import { SHELF_LIMIT } from "./pos-facets";
 
 // Read side of phone retail: what the POS searches, the serial stock views,
@@ -756,7 +756,7 @@ export async function serialKpis(companyId: string) {
 
 /**
  * Stock per product variant across locations, for Inventory → Summary.
- * Reserved is the held handsets (reserve and repair); available is what can
+ * Reserved is getReservedQty: orders, invoices waiting to go out, held handsets; available is what can
  * be sold today. Low means at or under its reorder point — the calculated
  * one the Stock page lists (lib/replenish-data lowStockToday).
  */
@@ -803,9 +803,6 @@ export async function inventorySummary(companyId: string, f: {
            vp.canonical_item_id, coalesce(vp.members, 1)::int as members,
            g.name as category, coalesce(gp.name, g.name) as top_category, b.name as brand, i.tracks_serial, i.identity,
            coalesce(per.qty, 0) as qty, coalesce(per.value, 0) as value, coalesce(per.quarantine, 0)::float as quarantine, per.by_loc,
-           -- company_id first so stock_serial(company_id, item_id) is used per row.
-           (select count(*)::int from stock_serial_hold h join stock_serial s on s.id = h.serial_id
-             where s.company_id = i.company_id and s.item_id = i.id and h.released_at is null) as reserved,
            case when coalesce(per.qty, 0) > 0 then per.value / per.qty end as avg_cost,
            (select sum(r.min_qty)::float from item_reorder r
              where r.company_id = i.company_id and r.item_id = i.id) as min_qty,
@@ -836,6 +833,13 @@ export async function inventorySummary(companyId: string, f: {
      order by coalesce(per.qty, 0) > 0 desc, coalesce(p.name, i.name), i.name
      -- ponytail: whole catalogue in one read; paginate in SQL past ~5k variants.
      limit 5000`;
+  // Orders, invoices waiting to go out and held phones: the rule the sales forms and the Stock page use.
+  const held = new Map<string, number>();
+  for (const r of await getReservedQty(companyId)) {
+    if ((f.locationId && r.location_id !== f.locationId) || (locs && !locs.includes(r.location_id))) continue;
+    held.set(r.item_id, (held.get(r.item_id) ?? 0) + Number(r.reserved_qty));
+  }
+  for (const r of rows) r.reserved = held.get(r.id) ?? 0;
   const merged = f.combine ? combinePhysical(rows as any[]) : (rows as any[]).map((r) => ({ ...r, codes: [r.code] }));
   /* Low is the calculated reorder point — the one rule the Stock page, the
      dashboard and Replenishment use — read once per request (lowStockToday). */
