@@ -645,20 +645,22 @@ export function SalesVoucher({
   function addProduct(itemId: string, qty = 1, uomId: string | null = null) {
     setLines((ls) => {
       const it = items.find((i) => i.id === itemId);
+      // Dispatched later, the units are chosen at dispatch: here it is a plain quantity.
+      const byUnit = !!it?.tracks_serial && !toDeliver;
       // A box and a loose piece of the same product are two lines.
       const at = ls.find((l) => l.itemId === itemId && !l.orderLineId && !l.sourceLineId && (l.uomId || null) === uomId);
-      if (at && !it?.tracks_serial) return ls.map((l) => (l === at ? { ...l, qty: String((Number(l.qty) || 0) + qty) } : l));
+      if (at && !byUnit) return ls.map((l) => (l === at ? { ...l, qty: String((Number(l.qty) || 0) + qty) } : l));
       if (at) return ls;
       const st = startLine(it, priceFor(itemId), { uomId });
       const p = st.uomId ? priceFor(itemId, st.uomId) : st.price;
       const blank = ls.find((l) => !l.itemId);
       const line: Line = {
         key: blank?.key ?? Math.max(0, ...ls.map((l) => l.key)) + 1, itemId,
-        qty: it?.tracks_serial ? "0" : String(qty),
+        qty: byUnit ? "0" : String(qty),
         unitPrice: p > 0 ? String(p) : "", discountPct: "", focQty: "", focReasonId: "", source: defaultSource(itemId),
         ...(st.uomId ? { uomId: st.uomId } : {}),
       };
-      if (it?.tracks_serial) setImeiOpen((k) => [...k, line.key]);
+      if (byUnit) setImeiOpen((k) => [...k, line.key]);
       return blank ? ls.map((l) => (l === blank ? line : l)) : [...ls, line];
     });
   }
@@ -1475,7 +1477,7 @@ export function SalesVoucher({
                 : "Bill only part of what went out"}
             </label>
           )}
-          <button type="button" className="ghost tiny" onClick={() => document.getElementById("add-items-search")?.focus()}><Plus size={15} aria-hidden="true" /> Add item</button>
+          {!matchedDeliveryId && <button type="button" className="ghost tiny" onClick={() => document.getElementById("add-items-search")?.focus()}><Plus size={15} aria-hidden="true" /> Add item</button>}
         </div>
         {billPart && (
           <p className="hint" style={{ padding: "0 1rem 0.5rem" }}>
@@ -1484,13 +1486,13 @@ export function SalesVoucher({
             written off.
           </p>
         )}
-        {!toDeliver && !matchedDeliveryId && (
+        {!matchedDeliveryId && (
           // Not a <form>: it sits inside the voucher's own form, and a nested
           // form is dropped by the browser — Enter would post the voucher.
           <>
             <AddItemsBar items={items} categories={categories}
               onAdd={(picks: Pick[]) => picks.forEach((p) => addProduct(p.itemId, p.qty, p.uomId ?? null))}
-              onEnter={scanUnit} available={onHandHere} stockToggle units="line"
+              onEnter={toDeliver ? undefined : scanUnit} available={onHandHere} stockToggle units="line"
               title="Add items from available stock" sub="Tick several, set how many, add them together" />
             {scanMsg && <p className="hint low" role="status" style={{ padding: "0 16px" }}>{scanMsg}</p>}
           </>
