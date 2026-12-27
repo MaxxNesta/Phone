@@ -30,6 +30,7 @@ import { hidesPay } from "./hr";
 import { begin as beginHeavy, end as endHeavy } from "./heavy";
 import { courierBill } from "./courier-payables";
 import { codDispatch, notHome as codNotHome } from "./cod";
+import { reservedProblem } from "./reserved-guard";
 import { assertMyBranch, onlyMyLocations, seenLocations } from "./branch-scope";
 import { settleCountLines } from "./stock-count";
 import { encodeItemPhoto } from "./item-photo";
@@ -2676,8 +2677,10 @@ export async function createSalesInvoice(_prev: unknown, fd: FormData): Promise<
     // sale is take-now and deliver-later is refused.
     const deliveriesOn = ordersAndDeliveriesOn(mode);
     const fulfil = deliveriesOn ? (str(fd, "fulfil") || "counter") : "counter";
+    // Filled from a sales order it records its delivery too: that is what
+    // closes the order and lets go of the goods it was holding.
     const retail = Boolean(mode?.retail_mode) && fulfil === "counter"
-      && !lines.some((l) => l.source === "CONSIGNMENT");
+      && !lines.some((l) => l.source === "CONSIGNMENT" || l.sourceLineId);
     if (!deliveriesOn && toDeliver) {
       return { error: "This shop sells at the counter: the invoice hands the goods over, so there is no deliver-later." };
     }
@@ -2691,6 +2694,11 @@ export async function createSalesInvoice(_prev: unknown, fd: FormData): Promise<
       if (fulfil !== "send" && fulfil !== "later") return { error: "Cash on delivery is paid at the door: choose Dispatch now or Dispatch later, not Customer takes now." };
       if (fulfil === "send" && !driverId && !courierId) return { error: "Dispatch now: choose the driver or courier taking it." };
       if (lines.some((l) => l.source === "CONSIGNMENT")) return { error: "Consigned stock cannot go out on cash on delivery." };
+    }
+    // Leaving now: only what nobody else holds, and the order's own goods on the order's own line.
+    if (!deliveryId && !toDeliver) {
+      const held = await reservedProblem(co, input.locationId, lines);
+      if (held) return { error: held };
     }
     const userId = (await requireUser()).id;
     const result = await postOnce(co, attemptKey(fd), async (tx) => {
@@ -7577,7 +7585,7 @@ export async function answerTripStop(_prev: unknown, fd: FormData): Promise<Acti
         return { error: "Cash on delivery: open the invoice and use Confirm payment & hand over, so the phone is released only when it is paid." };
       }
       if (status === "FAILED") {
-        await codNotHome(sql, { companyId: co, parcelId: stop.document_id as string, reason: reason.trim() });
+        await sql.begin((tx) => codNotHome(tx, { companyId: co, parcelId: stop.document_id as string, reason: reason.trim() }));
         revalidatePath(`/logistics/trips/${stop.trip_id}`);
         revalidatePath(`/documents/${stop.source_document_id}`);
         return { ok: true };

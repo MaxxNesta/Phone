@@ -20,7 +20,7 @@ import { ItemPicker } from "./item-picker";
 import { PartnerPicker } from "./partner-picker";
 import Link from "next/link";
 import { asVariant } from "@/components/variant-tags";
-import { AwaitingOrders, AlreadyAwaited } from "./awaiting-orders";
+import { AwaitingOrders, AlreadyAwaited, countOf } from "./awaiting-orders";
 import { useBackHere } from "./back-here";
 import { HelpHint } from "./help-hint";
 import { PackageCheck, Truck, Clock, Package, Plus, Building2, CalendarClock, CalendarDays, Hash, StickyNote, User, Warehouse, Pencil, X, ExternalLink, Wallet } from "lucide-react";
@@ -292,9 +292,8 @@ export function InvoiceForm({
    * matched: that bill is answering goods already in the warehouse, which is
    * the correct path and not the mistake this warns about.
    */
-  const awaited = !partnerId || matchedGrId
-    ? []
-    : awaiting.filter((a) => a.partner_id === partnerId);
+  const theirOrders = awaiting.filter((a) => partnerId && a.partner_id === partnerId);
+  const awaited = matchedGrId ? [] : theirOrders;
 
   /**
    * Our own number for the job this bill belongs to — the purchase order it
@@ -344,14 +343,22 @@ export function InvoiceForm({
    * Quantities are the outstanding ones rather than the ordered ones: a bill
    * for what has already arrived on an earlier receipt would be billing it
    * twice, which is the thing this whole notice exists to prevent.
+   *
+   * Lines typed by hand stay. Another order replaces the one ticked before,
+   * and null takes its lines off again.
    */
-  function fillFromOrder(orderId: string) {
-    const rows = awaited.filter((a) => a.order_id === orderId);
-    if (rows.length === 0) return;
+  function fillFromOrder(orderId: string | null) {
+    const rows = theirOrders.filter((a) => a.order_id === orderId);
+    if (orderId && rows.length === 0) return;
+    // Billing a receipt and filling from an order are two different bills.
+    if (matchedGrId) unmatchReceipt();
+    if (!orderId && theirOrders.some((a) => a.order_id === fromOrderId && a.doc_no === reference)) setReference("");
     setFromOrderId(orderId);
     setBillPart(false);
-    setLines(rows.map((r, idx) => ({
-      key: idx + 1,
+    const typed = lines.filter((l) => l.itemId && !inherited(l));
+    const next = Math.max(0, ...lines.map((l) => l.key)) + 1;
+    setLines([...rows.map((r, idx) => ({
+      key: next + idx,
       itemId: r.item_id,
       qty: String(r.bill_qty),
       uomId: r.bill_uom_id ?? undefined,
@@ -360,8 +367,16 @@ export function InvoiceForm({
       // What the order still has to be billed — the ceiling on this line,
       // and the figure "Bill part" counts down from.
       sourceQty: String(r.bill_qty),
-    })));
-    setReference(rows[0].doc_no);
+    })), ...typed]);
+    if (rows.length) setReference(rows[0].doc_no);
+  }
+
+  /** The receipt ticked above, taken off again: its lines go with it. */
+  function unmatchReceipt() {
+    setMatchedGrId("");
+    setReceiveMode("now");
+    setLockedFx(null);
+    setLines((ls) => ls.filter((l) => !l.sourceLineId));
   }
 
   // Arrived from a specific receipt's own page — its supplier isn't chosen
@@ -963,19 +978,6 @@ export function InvoiceForm({
       )}
 
 
-      {/* An open order this bill may belong to. The dangerous path is the
-          quiet one: no receipt matched, "received now" left ticked, and the
-          voucher raises a receipt of its own while the order goes on waiting
-          for goods that have already arrived once. */}
-      <AwaitingOrders
-        lines={awaited}
-        sales={isSales}
-        purpose="bill"
-        backTo={isSales ? "/sales/new" : "/purchases/new"}
-        onUse={fillFromOrder}
-        usedOrderId={fromOrderId}
-      />
-
       <div className="card">
         <div className="card-head">
           <h2><Package size={18} aria-hidden="true" /> {tx("items")}</h2>
@@ -1001,6 +1003,18 @@ export function InvoiceForm({
               ? tx("billPartHintOrder", { where: reference || tx("theOrder") })
               : tx("billPartHintArrived", { where: matchedGr?.doc_no ?? tx("theReceipt") })}
           </p>
+        )}
+        {/* The dangerous path is the quiet one: "received now" left ticked, and
+            the bill raises a receipt of its own while the order, or the receipt
+            already posted, goes on waiting. */}
+        {!fromReceipt && (
+          <AwaitingOrders lines={theirOrders} sales={isSales} backTo={isSales ? "/sales/new" : "/purchases/new"}
+            onUse={fillFromOrder} usedOrderId={fromOrderId}
+            moved={openReceipts.map((d) => ({
+              id: d.id, docNo: d.doc_no,
+              what: d.lines.map((l) => { const it = byId(l.itemId); return countOf(l.enteredQty ?? l.qty, it?.packs?.find((p) => p.uomId === l.uomId)?.code ?? it?.uom_code, it?.name ?? ""); }),
+            }))}
+            onUseMoved={(id) => (id ? matchGoodsReceipt(id) : unmatchReceipt())} usedMovedId={matchedGrId} />
         )}
 
         <AddItemsBar items={items} categories={categories} onAdd={addPicks}
@@ -1096,7 +1110,7 @@ export function InvoiceForm({
                           The banner says the order exists; this says the bill
                           being typed is for the same thing. */}
                       <AlreadyAwaited
-                        lines={awaited.filter((a) => a.item_id === l.itemId)}
+                        lines={l.orderLineId ? [] : awaited.filter((a) => a.item_id === l.itemId)}
                         sales={isSales}
                         backTo={isSales ? "/sales/new" : "/purchases/new"}
                       />

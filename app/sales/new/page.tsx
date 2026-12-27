@@ -28,10 +28,10 @@ export default async function NewSalesInvoice({
     (d.locations as unknown as { id: string }[]).map(async (l) => [l.id, await channelsAt(company.id, l.id)]))) : {};
   const [co] = await sql`select id, base_currency, retail_mode, features from company order by created_at limit 1`;
   const categories = await allCategories(co.id);
-  const deliveries = await getOpenDeliveries(co.id);
+  const deliveries = await seenRows(await getOpenDeliveries(co.id) as unknown as Record<string, unknown>[]);
   // Same as the purchase side: billed from one delivery, the crumb names it.
   const from = delivery_id
-    ? (deliveries as { id: string; doc_no: string }[]).find((d) => d.id === delivery_id)
+    ? (deliveries as unknown as { id: string; doc_no: string }[]).find((d) => d.id === delivery_id)
     : undefined;
   const [awaiting, reserved] = await Promise.all([getOpenOrdersAwaitingGoods(co.id, "SALES_ORDER").then((r) => seenRows(r)), getReservedQty(co.id).then((r) => seenRows(r as never))]);
   // Whose goods are on the shelf. A Take Now invoice moves stock, so the line

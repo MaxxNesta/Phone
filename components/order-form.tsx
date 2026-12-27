@@ -340,17 +340,12 @@ export function OrderForm({
         </div>
       </div>
 
-      <AwaitingOrders
-        lines={awaited}
-        sales={isSales}
-        backTo={isSales ? "/sales/orders/new" : "/purchases/orders/new"}
-      />
-
       <div className="card">
         <div className="card-head">
           <h2><Package size={18} aria-hidden="true" /> {t("items")}</h2>
           <button type="button" className="ghost tiny" onClick={() => document.getElementById("add-items-search")?.focus()}><Plus size={15} aria-hidden="true" /> {t("addItem")}</button>
         </div>
+        <AwaitingOrders lines={awaited} sales={isSales} backTo={isSales ? "/sales/orders/new" : "/purchases/orders/new"} />
         <AddItemsBar items={items} categories={categories} onAdd={addPicks} units={isSales ? "line" : "buying"} available={isSales ? availHere : undefined}
           title={isSales ? t("addBarSales") : t("addBarPurchase")}
           sub={t("addBarSub")} />

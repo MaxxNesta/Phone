@@ -2,6 +2,7 @@ import { hasModule } from "@/lib/plans";
 import { todayLocal } from "@/lib/format";
 import { getFormData, createPurchaseInvoice, saveInvoiceDraft } from "@/lib/actions";
 import { getOpenGoodsReceipts, getOpenOrdersAwaitingGoods, getDocumentDraft, getCompany, getAdvanceTotals } from "@/lib/queries";
+import { seenLocations, seenRows } from "@/lib/branch-scope";
 import { allCategories } from "@/lib/tree";
 import { sql } from "@/lib/db";
 import { InvoiceForm } from "@/components/invoice-form";
@@ -35,7 +36,7 @@ export default async function NewPurchaseInvoice({
   // How a bill paid now leaves the shop, as each location's branch maps it.
   const channels = Object.fromEntries(await Promise.all(
     (locations as unknown as { id: string }[]).map(async (l) => [l.id, await channelsAt(co.id, l.id)])));
-  const goodsReceipts = await getOpenGoodsReceipts(co.id);
+  const goodsReceipts = await getOpenGoodsReceipts(co.id, 200, await seenLocations());
   // The reason a free line from the supplier posts under (FOC Received). None: no FOC choice on the form.
   const [foc] = await sql`select id from foc_reason where company_id = ${co.id} and applies_to = 'PURCHASE' order by code limit 1`;
   const supplierFocId = (foc?.id as string | undefined) ?? null;
@@ -44,7 +45,7 @@ export default async function NewPurchaseInvoice({
   const from = goods_receipt_id
     ? (goodsReceipts as { id: string; doc_no: string }[]).find((g) => g.id === goods_receipt_id)
     : undefined;
-  const awaiting = await getOpenOrdersAwaitingGoods(co.id, "PURCHASE_ORDER");
+  const awaiting = await seenRows(await getOpenOrdersAwaitingGoods(co.id, "PURCHASE_ORDER"));
   const today = todayLocal();
 
   // Items are deliberately not required: a product can be created from the

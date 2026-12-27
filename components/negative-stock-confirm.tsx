@@ -10,6 +10,8 @@ export type Shortfall = {
   uomCode: string;
   required: number;
   recorded: number;
+  /** The orders holding the goods, by number. */
+  holders?: string[];
 };
 
 const qty = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 4 });
@@ -31,12 +33,12 @@ const qty = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 4 
 export function NegativeStockConfirm({
   open, shortfalls, onCancel, onConfirm, promised = false,
 }: {
-  /** The goods are there but reserved for other customers: `recorded` is then what is available. */
+  /** The goods are there but reserved: `recorded` is then what is available, and there is nothing to confirm. */
   promised?: boolean;
   open: boolean;
   shortfalls: Shortfall[];
   onCancel: () => void;
-  onConfirm: () => void;
+  onConfirm?: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const t = useTranslations("inventory");
@@ -67,7 +69,7 @@ export function NegativeStockConfirm({
         </div>
         <h2 className="confirm-title">{t(promised ? "neg.promisedTitle" : "neg.insufficientTitle")}</h2>
         <p className="confirm-detail">
-          {t(promised ? "neg.promisedBody" : "neg.confirmBody", { which: shortfalls.length === 1 ? t("neg.thisItem") : t("neg.theseItems") })}
+          {promised ? t("neg.promisedBody") : t("neg.confirmBody", { which: shortfalls.length === 1 ? t("neg.thisItem") : t("neg.theseItems") })}
         </p>
 
         <div className="tablewrap" style={{ marginTop: "0.6rem" }}>
@@ -86,6 +88,7 @@ export function NegativeStockConfirm({
                   <td className="wrap">
                     {s.itemName}
                     <div className="subline code">{s.itemCode}</div>
+                    {!!s.holders?.length && <div className="subline">{t("neg.heldFor", { docs: s.holders.slice(0, 5).join(", ") })}</div>}
                   </td>
                   <td className="r">{qty(s.required)} {s.uomCode}</td>
                   <td className="r">{qty(s.recorded)} {s.uomCode}</td>
@@ -103,8 +106,10 @@ export function NegativeStockConfirm({
         </p>}
 
         <div className="confirm-actions">
-          <button type="button" className="ghost" onClick={onCancel}>{c("cancel")}</button>
-          <button type="button" className="warn" onClick={onConfirm}>{t(promised ? "neg.sellAnyway" : "neg.yesContinue")}</button>
+          {promised ? <button type="button" onClick={onCancel}>{t("neg.goBack")}</button> : <>
+            <button type="button" className="ghost" onClick={onCancel}>{c("cancel")}</button>
+            <button type="button" className="warn" onClick={onConfirm}>{t("neg.yesContinue")}</button>
+          </>}
         </div>
       </div>
     </dialog>

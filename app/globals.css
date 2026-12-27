@@ -2169,60 +2169,29 @@ button, .btn { display: inline-flex; align-items: center; gap: 0.35rem; }
 .taskbanner strong { color: var(--ink); }
 .taskbanner .page-sub { color: var(--muted); }
 
-/* Goods already on their way, said on the form that would order them again.
-   Built on the taskbanner's reading of a warning — the alarm spent on a rule
-   and an icon, not on a field of orange — because this one carries a table,
-   and orange writing on orange is unreadable at the size figures are read.
-   It is a reminder beside an open form, never a wall in front of it. */
-.awaiting {
-  border: 1px solid var(--line);
-  border-left: 2px solid var(--warn);
-  background: var(--surface);
-  border-radius: var(--r-md);
-  padding: 0.7rem 0.9rem;
-  margin-bottom: var(--s3);
-  font-size: var(--t-sm);
-  line-height: 1.45;
+/* What the partner already ordered, as cards above the lines (2026-12-27). */
+.oo { padding: 0 0 0.9rem; }
+.oo-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.15rem 1rem; margin-bottom: 0.6rem; }
+.oo-head span { color: var(--muted); font-size: var(--t-sm); }
+.oo-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr)); gap: 0.5rem; }
+.oo-card {
+  display: flex; align-items: center; gap: 0.75rem; margin: 0; padding: 0.55rem 0.8rem;
+  border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); color: var(--ink);
+  font-weight: 400;
 }
-.awaiting-head { display: flex; gap: 0.55rem; align-items: flex-start; }
-.awaiting-head > svg { flex: none; margin-top: 0.2rem; color: var(--warn); }
-.awaiting-head > div { display: flex; flex-direction: column; gap: 0.15rem; }
-.awaiting-head strong { color: var(--ink); }
-.awaiting-head .page-sub { color: var(--muted); }
+label.oo-card { cursor: pointer; }
+label.oo-card:hover { border-color: var(--muted); }
+.oo-card.on { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+.oo-card input[type="radio"] { flex: none; width: 1.2rem; height: 1.2rem; margin: 0; accent-color: var(--ink); box-shadow: none; }
+.oo-card:has(input:focus-visible) { outline: 2px solid var(--blue); outline-offset: 2px; }
+.oo-card > span { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.1rem; }
+.oo-card b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.oo-card em { font-style: normal; font-weight: 400; color: var(--muted); }
+.oo-card a { align-self: flex-start; color: var(--muted); font-size: var(--t-sm); }
+.oo-card a:hover { color: var(--ink); text-decoration: underline; }
+.oo-card small { flex: none; color: var(--muted); font-size: var(--t-sm); }
+.oo-card small.late { color: var(--bad); }
 
-.awaiting .tablewrap {
-  margin: 0.6rem 0 0;
-  border: 1px solid var(--line-soft);
-  border-radius: var(--r-sm);
-}
-.awaiting-table { font-size: var(--t-sm); }
-.awaiting-table th, .awaiting-table td { padding: 0.4rem 0.6rem; }
-.awaiting-table td:first-child { font-family: var(--mono); }
-/* The one thing in here that does something, so it is the one thing that
-   looks like it does — this app colours no links, and a lone green word in a
-   warning would read as a status rather than a way out. */
-.awaiting-go { text-align: right; }
-.awaiting-go a {
-  color: var(--muted);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  white-space: nowrap;
-}
-.awaiting-go a:hover { color: var(--ink); }
-.awaiting-go svg { vertical-align: -2px; }
-/* The order this voucher was filled from, marked in the list it came from —
-   so pressing the button leaves a trace rather than appearing to do nothing
-   but change some numbers further down the page. */
-.awaiting-used td { background: color-mix(in srgb, var(--brand) 7%, transparent); }
-.awaiting-done { color: var(--brand); white-space: nowrap; }
-/* The document number is the link now, so it reads as one. */
-.awaiting-table td:first-child a {
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-.awaiting-table td:first-child a:hover { color: var(--ink); }
-
-.awaiting-foot { margin: 0.55rem 0 0; color: var(--muted); }
 /* Whether a row is this order's business or merely looks like it. */
 .awaiting-why { color: var(--muted); }
 
@@ -11249,10 +11218,6 @@ table.ctable.stable td.r { padding-right: 14px; }
 .form.docsheet > div.card:first-of-type { padding-top: 0; }
 .form.docsheet > div.card:first-of-type > .card-head { border-top-left-radius: 9px; }
 .form.docsheet .card > .card-head h2 { color: var(--ink); }
-/* The payment card's strip follows Cash / Credit. */
-.form.docsheet .card.paycard > .card-head:has(.pill.ok) {
-  background: linear-gradient(90deg, color-mix(in srgb, var(--ok, #34c759) 9%, transparent), transparent 70%);
-}
 /* The details band on a waved sheet: its strip flush with the sheet's top edge. */
 .form.docsheet.waved > .card.doc-info:not(.receive-mode) { margin-top: 0; padding-top: 0; }
 .form.docsheet.waved > .card.doc-info:not(.receive-mode) > .card-head { border-top-left-radius: 9px; }

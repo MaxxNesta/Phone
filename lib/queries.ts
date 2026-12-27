@@ -2770,6 +2770,7 @@ export type AwaitingLine = {
    *  in the order's own unit when they make whole packs of it. */
   bill_qty: number;
   bill_uom_id: string | null;
+  bill_uom_code: string | null;
   unit_price: number;
 };
 
@@ -2839,9 +2840,9 @@ async function ordersStillAwaited(
            to_char(o.due_date, 'YYYY-MM-DD') as due_date,
            v.item_id, i.code as item_code, i.name as item_name,
            u.code as uom_code,
-           v.outstanding::float as outstanding,
+           (v.outstanding - coalesce(oi.qty, 0))::float as outstanding,
            ol.id as order_line_id,
-           ol.unit_price::float as order_price, ol.uom_id as order_uom_id, ol.factor::float as order_factor
+           ol.unit_price::float as order_price, ol.uom_id as order_uom_id, ol.uom_code as order_uom_code, ol.factor::float as order_factor
       from v_order_outstanding v
       join document o on o.id = v.order_id
       join item i on i.id = v.item_id
@@ -2851,18 +2852,25 @@ async function ordersStillAwaited(
       -- two lines at different prices this takes the first, and the reader
       -- is billing from the order in front of them either way.
       join lateral (
-            select dl.id, dl.unit_price, pk.uom_id,
+            select dl.id, dl.unit_price, pk.uom_id, pu.code as uom_code,
                    coalesce(nullif(dl.conversion_factor, 0), 1) as factor
               from document_line dl
               left join v_item_pack pk on pk.item_id = dl.item_id and pk.uom_id = dl.entered_uom_id
                                       and pk.factor = dl.conversion_factor
+              left join uom pu on pu.id = pk.uom_id
              where dl.document_id = v.order_id and dl.item_id = v.item_id
              order by dl.line_no
              limit 1
       ) ol on true
+      -- Already on an invoice of its own: nothing left of it to bill.
+      left join (
+            select l.document_id, l.item_id, sum(i.qty) as qty
+              from (${orderInvoiced(companyId, docType === "SALES_ORDER" ? "SALES_INVOICE" : "PURCHASE_INVOICE")}) i
+              join document_line l on l.id = i.order_line_id group by 1, 2
+      ) oi on oi.document_id = v.order_id and oi.item_id = v.item_id
      where v.company_id = ${companyId}
        and v.doc_type = ${docType}
-       and v.outstanding > 0
+       and v.outstanding - coalesce(oi.qty, 0) > 0
        and not v.is_closed
        ${onlyUntouched
       ? sql`-- Nothing arrived against any line of it, named or linked after.
@@ -2876,7 +2884,7 @@ async function ordersStillAwaited(
 
   return rows.map((r: any) => {
     const b = inOrderUnit(Number(r.outstanding), r.order_uom_id, Number(r.order_factor), Number(r.order_price));
-    return { ...r, bill_qty: b.qty, bill_uom_id: b.uomId, unit_price: b.orderPrice };
+    return { ...r, bill_qty: b.qty, bill_uom_id: b.uomId, bill_uom_code: b.uomId ? r.order_uom_code : null, unit_price: b.orderPrice };
   }) as unknown as AwaitingLine[];
 }
 
@@ -4235,6 +4243,25 @@ export async function getStockOpeningBalance(
   return Number(row?.qty ?? 0);
 }
 
+/**
+ * Order lines already on an invoice that names them, less what has gone against
+ * that invoice. Those goods are the invoice's to hold (dispatched later, cash on
+ * delivery) or left with it over the counter, so the order neither holds nor
+ * offers them again.
+ */
+const orderInvoiced = (companyId: string, invoice: "SALES_INVOICE" | "PURCHASE_INVOICE") => sql`
+  select fn_current_line(ol.id) as order_line_id, sum(greatest(il.base_qty - coalesce(g.qty, 0), 0)) as qty
+    from document inv
+    join document_line il on il.document_id = inv.id
+    join document_line ol on ol.id = il.source_line_id
+    join document o on o.id = ol.document_id and o.doc_type in ('SALES_ORDER', 'PURCHASE_ORDER')
+    left join lateral (
+          select sum(dl.base_qty) as qty from document_line dl join document d on d.id = dl.document_id
+           where dl.source_line_id = il.id and d.status = 'POSTED' and d.doc_type in ('DELIVERY', 'GOODS_RECEIPT')
+    ) g on true
+   where inv.company_id = ${companyId} and inv.doc_type = ${invoice} and inv.status = 'POSTED'
+   group by 1`;
+
 /** Reserved stock, one rule for every shop: open sales orders, invoices waiting to go out, and phones held by IMEI. `itemIds` keeps it to those items (one product's page) instead of the whole catalogue. */
 export async function getReservedQty(companyId: string, itemIds: string[] | null = null) {
   return sql`
@@ -4256,9 +4283,9 @@ export async function getReservedQty(companyId: string, itemIds: string[] | null
        * greatest(..., 0) is per line: over-delivering one line does not free
        * stock reserved by another line of the same item.
        */
-      select ol.item_id, ol.location_id,
+      select o.partner_id, ol.item_id, ol.location_id,
              sum(greatest(ol.base_qty - coalesce(d.delivered_qty, 0)
-                                      - coalesce(fl.linked_qty, 0), 0)) as qty
+                                      - coalesce(fl.linked_qty, 0) - coalesce(oi.qty, 0), 0)) as qty
         from document o
         join document_line ol on ol.document_id = o.id
         left join (
@@ -4275,15 +4302,14 @@ export async function getReservedQty(companyId: string, itemIds: string[] | null
               select order_line_id, sum(qty) as linked_qty
                 from fulfilment_link group by order_line_id
         ) fl on fl.order_line_id = ol.id
+        left join (${orderInvoiced(companyId, "SALES_INVOICE")}) oi on oi.order_line_id = ol.id
        where o.company_id = ${companyId} and o.doc_type = 'SALES_ORDER' and o.status = 'POSTED'
          -- An order closed short is expecting nothing more, so it commits
          -- nothing more either.
          and not exists (
                select 1 from v_order_outstanding v
                 where v.order_id = o.id and v.is_closed)
-       group by ol.item_id, ol.location_id
-      having sum(greatest(ol.base_qty - coalesce(d.delivered_qty, 0)
-                                      - coalesce(fl.linked_qty, 0), 0)) > 0
+       group by o.partner_id, ol.item_id, ol.location_id
     ),
     -- Committed to a customer and not yet shipped. Per invoice and item,
     -- because "no delivery at all" both over-reserved (the whole invoice
@@ -4331,16 +4357,21 @@ export async function getReservedQty(companyId: string, itemIds: string[] | null
        group by b.item_id, b.location_id
     )
     select item_id, location_id, sum(qty) as reserved_qty
-      from (select * from so_remaining union all select * from invoice_pending
+      from (select item_id, location_id, qty from so_remaining union all select * from invoice_pending
             union all select item_id, location_id, qty from invoice_on_road
             -- A phone put aside for somebody, or in repair: nobody else can be sold it.
-            union all select s.item_id, l.location_id, count(*)
-                        from stock_serial_hold h join stock_serial s on s.id = h.serial_id
-                        join stock_lot l on l.id = s.stock_lot_id join location loc on loc.id = l.location_id
-                       where h.company_id = ${companyId} and h.released_at is null and not loc.is_quarantine
-                       group by s.item_id, l.location_id) x
+            -- Put aside for a customer whose order already holds it, it is one phone, not two.
+            union all select h.item_id, h.location_id,
+                             greatest(h.qty - coalesce((select sum(r.qty) from so_remaining r where r.partner_id = h.partner_id
+                                                           and r.item_id = h.item_id and r.location_id = h.location_id), 0), 0)
+                        from (select h.partner_id, s.item_id, l.location_id, count(*) as qty
+                                from stock_serial_hold h join stock_serial s on s.id = h.serial_id
+                                join stock_lot l on l.id = s.stock_lot_id join location loc on loc.id = l.location_id
+                               where h.company_id = ${companyId} and h.released_at is null and not loc.is_quarantine
+                               group by h.partner_id, s.item_id, l.location_id) h) x
      where ${itemIds}::uuid[] is null or item_id = any(${itemIds}::uuid[])
-     group by item_id, location_id`;
+     group by item_id, location_id
+    having sum(qty) > 0`;
 }
 
 /**

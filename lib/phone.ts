@@ -105,9 +105,10 @@ export async function posSearch(companyId: string, locationId: string, q: string
   return { units, items: await sellable(companyId, locationId, term) };
 }
 
-async function sellable(companyId: string, locationId: string, term: string | null) {
+/** What the POS sells here. `on_hand` is what may be sold: the shelf less what orders and invoices waiting to go out hold. */
+async function sellable(companyId: string, locationId: string, term: string | null): Promise<SellableItem[]> {
   const like = term ? `%${term}%` : null;
-  return sql<SellableItem[]>`
+  const [reserved, rows] = await Promise.all([getReservedQty(companyId), sql<SellableItem[]>`
     select i.id, i.code, i.name, i.barcode, (select array_agg(xb.barcode order by xb.created_at) from item_barcode xb where xb.item_id = i.id) as barcodes,
            coalesce(p.name, i.name) as model, i.item_group_id,
            b.name as brand, ${VARIANT_LABEL} as variant, i.tracks_serial, i.is_stocked,
@@ -154,7 +155,9 @@ async function sellable(companyId: string, locationId: string, term: string | nu
      order by (i.barcode = ${term} or exists (select 1 from item_barcode xb where xb.item_id = i.id and xb.barcode = ${term})) desc nulls last,
               (not i.is_stocked or fn_qty_on_hand(${companyId}, i.id, ${locationId}) > 0) desc,
               coalesce(p.name, i.name), i.name
-     limit ${term ? SEARCH_LIMIT : SHELF_LIMIT}`;
+     limit ${term ? SEARCH_LIMIT : SHELF_LIMIT}`]);
+  const held = new Map(reserved.filter((r) => r.location_id === locationId).map((r) => [r.item_id as string, Number(r.reserved_qty)]));
+  return rows.map((r) => (held.has(r.id) ? { ...r, on_hand: Math.max(0, r.on_hand - held.get(r.id)!) } : r));
 }
 
 /** A typed search is narrower than the shelf, and stays short. */

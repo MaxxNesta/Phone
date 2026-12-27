@@ -8,7 +8,7 @@ import { AdvanceDialog } from "./advance-dialog";
 import { atCostPricesAction, type ActionResult, type PickerItem } from "@/lib/actions";
 import type { Channel } from "@/lib/payment-channels";
 import { NegativeStockConfirm, type Shortfall } from "./negative-stock-confirm";
-import { availableAt, type ReservedRow } from "@/lib/available";
+import { availableAt, takesReserved, type ReservedRow } from "@/lib/available";
 import { StockSourceDialog, poolsFor, type OwnershipSplit } from "./stock-source";
 import { priceLines, type VolumeBand } from "@/lib/discount";
 import { applyOffers, type Offer } from "@/lib/offers";
@@ -18,7 +18,7 @@ import { UnitToggle, LineUnit, PerUnit, priceInUnit, startLine, listPrice, type 
 import { PackLadder } from "./pack-sizes";
 import { PartnerPicker } from "./partner-picker";
 import Link from "next/link";
-import { AwaitingOrders, AlreadyAwaited } from "./awaiting-orders";
+import { AwaitingOrders, AlreadyAwaited, countOf } from "./awaiting-orders";
 import { useBackHere } from "./back-here";
 import { PackageCheck, Truck, Clock, ShoppingBag, Check, Copy, ChevronRight, Package, Plus, CalendarClock, CalendarDays, Hash, StickyNote, User, UserCheck, Wallet, Warehouse, Pencil, X, ExternalLink } from "lucide-react";
 import { asVariant } from "./variant-tags";
@@ -311,8 +311,7 @@ export function SalesVoucher({
   // the posting engine is told a person confirmed rather than inferring it
   // from the fact that stock happened to be short.
   const [negativeConfirmed, setNegativeConfirmed] = useState(false);
-  /** Same question for goods that are there but reserved for somebody else. */
-  const [promisedConfirmed, setPromisedConfirmed] = useState(false);
+  /** Said when goods held for somebody else are on the invoice. */
   const [askPromised, setAskPromised] = useState(false);
   const [negativeReason, setNegativeReason] = useState("");
   const [askNegative, setAskNegative] = useState(false);
@@ -380,15 +379,11 @@ export function SalesVoucher({
   }, [stockByLocation, locationId]);
   const onHandHere = (itemId: string) => onHandByItem.get(itemId) ?? 0;
   const freeByStock = useMemo(() => availableAt(stockByLocation, reserved, locationId), [stockByLocation, reserved, locationId]);
-  /** On hand less reserved: what this sale may take. The order being billed holds its own goods, so they count as free to it. */
-  const availHere = (itemId: string) => {
-    const own = lines.reduce((s, l) => {
-      if (!l.orderLineId || l.itemId !== itemId) return s;
-      const at = (awaiting ?? []).find((a) => a.order_line_id === l.orderLineId) as (AwaitingLine & { location_id?: string | null }) | undefined;
-      return !at || (at.location_id && at.location_id !== locationId) ? s : s + Number(at.outstanding);
-    }, 0);
-    return Math.max(0, Math.min(onHandHere(itemId), (freeByStock.get(itemId) ?? 0) + own));
-  };
+  /** On hand less reserved: what a new line may take. */
+  const availHere = (itemId: string) => Math.max(0, freeByStock.get(itemId) ?? 0);
+  /** What each open order holds at this warehouse, by order line: its own line on this invoice may use it, no other line may. */
+  const heldByOrder = useMemo(() => new Map(((awaiting ?? []) as (AwaitingLine & { location_id?: string | null })[])
+    .filter((a) => !a.location_id || a.location_id === locationId).map((a) => [a.order_line_id, Number(a.outstanding)])), [awaiting, locationId]);
 
   const customer = customers.find((c) => c.id === customerId);
   const atCost = !!customer?.at_cost;
@@ -506,9 +501,8 @@ export function SalesVoucher({
    * delivery is matched: that invoice bills goods that have already gone
    * out, which is the correct path and not the mistake this warns about.
    */
-  const awaited = !customerId || matchedDeliveryId
-    ? []
-    : (awaiting ?? []).filter((a) => a.partner_id === customerId);
+  const theirOrders = (awaiting ?? []).filter((a) => customerId && a.partner_id === customerId);
+  const awaited = matchedDeliveryId ? [] : theirOrders;
 
   /**
    * Our own number for the job this invoice belongs to — the sales order it
@@ -597,14 +591,22 @@ export function SalesVoucher({
    * the price agreed there. The order number goes in the reference field, the
    * same place a delivery's does — an invoice names a delivery as its source
    * and never an order, so the chain closes when the goods go out.
+   *
+   * Lines typed by hand stay. Another order replaces the one ticked before
+   * (an invoice bills one), and null takes its lines off again.
    */
-  function fillFromOrder(orderId: string) {
-    const rows = awaited.filter((a) => a.order_id === orderId);
-    if (rows.length === 0) return;
+  function fillFromOrder(orderId: string | null) {
+    const rows = theirOrders.filter((a) => a.order_id === orderId);
+    if (orderId && rows.length === 0) return;
+    // Billing a delivery and filling from an order are two different invoices.
+    if (matchedDeliveryId) chooseFulfilMode("counter");
+    if (!orderId && theirOrders.some((a) => a.order_id === fromOrderId && a.doc_no === reference)) setReference("");
     setFromOrderId(orderId);
     setBillPart(false);
-    setLines(rows.map((r, idx) => ({
-      key: idx + 1,
+    const typed = matchedDeliveryId ? [] : lines.filter((l) => l.itemId && !l.orderLineId && !l.sourceLineId);
+    const next = Math.max(0, ...lines.map((l) => l.key)) + 1;
+    setLines([...rows.map((r, idx) => ({
+      key: next + idx,
       itemId: r.item_id,
       qty: String(r.bill_qty),
       uomId: r.bill_uom_id ?? undefined,
@@ -619,7 +621,8 @@ export function SalesVoucher({
       orderNo: r.doc_no,
       // What the order still has to be invoiced — the ceiling on this line.
       sourceQty: String(r.bill_qty),
-    })));
+    })), ...typed]);
+    if (!rows.length) return;
     setReference(rows[0].doc_no);
     // The goods leave from where the order said they would.
     const at = (rows[0] as { location_id?: string | null }).location_id;
@@ -805,6 +808,14 @@ export function SalesVoucher({
     const p = (byId(l.itemId)?.packs ?? []).find((x) => x.uomId === l.uomId);
     return p ? Number(p.factor) || 1 : 1;
   };
+  /** The pieces a line takes off the shelf, its free ones too. */
+  const takesOf = (l: Line) => ((Number(l.qty) || 0) + freeQty(l)) * factorOf(l);
+  const ownHeld = (l: Line) => (l.orderLineId ? heldByOrder.get(l.orderLineId) ?? 0 : 0);
+  /** What one line may take: the goods its order holds, and what nobody holds and no other line here took. */
+  const availFor = (l: Line) => {
+    const others = lines.reduce((s, x) => (x !== l && x.itemId === l.itemId ? s + Math.max(0, takesOf(x) - ownHeld(x)) : s), 0);
+    return Math.min(onHandHere(l.itemId), ownHeld(l) + Math.max(0, availHere(l.itemId) - others));
+  };
   /** The quantity in the item's own unit — what stock and bands are about. */
   const baseQtyOf = (l: Line) => (Number(l.qty) || 0) * factorOf(l);
 
@@ -970,8 +981,8 @@ export function SalesVoucher({
   //
   // Free units go on as separate zero-price lines carrying the promotion
   // reason, so their cost lands in promotion expense instead of COGS.
-  const splitFor = (itemId: string): OwnershipSplit => ({
-    owned: availHere(itemId),
+  const splitFor = (itemId: string, owned = availHere(itemId)): OwnershipSplit => ({
+    owned,
     consigned: (ownership ?? [])
       .filter((o) => o.item_id === itemId && o.location_id === locationId)
       .map((o) => ({
@@ -1109,17 +1120,19 @@ export function SalesVoucher({
   // Only matters when goods leave now; a deferred delivery doesn't touch
   // stock at invoice time, and a matched delivery already moved it, so
   // neither has anything left to check against.
-  const shortages = toDeliver || matchedDeliveryId
-    ? []
-    : lines.filter((l) => {
-        if (!l.itemId) return false;
-        const item = byId(l.itemId);
-        // Compared in the item's own unit: five cartons is a hundred and
-        // twenty pieces off the shelf, and comparing five against the stock
-        // figure would call a short line comfortable.
-        return item?.is_stocked
-          && (Number(l.qty) + freeQty(l)) * factorOf(l) > onHandHere(l.itemId);
-      });
+  const leaving = toDeliver || matchedDeliveryId ? [] : lines.filter((l) => l.itemId && byId(l.itemId)?.is_stocked);
+  /* There, but held for an order or an invoice waiting to go out: not this
+     sale's to take (owner, 2026-12-27). Posting refuses it as well. */
+  const promised: Shortfall[] = takesReserved(leaving.map((l) => ({ itemId: l.itemId, need: takesOf(l), orderLineId: l.orderLineId })), heldByOrder,
+    (id) => ({ onHand: onHandHere(id), reserved: onHandHere(id) - (freeByStock.get(id) ?? 0) })).map((s) => {
+    const item = byId(s.itemId)!, used = new Set(leaving.map((l) => l.orderLineId));
+    return { itemCode: item.code, itemName: item.name, uomCode: item.uom_code, required: s.required, recorded: s.available,
+      holders: (awaiting ?? []).filter((a) => a.item_id === s.itemId && heldByOrder.has(a.order_line_id) && !used.has(a.order_line_id)).map((a) => a.doc_no) };
+  });
+  // Every line of a product together, in its own unit: five cartons is a
+  // hundred and twenty pieces, and two lines of 100 want 200.
+  const takenOf = (itemId: string) => leaving.reduce((s, l) => (l.itemId === itemId ? s + takesOf(l) : s), 0);
+  const shortages = leaving.filter((l, i) => leaving.findIndex((x) => x.itemId === l.itemId) === i && takenOf(l.itemId) > onHandHere(l.itemId));
 
   /** What the dialog states, per item, in the words someone can actually
    *  confirm: this many needed, this many recorded, this many after. */
@@ -1129,7 +1142,7 @@ export function SalesVoucher({
       itemCode: item?.code ?? "",
       itemName: item?.name ?? "",
       uomCode: item?.uom_code ?? "",
-      required: (Number(l.qty) + freeQty(l)) * factorOf(l),
+      required: takenOf(l.itemId),
       recorded: onHandHere(l.itemId),
     };
   });
@@ -1137,21 +1150,13 @@ export function SalesVoucher({
   // Answering yes and then editing the lines must not carry the old answer
   // forward — the figures it was given no longer describe what is about to
   // post. Cleared whenever the shortage picture changes.
-  /* There, but reserved for another customer: asked, not refused. */
-  const promised: Shortfall[] = toDeliver || matchedDeliveryId ? [] : lines.flatMap((l) => {
-    const item = byId(l.itemId);
-    const required = (Number(l.qty) + freeQty(l)) * factorOf(l);
-    return item?.is_stocked && required > availHere(l.itemId) && required <= onHandHere(l.itemId)
-      ? [{ itemCode: item.code, itemName: item.name, uomCode: item.uom_code, required, recorded: availHere(l.itemId) }] : [];
-  });
-  const askFirst = shortages.length > 0 && !negativeConfirmed ? () => setAskNegative(true)
-    : promised.length > 0 && !promisedConfirmed ? () => setAskPromised(true) : null;
+  const askFirst = promised.length > 0 ? () => setAskPromised(true)
+    : shortages.length > 0 && !negativeConfirmed ? () => setAskNegative(true) : null;
 
-  const shortfallKey = [...shortfalls, ...promised]
+  const shortfallKey = shortfalls
     .map((s) => `${s.itemCode}:${s.required}:${s.recorded}`).join("|");
   useEffect(() => {
     setNegativeConfirmed(false);
-    setPromisedConfirmed(false);
   }, [shortfallKey]);
 
   const customerInvoices = useMemo(
@@ -1332,19 +1337,6 @@ export function SalesVoucher({
         </div>
       </div>
 
-      {/* An open order this invoice may belong to. Billing here sends goods of
-          its own, so the same order can ship twice — once from the voucher and
-          once when somebody delivers against the order it was raised for. */}
-      <AwaitingOrders
-        lines={awaited}
-        sales
-        purpose="bill"
-        backTo="/sales/new"
-        onUse={fillFromOrder}
-        usedOrderId={fromOrderId}
-        retail={retail}
-      />
-
       {/* Above the lines, because the situation is decided before the items
           are typed — and worded as the situation rather than the mechanism.
           Somebody billing a sale knows whether the goods have gone; they do
@@ -1490,12 +1482,12 @@ export function SalesVoucher({
 
           {/* Only where it is a warning. Under "already gone" the customer's
               waiting deliveries are the point, not a mistake. */}
-          {fulfilMode !== "match" && openDeliveries.length > 0 && (
+          {fulfilMode !== "match" && openDeliveries.length > 0 && (atCost || paymentType === "COD") && (
             <div className="alert" style={{ marginTop: "0.75rem" }}>
               {customer?.name ?? "This customer"} already ha{openDeliveries.length === 1 ? "s" : "ve"}{" "}
               {openDeliveries.length} deliver{openDeliveries.length === 1 ? "y" : "ies"} waiting for an
-              invoice. If this sale is for stock that already left, choose
-              &ldquo;Already gone&rdquo; instead — otherwise{" "}
+              invoice. If this sale is for stock that already left, bill that
+              delivery instead — otherwise{" "}
               {fulfilMode === "later" ? "this creates yet another one waiting" : "the same stock leaves twice"}.
             </div>
           )}
@@ -1524,6 +1516,14 @@ export function SalesVoucher({
             written off.
           </p>
         )}
+        {/* Billed outside its order, the same goods can leave twice: once with
+            this invoice, once when somebody delivers the order. */}
+        <AwaitingOrders lines={theirOrders} sales backTo="/sales/new" onUse={fillFromOrder} usedOrderId={fromOrderId}
+          moved={fulfilment && !atCost && paymentType !== "COD" ? openDeliveries.map((d) => ({
+            id: d.id, docNo: d.doc_no,
+            what: d.lines.map((l) => { const it = byId(l.itemId); return countOf(l.qty, it?.packs?.find((p) => p.uomId === l.uomId)?.code ?? it?.uom_code, it?.name ?? ""); }),
+          })) : []}
+          onUseMoved={(id) => (id ? matchDelivery(id) : chooseFulfilMode("counter"))} usedMovedId={matchedDeliveryId} />
         {!matchedDeliveryId && (
           // Not a <form>: it sits inside the voucher's own form, and a nested
           // form is dropped by the browser — Enter would post the voucher.
@@ -1558,7 +1558,7 @@ export function SalesVoucher({
                 const item = byId(l.itemId);
                 const free = freeQty(l);
                 const short = !matchedDeliveryId && item?.is_stocked
-                  && (Number(l.qty) + free) * factorOf(l) > availHere(l.itemId);
+                  && takesOf(l) > availFor(l);
                 const promo = promoFor(l.itemId);
                 const bp = batchPlans.of(l.key);
 
@@ -1659,14 +1659,14 @@ export function SalesVoucher({
                             </span>
                             <span className="vcode">{item.code}{l.allFree && ` (Free · ${freeBadge})`}</span>
                             <span className={`vavail${short ? " short" : ""}`}>
-                              {item.is_stocked ? `${fmt(availHere(item.id))} available` : "Service"}
+                              {item.is_stocked ? `${fmt(availFor(l))} available` : "Service"}
                             </span>
                           </span>
                         </span>
                       )}
                       {/* These are the goods an open order is waiting for. */}
                       <AlreadyAwaited
-                        lines={awaited.filter((a) => a.item_id === l.itemId)}
+                        lines={l.orderLineId ? [] : awaited.filter((a) => a.item_id === l.itemId)}
                         sales
                         backTo="/sales/new"
                       />
@@ -1939,10 +1939,10 @@ export function SalesVoucher({
                       </div>
                     )}
                     {item?.is_stocked && !toDeliver && !matchedDeliveryId
-                      && ((Number(l.qty) || 0) + freeQty(l)) * factorOf(l) > availHere(l.itemId) && (
+                      && takesOf(l) > availFor(l) && (
                       <p className="le-warn">
-                        Only {fmt(availHere(l.itemId))} available here: {fmt(Number(l.qty) || 0)} {l.allFree ? "free" : "billed"}
-                        {freeQty(l) > 0 ? ` + ${fmt(freeQty(l))} free` : ""} needs {fmt(((Number(l.qty) || 0) + freeQty(l)) * factorOf(l))}.
+                        Only {fmt(availFor(l))} available here: {fmt(Number(l.qty) || 0)} {l.allFree ? "free" : "billed"}
+                        {freeQty(l) > 0 ? ` + ${fmt(freeQty(l))} free` : ""} needs {fmt(takesOf(l))}.
                       </p>
                     )}
                     {earnedFree(l) > 0 && promo && (
@@ -1969,7 +1969,7 @@ export function SalesVoucher({
                       {(() => {
                           if (!l.itemId || !item?.is_stocked)
                             return <span style={{ color: "var(--muted)" }}>—</span>;
-                          const split = splitFor(l.itemId);
+                          const split = splitFor(l.itemId, availFor(l));
                           if (split.consigned.length === 0) {
                             return (
                               <span className="sourcebtn" style={{ cursor: "default", border: 0 }}>
@@ -2453,7 +2453,7 @@ export function SalesVoucher({
           <StockSourceDialog
             open
             itemLabel={item ? `${item.code} · ${item.name}` : "item"}
-            pools={poolsFor(line ? splitFor(line.itemId) : undefined)}
+            pools={poolsFor(line ? splitFor(line.itemId, availFor(line)) : undefined)}
             value={line?.source ?? "OWNED"}
             onPick={(key) => setLine(sourceFor, { source: key })}
             onClose={() => setSourceFor(null)}
@@ -2489,7 +2489,6 @@ export function SalesVoucher({
         open={askPromised}
         shortfalls={promised}
         onCancel={() => setAskPromised(false)}
-        onConfirm={() => { setPromisedConfirmed(true); setAskPromised(false); }}
       />
 
       {imeiShort.length > 0 && (

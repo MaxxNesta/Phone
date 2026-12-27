@@ -1,223 +1,86 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { AlertCircle, Link2 } from "lucide-react";
-import { qty, shortDate } from "@/lib/format";
+import { useTranslations } from "next-intl";
+import { qty, shortDate, todayLocal } from "@/lib/format";
 import type { AwaitingLine } from "@/lib/queries";
 
+/** Goods that already moved and wait for their invoice: a delivery, or a goods receipt. */
+export type MovedGoods = { id: string; docNo: string; what: string[] };
+
 /**
- * What this partner is already waiting for, said before the same thing is
- * recorded twice — on the form that would order it again, and on the one
- * that would bill or ship it outside the order it belongs to.
+ * What this partner already ordered, as cards above the lines (owner's design,
+ * 2026-12-27). On an invoice, choosing one fills the lines from it; on
+ * a form that places orders it is only a reminder, so the same goods are not
+ * ordered twice. Nothing here blocks: two orders to one supplier are ordinary.
  *
- * The duplicate order is not a careless mistake. It is made by someone doing
- * everything right on a blank form, who has no way of knowing that an order
- * for the same goods went out nine days ago — the screen never mentions it,
- * so there is nothing to notice. This puts the answer where the question is
- * asked: the moment a partner is chosen, and specific enough to act on, in
- * quantities rather than a count of documents.
- *
- * It does not block, and it does not merge. Two orders to one supplier are
- * ordinary — a second shop, a rush, a split delivery — so the form stays open
- * below and posts exactly what it is told to post. Nothing here writes
- * anything; it is a reminder, not a rule.
- *
- * Only orders nothing has happened to appear. See getUntouchedOpenOrders for
- * why a part-received or already billed order is deliberately left out.
+ * Radio buttons: an invoice bills one order, or one delivery or receipt. The
+ * chosen one is taken off by clicking it again.
  */
 export function AwaitingOrders({
-  lines, sales, purpose = "order", backTo, onUse, usedOrderId, retail = false,
+  lines, sales, backTo, onUse, usedOrderId, moved = [], onUseMoved, usedMovedId,
 }: {
-  /** Counter retail: an order is billed straight on the invoice, never delivered first. */
-  retail?: boolean;
   lines: AwaitingLine[];
   sales: boolean;
-  /**
-   * Where the reader is, so the order they open can come back here. A
-   * document opened from a half-typed form has to lead back to that form —
-   * a new tab leaves two windows and no thread between them, and the list
-   * crumb leads somewhere they were not.
-   */
+  /** Where the reader is, so a document opened from here leads back to the half-typed form. */
   backTo?: string;
-  /** Fill the form from this order. Omitted on the form that places orders. */
-  onUse?: (orderId: string) => void;
-  /** Which order the form has already been filled from. */
+  /** Fill the form from this order, or null to take it off again. Omitted on the forms that place orders. */
+  onUse?: (orderId: string | null) => void;
   usedOrderId?: string | null;
-  /**
-   * Which form is asking. Both show the same orders; what differs is what
-   * the reader is about to do, and so what they should do instead.
-   *
-   *   order  about to place another order    — may be duplicating the goods
-   *   bill   about to bill or ship outside it — may be duplicating the
-   *          whole transaction, because the voucher raises its own receipt
-   *          or delivery and the order is still owed the goods afterwards
-   */
-  purpose?: "order" | "bill";
+  moved?: MovedGoods[];
+  onUseMoved?: (id: string | null) => void;
+  usedMovedId?: string | null;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const [asking, setAsking] = useState<string | null>(null);
-  const close = () => { dialog.current?.close(); setAsking(null); };
+  const t = useTranslations("openOrders");
+  if (lines.length === 0 && moved.length === 0) return null;
 
-  // Opened from the effect rather than in the handler, so the panel is only
-  // ever shown for an order the list actually has.
-  useEffect(() => {
-    if (asking && !dialog.current?.open) dialog.current?.showModal();
-  }, [asking]);
-
-  if (lines.length === 0) return null;
-
-  // One row per order, its items named on it — because "2 open orders" is the
-  // headline and "100 BOX of Item A" is the part that changes a decision.
-  const orders: { id: string; docNo: string; dueDate: string | null; what: string[] }[] = [];
+  const orders: (MovedGoods & { due: string | null })[] = [];
   for (const l of lines) {
     let o = orders.find((x) => x.id === l.order_id);
-    if (!o) {
-      o = { id: l.order_id, docNo: l.doc_no, dueDate: l.due_date, what: [] };
-      orders.push(o);
-    }
-    o.what.push(`${l.item_name} · ${qty(l.outstanding)} ${l.uom_code}`);
+    if (!o) orders.push(o = { id: l.order_id, docNo: l.doc_no, due: l.due_date, what: [] });
+    o.what.push(countOf(l.bill_qty, l.bill_uom_code ?? l.uom_code, l.item_name));
   }
+  const today = todayLocal();
+  const when = (due: string | null) => {
+    if (!due) return <small>{t("noDate")}</small>;
+    const late = Math.round((Date.parse(today) - Date.parse(due)) / 86400000);
+    return late > 0 ? <small className="late">{t("late", { n: late })}</small>
+      : <small>{late === 0 ? t("today") : t("by", { date: shortDate(due) })}</small>;
+  };
+  const side = sales ? "sales" : "purchase";
 
-  const one = orders.length === 1;
-
-  // Same tab, with the way back. The document page already renders a back
-  // arrow for a `back` it can prove is a path inside this app.
-  const hrefFor = (id: string) =>
-    `/documents/${id}${backTo ? `?back=${encodeURIComponent(backTo)}` : ""}`;
-
-  const asked = orders.find((o) => o.id === asking) ?? null;
+  const card = (c: MovedGoods, right: React.ReactNode, on: boolean, pick?: (id: string | null) => void) => {
+    const body = (<>
+      <span>
+        <b>{c.what[0]}{c.what.length > 1 && <em> {t("more", { n: c.what.length - 1 })}</em>}</b>
+        <Link href={`/documents/${c.id}${backTo ? `?back=${encodeURIComponent(backTo)}` : ""}`}>{c.docNo}</Link>
+      </span>
+      {right}
+    </>);
+    return pick
+      ? <label key={c.id} className={`oo-card${on ? " on" : ""}`} title={c.what.join("\n")}>
+          <input type="radio" name="fill_from" checked={on} onChange={() => pick(c.id)} onClick={() => { if (on) pick(null); }} />{body}
+        </label>
+      : <div key={c.id} className="oo-card" title={c.what.join("\n")}>{body}</div>;
+  };
 
   return (
-    <div className="awaiting">
-      <div className="awaiting-head">
-        <AlertCircle size={15} aria-hidden="true" />
-        <div>
-          <strong>
-            This {sales ? "customer" : "supplier"} has {orders.length} open{" "}
-            {sales ? "sales" : "purchase"} order{one ? "" : "s"}
-            {retail && sales ? "" : <> awaiting {sales ? "delivery" : "goods"}</>}.
-          </strong>
-          <span className="page-sub">
-            {purpose === "order"
-              ? <>Review {one ? "it" : "them"} before{" "}
-                  {sales ? "promising" : "ordering"} the same goods again.</>
-              : sales && retail
-                ? <>If this sale is for {one ? "it" : "one of them"}, fill this invoice from
-                    the order: the invoice hands the goods over and the order is closed by it.</>
-              : sales
-                ? <>If this invoice is for {one ? "it" : "one of them"}, deliver
-                    against the order first and bill that delivery. Invoicing
-                    here sends goods of its own, and the order is still owed
-                    what it ordered afterwards.</>
-                : <>If this bill is for {one ? "it" : "one of them"}, receive
-                    the goods against the order first and match this bill to
-                    that receipt. Billing here raises a receipt of its own,
-                    and the order is still owed the goods afterwards.</>}
-          </span>
-        </div>
+    <section className="oo" aria-label={t(onUse ? "title" : `${side}Title`)}>
+      <div className="oo-head">
+        <strong>{t(onUse ? "title" : `${side}Title`)}</strong>
+        <span>{t(onUse ? `${side}Tick` : `${side}Check`)}</span>
       </div>
-
-      <div className="tablewrap">
-        <table className="linetable awaiting-table">
-          <thead>
-            <tr>
-              <th>Existing order</th>
-              <th>Still awaiting</th>
-              <th>{sales ? "Wanted by" : "Needed by"}</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {orders.map((o) => (
-              <tr key={o.id} className={o.id === usedOrderId ? "awaiting-used" : undefined}>
-                <td>
-                  <Link href={hrefFor(o.id)}>{o.docNo}</Link>
-                </td>
-                <td>
-                  {/* Three is as much as a reminder can say without becoming
-                      the document itself; the rest is one click away. */}
-                  {o.what.slice(0, 3).join(" · ")}
-                  {o.what.length > 3 && ` · +${o.what.length - 3} more`}
-                </td>
-                <td>{o.dueDate ? shortDate(o.dueDate) : "—"}</td>
-                <td className="awaiting-go">
-                  {onUse && (o.id === usedOrderId ? (
-                    <span className="awaiting-done">Filled in below</span>
-                  ) : (
-                    <button type="button" className="ghost tiny"
-                            onClick={() => setAsking(o.id)}>
-                      Fill from this order
-                    </button>
-                  ))}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      <div className="oo-cards">
+        {orders.map((o) => card(o, when(o.due), o.id === usedOrderId, onUse))}
+        {moved.map((m) => card(m, <small>{t(sales ? "delivered" : "received")}</small>, m.id === usedMovedId, onUseMoved))}
       </div>
-
-      <p className="awaiting-foot">
-        {purpose === "order"
-          ? <>Nothing has been {sales ? "delivered" : "received"}, invoiced or
-              paid against {one ? "this one" : "these"}. You can still{" "}
-              {sales ? "take" : "place"} a separate order below.</>
-          : <>Carry on below only if this is a separate{" "}
-              {sales ? "sale" : "purchase"} — nothing here is blocked.</>}
-      </p>
-
-      {/* Filling from an order is not a convenience with no consequences:
-          the voucher stops being a document of its own and becomes part of
-          that order's chain. Said before it happens, because afterwards the
-          only visible sign is that some figures appeared. */}
-      <dialog ref={dialog} className="confirm" onClick={(e) => {
-        if (e.target === dialog.current) close();
-      }}>
-        {asked && (
-          <div className="confirm-panel">
-            <div className="confirm-icon" aria-hidden="true">
-              <Link2 size={18} />
-            </div>
-
-            <h2 className="confirm-title">
-              Fill this {sales ? "invoice" : "bill"} from {asked.docNo}?
-            </h2>
-
-            <ul className="confirm-list">
-              <li>
-                The lines come from the order: what it is still owed, at the
-                price agreed there. Change any of it before posting.
-              </li>
-              <li>
-                <strong>
-                  This {sales ? "invoice" : "bill"} becomes part of {asked.docNo}
-                </strong>{" "}
-                — not a {sales ? "direct invoice" : "direct bill"}. It shows in
-                that order’s chain, and it is corrected at the order: a price
-                changed there carries into this one.
-              </li>
-              <li>
-                When the goods {sales ? "go out" : "arrive"}, {sales ? "deliver" : "receive"}{" "}
-                them <strong>against this {sales ? "invoice" : "bill"}</strong>,
-                not against {asked.docNo} — then link that{" "}
-                {sales ? "delivery" : "receipt"} to the order to close it.
-                Doing it the other way round leaves this{" "}
-                {sales ? "invoice" : "bill"} waiting for goods that have already{" "}
-                {sales ? "gone" : "come"}.
-              </li>
-            </ul>
-
-            <div className="confirm-actions">
-              <button type="button" className="ghost" onClick={close}>Cancel</button>
-              <button type="button" onClick={() => { onUse?.(asked.id); close(); }}>
-                Fill from {asked.docNo}
-              </button>
-            </div>
-          </div>
-        )}
-      </dialog>
-    </div>
+    </section>
   );
+}
+
+/** "2 × iPhone 17", "3 CTN × Mama": a plain piece needs no unit. */
+export function countOf(n: number, unit: string | null | undefined, item: string) {
+  return `${qty(n)}${unit && unit !== "PCS" ? ` ${unit}` : ""} × ${item}`;
 }
 
 /**
