@@ -16911,7 +16911,7 @@ button.till-net { cursor: pointer; min-height: 0; }
 @keyframes wisleUp { from { opacity: 0; transform: translateY(6px); } }
 @keyframes wisleDrain { to { stroke-dashoffset: 50.3; } }
 @media (prefers-reduced-motion: reduce) { .wisle, .wisle *, .brchip, .brchip-ring { animation: none !important; transition: none !important; } }
-@media (max-width: 720px) { .brchip > span { display: none; } .brchip { padding: 0 9px; } .wisle { top: 64px; } }
+@media (max-width: 720px) { .wisle { top: 64px; } }
 
 /* Import result popup (components/import-result.tsx): what an import did, in the middle of the screen. */
 .ir { display: grid; gap: 16px; min-width: min(30rem, calc(92vw - 3rem - 2px)); }
