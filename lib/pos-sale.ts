@@ -5,6 +5,7 @@ import { resolveTenders, stampReceipt, type Tender, type TenderIn } from "./paym
 import { tierOf } from "./offers";
 import { earnPoints, pointsHeld } from "./members";
 import { lockCardFor } from "./gift-cards";
+import { reservedProblem } from "./reserved-guard";
 
 /**
  * Posting a counter sale, once the till's action has checked who is asking
@@ -32,7 +33,7 @@ export type TillSale = {
    *  at the price on the receipt, numbered on the receipt by the till. */
   offline?: { soldOn: string; no: string; tierKnown: boolean } | null;
   /** Runs in the posting's own transaction: what must stand or fall with the sale. */
-  afterPost?: (tx: typeof sql, posted: { id: string; short: boolean }) => Promise<void>;
+  afterPost?: (tx: typeof sql, posted: { id: string; flags: string[] }) => Promise<void>;
 };
 
 /** The shop's walk-in customer, made the first time it is needed. */
@@ -70,7 +71,7 @@ export async function postMoreTenders(tx: typeof sql, sale: {
   }
 }
 
-export async function postTillSale(sale: TillSale, tr: Tr): Promise<{ id: string; docNo: string; short?: boolean }> {
+export async function postTillSale(sale: TillSale, tr: Tr): Promise<{ id: string; docNo: string; flags?: string[] }> {
   const co = sale.companyId;
   // Each tender's channel, resolved to the account it pays into at this
   // branch, with its reference checked. The ceiling (nothing tendered past
@@ -101,6 +102,10 @@ export async function postTillSale(sale: TillSale, tr: Tr): Promise<{ id: string
   // so the sale itself then takes no money and every tender follows it.
   const special = pointsPaid > 0 || cards.length > 0;
   return postOnce(co, attemptKey, async (tx) => {
+    // Held for an order or an invoice waiting to go out: not the POS's to sell.
+    // Sold offline they have left already, so the sale stands and is flagged.
+    const held = await reservedProblem(tx as never, co, sale.locationId, sale.lines, { pos: true });
+    if (held && !off) throw new Error(held);
     // Sold offline, the goods are already gone: a line the books are short of
     // posts anyway and says so on the sale, for a manager to look at. Only when
     // one is short, so a sale that was in stock is not marked.
@@ -193,8 +198,9 @@ export async function postTillSale(sale: TillSale, tr: Tr): Promise<{ id: string
         locationId: sale.locationId, base: doc.total - pointsPaid,
       });
     }
-    await sale.afterPost?.(tx as never, { id: posted.id as string, short });
-    return { id: posted.id as string, docNo: posted.docNo as string, short };
+    const flags = [...(short ? ["short"] : []), ...(held ? ["reserved"] : [])];
+    await sale.afterPost?.(tx as never, { id: posted.id as string, flags });
+    return { id: posted.id as string, docNo: posted.docNo as string, flags };
   });
 }
 

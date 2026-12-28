@@ -67,6 +67,7 @@ export default async function OfflineSales({ searchParams }: { searchParams: Pro
                       ? <span className="csg-tag rs-ok">{t("posted")}</span>
                       : <span className="csg-tag rs-short">{t("refused")}</span>}
                     {flags.includes("short") && <> <span className="csg-tag rs-kind">{t("short")}</span></>}
+                    {flags.includes("reserved") && <> <span className="csg-tag rs-kind">{t("reserved")}</span></>}
                     {Boolean(r.problem) && <><br /><small>{r.problem as string}</small></>}
                     {checked && <><br /><small>{t("by", { name: (r.handled_by as string) ?? "—", when: when(String(r.handled_at)) })}{r.handled_note ? ` · ${r.handled_note}` : ""}</small></>}
                   </td>

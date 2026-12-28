@@ -254,16 +254,16 @@ async function postSale(user: Awaited<ReturnType<typeof requirePermission>>, tr:
       points, giftCards: cards.map((g) => ({ code: g.code.trim(), amount: Number(g.amount) })),
       voucherDiscountAmount: vAmt > 0 ? vAmt : null, voucherDiscountPct: vAmt > 0 ? null : (vPct || null),
       offline,
-      // Posted offline: on the list when short, in the same transaction, so a
-      // short sale never posts without its flag.
+      // Posted offline: on the list when short or sold out of reserved goods, in
+      // the same transaction, so such a sale never posts without its flag.
       afterPost: sale.offline && offline && !review ? (tx, r) => noteOfflineSale(co, {
         attempt: sale.attempt, no: offline!.no, locationId: sale.locationId, cashierId: user.id,
-        soldAt: new Date(String(sale.offline!.soldAt)).toISOString(), sale, documentId: r.id, flags: r.short ? ["short"] : [] }, tx) : undefined,
+        soldAt: new Date(String(sale.offline!.soldAt)).toISOString(), sale, documentId: r.id, flags: r.flags }, tx) : undefined,
     }, tr);
 
     revalidatePath("/pos");
     revalidatePath("/");
-    return { ok: true, id: result.id, docNo: result.docNo, flags: result.short ? ["short"] : [] };
+    return { ok: true, id: result.id, docNo: result.docNo, flags: result.flags ?? [] };
   } catch (e) {
     return { ok: false, error: errText(e) };
   }

@@ -78,7 +78,7 @@ try {
   // As the POS action does: the flag is written in the posting's own transaction.
   const b = await sale([{ itemId: CASE, qty: 3, unitPrice: 30_000 }], 90_000, { ...off("TABCD-00002"),
     afterPost: (tx, r) => noteOfflineSale(co.id, { attempt: "to-short", no: "TABCD-00002", locationId: loc.id, cashierId: null,
-      soldAt: new Date().toISOString(), sale: { payments: [{ amount: 90_000 }] }, documentId: r.id, flags: r.short ? ["short"] : [] }, tx) });
+      soldAt: new Date().toISOString(), sale: { payments: [{ amount: 90_000 }] }, documentId: r.id, flags: r.flags }, tx) });
   const db = await doc(b.id);
   check("a shortfall from an offline sale posts", !!b.id);
   check("  marked short, naming the receipt", db.short === true && /TABCD-00002/.test(db.why ?? ""), db.why);
@@ -88,6 +88,16 @@ try {
   check("  on the list to check, with the sale and the flag", flag?.document_id === b.id && flag.flags.join() === "short");
   const online = await refused(() => sale([{ itemId: CASE, unitPrice: 30_000 }], 30_000));
   check("  an online sale is still refused when short", online != null, online ?? "posted");
+
+  console.log("\n  goods an order holds\n");
+  const CABLE = await mk("003", "TO cable", false);
+  await P.postGoodsReceipt({ companyId: co.id, partnerId: supp.id, locationId: loc.id, docDate: yesterday, lines: [{ itemId: CABLE, qty: 5, unitCost: 1_000 }] });
+  const so = await P.postSalesOrder({ companyId: co.id, partnerId: cust.id, locationId: loc.id, docDate: today, lines: [{ itemId: CABLE, qty: 4, unitPrice: 5_000 }] });
+  check("the free one sells", !!(await sale([{ itemId: CABLE, unitPrice: 5_000 }], 5_000)).id);
+  const taken = await refused(() => sale([{ itemId: CABLE, unitPrice: 5_000 }], 5_000));
+  check("the order's is refused at the POS, naming the order", taken?.includes(so.docNo), taken ?? "posted");
+  const gone = await sale([{ itemId: CABLE, unitPrice: 5_000 }], 5_000, { ...off("TABCD-00009") });
+  check("sold offline it stands, and is flagged", gone.flags?.join() === "reserved" && (await doc(gone.id)).short === false, gone.flags);
 
   console.log("\n  sent twice\n");
   const attempt = `to-twice-${Date.now()}`;

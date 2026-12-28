@@ -5,6 +5,8 @@
 //   C  an order dispatched later is held once, not twice, and is off the cards
 //   D  a phone put aside for the customer whose order holds it is one phone
 //   E  packs; F  the POS offers only what is free; G  a purchase order already billed
+//   H  a delivery takes what its own invoice or order holds, and no more
+//   I  two people selling the last free pieces at once: one of them
 //
 //   ALLOW_DESTRUCTIVE_TESTS=1 npx tsx scripts/test-order-goods.mjs
 
@@ -52,7 +54,8 @@ try {
   };
   const held = async (itemId) => (await Q.getReservedQty(co.id, [itemId])).filter((r) => r.location_id === wh.id).reduce((s, r) => s + Number(r.reserved_qty), 0);
   const card = async (o, type = "SALES_ORDER") => (await Q.getOpenOrdersAwaitingGoods(co.id, type)).filter((r) => r.order_id === o.id).map((r) => Number(r.outstanding));
-  const why = (...lines) => reservedProblem(co.id, wh.id, lines);
+  const why = (...lines) => sql.begin((tx) => reservedProblem(tx, co.id, wh.id, lines));
+  const whyFrom = (from, ...lines) => sql.begin((tx) => reservedProblem(tx, co.id, wh.id, lines, { from }));
 
   console.log("\n  A  order 100, stock 100");
   const a = await order(mine, cable, 100, 1500);
@@ -109,6 +112,36 @@ try {
   check("waits as a card", (await card(po, "PURCHASE_ORDER")).join() === "5", await card(po, "PURCHASE_ORDER"));
   const billed = await refused(() => P.postPurchaseInvoice({ ...base, partnerId: supplier, dueDate: day, lines: [{ itemId: late, qty: 5, unitPrice: 100, sourceLineId: pl.id }] }));
   check("billed: no card, so it is not billed twice", billed === null && !(await card(po, "PURCHASE_ORDER")).length, [billed, await card(po, "PURCHASE_ORDER")]);
+
+  console.log("\n  H  New delivery");
+  const [box, last] = [await item("OGD"), await item("OGR")];
+  await P.postGoodsReceipt({ ...base, partnerId: supplier, lines: [{ itemId: box, qty: 10, unitCost: 100 }, { itemId: last, qty: 10, unitCost: 100 }] });
+  const two = await P.postSalesOrder({ ...base, partnerId: other, lines: [{ itemId: box, qty: 3, unitPrice: 500 }, { itemId: box, qty: 2, unitPrice: 400 }] });
+  const twoLines = (await sql`select id from document_line where document_id = ${two.id} order by line_no`).map((r) => r.id);
+  const waits = await P.postSalesInvoice({ ...base, partnerId: mine, dueDate: day, toDeliver: true, allowOverCreditLimit: true, creditOverrideReason: "test", lines: [{ itemId: box, qty: 5, unitPrice: 500 }] });
+  const [wl] = await sql`select id from document_line where document_id = ${waits.id}`;
+  check("an order of 5 and an invoice of 5 hold all 10", (await held(box)) === 10, await held(box));
+  check("the invoice's own 5 may go, named by its line or by the invoice", (await whyFrom(waits.id, { itemId: box, qty: 5, sourceLineId: wl.id })) === null && (await whyFrom(waits.id, { itemId: box, qty: 5 })) === null,
+    await whyFrom(waits.id, { itemId: box, qty: 5, sourceLineId: wl.id }));
+  const sixth = await whyFrom(waits.id, { itemId: box, qty: 6, sourceLineId: wl.id });
+  check("a sixth is the order's", sixth?.includes(two.docNo), sixth);
+  check("the order's two lines of one product may both go", (await whyFrom(two.id, { itemId: box, qty: 3, sourceLineId: twoLines[0] }, { itemId: box, qty: 2, sourceLineId: twoLines[1] })) === null,
+    await whyFrom(two.id, { itemId: box, qty: 3, sourceLineId: twoLines[0] }, { itemId: box, qty: 2, sourceLineId: twoLines[1] }));
+  const none = await why({ itemId: box, qty: 1 });
+  check("a delivery for nobody's order takes none, and is told the order and the invoice", none?.includes(two.docNo) && none.includes(waits.docNo), none);
+  check("consigned goods are not what an order holds", (await why({ itemId: box, qty: 1, source: "CONSIGNMENT", consignorId: supplier })) === null, 0);
+
+  console.log("\n  I  at the same moment");
+  await order(other, last, 8, 500);
+  const sell = () => sql.begin(async (tx) => {
+    const no = await reservedProblem(tx, co.id, wh.id, [{ itemId: last, qty: 2 }]);
+    if (no) throw new Error(no);
+    return P.postSaleWithDelivery({ ...base, partnerId: mine, dueDate: day, memo: null, reference: null, cashIn: 0, cashAccountId: null, paymentType: "CREDIT",
+      allowOverCreditLimit: true, creditOverrideReason: "test", lines: [{ itemId: last, qty: 2, unitPrice: 500 }] }, tx);
+  });
+  const both = await Promise.allSettled([sell(), sell()]);
+  check("two free, two people wanting two: one is told they are reserved", both.filter((r) => r.status === "fulfilled").length === 1
+    && both.some((r) => /is reserved/.test(r.reason?.message)), both.map((r) => r.reason?.message ?? "kept"));
 
   const [tb] = await sql`select coalesce(sum(balance), 0)::float as v from v_trial_balance where company_id = ${co.id}`;
   check("the trial balance nets to zero", Math.abs(tb.v) < 0.01, tb.v);

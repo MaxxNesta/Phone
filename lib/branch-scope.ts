@@ -41,6 +41,22 @@ export async function assertMyBranch(...locationIds: (string | null | undefined)
 const visibleFor = cache(visibleLocationsForUser);
 
 /**
+ * Refuses a posting built on another branch's order, invoice or delivery, by
+ * document or by line: the same rule the form's list follows, because the list
+ * is no protection against a request that names one it did not offer.
+ */
+export async function assertSourcesSeen(companyId: string, documentIds: (string | null | undefined)[], lineIds: (string | null | undefined)[]) {
+  const seen = await seenLocations();
+  const docs = documentIds.filter((id): id is string => !!id), lines = [...new Set(lineIds.filter((id): id is string => !!id))];
+  if (!seen || !(docs.length + lines.length)) return;
+  const [other] = await sql`
+    select d.doc_no from document d
+     where d.company_id = ${companyId} and d.location_id is not null and not d.location_id = any(${seen}::uuid[])
+       and (d.id = any(${docs}::uuid[]) or d.id in (select document_id from document_line where id = any(${lines}::uuid[]))) limit 1`;
+  if (other) throw new Error(`${other.doc_no} belongs to another branch. You can only work at your own branch.`);
+}
+
+/**
  * The locations the signed-in person may see, as a list for a query
  * (`and d.location_id = any(...)`), or null for everywhere. A person limited to
  * a branch with no branch set yet gets an empty list and so sees nothing.

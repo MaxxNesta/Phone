@@ -2811,9 +2811,10 @@ export function inOrderUnit(qty: number, uomId: string | null, factor: number, p
 async function ordersStillAwaited(
   companyId: string,
   docType: "SALES_ORDER" | "PURCHASE_ORDER",
-  onlyUntouched: boolean
+  onlyUntouched: boolean,
+  db: Sql = sql
 ) {
-  const rows = await sql`
+  const rows = await db`
     with touched as (
         -- Anything posted that names the order, resolved to the version
         -- standing now, then one hop further for whatever names that.
@@ -2873,13 +2874,13 @@ async function ordersStillAwaited(
        and v.outstanding - coalesce(oi.qty, 0) > 0
        and not v.is_closed
        ${onlyUntouched
-      ? sql`-- Nothing arrived against any line of it, named or linked after.
+      ? db`-- Nothing arrived against any line of it, named or linked after.
             and not exists (
                   select 1 from v_order_outstanding f
                    where f.order_id = v.order_id and f.fulfilled > 0)
             and v.order_id not in (
                   select order_id from touched where order_id is not null)`
-      : sql``}
+      : db``}
      order by o.due_date nulls last, o.posting_date, o.doc_no, i.name`;
 
   return rows.map((r: any) => {
@@ -2917,9 +2918,10 @@ export async function getUntouchedOpenOrders(
  */
 export async function getOpenOrdersAwaitingGoods(
   companyId: string,
-  docType: "SALES_ORDER" | "PURCHASE_ORDER"
+  docType: "SALES_ORDER" | "PURCHASE_ORDER",
+  db: Sql = sql
 ) {
-  return ordersStillAwaited(companyId, docType, false);
+  return ordersStillAwaited(companyId, docType, false, db);
 }
 
 /**
@@ -4263,8 +4265,8 @@ const orderInvoiced = (companyId: string, invoice: "SALES_INVOICE" | "PURCHASE_I
    group by 1`;
 
 /** Reserved stock, one rule for every shop: open sales orders, invoices waiting to go out, and phones held by IMEI. `itemIds` keeps it to those items (one product's page) instead of the whole catalogue. */
-export async function getReservedQty(companyId: string, itemIds: string[] | null = null) {
-  return sql`
+export async function getReservedQty(companyId: string, itemIds: string[] | null = null, db: Sql = sql) {
+  return db`
     with so_remaining as (
       /*
        * What an open order still holds back.

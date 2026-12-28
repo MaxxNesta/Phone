@@ -31,7 +31,7 @@ import { begin as beginHeavy, end as endHeavy } from "./heavy";
 import { courierBill } from "./courier-payables";
 import { codDispatch, notHome as codNotHome } from "./cod";
 import { reservedProblem } from "./reserved-guard";
-import { assertMyBranch, onlyMyLocations, seenLocations } from "./branch-scope";
+import { assertMyBranch, assertSourcesSeen, onlyMyLocations, seenLocations } from "./branch-scope";
 import { settleCountLines } from "./stock-count";
 import { encodeItemPhoto } from "./item-photo";
 import { putObject, deleteObject, newKey } from "./r2";
@@ -2593,6 +2593,7 @@ export async function createSalesInvoice(_prev: unknown, fd: FormData): Promise<
     }
     const toDeliver = fd.get("to_deliver") !== null;
     const deliveryId = str(fd, "delivery_id") || null;
+    await assertSourcesSeen(co, [deliveryId], lines.map((l) => l.sourceLineId));
     const deliveryFee = num(fd, "delivery_fee");
 
     // Money taken now, by payment channel: its account at this location's
@@ -2696,12 +2697,11 @@ export async function createSalesInvoice(_prev: unknown, fd: FormData): Promise<
       if (lines.some((l) => l.source === "CONSIGNMENT")) return { error: "Consigned stock cannot go out on cash on delivery." };
     }
     // Leaving now: only what nobody else holds, and the order's own goods on the order's own line.
-    if (!deliveryId && !toDeliver) {
-      const held = await reservedProblem(co, input.locationId, lines);
-      if (held) return { error: held };
-    }
+    const leaves = !deliveryId && (cod ? fulfil === "send" : !toDeliver);
     const userId = (await requireUser()).id;
     const result = await postOnce(co, attemptKey(fd), async (tx) => {
+      const held = leaves ? await reservedProblem(tx, co, input.locationId, lines) : null;
+      if (held) throw new Error(held);
       if (cod) {
         const inv = await postSalesInvoice({ ...input, toDeliver: true, codOnHandover: true, cashIn: 0, cashAccountId: null }, tx);
         if (fulfil === "send") {
@@ -2799,6 +2799,7 @@ export async function createPurchaseInvoice(_prev: unknown, fd: FormData): Promi
     await assertMyBranch(str(fd, "location_id"));
 
     const goodsReceiptId = str(fd, "goods_receipt_id") || null;
+    await assertSourcesSeen(co, [goodsReceiptId], lines.map((l) => l.sourceLineId));
     const cashOut = num(fd, "cash_out");
     const dueDate = str(fd, "due_date") || null;
 
@@ -3393,28 +3394,35 @@ export async function createDelivery(_prev: unknown, fd: FormData): Promise<Acti
     if (!str(fd, "location_id")) return { error: await m("chooseWarehouse") };
     await assertMyBranch(str(fd, "location_id"));
 
-    const delivery = await postOnce(co, attemptKey(fd), (tx) => postDelivery({
-      companyId: co,
-      partnerId: str(fd, "partner_id"),
-      locationId: str(fd, "location_id"),
-      docDate: str(fd, "doc_date"),
-      memo: str(fd, "memo") || null,
-      reference: str(fd, "reference") || null,
-      sourceDocumentId: str(fd, "source_document_id") || null,
-      // Recorded here, billed by the invoice that follows this delivery.
-      deliveryFee: num(fd, "delivery_fee"),
-      // Present only when the confirmation dialog was answered — the same
-      // rule the sales voucher follows, so the two routes to moving stock
-      // cannot disagree about whether someone had to be asked.
-      allowNegativeStock: fd.get("allow_negative_stock") !== null,
-      negativeStockReason: str(fd, "negative_stock_reason") || null,
-      // Selling past what a customer may owe: a decision somebody makes and
-      // signs, never a default. The engine requires the reason whenever the
-      // limit is actually breached.
-      allowOverCreditLimit: fd.get("allow_over_credit_limit") !== null,
-      creditOverrideReason: str(fd, "credit_override_reason") || null,
-      lines,
-    }, tx));
+    const sourceId = str(fd, "source_document_id") || null;
+    await assertSourcesSeen(co, [sourceId], lines.map((l) => l.sourceLineId));
+
+    const delivery = await postOnce(co, attemptKey(fd), async (tx) => {
+      const held = await reservedProblem(tx, co, str(fd, "location_id"), lines, { from: sourceId });
+      if (held) throw new Error(held);
+      return postDelivery({
+        companyId: co,
+        partnerId: str(fd, "partner_id"),
+        locationId: str(fd, "location_id"),
+        docDate: str(fd, "doc_date"),
+        memo: str(fd, "memo") || null,
+        reference: str(fd, "reference") || null,
+        sourceDocumentId: sourceId,
+        // Recorded here, billed by the invoice that follows this delivery.
+        deliveryFee: num(fd, "delivery_fee"),
+        // Present only when the confirmation dialog was answered — the same
+        // rule the sales voucher follows, so the two routes to moving stock
+        // cannot disagree about whether someone had to be asked.
+        allowNegativeStock: fd.get("allow_negative_stock") !== null,
+        negativeStockReason: str(fd, "negative_stock_reason") || null,
+        // Selling past what a customer may owe: a decision somebody makes and
+        // signs, never a default. The engine requires the reason whenever the
+        // limit is actually breached.
+        allowOverCreditLimit: fd.get("allow_over_credit_limit") !== null,
+        creditOverrideReason: str(fd, "credit_override_reason") || null,
+        lines,
+      }, tx);
+    });
 
     docId = delivery.id;
     toastMsg = `Delivery ${delivery.docNo} posted`;
@@ -3459,6 +3467,8 @@ export async function createGoodsReceipt(_prev: unknown, fd: FormData): Promise<
     if (!str(fd, "partner_id")) return { error: await m("chooseSupplier") };
     if (!str(fd, "location_id")) return { error: await m("chooseWarehouse") };
     await assertMyBranch(str(fd, "location_id"));
+
+    await assertSourcesSeen(co, [str(fd, "source_document_id")], lines.map((l) => l.sourceLineId));
 
     // The courier's charge for bringing these goods, when the receiver knows
     // it: booked to Carriage Inward under the courier and spread onto the
