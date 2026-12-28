@@ -79,6 +79,8 @@ try {
   const far = await bill(ko, [{ itemId: soap, qty: 1, uomId: ctn, unitPrice: 9000 }], { at: wh2.id }), near = await bill(ko, [{ itemId: soap, qty: 1, uomId: ctn, unitPrice: 9000 }]);
   check("two warehouses are two papers", /different warehouses/.test(await refused(() => make([far.id, near.id]))), 0);
   check("another branch's invoice is not seen or taken", !nos(await board(null, [wh.id])).includes(far.id) && (await refused(() => make([far.id], [wh.id]))) !== null, 0);
+  const seesOnly = await refused(() => sql.begin((tx) => L.makePickList(tx, { companyId, seen: null, mine: [wh2.id], invoiceIds: [near.id] })));
+  check("seeing every branch is not printing for every branch", /another branch/.test(seesOnly), seesOnly);
   check("nor its list", (await board(p1.id, [wh2.id])).shown === null, 0);
 
   console.log("\n  D  afterwards");

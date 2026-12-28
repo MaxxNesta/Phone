@@ -4,7 +4,7 @@
 
 import { revalidatePath } from "next/cache";
 import { requirePermission } from "./auth";
-import { assertMyBranch, seenLocations } from "./branch-scope";
+import { assertMyBranch, myLocations, seenLocations } from "./branch-scope";
 import { sql } from "./db";
 import { str } from "./input";
 import { makePickList } from "./pick-list";
@@ -16,8 +16,8 @@ export async function printPickList(invoiceIds: string[]): Promise<{ error: stri
   const u = await requirePermission("sales.post");
   try {
     if (!Array.isArray(invoiceIds) || invoiceIds.length > 200 || !invoiceIds.every((x) => typeof x === "string" && UUID.test(x))) return { error: "Choose the invoices again: refresh the page." };
-    const seen = await seenLocations();
-    const list = await sql.begin((tx) => makePickList(tx, { companyId: u.companyId, seen, invoiceIds, userId: u.id }));
+    const [seen, mine] = await Promise.all([seenLocations(), myLocations()]);
+    const list = await sql.begin((tx) => makePickList(tx, { companyId: u.companyId, seen, mine: mine && [...mine], invoiceIds, userId: u.id }));
     revalidatePath("/sales/deliver/picking");
     return { id: list.id };
   } catch (e) { return said(e); }

@@ -1,7 +1,7 @@
 import { getLocale, getTranslations } from "next-intl/server";
 import { requirePermission } from "@/lib/auth";
 import { can } from "@/lib/auth-core";
-import { seenLocations } from "@/lib/branch-scope";
+import { myLocations, seenLocations } from "@/lib/branch-scope";
 import { pickBoard } from "@/lib/pick-list";
 import { getCompany } from "@/lib/queries";
 import { HelpHint } from "@/components/help-hint";
@@ -19,7 +19,7 @@ export async function generateMetadata() {
  */
 export default async function PickingListsPage({ searchParams }: { searchParams: Promise<{ list?: string; print?: string }> }) {
   const user = await requirePermission("sales.view");
-  const [t, { list, print }, company, seen, locale] = await Promise.all([getTranslations("pickLists"), searchParams, getCompany(), seenLocations(), getLocale()]);
+  const [t, { list, print }, company, seen, mine, locale] = await Promise.all([getTranslations("pickLists"), searchParams, getCompany(), seenLocations(), myLocations(), getLocale()]);
   const board = await pickBoard(user.companyId, seen, list);
   return (
     <div className="dv">
@@ -27,7 +27,7 @@ export default async function PickingListsPage({ searchParams }: { searchParams:
         <div className="page-head"><h1>{t("title")}</h1><HelpHint label={t("title")}>{t("help")}</HelpHint></div>
       </div>
       <PickingLists board={board} company={String(company?.name ?? "")} words={{ en: en.pickLists.paper, my: my.pickLists.paper }}
-        first={locale === "my" ? "my" : "en"} canPrint={can(user, "sales.post")} printNow={print === "1"} />
+        first={locale === "my" ? "my" : "en"} canPrint={can(user, "sales.post")} mine={mine && [...mine]} printNow={print === "1"} />
     </div>
   );
 }

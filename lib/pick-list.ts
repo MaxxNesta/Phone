@@ -120,14 +120,18 @@ export async function pickBoard(companyId: string, seen: string[] | null, open?:
 export type PickBoard = Awaited<ReturnType<typeof pickBoard>>;
 
 /** Keeps the chosen invoices as one list. Whatever another list took first is refused, not asked for twice. */
-export async function makePickList(tx: TransactionSql, input: { companyId: string; seen: string[] | null; invoiceIds: string[]; userId?: string | null }) {
-  // One at a time for the company: the board below is read after any other list has been kept.
-  await tx`select pg_advisory_xact_lock(hashtextextended('pick_list:' || ${input.companyId}, 0))`;
+export async function makePickList(tx: TransactionSql, input: { companyId: string; seen: string[] | null; mine?: string[] | null; invoiceIds: string[]; userId?: string | null }) {
+  // One at a time for the company: the board below is read after any other list has been kept. Not waited
+  // for: the board reads on other connections, which a queue of waiting requests would use up.
+  const [turn] = await tx`select pg_try_advisory_xact_lock(hashtextextended('pick_list:' || ${input.companyId}, 0)) as ok`;
+  if (!turn.ok) throw new Error("Somebody else is printing a list at this moment. Press Print list again.");
   const ids = [...new Set(input.invoiceIds)];
   if (!ids.length) throw new Error("Choose at least one invoice.");
   const { toPick, today } = await pickBoard(input.companyId, input.seen);
   const chosen = toPick.filter((d) => ids.includes(d.id));
   if (chosen.length !== ids.length) throw new Error("One of these invoices is already on a list, or has been sent or voided. The page now shows what is left: choose again.");
+  // Seeing another branch's invoices is not being allowed to send them.
+  if (input.mine && chosen.some((d) => !input.mine!.includes(d.warehouseId))) throw new Error("These invoices belong to another branch. You can only print lists for your own branch.");
   if (new Set(chosen.map((d) => d.warehouseId)).size > 1) throw new Error("These invoices are in different warehouses. Print one list for each warehouse.");
   const [list] = await tx`
     insert into pick_list (company_id, location_id, list_date, no, created_by)

@@ -17,8 +17,10 @@ const PAGE = "/sales/deliver/picking";
 const n = (v: number) => v.toLocaleString("en-US", { maximumFractionDigits: 2 });
 
 /** What waits to be picked, or one printed list; the paper beside it is what comes out of the printer. */
-export function PickingLists({ board, company, words, first, canPrint, printNow }: {
+export function PickingLists({ board, company, words, first, canPrint: mayPost, mine, printNow }: {
   board: PickBoard; company: string; words: Record<PaperLang, Words>; first: PaperLang; canPrint: boolean; printNow: boolean;
+  /** The locations this person may post at; null = all. */
+  mine: string[] | null;
 }) {
   const t = useTranslations("pickLists");
   const router = useRouter();
@@ -32,6 +34,7 @@ export function PickingLists({ board, company, words, first, canPrint, printNow 
   const places = [...new Set(toPick.map((d) => d.warehouseId))];
   const [place, setPlace] = useState("");
   const at = places.includes(place) ? place : places[0];
+  const canPrint = mayPost && (!mine || mine.includes(shown?.warehouseId ?? at));
 
   useEffect(() => {
     if (!printNow || !shown) return;
