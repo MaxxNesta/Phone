@@ -12,7 +12,7 @@ import { str } from "./input";
 import { todayLocal } from "./format";
 import { requirePermission } from "./auth";
 import { sql } from "./db";
-import { assertMyBranch } from "./branch-scope";
+import { assertMyBranch, myLocations } from "./branch-scope";
 import { postOnce } from "./idempotency";
 import {
   confirmHandover, lostInTransit, parcel, receiveFromDriver, receiveReturn, recordDeposit, refused, type Payment,
@@ -205,8 +205,9 @@ export async function receiveFromDriverAction(_prev: Result, fd: FormData): Prom
     const receiptIds = fd.getAll("receipt_id").map(String);
     const at = await sql`select location_id from document where id = any(${receiptIds}::uuid[]) and company_id = ${u.companyId}`;
     await assertMyBranch(...at.map((d) => d.location_id as string));
+    const mine = await myLocations();
     const v = await postOnce(u.companyId, key(fd), (tx) => receiveFromDriver({
-      companyId: u.companyId, driverId: str(fd, "driver_id"), docDate: str(fd, "doc_date") || todayLocal(), locationId,
+      mine: mine && [...mine], companyId: u.companyId, driverId: str(fd, "driver_id"), docDate: str(fd, "doc_date") || todayLocal(), locationId,
       tillAccountId: str(fd, "till_account_id"), counted, receiptIds, memo: str(fd, "memo") || null,
     }, tx));
     refresh();

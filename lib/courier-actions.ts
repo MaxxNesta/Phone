@@ -8,7 +8,7 @@ import { requirePermission } from "./auth";
 import { can } from "./auth-core";
 import { sql } from "./db";
 import { inTransaction } from "./posting";
-import { assertMyBranch } from "./branch-scope";
+import { assertMyBranch, myLocations } from "./branch-scope";
 import { postOnce } from "./idempotency";
 import { payCourier, courierBill, type PreviewShare } from "./courier-payables";
 import { remitCourier } from "./cod-couriers";
@@ -117,8 +117,9 @@ export async function remitCourierAction(_prev: Result, fd: FormData): Promise<R
     const parcelIds = fd.getAll("parcel_id").map(String).filter(Boolean);
     const from = await sql`select location_id from document where id = any(${parcelIds}::uuid[]) and company_id = ${u.companyId}`;
     await assertMyBranch(...from.map((d) => d.location_id as string));
+    const mine = await myLocations();
     done = await postOnce(u.companyId, str(fd, "idempotency_key") || null, (tx) => remitCourier({
-      companyId: u.companyId, courierId, docDate: str(fd, "doc_date") || todayLocal(), locationId,
+      mine: mine && [...mine], companyId: u.companyId, courierId, docDate: str(fd, "doc_date") || todayLocal(), locationId,
       moneyAccountId: str(fd, "money_account_id"), received: n("received"), fee: str(fd, "fee_mode") === "BILLED" ? 0 : n("fee"),
       feeMode: str(fd, "fee_mode") === "BILLED" ? "BILLED" : "DEDUCTED",
       collectParcelIds: parcelIds,

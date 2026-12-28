@@ -115,8 +115,13 @@ try {
     const cash = await C.driversCash(co.id, tx);
     const mine = cash.find((c) => c.driverId === driver.id);
     check("Receive from driver lists both collections", mine?.collections.length === 2, mine);
-    await C.receiveFromDriver({ companyId: co.id, driverId: driver.id, docDate: day, locationId: wh.id, tillAccountId: till.id,
-      counted: 1000000, receiptIds: mine.collections.map((c) => c.id) }, tx);
+    const elsewhere = ["00000000-0000-0000-0000-000000000000"];
+    const handed = (more, s) => C.receiveFromDriver({ companyId: co.id, driverId: driver.id, docDate: day, locationId: wh.id, tillAccountId: till.id,
+      counted: 1000000, receiptIds: mine.collections.map((c) => c.id), ...more }, s);
+    const others = await attempt((s) => handed({ mine: elsewhere, receiptIds: [] }, s)), nowhere = await attempt((s) => handed({ mine: [wh.id], locationId: null }, s));
+    check("a cashier of another branch cannot take in this branch's cash", /holds 0 for your branch/.test(others), others);
+    check("nor take it in under no branch", /Choose the branch/.test(nowhere), nowhere);
+    await handed({ mine: [wh.id] }, tx);
     check("hand-in: the till takes the 1,000,000 counted", near(await bal(till.id) - tillBefore, 1000000), await bal(till.id) - tillBefore);
     check("and the 5,000 short stays against the driver", near(await driverHolds(), 5000), await driverHolds());
 
@@ -133,6 +138,9 @@ try {
     check("courier collected: 1,005,000 in COD Receivable under it", near(await bal(CODR, courier.id), 1005000), await bal(CODR, courier.id));
     check("the customer owes nothing", near(await owed(b.id), 0), await owed(b.id));
     const bankBefore = await bal(bank.id);
+    const farPay = await attempt((s) => K.remitCourier({ companyId: co.id, courierId: courier.id, docDate: day, locationId: wh.id, moneyAccountId: bank.id,
+      received: 1002000, fee: 3000, collectParcelIds: [], mine: elsewhere }, s));
+    check("a courier's money for this branch is not another branch's to take in", /holds 0 for your branch/.test(farPay), farPay);
     await K.remitCourier({ companyId: co.id, courierId: courier.id, docDate: day, locationId: wh.id, moneyAccountId: bank.id,
       received: 1002000, fee: 3000, collectParcelIds: [] }, tx);
     const carrOnPayIn = (await one(tx`select coalesce(sum(jl.base_amount), 0)::float as v from journal_line jl join journal_entry je on je.id = jl.journal_entry_id

@@ -100,6 +100,8 @@ export type RemitInput = {
   /** Parcels collected with this payment and not confirmed before. */
   collectParcelIds: string[];
   reference?: string | null; memo?: string | null;
+  /** The locations the cashier may post at (null = all): no more is taken than was collected for them. */
+  mine?: string[] | null;
 };
 
 /**
@@ -115,6 +117,8 @@ export async function remitCourier(input: RemitInput, outer?: TransactionSql) {
   if (input.feeMode === "BILLED" && fee > 0) {
     throw new Error("This courier bills its fee separately: record the full amount received now and the fee on its bill, so it is expensed once.");
   }
+  const mine = input.mine ?? null;
+  if (mine && !input.locationId) throw new Error("Choose the branch taking this money in.");
   return inTransaction(outer, async (tx) => {
     const [money] = await tx`
       select id, is_cash_account from account
@@ -129,11 +133,13 @@ export async function remitCourier(input: RemitInput, outer?: TransactionSql) {
     await tx`select id from business_partner where id = ${input.courierId} and company_id = ${input.companyId} for update`;
     await courierCollected(tx, { companyId: input.companyId, courierId: input.courierId, docDate: input.docDate, parcelIds: input.collectParcelIds });
     const [h] = await tx`
-      select coalesce(sum(base_amount), 0)::float as v from journal_line
+      select least(coalesce(sum(base_amount), 0),
+                   coalesce(sum(base_amount) filter (where ${mine}::uuid[] is null or location_id = any(${mine}::uuid[])), 0))::float as v
+        from journal_line
        where company_id = ${input.companyId} and account_id = ${cod} and partner_id = ${input.courierId}`;
     const held = round4(Number(h.v));
     if (received + fee > held + 0.005) {
-      throw new Error(`The courier holds ${held.toLocaleString("en-US")}; ${(received + fee).toLocaleString("en-US")} is more than that. Tick the parcels it collected.`);
+      throw new Error(`The courier holds ${held.toLocaleString("en-US")}${mine ? " for your branch" : ""}; ${(received + fee).toLocaleString("en-US")} is more than that. Tick the parcels it collected.`);
     }
     const [courier] = await tx`select name from business_partner where id = ${input.courierId}`;
     const voucher = {

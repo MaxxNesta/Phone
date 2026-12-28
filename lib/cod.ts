@@ -564,9 +564,13 @@ export async function driverHandins(companyId: string, seen: string[] | null, db
 export async function receiveFromDriver(input: {
   companyId: string; driverId: string; docDate: string; locationId: string | null; tillAccountId: string;
   counted: number; receiptIds: string[]; memo?: string | null;
+  /** The locations the cashier may post at (null = all): no more is taken than was collected for them. */
+  mine?: string[] | null;
 }, outer?: TransactionSql) {
   const counted = round4(input.counted);
   if (!(counted > 0)) throw new Error("Enter the cash counted.");
+  const mine = input.mine ?? null;
+  if (mine && !input.locationId) throw new Error("Choose the branch taking this cash in.");
   return inTransaction(outer, async (tx) => {
     await tx`select id from driver where id = ${input.driverId} and company_id = ${input.companyId} for update`;
     const cwd = await role(tx, input.companyId, "CASH_WITH_DRIVERS");
@@ -576,18 +580,20 @@ export async function receiveFromDriver(input: {
        where id = ${input.tillAccountId} and company_id = ${input.companyId} and (is_cash_account or is_bank_account) and is_postable`;
     if (!till) throw new Error("Choose the till or account the money goes into.");
     const [h] = await tx`
-      select coalesce(sum(jl.base_amount), 0)::float as v from journal_line jl join journal_entry je on je.id = jl.journal_entry_id
+      select least(coalesce(sum(jl.base_amount), 0),
+                   coalesce(sum(jl.base_amount) filter (where ${mine}::uuid[] is null or coalesce(jl.location_id, d.location_id) = any(${mine}::uuid[])), 0))::float as v
+        from journal_line jl join journal_entry je on je.id = jl.journal_entry_id
         join document d on d.id = je.source_id
        where jl.account_id = ${cwd} and d.driver_id = ${input.driverId}`;
-    if (counted > round4(Number(h.v)) + 0.005) throw new Error(`The driver holds ${Number(h.v).toLocaleString("en-US")}; ${counted.toLocaleString("en-US")} is more than that.`);
+    if (counted > round4(Number(h.v)) + 0.005) throw new Error(`The driver holds ${Number(h.v).toLocaleString("en-US")}${mine ? " for your branch" : ""}; ${counted.toLocaleString("en-US")} is more than that.`);
     // Each collection is this driver's and handed in once; the driver is locked, so a second cashier sees the first one's.
     const receipts = [...new Set(input.receiptIds)];
-    const [mine] = await tx`
+    const [found] = await tx`
       select count(*)::int as n from document r
        where r.id = any(${receipts}::uuid[]) and r.company_id = ${input.companyId} and r.driver_id = ${input.driverId}
          and r.doc_type = 'CUSTOMER_RECEIPT' and r.status = 'POSTED'
          and not exists (select 1 from driver_handin_item h join document hd on hd.id = h.handin_id and hd.status = 'POSTED' where h.receipt_id = r.id)`;
-    if (mine.n !== receipts.length) throw new Error("One of those collections was already handed in or voided. Refresh the page and tick again.");
+    if (found.n !== receipts.length) throw new Error("One of those collections was already handed in or voided. Refresh the page and tick again.");
     const [dr] = await tx`select name from driver where id = ${input.driverId}`;
     const v = await (till.is_bank_account ? postBankVoucher : postCashVoucher)({
       companyId: input.companyId, docDate: input.docDate, locationId: input.locationId, driverId: input.driverId,
