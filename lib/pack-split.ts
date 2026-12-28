@@ -239,6 +239,26 @@ export function perUnitShares(goods: Carried[], uomId: string, amount: number, d
   return [...by].map(([itemId, n]) => ({ itemId, amount: Number((amount * n).toFixed(dp)) }));
 }
 
+/** One line of goods: pieces, and the unit it was sold in. */
+export type SoldLine = { qty: number; base: string; pack: string | null; factor: number };
+
+/**
+ * One product's lines added up by the unit each was sold in, biggest first:
+ * 2 cartons and 3 cartons are 5, and 10 loose pieces stay 10 pieces. A line
+ * that is no longer whole packs, because some went, is counted by the piece.
+ */
+export function soldUnits(lines: SoldLine[]): { unit: string; n: number; factor: number }[] {
+  const units = new Map<string, { n: number; factor: number }>();
+  for (const l of lines) {
+    const n = l.qty / (l.factor || 1);
+    const whole = l.pack && l.factor > 1 && Math.abs(n - Math.round(n)) < 1e-6;
+    const unit = whole ? l.pack! : l.factor > 1 ? l.base : l.pack ?? l.base;
+    const u = units.get(unit) ?? { n: 0, factor: whole ? l.factor : 1 };
+    u.n = round(u.n + (whole ? Math.round(n) : l.qty)); units.set(unit, u);
+  }
+  return [...units].map(([unit, u]) => ({ unit, ...u })).sort((a, b) => b.factor - a.factor);
+}
+
 /**
  * A count of pieces as whole packs, biggest first, and the rest by the piece:
  * 84 with a box of 30 and a packet of 6 is 2 boxes and 4 packets. `from` is

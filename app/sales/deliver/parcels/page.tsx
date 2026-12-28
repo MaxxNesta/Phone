@@ -39,6 +39,7 @@ export default async function ParcelsOut({ searchParams }: { searchParams: Promi
           <h1>{s("title")}</h1><HelpHint label={s("title")}>{t("help")}</HelpHint>
         </div>
         <span className="iv-head-acts">
+          <Link href="/sales/deliver/picking" className="pl-ghost ci-btn">{s("pickingLists")}</Link>
           <Link href="/sales/deliver" className="pl-ghost ci-btn">{s("deliveries")}</Link>
           <Link href="/receivables/drivers" className="pl-ghost ci-btn">{d("title")}</Link>
           {trips && <Link href="/logistics/trips/new" className="pl-export">{s("planTrip")}</Link>}

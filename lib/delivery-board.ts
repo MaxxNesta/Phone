@@ -12,6 +12,7 @@ import { sql } from "./db";
 import { DISPLAY_TZ, todayLocal } from "./format";
 import { boardParcels, codAwaitingDispatch, collectTotal, type Parcel, type ToSend } from "./cod";
 import { deliveriesOut, partyOf } from "./delivery-slip";
+import { soldUnits, type SoldLine } from "./pack-split";
 import { getPendingDeliveryLines } from "./queries";
 
 /** Where it stands. */
@@ -52,24 +53,14 @@ export function whenOf(iso: string | Date): When {
   return { date: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}`, min: Number(p.hour) * 60 + Number(p.minute), iso: d.toISOString() };
 }
 
-type RawLine = { item: string; qty: number; base: string; pack: string | null; factor: number };
+type RawLine = SoldLine & { item: string };
 
 /** Lines as chips under each product: the unit each was sold in, the biggest unit darkest. */
 export function chipsOf(lines: RawLine[]): BoardGoods[] {
-  const by = new Map<string, Map<string, { n: number; factor: number }>>();
-  for (const l of lines) {
-    const n = l.qty / (l.factor || 1);
-    const whole = l.pack && l.factor > 1 && Math.abs(n - Math.round(n)) < 1e-6;
-    const unit = whole ? l.pack! : l.factor > 1 ? l.base : l.pack ?? l.base;
-    const units = by.get(l.item) ?? new Map();
-    const u = units.get(unit) ?? { n: 0, factor: whole ? l.factor : 1 };
-    u.n += whole ? Math.round(n) : l.qty; units.set(unit, u); by.set(l.item, units);
-  }
-  return [...by].map(([item, units]) => {
-    const packs = [...units.values()].filter((u) => u.factor > 1).sort((a, b) => b.factor - a.factor);
-    return { item, chips: [...units].sort((a, b) => b[1].factor - a[1].factor).map(([unit, u]) => ({
-      text: `${u.n.toLocaleString("en-US", { maximumFractionDigits: 2 })} ${unit}`, size: (u.factor <= 1 ? 2 : packs[0] === u ? 0 : 1) as Chip["size"] })) };
-  });
+  const by = new Map<string, RawLine[]>();
+  for (const l of lines) by.set(l.item, [...(by.get(l.item) ?? []), l]);
+  return [...by].map(([item, own]) => ({ item, chips: soldUnits(own).map((u, i) => ({
+    text: `${u.n.toLocaleString("en-US", { maximumFractionDigits: 2 })} ${u.unit}`, size: (u.factor <= 1 ? 2 : i === 0 ? 0 : 1) as Chip["size"] })) }));
 }
 
 /** What each document holds, in the units it was sold in. */
@@ -91,7 +82,7 @@ export async function goodsChips(ids: string[]): Promise<Map<string, BoardGoods[
 type InvoiceMoney = { terms: "COD" | "CASH" | "CREDIT"; total: number; received: number; owed: number; deposit: number };
 
 /** What each invoice comes to and what has come in for it, deposits included. */
-async function invoiceMoney(ids: string[]): Promise<Map<string, InvoiceMoney>> {
+export async function invoiceMoney(ids: string[]): Promise<Map<string, InvoiceMoney>> {
   if (!ids.length) return new Map();
   const rows = await sql`
     select i.id, i.payment_type, i.ar_on_handover as cod, i.gross_total::float as gross, coalesce(o.outstanding, 0)::float as owed,

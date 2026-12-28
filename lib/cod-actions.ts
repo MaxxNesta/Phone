@@ -30,6 +30,7 @@ function refresh(...ids: (string | null | undefined)[]) {
   revalidatePath("/receivables/couriers");
   revalidatePath("/sales/deliver");
   revalidatePath("/sales/deliver/parcels");
+  revalidatePath("/sales/deliver/picking");
   revalidatePath("/sales/invoices");
 }
 
