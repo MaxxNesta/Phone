@@ -348,6 +348,8 @@ export const SYSTEM = {
   NON_TRADE_RECEIVABLE: "1240", NON_TRADE_PAYABLE: "2180",
   // Withholding tax a customer kept back (0292).
   WHT_RECEIVABLE: "1460",
+  // Stock written off, goods lost on the way among it (0225), and what is left of a landed-cost bill (0227).
+  INVENTORY_DAMAGE: "5920", LANDED_COST_VARIANCE: "5940",
 
   // Money that moved before the invoice did. Deliberately not the control
   // accounts: an advance has no open item.

@@ -14,10 +14,12 @@ const whole = (n: number) => Math.abs(n - Math.round(n)) < 1e-6;
  * How many of each line, starting at all of it in the unit it was sold in;
  * part of a pack is typed by choosing the piece. Posted as `lines`, in pieces.
  */
-export function GoodsLines({ lines, note, scan, scanAll, onPart }: {
+export function GoodsLines({ lines, note, scan, scanAll, tick, onPart }: {
   lines: ToSend[]; note: (left: string) => string; scan: string;
   /** IMEIs are asked for even when all of the line goes. */
-  scanAll?: boolean; onPart: (part: boolean) => void;
+  scanAll?: boolean;
+  /** Each line is ticked once counted, and nothing posts before all are. */
+  tick?: boolean; onPart: (part: boolean) => void;
 }) {
   const t = useTranslations("deliveryBoard");
   // A line is counted in its pack while what is left makes whole packs.
@@ -33,16 +35,24 @@ export function GoodsLines({ lines, note, scan, scanAll, onPart }: {
     .filter((l) => l.qty > 0)), [lines, form]); // eslint-disable-line react-hooks/exhaustive-deps
   const part = lines.some((l) => pieces(l) < l.qty - 0.0001);
   useEffect(() => onPart(part), [part, onPart]);
+  const [counted, setCounted] = useState<Record<string, boolean>>({});
+  const done = (l: ToSend) => !!counted[`${left}/${l.lineId}`];
+  const mark = (ls: ToSend[], on: boolean) => setCounted((c) => ({ ...c, ...Object.fromEntries(ls.map((l) => [`${left}/${l.lineId}`, on])) }));
+  const toCount = lines.filter((l) => !done(l)).length;
+  const press = (l: ToSend, by: number) => set(l, { n: String(Math.max(0, Math.min(of(l).pack ? l.qty / l.factor : l.qty, (Number(of(l).n) || 0) + by))) });
   return (
     <>
       <input type="hidden" name="lines" value={json} />
       <ul className="sg-lines cod-wide">
         {lines.map((l) => (
           <li key={l.lineId}>
-            <span className="sg-item">{l.item}<small>{note(soldAs(l.qty, l))}</small></span>
+            <span className="sg-item">{l.item}<small>{note(soldAs(l.qty, l))}
+              {tick && done(l) && (pieces(l) < l.qty - 0.0001 ? <b className="sg-miss"> · {t("missing", { n: soldAs(Math.round((l.qty - pieces(l)) * 10000) / 10000, l) })}</b> : <b className="sg-all"> · {t("allHere")}</b>)}</small></span>
             <span className="sg-qty">
+              {tick && <button type="button" className="sg-step" aria-label={t("oneLess", { item: l.item })} onClick={() => press(l, -1)}>−</button>}
               <input type="number" min="0" max={of(l).pack ? l.qty / l.factor : l.qty} step={l.serial || of(l).pack ? 1 : "any"} value={of(l).n}
                 aria-label={t("howMany", { item: l.item })} onChange={(e) => set(l, { n: e.target.value })} />
+              {tick && <button type="button" className="sg-step" aria-label={t("oneMore", { item: l.item })} onClick={() => press(l, 1)}>+</button>}
               {l.factor > 1 && l.pack ? (
                 <select aria-label={t("unitOf", { item: l.item })} value={of(l).pack ? "pack" : "base"}
                   onChange={(e) => { const pack = e.target.value === "pack"; set(l, { pack, n: String(pack ? Math.floor(l.qty / l.factor) : l.qty) }); }}>
@@ -50,6 +60,7 @@ export function GoodsLines({ lines, note, scan, scanAll, onPart }: {
                   <option value="base">{l.base}</option>
                 </select>
               ) : <b>{l.base}</b>}
+              {tick && <input type="checkbox" className="sg-tick" required checked={done(l)} aria-label={t("counted", { item: l.item })} onChange={(e) => mark([l], e.target.checked)} />}
             </span>
             {l.serial && (scanAll || (pieces(l) > 0 && pieces(l) < l.qty)) && (
               <textarea rows={2} placeholder={scan} aria-label={scan} value={of(l).serials}
@@ -58,6 +69,10 @@ export function GoodsLines({ lines, note, scan, scanAll, onPart }: {
           </li>
         ))}
       </ul>
+      {tick && toCount > 0 && (
+        <p className="sg-left cod-wide">{t("leftToCount", { n: toCount })}
+          {lines.length > 1 && <button type="button" className="ghost tiny" onClick={() => mark(lines, true)}>{t("tickRest")}</button>}</p>
+      )}
     </>
   );
 }

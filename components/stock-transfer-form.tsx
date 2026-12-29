@@ -17,9 +17,9 @@ import { Warehouse as WarehouseIcon, ArrowRightLeft, CalendarDays, Clock, Hash }
 
 type Item = PickerItem;
 type Node = { id: string; code: string; segment: string; name: string; parent_id: string | null };
-type Location = { id: string; code: string; name: string; is_quarantine?: boolean };
+type Location = { id: string; code: string; name: string; is_quarantine?: boolean; branch_id?: string };
 type StockRow = { item_id: string; location_id: string; qty_on_hand: string };
-type Line = { key: number; itemId: string; qty: string; serials?: ScannedSerial[]; withSerials?: boolean };
+type Line = { key: number; itemId: string; qty: string; uomId?: string; serials?: ScannedSerial[]; withSerials?: boolean };
 
 const fmt = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 0 });
 
@@ -54,6 +54,7 @@ export function StockTransferForm({
 }) {
   const t = useTranslations("inventory");
   const c = useTranslations("common");
+  const w = useTranslations("transferWay");
   // One key per form: a double click or a retried request posts once.
   const [attemptKey] = useState(() => crypto.randomUUID());
   const [state, formAction, pending] = useActionState<ActionResult | null, FormData>(
@@ -78,6 +79,9 @@ export function StockTransferForm({
   }, []);
 
   const byId = (id: string) => items.find((i) => i.id === id);
+  const packsOf = (l: Line) => (named(l) ? [] : byId(l.itemId)?.packs ?? []);
+  /** The line in pieces, whatever unit it is typed in. */
+  const pieces = (l: Line) => (Number(l.qty) || 0) * Number(packsOf(l).find((p) => p.uomId === l.uomId)?.factor ?? 1);
   /** Names every unit: always for IMEI and SERIAL items, by choice for OPTIONAL ones. */
   const named = (l: Line): boolean => !!byId(l.itemId)?.tracks_serial || (byId(l.itemId)?.identity === "OPTIONAL" && !!l.withSerials);
 
@@ -101,7 +105,7 @@ export function StockTransferForm({
     setLines((ls) => {
       let next = [...ls];
       for (const p of picks) {
-        const at = next.find((l) => l.itemId === p.itemId);
+        const at = next.find((l) => l.itemId === p.itemId && !l.uomId);
         if (at) { next = next.map((l) => l === at ? { ...l, qty: String((Number(l.qty) || 0) + p.qty) } : l); continue; }
         const blank = next.find((l) => !l.itemId);
         next = blank ? next.map((l) => l === blank ? { ...l, itemId: p.itemId, qty: String(p.qty) } : l)
@@ -120,7 +124,7 @@ export function StockTransferForm({
   const payload = JSON.stringify(
     lines
       .filter((l) => l.itemId && Number(l.qty) > 0)
-      .map((l) => ({ itemId: l.itemId, qty: Number(l.qty), serials: (named(l) ? l.serials ?? [] : []).map((x) => x.serial) }))
+      .map((l) => ({ itemId: l.itemId, qty: Number(l.qty), uomId: packsOf(l).some((p) => p.uomId === l.uomId) ? l.uomId : null, serials: (named(l) ? l.serials ?? [] : []).map((x) => x.serial) }))
   );
   const serialShort = lines.some((l) => named(l) && Number(l.qty) > 0
     && (l.serials?.length ?? 0) !== Number(l.qty));
@@ -130,6 +134,9 @@ export function StockTransferForm({
   // held because something is wrong — so the description becomes its reason.
   const releasing = !!locations.find((l) => l.id === fromLocationId)?.is_quarantine;
   const holding = !!destinations.find((l) => l.id === toLocationId)?.is_quarantine;
+  // To another branch the goods wait on the way until that branch counts them in (lib/transfers.ts sendTransfer).
+  const source = locations.find((l) => l.id === fromLocationId), target = destinations.find((l) => l.id === toLocationId);
+  const waits = !!source && !!target && !releasing && !holding && source.branch_id !== target.branch_id;
 
   const [negativeConfirmed, setNegativeConfirmed] = useState(false);
   // The engine requires a reason alongside the confirmation. Confirming
@@ -141,7 +148,7 @@ export function StockTransferForm({
   const shortages = lines.filter((l) => {
     if (!l.itemId) return false;
     const item = byId(l.itemId);
-    return item?.is_stocked && Number(l.qty) > availableHere(l.itemId);
+    return item?.is_stocked && pieces(l) > availableHere(l.itemId);
   });
 
   return (
@@ -218,7 +225,7 @@ export function StockTransferForm({
               )}
               {lines.map((l) => {
                 const item = byId(l.itemId);
-                const short = item?.is_stocked && Number(l.qty) > availableHere(l.itemId);
+                const short = item?.is_stocked && pieces(l) > availableHere(l.itemId);
                 return (
                   <Fragment key={l.key}>
                   <tr>
@@ -237,6 +244,12 @@ export function StockTransferForm({
                       <input type="number" min="0" step="any" value={l.qty}
                         onChange={(e) => setLine(l.key, { qty: e.target.value })}
                         aria-label={c("quantity")} />
+                      {packsOf(l).length > 0 && (
+                        <select value={l.uomId ?? ""} aria-label={w("countUnit")} onChange={(e) => setLine(l.key, { uomId: e.target.value || undefined })}>
+                          <option value="">{item?.uom_code}</option>
+                          {packsOf(l).map((p) => <option key={p.uomId} value={p.uomId}>{p.code} · {p.factor}</option>)}
+                        </select>
+                      )}
                     </td>
                     <td className="tight">
                       <LineRemove onClick={() => removeLine(l.key)} label={t("removeLine")} />
@@ -316,7 +329,7 @@ export function StockTransferForm({
             itemCode: item?.code ?? "",
             itemName: item?.name ?? "",
             uomCode: item?.uom_code ?? "",
-            required: Number(l.qty),
+            required: pieces(l),
             recorded: availableHere(l.itemId),
           };
         })}
@@ -336,7 +349,7 @@ export function StockTransferForm({
         <h2 className="rtn-side-title">{t("tr.summary")}</h2>
         <div className="rtn-total">
           <span>{t("tr.unitsMoving")}</span>
-          <strong>{fmt(lines.reduce((s, l) => s + (l.itemId ? Number(l.qty) || 0 : 0), 0))}</strong>
+          <strong>{fmt(lines.reduce((s, l) => s + (l.itemId ? pieces(l) : 0), 0))}</strong>
         </div>
         <dl className="rtn-facts">
           <dt>{t("tr.fromWarehouse")}</dt><dd>{locations.find((l) => l.id === fromLocationId)?.name ?? "—"}</dd>
@@ -357,10 +370,10 @@ export function StockTransferForm({
             lines.every((l) => !l.itemId || Number(l.qty) <= 0)
           }
         >
-          {pending ? t("posting") : t("tr.post")}
+          {pending ? t("posting") : waits ? w("send", { to: target.name }) : t("tr.post")}
         </button>
         <span className="page-sub">
-          {t("tr.postNote")}
+          {waits ? w("goes", { from: source.name, to: target.name }) : t("tr.postNote")}
         </span>
         </section>
       </aside>

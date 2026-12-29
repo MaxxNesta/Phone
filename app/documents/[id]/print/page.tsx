@@ -68,7 +68,7 @@ export default async function DocumentPrint({
   if (!company || !doc || (doc as any).company_id !== user.companyId
       || !can(user, permissionForDocument((doc as any).doc_type))) notFound();
   const seen = await seenLocations();
-  if (seen && !seen.includes((doc as any).location_id)) notFound();
+  if (seen && !seen.includes((doc as any).location_id) && !((doc as any).doc_type === "STOCK_TRANSFER" && seen.includes((doc as any).to_location_id))) notFound();
   if (await hidesPay(user, id)) notFound();
 
   const d = doc as any;

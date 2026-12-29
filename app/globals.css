@@ -17165,6 +17165,25 @@ table.stocktable tbody tr.stockrow.has-shelf[data-open] > td, table.stocktable t
 .sg-qty select { width: auto; min-width: 82px; }
 .sg-qty b { min-width: 82px; font-weight: 500; font-size: 14px; padding-left: 4px; }
 .sg-lines textarea { flex: 1 1 100%; }
+/* Counting in a transfer (0300): minus, plus and a tick for each line. */
+.cod-collect { white-space: normal; }
+.sg-step { display: grid; place-items: center; flex: none; width: 34px; height: 34px; padding: 0; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font-size: 17px; line-height: 1; }
+.sg-tick { width: 22px !important; height: 22px; accent-color: var(--blue); }
+.sg-item .sg-miss { color: var(--bad); font-weight: 600; }
+.sg-item .sg-all { color: var(--ok); font-weight: 600; }
+.sg-left { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0; font-size: 13px; color: var(--muted); }
+/* Stock by place, and what is on the way between branches. */
+.tw-bar { display: flex; gap: 3px; height: 40px; margin-top: auto; }
+.tw-bar i { min-width: 4px; flex-basis: 0; border-radius: 8px; }
+.tw-bar i, .tw-legend i { background: color-mix(in srgb, var(--ink) 14%, var(--surface)); }
+.tw-bar i[data-n="0"], .tw-legend i[data-n="0"] { background: var(--ink); }
+.tw-bar i[data-n="1"], .tw-legend i[data-n="1"] { background: color-mix(in srgb, var(--ink) 55%, var(--surface)); }
+.tw-bar i[data-n="2"], .tw-legend i[data-n="2"] { background: color-mix(in srgb, var(--ink) 30%, var(--surface)); }
+.tw-bar i.way, .tw-legend i.way { background: var(--blue); }
+.tw-legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 12.5px; color: var(--muted); }
+.tw-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.tw-legend i { width: 9px; height: 9px; border-radius: 3px; }
+.tw-legend b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
 .pay-pick { display: flex; flex-wrap: wrap; gap: 6px; }
 
 @media (max-width: 1180px) {

@@ -1608,6 +1608,8 @@ async function planFifoConsumption(
    * on the screen is what leaves.
    */
   picks?: BatchPick[],
+  /** Only the layers this document brought here: a bin holds several transfers, and each arrives at its own cost and batch. */
+  broughtBy?: string | null,
 ): Promise<FifoPlan> {
   // Take the lock first, on its own. Postgres refuses FOR UPDATE on a query
   // that groups, so the aggregate below cannot carry it — and without a lock
@@ -1695,6 +1697,7 @@ async function planFifoConsumption(
               from stock_lot_adjustment adj where adj.lot_id = sl.id
       ) a on true
      where sl.company_id = ${companyId} and sl.item_id = ${itemId} and sl.location_id = ${locationId}
+       ${broughtBy ? tx`and sl.stock_movement_id in (select m.id from stock_movement m where m.document_id = ${broughtBy})` : tx``}
      group by sl.id, sl.unit_cost, a.delta, sl.qty_received, sl.received_date, sl.created_at,
               sl.expiry_date
     having sl.qty_received - coalesce(sum(c.qty), 0) - ${named} > 0.0001
@@ -7326,6 +7329,8 @@ export type AdjustmentInput = {
   partnerId?: string | null;
   sourceDocumentId?: string | null;
   journalLocationId?: string | null;
+  /** The transfer whose goods are lost (0300): only what it put on the way is taken. */
+  broughtBy?: string | null;
   /** Taken out for a reason (0299): office use, staff, a donation, damage. Its account is charged, and only stock going out can name one. */
   focReasonId?: string | null;
   /** Who took it, or what happened to it. */
@@ -7459,7 +7464,7 @@ async function _postStockAdjustment(
           );
         }
         plan = await planFifoConsumption(tx, companyId, line.itemId, locationId, -line.qty,
-          false, units?.map((u) => u.lotId));
+          false, units?.map((u) => u.lotId), undefined, input.broughtBy);
         unitCost = plan.unitCost;
         totalCost = -plan.totalCost;
       } else {
@@ -7662,7 +7667,10 @@ export async function postStockAdjustment(input: AdjustmentInput, outer?: Transa
 // balance sheet in step with where it physically sits.
 
 export type TransferLine = {
-  itemId: string; qty: number;
+  /** As typed, in `uomId`; unset, in the item's own unit. */
+  itemId: string; qty: number; uomId?: string | null;
+  /** A quantity already in the item's own unit, and the pack it was counted in. */
+  entered?: { qty: number; uomId: string; factor: number };
   /** The invoice line a COD dispatch or return carries (0233). */
   sourceLineId?: string | null;
   /** The units moving, for a serial-tracked item. They arrive with their cost. */
@@ -7674,6 +7682,10 @@ export type TransferInput = {
   companyId: string;
   fromLocationId: string;
   toLocationId: string;
+  /** The goods wait in this bin, on the way, until the receiver confirms them (0300, lib/transfers.ts). */
+  transitLocationId?: string | null;
+  /** Taken out of the bin again: only what this transfer put there. */
+  broughtBy?: string | null;
   docDate: string;
   /**
    * Someone confirmed the goods physically exist at the source though the ERP
@@ -7702,13 +7714,23 @@ export type TransferInput = {
 };
 
 export async function postStockTransfer(input: TransferInput, outer?: TransactionSql) {
-  const lines = input.lines.filter((l) => l.qty > 0);
-  if (lines.length === 0) throw new Error("A transfer needs at least one line");
-  assertLines(lines);
+  const typed = input.lines.filter((l) => l.qty > 0);
+  if (typed.length === 0) throw new Error("A transfer needs at least one line");
+  assertLines(typed);
   if (input.fromLocationId === input.toLocationId) throw new Error("Choose two different locations");
 
   return inTransaction(outer, async (tx) => {
-    const { companyId, fromLocationId, toLocationId, docDate } = input;
+    const { companyId, fromLocationId, docDate } = input;
+    // Where the goods land now: the destination, or the bin they wait in until it confirms them.
+    const toLocationId = input.transitLocationId ?? input.toLocationId;
+    // Counted in the item's own unit from here; the document line keeps the pack it was typed in.
+    const lines: TransferLine[] = [];
+    for (const l of typed) {
+      const [i] = l.uomId ? await tx`select base_uom_id from item where id = ${l.itemId}` : [];
+      const pack = i ? await packFactor(tx, l.itemId, l.uomId, i.base_uom_id as string) : null;
+      lines.push(!pack || pack.factor === 1 ? l
+        : { ...l, qty: round4(l.qty * pack.factor), entered: { qty: l.qty, uomId: pack.uomId, factor: pack.factor } });
+    }
     const receivedAt = input.receivedAt || docDate;
     const serialTrackedT = await serialTracking(tx, lines);
     assertSerials(lines, serialTrackedT, "transfer");
@@ -7745,17 +7767,17 @@ export async function postStockTransfer(input: TransferInput, outer?: Transactio
          -- either. The shortage posted and the record of who agreed to it,
          -- and why, went nowhere.
          negative_stock_confirmed, negative_stock_confirmed_at,
-         negative_stock_reason, source_document_id, partner_id, driver_id, courier_id)
+         negative_stock_reason, source_document_id, partner_id, driver_id, courier_id, transit_location_id)
       values
         (${companyId}, 'STOCK_TRANSFER', ${docNo}, ${fiscalYear}, ${docDate}::date,
-         ${docDate}::date, ${fromLocationId}, ${toLocationId}, 'MMK', 1, 'POSTED',
+         ${docDate}::date, ${fromLocationId}, ${input.toLocationId}, 'MMK', 1, 'POSTED',
          0, 0, 0, ${input.memo ?? null}, now(), ${input.reference ?? null},
          ${input.allowNegativeStock === true},
          ${input.allowNegativeStock === true ? new Date().toISOString() : null},
          ${input.allowNegativeStock === true
            ? (input.negativeStockReason?.trim() || null) : null},
          ${input.sourceDocumentId ?? null}, ${input.partnerId ?? null},
-         ${input.driverId ?? null}, ${input.courierId ?? null})
+         ${input.driverId ?? null}, ${input.courierId ?? null}, ${input.transitLocationId ?? null})
       returning id`;
 
     const journal: JournalLine[] = [];
@@ -7809,7 +7831,7 @@ export async function postStockTransfer(input: TransferInput, outer?: Transactio
         : undefined;
       const plan = await planFifoConsumption(
         tx, companyId, line.itemId, fromLocationId, line.qty,
-        !units && input.allowNegativeStock === true, units?.map((u) => u.lotId), line.batches
+        !units && input.allowNegativeStock === true, units?.map((u) => u.lotId), line.batches, input.broughtBy
       );
       const unitCost = plan.unitCost;
       const totalCost = plan.totalCost;
@@ -7818,10 +7840,10 @@ export async function postStockTransfer(input: TransferInput, outer?: Transactio
       const [docLine] = await tx`
         insert into document_line
           (company_id, document_id, line_no, item_id, location_id,
-           entered_qty, entered_uom_id, base_qty, unit_price, net_amount, gross_amount, source_line_id)
+           entered_qty, entered_uom_id, conversion_factor, base_qty, unit_price, net_amount, gross_amount, source_line_id)
         values
           (${companyId}, ${doc.id}, ${lineNo}, ${line.itemId}, ${fromLocationId},
-           ${line.qty}, ${item.base_uom_id}, ${line.qty}, ${unitCost}, ${totalCost}, ${totalCost},
+           ${line.entered?.qty ?? line.qty}, ${line.entered?.uomId ?? item.base_uom_id}, ${line.entered?.factor ?? 1}, ${line.qty}, ${unitCost}, ${totalCost}, ${totalCost},
            ${line.sourceLineId ?? null})
         returning id`;
 

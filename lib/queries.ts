@@ -1579,6 +1579,7 @@ export async function getDocument(id: string) {
            p.phone as partner_phone,
            fr.code as why_code, fa.code || ' ' || fa.name as why_account, src.doc_type as source_doc_type,
            l.code as location_code, l.name as location_name,
+           (select tl.name from location tl where tl.id = d.to_location_id) as to_location_name,
            src.doc_no as source_doc_no, src.id as source_id,
            je.entry_no,
            sm.name as salesman_name, sm.code as salesman_code

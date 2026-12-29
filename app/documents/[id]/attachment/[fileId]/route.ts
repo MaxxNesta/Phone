@@ -34,7 +34,7 @@ export async function GET(
   const doc = await getDocument(id);
   const seen = await seenLocations();
   if (!doc || !can(user, permissionForDocument(doc.doc_type as string))
-      || (seen && !seen.includes(doc.location_id as string)) || await hidesPay(user, id)) {
+      || (seen && !seen.includes(doc.location_id as string) && !(doc.doc_type === "STOCK_TRANSFER" && seen.includes(doc.to_location_id as string))) || await hidesPay(user, id)) {
     return new Response("Not found", { status: 404 });
   }
 

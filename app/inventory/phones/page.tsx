@@ -20,7 +20,7 @@ export async function generateMetadata() {
   return { title: tm("title") };
 }
 
-const STATUSES = ["IN_STOCK", "QUARANTINE", "OUT_FOR_DELIVERY", "RESERVED", "REPAIR", "SOLD", "RETURNED_TO_SUPPLIER", "WRITTEN_OFF"];
+const STATUSES = ["IN_STOCK", "QUARANTINE", "OUT_FOR_DELIVERY", "ON_THE_WAY", "RESERVED", "REPAIR", "SOLD", "RETURNED_TO_SUPPLIER", "WRITTEN_OFF"];
 
 type Search = Record<string, string | undefined>;
 

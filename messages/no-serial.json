@@ -101,6 +101,9 @@
     "deliveryBoard": {
       "needsImei": "Scan its serial numbers with Send in the list",
       "scanTaken": "Scan the serial numbers the customer took"
+    },
+    "transferWay": {
+      "scan": "Scan the serial numbers that arrived"
     }
   },
   "my": {
@@ -205,6 +208,9 @@
     "deliveryBoard": {
       "needsImei": "စာရင်းရှိ ပို့ရန် မှ serial number များ scan ဖတ်ပါ",
       "scanTaken": "ဖောက်သည် ယူသွားသော serial number များ scan ဖတ်ပါ"
+    },
+    "transferWay": {
+      "scan": "ရောက်လာသော serial number များ scan ဖတ်ပါ"
     }
   }
 }

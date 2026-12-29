@@ -381,6 +381,8 @@ from (values
     ('NON_TRADE_RECEIVABLE',        '1240'),
     ('NON_TRADE_PAYABLE',           '2180'),
     ('WHT_RECEIVABLE',              '1460'),
+    ('INVENTORY_DAMAGE',            '5920'),
+    ('LANDED_COST_VARIANCE',        '5940'),
     ('CUSTOMER_ADVANCE',            '2210'),
     ('SUPPLIER_ADVANCE',            '1520'),
     ('BILLED_NOT_DELIVERED',        '2230'),

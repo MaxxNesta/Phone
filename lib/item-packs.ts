@@ -28,8 +28,8 @@ export type ShelfRow = ShelfEvent & { id: string; item_id: string; location_id: 
  * with the pack it was counted in, and the packs opened and made by hand. A
  * receipt or a delivery counted in pieces against a line in cartons moved
  * cartons, and goods sent out for an invoice go in the unit they were sold in.
- * Stock an opening balance, another transfer or a count brought in names no
- * pack; what they take away by the piece does. An undone movement goes back
+ * A transfer typed in cartons moves cartons. Stock an opening balance, another
+ * transfer or a count brought in names no pack; what they take away by the piece does. An undone movement goes back
  * the way it came.
  * shortcut: replays an item's whole history, start from a year-end count when one item passes ~50,000 movements.
  */
@@ -39,7 +39,7 @@ export async function shelfEvents(ids: string[], db: typeof sql | TransactionSql
     case when ${doc}.doc_type in ('GOODS_RECEIPT', 'DELIVERY') then greatest(coalesce(${line}.conversion_factor, 1), coalesce(${src}.conversion_factor, 1))
          when ${doc}.doc_type = 'STOCK_ADJUSTMENT' and ${qty} < 0 then coalesce(${line}.conversion_factor, 1)
          when ${doc}.doc_type = 'STOCK_TRANSFER' then
-              (select ${src}.conversion_factor from document sold where sold.id = ${src}.document_id and sold.doc_type = 'SALES_INVOICE')
+              coalesce((select ${src}.conversion_factor from document sold where sold.id = ${src}.document_id and sold.doc_type = 'SALES_INVOICE'), nullif(${line}.conversion_factor, 1))
          when ${doc}.doc_type in ('STOCK_ADJUSTMENT', 'OPENING_BALANCE') then null
          else ${line}.conversion_factor end`);
   const rows = await db`

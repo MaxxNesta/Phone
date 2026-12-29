@@ -30,6 +30,7 @@ import { hidesPay } from "./hr";
 import { begin as beginHeavy, end as endHeavy } from "./heavy";
 import { courierBill } from "./courier-payables";
 import { codDispatch, confirmReceived, notHome as codNotHome } from "./cod";
+import { sendTransfer } from "./transfers";
 import { reservedProblem } from "./reserved-guard";
 import { assertMyBranch, assertSourcesSeen, onlyMyLocations, seenLocations } from "./branch-scope";
 import { settleCountLines } from "./stock-count";
@@ -49,7 +50,7 @@ import {
   type AmendmentPlan,
   postCashTransfer, postAccountOpening, postOpeningBatch, undoOpeningBatch, addToOpeningBatch, resettleConsignmentSale,
   amendVoucher, amendSettlement,
-  postStockAdjustment, postStockTransfer,
+  postStockAdjustment,
   importItems, importVouchers, voidDocument, reconcileNegativeStock,
   postSalesReturn, postPurchaseReturn, postConsignmentReceipt,
   type InvoiceLine, type UnitDetail, type OpeningStockLine, type OpeningPartnerLine, type OrderLine, type FulfillmentLine, type Allocation, type VoucherLine,
@@ -5035,7 +5036,7 @@ export async function getFormData() {
             -- voucher before being told the first line was never possible.
             and not exists (select 1 from item c where c.parent_item_id = i.id)
           order by i.code`,
-    sql`select id, code, name, is_quarantine, is_transit, fn_branch_price_level(id) as price_level_id from location
+    sql`select id, code, name, is_quarantine, is_transit, coalesce(parent_id, id) as branch_id, fn_branch_price_level(id) as price_level_id from location
          where company_id = ${co} and is_stock_location and is_active order by code`,
     // Volume bands in force today, so the voucher previews the same discounts
     // the engine will apply.
@@ -7918,7 +7919,7 @@ function parseTransferLines(fd: FormData): TransferLine[] {
   if (!Array.isArray(parsed)) throw new Error("Could not read the lines");
 
   return parsed
-    .map((l: any) => ({ itemId: String(l.itemId ?? ""), qty: Number(l.qty), serials: serialFields(l).serials }))
+    .map((l: any) => ({ itemId: String(l.itemId ?? ""), qty: Number(l.qty), uomId: l.uomId ? String(l.uomId) : null, serials: serialFields(l).serials }))
     .filter((l) => l.itemId && l.qty > 0);
 }
 
@@ -7940,7 +7941,9 @@ export async function createStockTransfer(_prev: unknown, fd: FormData): Promise
     // Stock may be sent to another branch, never taken out of one.
     await assertMyBranch(fromLocationId);
 
-    const result = await postOnce(co, attemptKey(fd), (tx) => postStockTransfer({
+    let waitsFor = "";
+    const result = await postOnce(co, attemptKey(fd), async (tx) => {
+      const sent = await sendTransfer(tx, {
       companyId: co,
       fromLocationId,
       toLocationId,
@@ -7952,10 +7955,13 @@ export async function createStockTransfer(_prev: unknown, fd: FormData): Promise
       allowNegativeStock: fd.get("allow_negative_stock") !== null,
       negativeStockReason: str(fd, "negative_stock_reason") || null,
       lines,
-    }, tx));
+      });
+      if (sent.waits) waitsFor = sent.to;
+      return sent;
+    });
 
     docId = result.id;
-    toastMsg = `Transfer ${result.docNo} posted`;
+    toastMsg = waitsFor ? `${result.docNo} sent. ${waitsFor} confirms it when it arrives.` : `Transfer ${result.docNo} posted`;
   } catch (e) {
     return { error: e instanceof Error ? e.message : String(e) };
   }

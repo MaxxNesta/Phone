@@ -19,7 +19,9 @@ import { requireUser, can, permissionForDocument } from "@/lib/auth";
 import { receiptLandedSummary } from "@/lib/landed-cost-queries";
 import { appliedCarriage, receiptsOfBill } from "@/lib/courier-payables";
 import { AppliedCarriage } from "@/components/applied-carriage";
-import { seenLocations } from "@/lib/branch-scope";
+import { myLocations, seenLocations } from "@/lib/branch-scope";
+import { transferOnWay, wayState } from "@/lib/transfers";
+import { ConfirmArrival, SettleWay } from "@/components/confirm-arrival";
 import { DocumentAttachments } from "@/components/document-attachments";
 import { uploadAttachment, deleteAttachment } from "@/lib/actions";
 import { storageConfigured } from "@/lib/r2";
@@ -154,6 +156,7 @@ export default async function DocumentPage({
   // Only a path within the app is accepted: a `back` that could be pointed at
   // another site is an open redirect wearing a breadcrumb.
   const tx = await getTranslations("documentsId");
+  const tway = await getTranslations("transferWay");
   // Document type names, and their lists' names, in the reader's language.
   const gv = await getTranslations("giveOut");
   const whyOf = (code: string) => gv.has(`why.${code}`) ? gv(`why.${code}`) : code;
@@ -177,7 +180,8 @@ export default async function DocumentPage({
   if (!doc || doc.company_id !== user.companyId || !can(user, permissionForDocument(doc.doc_type))) notFound();
   // Another branch's document, for someone who sees only their own.
   const seen = await seenLocations();
-  if (seen && !seen.includes(doc.location_id)) notFound();
+  // A transfer is both branches' document: the one that sent it, and the one that counts it in.
+  if (seen && !seen.includes(doc.location_id) && !(doc.doc_type === "STOCK_TRANSFER" && seen.includes(doc.to_location_id))) notFound();
   // One employee's pay: only for those who may see salaries.
   if (await hidesPay(user, doc.id)) notFound();
   // A landed cost has its own page, with its charges and each phone's share.
@@ -788,6 +792,8 @@ export default async function DocumentPage({
   const onWay = doc.status === "POSTED" && !isCod && (doc.doc_type === "SALES_INVOICE" || doc.doc_type === "FREE_GOODS")
     ? (await invoiceParcels(doc.id)).filter((p) => p.state === "OUT" || p.state === "NOT_HOME" || p.state === "REFUSED") : [];
   const wayWord = onWay.length === 0 ? null : onWay.every((p) => p.state === "REFUSED") ? "codShort.returnTransit" : "outForDelivery";
+  const transfer = doc.doc_type === "STOCK_TRANSFER" && doc.status === "POSTED" ? await transferOnWay(doc.id) : null;
+  const may = transfer?.open.length && can(user, "inventory.manage") ? await myLocations() : undefined;
   const codState = cod
     ? cod.parcels.some((p) => p.state === "REFUSED") ? "returnTransit"
       : cod.parcels.some((p) => p.state === "OUT" || p.state === "NOT_HOME") ? "out"
@@ -1432,6 +1438,13 @@ export default async function DocumentPage({
       {notArrived[0] && can(user, "sales.post") && ordersAndDeliveriesOn(company) && (
         <ConfirmDelivered deliveryId={notArrived[0].id} deliveryNo={notArrived[0].doc_no} />
       )}
+      {transfer && may !== undefined && (
+        <>
+          {(!may || may.has(transfer.toId)) && <ConfirmArrival w={transfer} today={todayLocal()} className="btn primary" />}
+          {(!may || may.has(transfer.fromId)) && <SettleWay w={transfer} today={todayLocal()} className="btn" />}
+          {(!may || may.has(transfer.fromId)) && <SettleWay w={transfer} today={todayLocal()} className="btn" lost />}
+        </>
+      )}
       {onWay.length > 0 && can(user, "sales.post") && (
         onWay.length > 1 ? <Link href="/sales/deliver/parcels" className="btn primary"><Truck size={15} aria-hidden="true" /> {tx("parcelsOnWay", { n: onWay.length })}</Link>
           : onWay[0].state === "REFUSED" ? <ReceiveBack p={onWay[0]} today={todayLocal()} primary />
@@ -1897,6 +1910,7 @@ export default async function DocumentPage({
             <span className={`dl-pill ${codOk ? "ok" : "warn"}`}>{tx(`cod.${codState}`)}</span>
           )}
           {!match && wayWord && <span className="dl-pill warn">{tx(wayWord)}</span>}
+          {transfer && <span className={`dl-pill ${transfer.open.length ? "warn" : transfer.received > 0 ? "ok" : "neutral"}`}>{tway(wayState(transfer))}</span>}
           {match && (
             <span className={`dl-pill ${wayWord ? "warn" : match.state === "FULL" ? "ok" : match.state === "PARTIAL" ? "warn" : "neutral"}`}>
               {wayWord ? tx(wayWord) : isSi && notArrived.length > 0 && match.state !== "NONE" ? tx("outForDelivery")
@@ -2000,6 +2014,15 @@ export default async function DocumentPage({
               )}
               <div><dt>{tx("warehouse")}</dt><dd>{doc.location_code ? `${doc.location_name}` : "—"}
                 {doc.location_code && <span className="dl-code"> {doc.location_code}</span>}</dd></div>
+              {doc.to_location_name && <div><dt>{tway("toLabel")}</dt><dd>{doc.to_location_name}</dd></div>}
+              {transfer && transfer.steps.length > 0 && (
+                <div><dt>{tway("since")}</dt><dd>{transfer.steps.map((s) => (
+                  <div key={s.id}><Link href={`/documents/${s.id}`} className="m dl-link">{s.no}</Link> {tway(s.kind)} · {qty(s.qty)} · {shortDate(s.date)}{s.by ? ` · ${s.by}` : ""}</div>
+                ))}</dd></div>
+              )}
+              {transfer && transfer.open.length > 0 && (
+                <div><dt>{tway("onWay")}</dt><dd>{transfer.open.map((l) => <div key={l.lineId}>{l.item} · {soldAs(l.qty, l)}</div>)}</dd></div>
+              )}
               {isInvoiceDoc && doc.payment_type ? (
                 <div><dt>{tx("payment")}</dt><dd><span className="pill">{doc.payment_channel_name ?? (doc.payment_type === "CASH" ? tx("cash") : doc.payment_type === "COD" ? tx("cashOnDelivery") : tx("creditPay"))}</span>
                   {(courierName || driverName) && <span className="m">{tx("byWho", { name: String(courierName ?? driverName) })}</span>}

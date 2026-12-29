@@ -82,7 +82,7 @@ export async function planVoid(documentId: string): Promise<VoidPlan | null> {
 export async function planVoidIn(db: Db, documentId: string,
   opts: { viaOwner?: boolean; /** Undo opening: its stock comes off like a receipt's. */ openingUndo?: boolean } = {}): Promise<VoidPlan> {
   const [doc] = await db`
-    select d.id, d.company_id, d.doc_no, d.doc_type, d.status, d.gross_total,
+    select d.id, d.company_id, d.doc_no, d.doc_type, d.status, d.gross_total, d.transit_location_id,
            d.lifecycle_owner_id, d.ar_on_handover,
            d.partner_id, d.journal_entry_id, d.reversed_by_document_id,
            to_char(d.doc_date, 'YYYY-MM-DD') as doc_date,
@@ -479,7 +479,10 @@ export async function planVoidIn(db: Db, documentId: string,
         doc.doc_type === "STOCK_ADJUSTMENT" ? "an adjustment the other way"
         : doc.doc_type === "STOCK_TRANSFER" ? "a transfer back"
         : "a correcting stock document";
-      blockers.push({
+      blockers.push(doc.transit_location_id ? {
+        reason: "These goods were sent to another branch. Press Came back on this transfer to put what has not arrived on the shelf again; "
+              + "what has arrived comes back with a transfer from there.",
+      } : {
         reason: `This document received stock. Taking received stock back off the shelf is `
               + `not built yet — use ${remedy} instead.`,
       });

@@ -222,3 +222,11 @@ select
   from gl
   full outer join stock on stock.company_id = gl.company_id
  where coalesce(gl.gl_balance, 0) <> coalesce(stock.stock_value, 0);
+
+-- 8. A lost transfer is written off to Inventory Damage. 0225 and 0227 gave these two roles to the shops of their day;
+-- the chart a new shop starts from never had them, so a shop opened since could not write anything off.
+insert into system_account (company_id, role, account_id)
+select s.company_id, r.role, coalesce((select a.id from account a where a.company_id = s.company_id and a.code = r.code and a.is_postable), s.account_id)
+  from (values ('INVENTORY_DAMAGE', '5920', 'STOCK_ADJUSTMENT'), ('LANDED_COST_VARIANCE', '5940', 'PURCHASE_PRICE_VARIANCE')) r (role, code, fallback)
+  join system_account s on s.role = r.fallback
+ where not exists (select 1 from system_account x where x.company_id = s.company_id and x.role = r.role);
