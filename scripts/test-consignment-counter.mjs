@@ -85,7 +85,7 @@ try {
   console.log(`\n  ${co.name}\n`);
 
   // The shop's own chargers and the consignor's, side by side.
-  await postGoodsReceipt({ ...base, partnerId: supplier.id, lines: [{ itemId: charger.id, qty: 5, unitPrice: 700 }] });
+  await postGoodsReceipt({ ...base, partnerId: supplier.id, lines: [{ itemId: charger.id, qty: 5, unitCost: 700 }] });
   await postConsignmentReceipt({ ...base, partnerId: china.id,
     lines: [{ itemId: charger.id, qty: 10, agreementLineId: pct.id }, { itemId: cable.id, qty: 20, agreementLineId: fixed.id }] });
   const ownBefore = n((await sql`select fn_qty_on_hand(${co.id}, ${charger.id}, ${loc.id}) as q`)[0].q);
