@@ -41,7 +41,7 @@ function fromParcel(p: Parcel, tripDriver: string | null, phone: string | null, 
 }
 
 /** A delivery that is not cash on delivery, with what the board shows of it. */
-type OutDelivery = Carried & { customerId: string; carrierKind: "DRIVER" | "COURIER"; at: string; reason: string | null; retryOn: string | null; took: number | null };
+type OutDelivery = Carried & { free: boolean; customerId: string; carrierKind: "DRIVER" | "COURIER"; at: string; reason: string | null; retryOn: string | null; took: number | null };
 
 /** Deliveries still out, and those that arrived on or after `since` (a shop day). */
 export const deliveriesOut = (companyId: string, since: string) => deliveries(companyId, null, since);
@@ -50,8 +50,9 @@ export const deliveriesOut = (companyId: string, since: string) => deliveries(co
 async function deliveries(companyId: string, ids: string[] | null, since: string | null = null): Promise<OutDelivery[]> {
   const rows = await sql`
     select d.id, d.doc_no, d.doc_date::text as date, d.location_id,
-           bp.name as customer, bp.phone, concat_ws(', ', nullif(bp.address, ''), nullif(bp.township, ''), nullif(bp.region, '')) as address,
-           coalesce(dr.name, cr.name, ${TRIP_DRIVER(sql`d.id`)}, idr.name, icr.name) as carrier,
+           coalesce(d.recipient, bp.name) as customer, bp.phone,
+           coalesce(d.ship_to, concat_ws(', ', nullif(bp.address, ''), nullif(bp.township, ''), nullif(bp.region, ''))) as address,
+           inv.doc_type = 'FREE_GOODS' as free, coalesce(dr.name, cr.name, ${TRIP_DRIVER(sql`d.id`)}, idr.name, icr.name) as carrier,
            inv.id as invoice_id, inv.doc_no as invoice_no, inv.payment_type, coalesce(o.outstanding, 0)::float as outstanding,
            exists (select 1 from dispatch_event e where e.parcel_id = d.id and e.kind in ('DELIVERED', 'HANDED_OVER'))
              or exists (select 1 from delivery_trip_stop ts where ts.document_id = d.id and ts.status = 'DELIVERED') as arrived,
@@ -61,13 +62,17 @@ async function deliveries(companyId: string, ids: string[] | null, since: string
            d.partner_id, coalesce(d.driver_id, idr.id) is null and coalesce(d.courier_id, inv.courier_id) is not null as by_courier,
            coalesce(ev.created_at, d.created_at) as at, coalesce(sent.at, d.created_at) as sent_at, ev.reason, ev.retry_on::text as retry_on,
            (select max(ts.delivered_at) from delivery_trip_stop ts where ts.document_id = d.id and ts.status = 'DELIVERED') as stop_at
-      from document d
-      join business_partner bp on bp.id = d.partner_id
+      -- Cut down first to the ones not marked delivered and the ones touched since that day: the rest of the history is never opened.
+      from (select x.* from document x where x.company_id = ${companyId} and x.doc_type = 'DELIVERY' and x.status = 'POSTED' ${ids || !since ? sql`` : sql`
+              and (x.id not in (select e.parcel_id from dispatch_event e where e.company_id = ${companyId} and e.kind in ('DELIVERED', 'HANDED_OVER'))
+                   or x.id in (select e.parcel_id from dispatch_event e where e.company_id = ${companyId} and (e.created_at at time zone 'Asia/Yangon')::date >= ${since}::date)
+                   or (x.created_at at time zone 'Asia/Yangon')::date >= ${since}::date)`}) d
+      left join business_partner bp on bp.id = d.partner_id
       left join driver dr on dr.id = d.driver_id
       left join business_partner cr on cr.id = d.courier_id
-      -- The invoice billing it: the one it was raised from, or the one billing it after.
+      -- The invoice billing it: the one it was raised from, or the one billing it after. Or the free goods it carries.
       left join lateral (select i.* from document i
-                          where i.doc_type = 'SALES_INVOICE' and i.status = 'POSTED' and i.reverses_document_id is null
+                          where i.doc_type in ('SALES_INVOICE', 'FREE_GOODS') and i.status = 'POSTED' and i.reverses_document_id is null
                             and (i.id = d.source_document_id or i.source_document_id = d.id)
                           order by i.doc_date, i.doc_no limit 1) inv on true
       left join driver idr on idr.id = inv.driver_id
@@ -87,6 +92,7 @@ async function deliveries(companyId: string, ids: string[] | null, since: string
      order by d.doc_date, d.doc_no`;
   return rows.map((r) => {
     const instruction = r.arrived ? "Delivered"
+      : r.free ? "Free of charge · collect 0 MMK"
       : !r.invoice_id ? "Deliver · invoice to follow · collect nothing"
       : r.payment_type === "CASH" && Number(r.outstanding) <= 0.005 ? "Paid at the shop · collect nothing"
       : r.payment_type === "CASH" ? `Collect ${Number(r.outstanding).toLocaleString("en-US", { maximumFractionDigits: 0 })} MMK`
@@ -98,7 +104,7 @@ async function deliveries(companyId: string, ids: string[] | null, since: string
       carrier: r.carrier as string | null,
       state: r.arrived ? "DONE" as const : r.failed ? "NOT_HOME" as const : "OUT" as const,
       instruction, signer: "Received by (customer)", warehouseId: r.location_id as string, parcel: null,
-      customerId: r.partner_id as string, carrierKind: r.by_courier ? "COURIER" as const : "DRIVER" as const,
+      free: !!r.free, customerId: (r.partner_id as string) ?? "", carrierKind: r.by_courier ? "COURIER" as const : "DRIVER" as const,
       at: new Date(r.arrived && r.stop_at ? r.stop_at : r.at).toISOString(), reason: (r.reason as string) ?? null, retryOn: (r.retry_on as string) ?? null,
       took: r.arrived ? Math.round((new Date(r.stop_at ?? r.at).getTime() - new Date(r.sent_at).getTime()) / 60000) : null,
     };
