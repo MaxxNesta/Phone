@@ -99,13 +99,13 @@ export default async function StockTransfers({ searchParams }: { searchParams: P
             </div>
           )}
           <div className="tw-legend">
-            <span><i className="way" />{t("onWay")} <b>{money(way)}</b></span>
+            {way > 0 && <span><i className="way" />{t("onWay")} <b>{money(way)}</b></span>}
             {shelves.slice(0, 4).map((s, i) => <span key={s.id}><i data-n={Math.min(i, 3)} />{s.name} <b>{money(s.v)}</b></span>)}
             {shelves.length > 4 && <span>+{shelves.length - 4}</span>}
           </div>
         </div>
         <div className="bh-side">
-          <div className="bh-card"><small>{t("onWay")}</small><b>{money(way)}</b><span>{t("wayNote", { n: waiting })}</span></div>
+          <div className="bh-card"><small>{t("onWay")}</small><b>{money(seeCost ? list.waiting.value : list.waiting.qty)}</b><span>{t("wayNote", { n: waiting })}</span></div>
           <div className="bh-card"><small>{t("forYou")}</small><b className={list.toCount ? "warn" : undefined}>{list.toCount}</b>{list.toCount ? <Link href={href("OPEN")}>{t("forYouNote")}</Link> : <span>{t("forYouNone")}</span>}</div>
           <div className="bh-card"><small>{t("short")}</small><b className={short ? "bad" : undefined}>{short}</b>{short ? <Link href={href("SHORT")}>{t("shortNote")}</Link> : <span>{t("shortNone")}</span>}</div>
         </div>

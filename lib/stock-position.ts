@@ -11,6 +11,7 @@ import { variantPhotos } from "@/lib/variants";
 import { type VariantStockRow } from "@/components/variant-stock";
 import { loadPlan, lowStockFromPlan } from "@/lib/replenish-data";
 import { type ReorderPoint } from "@/components/reorder-point-row";
+import { waysBetween } from "@/lib/transfers";
 
 export type StockItemRow = {
   id: string; code: string; name: string; name_my: string | null; short_name: string | null;
@@ -44,7 +45,7 @@ export async function loadStockPosition(company: Company, sp: Record<string, str
   // A branch-limited reader: every figure from their own warehouses, "all" included.
   const mine = await seenLocations();
   const [items, reserved, incoming, lowPlan, reorderPoints, locations, stockByLocation, consigned,
-         batches, expiryBands, variantStock] = await Promise.all([
+         batches, expiryBands, variantStock, ways] = await Promise.all([
     getItems(company.id) as unknown as Promise<Row[]>,
     getReservedQty(company.id).then((r) => seenRows(r as unknown as Record<string, unknown>[])) as unknown as Promise<Array<{ item_id: string; location_id: string; reserved_qty: string }>>,
     getIncomingQty(company.id).then((r) => seenRows(r as unknown as Record<string, unknown>[])) as unknown as Promise<Array<{ item_id: string; location_id: string; incoming_qty: string }>>,
@@ -75,6 +76,7 @@ export async function loadStockPosition(company: Company, sp: Record<string, str
       band: string; batches: number; qty: string; value: string;
     }>>,
     getVariantStock(company.id, null, mine) as unknown as Promise<VariantStockRow[]>,
+    waysBetween(company.id),
   ]);
 
   /**
@@ -184,6 +186,25 @@ export async function loadStockPosition(company: Company, sp: Record<string, str
     for (const [bin, n] of per) if (allLocations || binParent.get(bin) === selectedLocationId) q += n;
     return q;
   };
+  /*
+   * On the way between branches (0300). It left the sending shelf and is not
+   * on the receiving one, so for one warehouse it stands beside on hand. All
+   * warehouses count the bins themselves: inside on hand, never for sale, as
+   * is a customer's parcel no invoice holds back.
+   */
+  const inScope = (loc: string) => (allLocations ? !mine || mine.includes(loc) : loc === selectedLocationId);
+  const wayOf = (end: "from_id" | "to_id") => {
+    const m = new Map<string, number>();
+    for (const w of ways) if (inScope(w[end])) m.set(w.item_id, (m.get(w.item_id) ?? 0) + w.qty);
+    return m;
+  };
+  const goingOut = wayOf("from_id"), comingIn = wayOf("to_id");
+  const bins = new Set((locations as unknown as { id: string; is_transit: boolean }[]).filter((l) => l.is_transit).map((l) => l.id));
+  const transitOf = (itemId: string) => {
+    let q = 0;
+    for (const [loc, n] of qtyAt.get(itemId) ?? []) if (bins.has(loc) && (allLocations || loc === selectedLocationId)) q += Math.max(0, n - (reservedAt.get(itemId)?.get(loc) ?? 0));
+    return q;
+  };
   const incomingOf = (itemId: string) => pick(incomingAt, itemId);
   // Every consigned row visible under the current location choice. The KPI
   // counts these rather than the whole company's, or picking a warehouse
@@ -222,10 +243,11 @@ export async function loadStockPosition(company: Company, sp: Record<string, str
     const incomingQty = incomingOf(i.id);
     const consignedQty = consignedOf(i.id);
     const quarantineQty = quarantineOf(i.id);
-    const available = onHand - reservedQty - (allLocations ? quarantineQty : 0);
+    const available = onHand - reservedQty - (allLocations ? quarantineQty : 0) - transitOf(i.id);
+    const wayIn = comingIn.get(i.id) ?? 0, wayOut = goingOut.get(i.id) ?? 0;
     return { ...i, onHand, valueOnHand, reservedQty, incomingQty, consignedQty, available, quarantineQty,
-             quarantineInOnHand: allLocations,
-             projected: available + incomingQty,
+             quarantineInOnHand: allLocations, wayIn, wayOut,
+             projected: available + incomingQty + wayIn,
              model: (i.parent_item_id && byId.get(i.parent_item_id)?.name) || i.name,
              status: (onHand <= 0 ? "OUT" : lowIds.has(i.id) ? "LOW" : "IN") as StockRowItem["status"] };
   });
@@ -234,7 +256,8 @@ export async function loadStockPosition(company: Company, sp: Record<string, str
   const visible = showZeros
     ? stocked
     : stocked.filter((i) =>
-        i.onHand !== 0 || i.reservedQty !== 0 || i.incomingQty !== 0 || i.consignedQty !== 0);
+        i.onHand !== 0 || i.reservedQty !== 0 || i.incomingQty !== 0 || i.consignedQty !== 0
+        || i.wayIn !== 0 || i.wayOut !== 0);
 
   const totalValue = visible.reduce((s, i) => s + i.valueOnHand, 0);
   const totalOnHand = visible.reduce((s, i) => s + i.onHand, 0);
@@ -259,6 +282,7 @@ export async function loadStockPosition(company: Company, sp: Record<string, str
           onHand: owned?.get(locationId) ?? 0,
           consigned: held?.get(locationId) ?? 0,
           reserved: res?.get(locationId) ?? 0,
+          sellable: !bins.has(locationId) && !binParent.has(locationId),
         };
       })
       .sort((a, b) => a.code.localeCompare(b.code));
@@ -302,6 +326,7 @@ export async function loadStockPosition(company: Company, sp: Record<string, str
         ownership: consignors.length > 0 ? "consigned" : "owned",
         brand: i.brand_name ?? "",
         expiry: expiryBand(i.id),
+        way: i.wayIn || i.wayOut ? "WAY" : "",
       } as Record<string, string>,
       sort: {
         name: `${i.model} ${(variant ?? []).map((v) => v.o).join(" ")}`,
@@ -326,5 +351,10 @@ export async function loadStockPosition(company: Company, sp: Record<string, str
     const k = typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y));
     return sortDir === "asc" ? k : -k;
   });
-  return { incoming, reserved, alerts, lowStock, points, setByHand, reorderPoints, reorderableLocations, selectedLocationId, allLocations, visible, totalValue, totalOnHand, warehousesOf, photoSrcOf, batchesByItem, anyConsigned, multiBrand, stocked, matched, chosen, sortKey, sortDir, hasVariants, views, mode, variantStock, expiryBands, shelfLife, anyExpiry, expiringSoon };
+  // The whole company sees one figure: every parcel leaves one branch and enters another.
+  const wholeCompany = allLocations && !mine;
+  // Worth a figure, even a zero, once goods can go to another branch.
+  const showWay = !!mine || new Set((reorderableLocations as unknown as { id: string; parent_id: string | null; is_transit: boolean; is_quarantine: boolean }[])
+    .filter((l) => !l.is_transit && !l.is_quarantine).map((l) => l.parent_id ?? l.id)).size > 1;
+  return { wholeCompany, showWay, incoming, reserved, alerts, lowStock, points, setByHand, reorderPoints, reorderableLocations, selectedLocationId, allLocations, visible, totalValue, totalOnHand, warehousesOf, photoSrcOf, batchesByItem, anyConsigned, multiBrand, stocked, matched, chosen, sortKey, sortDir, hasVariants, views, mode, variantStock, expiryBands, shelfLife, anyExpiry, expiringSoon };
 }

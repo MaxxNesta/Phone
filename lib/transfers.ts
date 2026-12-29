@@ -89,6 +89,14 @@ export async function transfersOnWay(ids: string[], db: Db = sql): Promise<Map<s
   }));
 }
 
+/** What is on the way between branches now, by product and the two ends: one read of the bins, which hold only that. */
+export const waysBetween = (companyId: string, db: Db = sql) => db<{ item_id: string; from_id: string; to_id: string; qty: number }[]>`
+  select m.item_id, t.location_id as from_id, t.to_location_id as to_id, sum(m.qty)::float as qty
+    from location bin join stock_movement m on m.location_id = bin.id
+    join document d on d.id = m.document_id join document t on t.id = coalesce(d.source_document_id, d.id)
+   where bin.company_id = ${companyId} and bin.transit_for = 'BRANCH'
+   group by 1, 2, 3 having sum(m.qty) > 0.00005`;
+
 export type TransferRow = {
   id: string; no: string; date: string; from: string; to: string; toId: string; memo: string | null; reference: string | null;
   state: WayState | "VOIDED"; units: number; items: number; value: number;
@@ -137,6 +145,7 @@ export async function transferPage(companyId: string, f: {
            (select count(*) from picked)::int as total,
            -- What this person's own branch has to count in.
            (select count(*) from s where state in ('WAY', 'SHORT') ${f.mine ? sql`and to_location_id = any(${f.mine}::uuid[])` : sql``})::int as "toCount",
+           (select json_build_object('qty', coalesce(sum(left_qty), 0), 'value', coalesce(sum(left_value), 0)) from s where state in ('WAY', 'SHORT')) as waiting,
            (select coalesce(json_agg(p), '[]'::json) from (
               select id, doc_no as no, doc_date::text as date, from_name as from, to_name as to, to_location_id as "toId", memo, reference, state,
                      net_total::float as value, coalesce(left_qty, 0)::float as left, case when state in ('WAY', 'SHORT') then left_value else 0 end::float as "leftValue",
@@ -146,11 +155,13 @@ export async function transferPage(companyId: string, f: {
                 from picked
                order by ${f.sort ? sql`${TRANSFER_SORTS[f.sort]} ${dir},` : sql`state in ('WAY', 'SHORT') desc,`} doc_date desc, created_at desc, id
                limit ${f.size} offset ${(f.page - 1) * f.size}) p) as rows`;
-  return { counts: r.counts as Record<string, number>, total: r.total as number, toCount: r.toCount as number, rows: r.rows as TransferRow[] };
+  return { counts: r.counts as Record<string, number>, total: r.total as number, toCount: r.toCount as number, waiting: r.waiting as { qty: number; value: number }, rows: r.rows as TransferRow[] };
 }
 
 /** Sends stock to another warehouse. To another branch it waits for them to confirm it; inside one it lands at once. */
-export async function sendTransfer(tx: TransactionSql, input: TransferInput) {
+export async function sendTransfer(tx: TransactionSql, input: TransferInput & {
+  /** The warehouses this person works at, or null for every one. */
+  mine: Set<string> | null }) {
   const ends = await tx`
     select id, name, is_quarantine, is_transit, coalesce(parent_id, id) as branch from location
      where company_id = ${input.companyId} and id = any(${[input.fromLocationId, input.toLocationId]}::uuid[])`;
@@ -158,6 +169,9 @@ export async function sendTransfer(tx: TransactionSql, input: TransferInput) {
   if (!from || !to) throw new Error("Choose two of your own warehouses.");
   if (from.is_transit || to.is_transit) throw new Error("Goods on the way are counted in, or brought back, on the transfer or invoice that sent them.");
   const waits = from.branch !== to.branch && !from.is_quarantine && !to.is_quarantine;
+  // Quarantine lands at once, with nobody at the other end to count it in: so not into a branch that is not theirs.
+  if (from.branch !== to.branch && !waits && input.mine && !input.mine.has(to.id))
+    throw new Error(`${to.name} belongs to another branch, and nobody there would be asked to confirm it. ${from.is_quarantine ? "Release it to a shelf at your own branch first, then" : "Instead,"} send it to that branch's own warehouse; they confirm it and put it in quarantine themselves.`);
   const [bin] = waits ? await tx`select fn_transit_bin(${from.id}, 'BRANCH') as id` : [];
   return { ...await postStockTransfer({ ...input, transitLocationId: (bin?.id as string | undefined) ?? null }, tx), waits, to: to.name as string };
 }

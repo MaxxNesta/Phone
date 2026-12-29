@@ -3,7 +3,8 @@ import {
   getItems, getStockByLocation, getReservedQty, getIncomingQty, getReorderPoints,
   getDemandDays, getItemSupply, getSupplierLeadTimes, getOpenPurchaseLines,
 } from "./queries";
-import { seenRows } from "./branch-scope";
+import { seenLocations, seenRows } from "./branch-scope";
+import { waysBetween } from "./transfers";
 import { replenishment } from "./replenish";
 import { cache } from "react";
 import { getCompany } from "./queries";
@@ -20,7 +21,7 @@ export async function loadPlan(companyId: string, o: {
   windowDays: number; coverDays: number; location?: string | null; fallbackLeadDays: number;
 }) {
   const seen = <T extends Any>(p: Promise<unknown>) => p.then((r) => seenRows(r as T[]));
-  const [items, stock, reserved, incoming, points, demand, supply, observed, openLines] = await Promise.all([
+  const [items, stock, reserved, incoming, points, demand, supply, observed, openLines, ways, mine] = await Promise.all([
     getItems(companyId) as unknown as Promise<Any[]>,
     seen(getStockByLocation(companyId)),
     getReservedQty(companyId) as unknown as Promise<Any[]>,
@@ -30,14 +31,18 @@ export async function loadPlan(companyId: string, o: {
     getItemSupply(companyId) as unknown as Promise<Any[]>,
     getSupplierLeadTimes(companyId) as unknown as Promise<Any[]>,
     seen(getOpenPurchaseLines(companyId)),
+    waysBetween(companyId), seenLocations(),
   ]);
+  // Coming in from another branch (0300) is not bought a second time. The whole company already counts it as stock.
+  const inside = (loc: string) => (o.location ? loc === o.location : !mine || mine.includes(loc));
+  const coming = ways.filter((w) => inside(w.to_id) && !inside(w.from_id)).map((w) => ({ item_id: w.item_id, location_id: w.to_id, incoming_qty: w.qty }));
   const here = (loc: string) => !o.location || loc === o.location;
 
   // Only what can be bought and held: a product with variants is neither.
   const buyable = items.filter((i) => i.is_stocked && i.variant_count === 0);
   const { rows } = replenishment({
     items: buyable as never, stockByLocation: stock as never, reserved: reserved as never,
-    incoming: incoming as never, reorderPoints: points as never, demand: demand as never,
+    incoming: [...incoming, ...coming] as never, reorderPoints: points as never, demand: demand as never,
     supply: supply as never, observed: observed as never,
     windowDays: o.windowDays, coverDays: o.coverDays, here, fallbackLeadDays: o.fallbackLeadDays,
   });

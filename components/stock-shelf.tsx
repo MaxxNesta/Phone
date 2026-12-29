@@ -23,7 +23,7 @@ export function StockShelf({ item, canConvert }: { item: StockRowItem; canConver
   const base = item.uomCode;
   const units = [...item.packs].sort((a, b) => b.factor - a.factor);
   const now = item.units ?? { [base]: item.onHand };
-  // Everything on hand that cannot be sold: reserved, and defective in quarantine.
+  // Everything on hand that cannot be sold: reserved, defective in quarantine, or on the way to a branch.
   const quarantined = item.quarantineInOnHand ? item.quarantineQty ?? 0 : 0;
   const held = heldUnits(item.onHand - item.available, now, item.packs, base);
   const cost = item.onHand > 0 ? item.valueOnHand / item.onHand : null;
@@ -34,7 +34,7 @@ export function StockShelf({ item, canConvert }: { item: StockRowItem; canConver
       <div className="shelf-cols">
         <section>
           <h3>{t("onShelf")}
-            <span className="shelf-key"><i className="free" />{t("available")}<i className="held" />{quarantined > 0 ? t("reservedOrDefective") : t("reserved")}</span>
+            <span className="shelf-key"><i className="free" />{t("available")}<i className="held" />{item.quarantineInOnHand && item.wayOut > 0 ? t("reservedOrWay") : quarantined > 0 ? t("reservedOrDefective") : t("reserved")}</span>
           </h3>
           {item.onHand <= 0 ? <p>{t("empty")}</p> : lines.map((u, i) => {
             const have = now[u.code] ?? 0;
@@ -59,6 +59,8 @@ export function StockShelf({ item, canConvert }: { item: StockRowItem; canConver
               <span>{w.units ? unitsText(w.units, item.packs, base) : packSplit(w.onHand, item.packs, base) ?? `${n(w.onHand)} ${base}`}
                 {w.consigned > 0 && <small>{t("consigned", { n: n(w.consigned), unit: base })}</small>}</span></div>
           ))}
+          {!item.wholeCompany && item.wayIn > 0 && <p><Link href="/inventory/transfer?state=OPEN">{t("comingIn", { n: packSplit(item.wayIn, item.packs, base) ?? `${n(item.wayIn)} ${base}` })}</Link></p>}
+          {!item.quarantineInOnHand && item.wayOut > 0 && <p><Link href="/inventory/transfer?state=OPEN">{t("sentOut", { n: packSplit(item.wayOut, item.packs, base) ?? `${n(item.wayOut)} ${base}` })}</Link></p>}
           {item.incomingQty > 0 && <p>{t("onOrder", { n: packSplit(item.incomingQty, item.packs, base) ?? `${n(item.incomingQty)} ${base}` })}</p>}
         </section>
 

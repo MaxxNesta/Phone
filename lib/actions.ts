@@ -32,7 +32,7 @@ import { courierBill } from "./courier-payables";
 import { codDispatch, confirmReceived, notHome as codNotHome } from "./cod";
 import { sendTransfer } from "./transfers";
 import { reservedProblem } from "./reserved-guard";
-import { assertMyBranch, assertSourcesSeen, onlyMyLocations, seenLocations } from "./branch-scope";
+import { myLocations, assertMyBranch, assertSourcesSeen, onlyMyLocations, seenLocations } from "./branch-scope";
 import { settleCountLines } from "./stock-count";
 import { encodeItemPhoto } from "./item-photo";
 import { putObject, deleteObject, newKey } from "./r2";
@@ -5026,9 +5026,9 @@ export async function getFormData() {
                 0 as sale_price
            from item i
            join uom u on u.id = i.base_uom_id
-           -- Quarantine (0218) is stock, but not stock anyone can sell or use.
+           -- Quarantine (0218) and goods on the way (0300) are stock, but not stock anyone can sell or use.
            left join (select item_id, sum(qty_on_hand) as qty
-                        from v_stock_on_hand where not is_quarantine group by item_id) s on s.item_id = i.id
+                        from v_stock_on_hand where not is_quarantine and location_id not in (select id from location where is_transit) group by item_id) s on s.item_id = i.id
           where i.company_id = ${co} and i.is_active
             -- A product with variants is a name for a group, not a thing on
             -- a shelf, and fn_document_line_not_parent refuses it at posting.
@@ -7940,10 +7940,12 @@ export async function createStockTransfer(_prev: unknown, fd: FormData): Promise
     if (fromLocationId === toLocationId) return { error: "Choose two different warehouses" };
     // Stock may be sent to another branch, never taken out of one.
     await assertMyBranch(fromLocationId);
+    const mine = await myLocations();
 
     let waitsFor = "";
     const result = await postOnce(co, attemptKey(fd), async (tx) => {
       const sent = await sendTransfer(tx, {
+      mine,
       companyId: co,
       fromLocationId,
       toLocationId,

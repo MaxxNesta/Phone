@@ -50,7 +50,7 @@ try {
       select coalesce(sum(jl.base_amount), 0)::float as v from journal_line jl where jl.account_id = ${acct[k]} and jl.location_id in (select id from tree)`)).v);
     const shelf = async (i, l) => Number((await one(tx`select fn_qty_on_hand(${companyId}, ${i.id}, ${l.id}) as q`)).q);
     const attempt = (fn) => tx.savepoint(fn).then(() => "posted", (e) => e.message);
-    const send = (lines, more = {}) => T.sendTransfer(tx, { companyId, fromLocationId: from.id, toLocationId: to.id, docDate: SENT, lines, ...more });
+    const send = (lines, more = {}) => T.sendTransfer(tx, { mine: null, companyId, fromLocationId: from.id, toLocationId: to.id, docDate: SENT, lines, ...more });
     const receive = (t, lines, more = {}) => (s) => T.receiveTransfer(s, { companyId, transferId: t.id, docDate: GOT, lines, ...more });
     const way = (t) => T.transferOnWay(t.id, tx);
     const state = async (t) => { const w = await way(t); return T.wayState({ ...w, sent: (await one(tx`select sum(base_qty)::float as q from document_line where document_id = ${t.id}`)).q }); };
@@ -70,6 +70,8 @@ try {
     await receive(a, [{ lineId: la.lineId, qty: 12 }])(tx);
     check("12 of 24 arrived: short", (await state(a)) === "SHORT" && (await shelf(goods, to)) === 12 && (await way(a)).open[0].qty === 12, await way(a));
     check("half the cost moved to the receiver's Inventory", (await book("way")) === 1200 && (await book("stock", south.id)) === 1200, [await book("way"), await book("stock", south.id)]);
+    const ways = (await T.waysBetween(companyId, tx)).filter((x) => x.item_id === goods.id);
+    check("the Stock page counts the other 12, out of one and into the other", ways.length === 1 && ways[0].qty === 12 && ways[0].from_id === from.id && ways[0].to_id === to.id, ways);
     const over = await attempt(receive(a, [{ lineId: la.lineId, qty: 13 }]));
     check("more than is on the way is refused", /no more than that/.test(over), over);
     const twice = await attempt(receive(a, [{ lineId: la.lineId, qty: 7 }, { lineId: la.lineId, qty: 7 }]));
@@ -114,7 +116,7 @@ try {
     console.log("\n  F  refused");
     const early = await attempt(receive(e, [{ lineId: le.lineId, qty: 1 }], { docDate: NOV })), ahead = await attempt(receive(e, [{ lineId: le.lineId, qty: 1 }], { docDate: "2099-01-01" }));
     check("not before it was sent, not after today", /was sent on/.test(early) && /after today/.test(ahead), [early, ahead]);
-    const bin = await attempt((s) => T.sendTransfer(s, { companyId, fromLocationId: wa.binId, toLocationId: to.id, docDate: SENT, lines: [{ itemId: phone.id, qty: 1, serials: [imei[0]] }] }));
+    const bin = await attempt((s) => T.sendTransfer(s, { mine: null, companyId, fromLocationId: wa.binId, toLocationId: to.id, docDate: SENT, lines: [{ itemId: phone.id, qty: 1, serials: [imei[0]] }] }));
     check("goods on the way are not transferred again", /on the way/.test(bin), bin);
     const alien = await attempt((s) => T.receiveTransfer(s, { companyId: supplier.id, transferId: e.id, docDate: GOT, lines: [{ lineId: le.lineId, qty: 1 }] }));
     check("another company's transfer is not found", /not waiting/.test(alien), alien);
@@ -125,6 +127,11 @@ try {
     const quarantine = await place("SQRT", to.id, { is_quarantine: true });
     const q = await send([{ itemId: goods.id, qty: 1 }], { toLocationId: quarantine.id, memo: "Cracked" });
     check("and so does quarantine", !q.waits && (await shelf(goods, quarantine)) === 1, q);
+    const northOnly = new Set([from.id, back.id]);
+    const pushed = await attempt((s) => T.sendTransfer(s, { mine: northOnly, companyId, fromLocationId: from.id, toLocationId: quarantine.id, docDate: SENT, memo: "Cracked", lines: [{ itemId: goods.id, qty: 1 }] }));
+    check("but not into another branch's, for somebody who works only here", /another branch/.test(pushed), pushed);
+    const asked = await attempt((s) => T.sendTransfer(s, { mine: northOnly, companyId, fromLocationId: from.id, toLocationId: to.id, docDate: SENT, lines: [{ itemId: goods.id, qty: 1 }] }));
+    check("they may still send to its warehouse, which confirms", asked === "posted", asked);
 
     const [bad] = await tx`select gl_balance::float as gl, stock_value::float as st from v_check_inventory_reconciliation where company_id = ${companyId}`;
     check("stock and ledger agree at the end", !bad, bad);

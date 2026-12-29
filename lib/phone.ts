@@ -790,7 +790,8 @@ export async function inventorySummary(companyId: string, f: {
      ${locs ? sql`and id = any(${locs})` : sql``} order by code`;
   const rows = await sql`
     with qty as (
-      select item_id, location_id, qty_on_hand::float as qty, value_on_hand::float as value, is_quarantine
+      select item_id, location_id, qty_on_hand::float as qty, value_on_hand::float as value, is_quarantine,
+             location_id in (select id from location where transit_for = 'BRANCH') as on_way
         from v_stock_on_hand where company_id = ${companyId}
          and (${f.locationId ?? null}::uuid is null or location_id = ${f.locationId ?? null})
          ${locs ? sql`and location_id = any(${locs})` : sql``}
@@ -799,13 +800,15 @@ export async function inventorySummary(companyId: string, f: {
       -- Defective units in a quarantine bin (0218): stock, not available.
       select item_id, sum(qty) as qty, sum(value) as value,
              coalesce(sum(qty) filter (where is_quarantine), 0) as quarantine,
+             -- On the way to another branch (0300): stock, on nobody's shelf.
+             coalesce(sum(qty) filter (where on_way), 0)::float as on_way,
              jsonb_object_agg(location_id, qty) as by_loc
         from qty group by item_id
     )
     select i.id, i.code, i.name, coalesce(p.id, i.id) as model_id, coalesce(p.name, i.name) as model, ${VARIANT_LABEL} as variant,
            vp.canonical_item_id, coalesce(vp.members, 1)::int as members,
            g.name as category, coalesce(gp.name, g.name) as top_category, b.name as brand, i.tracks_serial, i.identity,
-           coalesce(per.qty, 0) as qty, coalesce(per.value, 0) as value, coalesce(per.quarantine, 0)::float as quarantine, per.by_loc,
+           coalesce(per.qty, 0) as qty, coalesce(per.value, 0) as value, coalesce(per.quarantine, 0)::float as quarantine, coalesce(per.on_way, 0)::float as on_way, per.by_loc,
            case when coalesce(per.qty, 0) > 0 then per.value / per.qty end as avg_cost,
            (select sum(r.min_qty)::float from item_reorder r
              where r.company_id = i.company_id and r.item_id = i.id) as min_qty,
@@ -848,7 +851,7 @@ export async function inventorySummary(companyId: string, f: {
      dashboard and Replenishment use — read once per request (lowStockToday). */
   const { byCode } = await lowStockToday(companyId);
   const withStatus = merged.map((r: any) => {
-    const available = Number(r.qty) - Number(r.reserved) - Number(r.quarantine ?? 0);
+    const available = Number(r.qty) - Number(r.reserved) - Number(r.quarantine ?? 0) - Number(r.on_way ?? 0);
     const flagged = (r.codes as string[]).filter((c) => byCode.has(c));
     const reorderAt = flagged.length ? flagged.reduce((t, c) => t + (byCode.get(c) ?? 0), 0) : null;
     return { ...r, available, reorder_at: reorderAt,

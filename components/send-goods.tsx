@@ -46,6 +46,7 @@ export function GoodsLines({ lines, note, scan, scanAll, tick, onPart }: {
       <ul className="sg-lines cod-wide">
         {lines.map((l) => (
           <li key={l.lineId}>
+            {tick && <input type="checkbox" className="sg-tick" required checked={done(l)} aria-label={t("counted", { item: l.item })} onChange={(e) => mark([l], e.target.checked)} />}
             <span className="sg-item">{l.item}<small>{note(soldAs(l.qty, l))}
               {tick && done(l) && (pieces(l) < l.qty - 0.0001 ? <b className="sg-miss"> · {t("missing", { n: soldAs(Math.round((l.qty - pieces(l)) * 10000) / 10000, l) })}</b> : <b className="sg-all"> · {t("allHere")}</b>)}</small></span>
             <span className="sg-qty">
@@ -60,7 +61,6 @@ export function GoodsLines({ lines, note, scan, scanAll, tick, onPart }: {
                   <option value="base">{l.base}</option>
                 </select>
               ) : <b>{l.base}</b>}
-              {tick && <input type="checkbox" className="sg-tick" required checked={done(l)} aria-label={t("counted", { item: l.item })} onChange={(e) => mark([l], e.target.checked)} />}
             </span>
             {l.serial && (scanAll || (pieces(l) > 0 && pieces(l) < l.qty)) && (
               <textarea rows={2} placeholder={scan} aria-label={scan} value={of(l).serials}

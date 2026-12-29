@@ -26,6 +26,8 @@ export type StockWarehouseRow = {
   /** Held here but owned by a consignor. Never part of onHand. */
   consigned: number;
   reserved: number;
+  /** False for quarantine and goods on the way: on hand, never for sale. */
+  sellable: boolean;
   /** On hand here per unit; null where the shop has no packs or the movements do not add up. */
   units?: Record<string, number> | null;
 };
@@ -48,6 +50,10 @@ export type StockRowItem = {
   incomingQty: number; projected: number; valueOnHand: number;
   /** Defective, held in a quarantine bin (0218): stock, never available. */
   quarantineQty?: number;
+  /** On the way between branches (0300): coming to what is in view, and sent out from it. */
+  wayIn: number; wayOut: number;
+  /** Every branch is in view, so in and out are the same goods. */
+  wholeCompany: boolean;
   /** Whether onHand already includes it (all warehouses) or it sits beside it (one warehouse). */
   quarantineInOnHand?: boolean;
   /** Off for a role without cost.view: the server sends no cost or value, and none is drawn. */
@@ -90,6 +96,10 @@ export function StockRow({ item, columnCount, unitColumns, showExpiry, showConsi
       {item.quarantineInOnHand ? "incl. " : "+ "}{qty(item.quarantineQty ?? 0)} in quarantine
     </div>
   );
+  const way = [
+    item.wayOut > 0 && `${item.quarantineInOnHand ? "incl. " : ""}${qty(item.wayOut)} ${item.wholeCompany ? "on the way" : "sent out"}`,
+    !item.wholeCompany && item.wayIn > 0 && `+ ${qty(item.wayIn)} coming in`,
+  ].filter(Boolean).map((text) => <div key={text as string} className="subline stk-way" title="On the way between branches. Nobody can sell it until it is counted in.">{text}</div>);
   const nextExpiry = item.shelfLife.length > 0 && <ExpiryBar shares={item.shelfLife} />;
   const inUnit = (n: number) => <UnitQty qty={n} packs={item.packs} base={item.uomCode} />;
   const [open, setOpen] = useState(false);
@@ -133,7 +143,7 @@ export function StockRow({ item, columnCount, unitColumns, showExpiry, showConsi
         <td className={`r stk-onhand${unitColumns.length > 0 ? " stk-qtycol" : ""}${unitColumns.length > 0 && !item.units?.[item.uomCode] ? " stk-none" : ""}`}>
           {unitColumns.length === 0 ? inUnit(item.onHand)
             : item.units?.[item.uomCode] ? <>{qty(item.units[item.uomCode])} <span className="uq">{item.uomCode}</span></> : DASH}
-          {quarantine}
+          {quarantine}{way}
         </td>
         {showConsigned && (
           <td className="r">{item.consignedQty > 0
@@ -299,7 +309,7 @@ function Warehouses({ item, wide = false }: { item: StockRowItem; wide?: boolean
             <td>{w.name || w.code}</td><td className="r">{qty(w.onHand)}</td>
             {anyConsigned && <td className="r">{w.consigned > 0 ? qty(w.consigned) : DASH}</td>}
             <td className="r">{w.reserved > 0 ? qty(w.reserved) : DASH}</td>
-            <td className="r">{qty(w.onHand - w.reserved)}</td>
+            <td className="r">{w.sellable ? qty(w.onHand - w.reserved) : DASH}</td>
           </tr>
         ))}
       </tbody>

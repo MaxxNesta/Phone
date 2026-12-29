@@ -13,15 +13,20 @@ import { useTranslations } from "next-intl";
 import { LineRemove } from "./line-remove";
 import { useNotice } from "@/components/toast";
 import { HelpHint } from "./help-hint";
+import { packSplit } from "@/lib/pack-split";
+import { PerUnit, UnitToggle, packsOf as itemPacks } from "./unit-toggle";
 import { Warehouse as WarehouseIcon, ArrowRightLeft, CalendarDays, Clock, Hash } from "lucide-react";
 
 type Item = PickerItem;
 type Node = { id: string; code: string; segment: string; name: string; parent_id: string | null };
 type Location = { id: string; code: string; name: string; is_quarantine?: boolean; branch_id?: string };
 type StockRow = { item_id: string; location_id: string; qty_on_hand: string };
+/** What stands on a shelf at cost, first out first: [pieces, cost of one]. */
+export type ShelfCost = { item_id: string; location_id: string; lots: [number, number][] };
 type Line = { key: number; itemId: string; qty: string; uomId?: string; serials?: ScannedSerial[]; withSerials?: boolean };
 
 const fmt = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 0 });
+const fmtCost = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 2 });
 
 /**
  * Moves stock between two of the company's own warehouses. No partner, no
@@ -36,6 +41,7 @@ export function StockTransferForm({
   toLocations,
   stockByLocation,
   shelfSerials = [],
+  shelfCosts,
   today,
   categories,
   uoms,
@@ -47,7 +53,9 @@ export function StockTransferForm({
   toLocations?: Location[];
   stockByLocation: StockRow[];
   /** Handsets on each shelf, so a phone line offers the IMEIs that can move. */
-  shelfSerials?: { item_id: string; location_id: string; imei: string }[];
+  shelfSerials?: { item_id: string; location_id: string; imei: string; cost?: number }[];
+  /** Only for somebody who may see cost: absent, no cost is drawn. */
+  shelfCosts?: ShelfCost[];
   today: string;
   categories: Node[];
   uoms: { id: string; code: string; name: string }[];
@@ -81,7 +89,7 @@ export function StockTransferForm({
   const byId = (id: string) => items.find((i) => i.id === id);
   const packsOf = (l: Line) => (named(l) ? [] : byId(l.itemId)?.packs ?? []);
   /** The line in pieces, whatever unit it is typed in. */
-  const pieces = (l: Line) => (Number(l.qty) || 0) * Number(packsOf(l).find((p) => p.uomId === l.uomId)?.factor ?? 1);
+  const pieces = (l: Line) => (Number(l.qty) || 0) * factorOf(l);
   /** Names every unit: always for IMEI and SERIAL items, by choice for OPTIONAL ones. */
   const named = (l: Line): boolean => !!byId(l.itemId)?.tracks_serial || (byId(l.itemId)?.identity === "OPTIONAL" && !!l.withSerials);
 
@@ -91,6 +99,17 @@ export function StockTransferForm({
     return m;
   }, [stockByLocation, fromLocationId]);
   const availableHere = (itemId: string) => onHandAtFrom.get(itemId) ?? 0;
+
+  const lotsAt = useMemo(() => new Map((shelfCosts ?? []).filter((r) => r.location_id === fromLocationId).map((r) => [r.item_id, r.lots])), [shelfCosts, fromLocationId]);
+  /** One piece at the cost it will leave with: the chosen IMEIs, else the oldest stock here first. Null when nothing here has a cost. */
+  const pieceCost = (l: Line): number | null => {
+    const chosen = named(l) ? shelfSerials.filter((s) => s.location_id === fromLocationId && l.serials?.some((x) => x.serial === s.imei)) : [];
+    if (chosen.length) return chosen.reduce((s, x) => s + Number(x.cost), 0) / chosen.length;
+    let want = pieces(l) || 1, got = 0, value = 0;
+    for (const [n, cost] of lotsAt.get(l.itemId) ?? []) { const take = Math.min(want, n); got += take; value += take * cost; want -= take; if (want <= 0) break; }
+    return got > 0 ? value / got : null;
+  };
+  const factorOf = (l: Line) => Number(packsOf(l).find((p) => p.uomId === l.uomId)?.factor ?? 1);
 
   function setLine(key: number, patch: Partial<Line>) {
     setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
@@ -104,12 +123,14 @@ export function StockTransferForm({
   function addPicks(picks: Pick[]) {
     setLines((ls) => {
       let next = [...ls];
+      // The unit it was picked in; the product's own unit is kept as none.
+      const unit = (p: Pick) => (p.uomId && byId(p.itemId)?.packs?.some((x) => x.uomId === p.uomId) ? p.uomId : "");
       for (const p of picks) {
-        const at = next.find((l) => l.itemId === p.itemId && !l.uomId);
+        const at = next.find((l) => l.itemId === p.itemId && (l.uomId ?? "") === unit(p));
         if (at) { next = next.map((l) => l === at ? { ...l, qty: String((Number(l.qty) || 0) + p.qty) } : l); continue; }
         const blank = next.find((l) => !l.itemId);
-        next = blank ? next.map((l) => l === blank ? { ...l, itemId: p.itemId, qty: String(p.qty) } : l)
-          : [...next, { key: Math.max(0, ...next.map((l) => l.key)) + 1, itemId: p.itemId, qty: String(p.qty) }];
+        next = blank ? next.map((l) => l === blank ? { ...l, itemId: p.itemId, uomId: unit(p) || undefined, qty: String(p.qty) } : l)
+          : [...next, { key: Math.max(0, ...next.map((l) => l.key)) + 1, itemId: p.itemId, uomId: unit(p) || undefined, qty: String(p.qty) }];
       }
       return next;
     });
@@ -209,19 +230,19 @@ export function StockTransferForm({
         <div className="card-head"><h2>{t("lines")}</h2></div>
 
         <AddItemsBar items={items} categories={categories} onAdd={addPicks}
-          available={availableHere} stockToggle title={t("tr.addItems")} sub={t("addItemsSub")} />
+          available={availableHere} stockToggle units="line" title={t("tr.addItems")} sub={t("addItemsSub")} />
 
         <div className="tablewrap">
           <table className="linetable">
             <thead>
               <tr>
                 <th>{t("item")}</th><th className="r">{t("tr.availableHere")}</th>
-                <th className="r vc-qty">{t("tr.qtyToMove")}</th><th />
+                <th className="r vc-qty">{t("tr.qtyToMove")}</th>{shelfCosts && <th className="r">{w("unitCost")}</th>}<th />
               </tr>
             </thead>
             <tbody>
               {lines.length === 0 && (
-                <tr><td colSpan={4} className="page-sub line-empty">No items yet. Search above, scan a barcode, or use Browse / Add multiple.</td></tr>
+                <tr><td colSpan={5} className="page-sub line-empty">No items yet. Search above, scan a barcode, or use Browse / Add multiple.</td></tr>
               )}
               {lines.map((l) => {
                 const item = byId(l.itemId);
@@ -238,33 +259,34 @@ export function StockTransferForm({
                       ) : "—"}
                     </td>
                     <td className="r" style={{ color: short ? "var(--bad)" : undefined }}>
-                      {item ? (item.is_stocked ? fmt(availableHere(item.id)) : t("service")) : "—"}
+                      {item ? (item.is_stocked ? packSplit(availableHere(item.id), itemPacks(item), item.uom_code) ?? `${fmt(availableHere(item.id))} ${item.uom_code}` : t("service")) : "—"}
                     </td>
                     <td className="narrow">
-                      <input type="number" min="0" step="any" value={l.qty}
-                        onChange={(e) => setLine(l.key, { qty: e.target.value })}
-                        aria-label={c("quantity")} />
-                      {packsOf(l).length > 0 && (
-                        <select value={l.uomId ?? ""} aria-label={w("countUnit")} onChange={(e) => setLine(l.key, { uomId: e.target.value || undefined })}>
-                          <option value="">{item?.uom_code}</option>
-                          {packsOf(l).map((p) => <option key={p.uomId} value={p.uomId}>{p.code} · {p.factor}</option>)}
-                        </select>
-                      )}
+                      <span className="rtn-qty">
+                        <input type="number" min="0" step="any" value={l.qty}
+                          onChange={(e) => setLine(l.key, { qty: e.target.value })}
+                          aria-label={c("quantity")} />
+                        {item && (packsOf(l).length > 0
+                          ? <UnitToggle base={{ uomId: item.base_uom_id ?? "", code: item.uom_code }} packs={itemPacks(item)} qty={Number(l.qty) || 0}
+                              value={l.uomId ?? ""} label={w("countUnit")} onChange={(id) => setLine(l.key, { uomId: id ?? undefined })} />
+                          : <span className="line-unit">{item.uom_code}</span>)}
+                      </span>
                     </td>
+                    {shelfCosts && <td className="r">{!item || pieceCost(l) === null ? "—" : <>{fmtCost(pieceCost(l)! * factorOf(l))}<PerUnit item={item} uomId={l.uomId} /></>}</td>}
                     <td className="tight">
                       <LineRemove onClick={() => removeLine(l.key)} label={t("removeLine")} />
                     </td>
                   </tr>
                   {item?.identity === "OPTIONAL" && (
                     <tr className="batchrow">
-                      <td colSpan={4}>
+                      <td colSpan={5}>
                         <TrackMode code={item.code} on={!!l.withSerials} onChange={(on) => setLine(l.key, { withSerials: on })} />
                       </td>
                     </tr>
                   )}
                   {item && named(l) && (
                     <tr className="batchrow">
-                      <td colSpan={4}>
+                      <td colSpan={5}>
                         <SerialEntry
                           label={t("tr.serialLabel", { code: item.code })}
                           qty={Number(l.qty) || 0}
@@ -355,6 +377,7 @@ export function StockTransferForm({
           <dt>{t("tr.fromWarehouse")}</dt><dd>{locations.find((l) => l.id === fromLocationId)?.name ?? "—"}</dd>
           <dt>{t("tr.toWarehouse")}</dt><dd>{destinations.find((l) => l.id === toLocationId)?.name ?? "—"}</dd>
           <dt>{t("lines")}</dt><dd>{lines.filter((l) => l.itemId && Number(l.qty) > 0).length}</dd>
+          {shelfCosts && <><dt>{w("colValue")}</dt><dd>{fmt(lines.reduce((s, l) => s + (l.itemId ? pieces(l) * (pieceCost(l) ?? 0) : 0), 0))}</dd></>}
         </dl>
         {serialShort && <span className="low" role="status">{t("tr.oneImeiPerHandset")}</span>}
         <button className="rtn-post"

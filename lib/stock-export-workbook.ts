@@ -12,7 +12,7 @@ const fmtDate = (d: string) => new Date(d + "T00:00:00Z").toLocaleDateString("en
 
 export type StockSheetRow = {
   code: string; product: string; variant: string; category: string; subcategory: string; brand: string; unit: string;
-  warehouses: string; onHand: number; consigned: number; reserved: number; available: number; incoming: number;
+  warehouses: string; onHand: number; consigned: number; reserved: number; available: number; incoming: number; wayIn: number; wayOut: number;
   avgCost: number | null; lastPurchase: number | null; salePrice: number | null; value: number; status: string;
 };
 /** One line of the opening stock paste: item code | quantity | unit cost | IMEI | IMEI 2 | serial number | warehouse code. */
@@ -97,6 +97,8 @@ export async function stockWorkbook(o: {
   rows: StockSheetRow[]; seeCost: boolean; anyConsigned: boolean; opening: OpeningRow[] | null;
   /** Set when every row sits in this one warehouse: its column then says nothing and is left out. */
   onlyWarehouse?: string | null;
+  /** Every branch is in the figures. */
+  wholeCompany?: boolean;
 }): Promise<ArrayBuffer> {
   const ExcelJS = (await import("exceljs")).default;
   const wb = new ExcelJS.Workbook();
@@ -119,6 +121,11 @@ export async function stockWorkbook(o: {
     { h: "Reserved", w: 12, v: (r) => r.reserved, num: true, sum: true },
     { h: "Available", w: 12, v: (r) => r.available, num: true, sum: true },
     { h: "Incoming", w: 12, v: (r) => r.incoming, num: true, sum: true },
+    // Between branches: only on a sheet that has some, one column when every branch is in view.
+    ...(o.rows.some((r) => r.wayIn || r.wayOut) ? [
+      ...(o.wholeCompany ? [] : [{ h: "Coming in", w: 12, v: (r: StockSheetRow) => r.wayIn, num: true, sum: true }]),
+      { h: o.wholeCompany ? "On the way" : "Sent, on the way", w: 15, v: (r: StockSheetRow) => r.wayOut, num: true, sum: true },
+    ] : []),
     ...(o.seeCost ? [
       { h: "Avg cost", w: 13, v: (r: StockSheetRow) => r.avgCost, num: true },
       { h: "Purchase price", w: 15, v: (r: StockSheetRow) => r.lastPurchase, num: true },

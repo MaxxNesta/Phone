@@ -18,7 +18,7 @@ export async function GET(req: Request) {
   const company = await getCompany();
   if (!company) return new Response("No company", { status: 404 });
   const sp = Object.fromEntries(new URL(req.url).searchParams) as Record<string, string | undefined>;
-  const { matched, warehousesOf, anyConsigned, selectedLocationId, reorderableLocations } = await loadStockPosition(company, sp, seeCost);
+  const { matched, warehousesOf, anyConsigned, selectedLocationId, reorderableLocations, wholeCompany } = await loadStockPosition(company, sp, seeCost);
 
   const STATUS = { IN: "In stock", LOW: "Low stock", OUT: "Out of stock" } as const;
   const rows = matched.map(({ i }) => ({
@@ -27,7 +27,7 @@ export async function GET(req: Request) {
     category: i.parent_group_name ?? i.group_name, subcategory: i.parent_group_name ? i.group_name : "",
     brand: i.brand_name ?? "", unit: i.uom_code,
     warehouses: warehousesOf(i.id).map((w) => `${w.code} ${w.onHand}`).join("; "),
-    onHand: i.onHand, consigned: i.consignedQty, reserved: i.reservedQty, available: i.available, incoming: i.incomingQty,
+    onHand: i.onHand, consigned: i.consignedQty, reserved: i.reservedQty, available: i.available, incoming: i.incomingQty, wayIn: i.wayIn, wayOut: i.wayOut,
     avgCost: seeCost && i.onHand > 0 ? Math.round(i.valueOnHand / i.onHand) : null,
     // The last supplier bill; goods with none yet, such as opening stock, at their average cost.
     lastPurchase: !seeCost ? null : i.last_purchase_price != null ? Math.round(Number(i.last_purchase_price))
@@ -54,7 +54,7 @@ export async function GET(req: Request) {
     : (() => { const l = reorderableLocations.find((x) => x.id === selectedLocationId); return l ? `${l.code} · ${l.name}` : "One warehouse"; })();
   const body = await stockWorkbook({
     company: company.name, currency: company.base_currency, scope: where, search: sp.q?.trim() || null,
-    rows, seeCost, anyConsigned, opening, onlyWarehouse,
+    rows, seeCost, anyConsigned, opening, onlyWarehouse, wholeCompany,
   });
   return new Response(body, {
     headers: {

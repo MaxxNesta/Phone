@@ -44,10 +44,11 @@ export default async function Stock({
   const user = await currentUser();
   const seeCost = can(user, "cost.view");
   // Low-stock alerts and reorder points: Standard and Advanced (2026-11-25).
-  const { incoming, reserved, alerts, lowStock, points, setByHand, reorderPoints, reorderableLocations, selectedLocationId, allLocations, visible, totalValue, totalOnHand, warehousesOf, photoSrcOf, batchesByItem, anyConsigned, multiBrand, stocked, matched, chosen, sortKey, sortDir, hasVariants, views, mode, variantStock, expiryBands, shelfLife, expiringSoon, ...position } = await loadStockPosition(company, sp, seeCost);
+  const { incoming, reserved, alerts, lowStock, points, setByHand, reorderPoints, reorderableLocations, selectedLocationId, allLocations, visible, totalValue, totalOnHand, warehousesOf, photoSrcOf, batchesByItem, anyConsigned, multiBrand, stocked, matched, chosen, sortKey, sortDir, hasVariants, views, mode, variantStock, expiryBands, shelfLife, expiringSoon, wholeCompany, showWay, ...position } = await loadStockPosition(company, sp, seeCost);
   // Units and expiry columns belong to a shop that trades in packs (unit_packs); a phone shop keeps its page as it was.
   const inPacks = unitPacksOn(company);
   const anyExpiry = inPacks && position.anyExpiry;
+  const anyWay = stocked.some((i) => i.wayIn || i.wayOut);
   const STATUS = { IN: tx("inStock"), LOW: c("lowStock"), OUT: c("outOfStock") } as const;
   // Every matching row, in this sort, not just the page: the export reads the same filters.
   const exportQs = new URLSearchParams(Object.entries(sp).filter(([k, v]) => v && k !== "page" && k !== "size") as [string, string][]).toString();
@@ -73,6 +74,7 @@ export default async function Stock({
       barcode: i.barcode, brandName: i.brand_name,
       onHand: i.onHand, consignedQty: i.consignedQty, reservedQty: i.reservedQty, available: i.available,
       quarantineQty: i.quarantineQty, quarantineInOnHand: i.quarantineInOnHand,
+      wayIn: i.wayIn, wayOut: i.wayOut, wholeCompany,
       incomingQty: i.incomingQty, projected: i.projected, valueOnHand: i.valueOnHand, showCost: seeCost,
       lastCost: seeCost ? i.last_purchase_price : null, lastCostDocNo: seeCost ? i.last_purchase_doc_no : null,
       lastCostDocId: seeCost ? i.last_purchase_document_id : null,
@@ -167,6 +169,10 @@ export default async function Stock({
           <div className="ax-facts">
             {seeCost && <span><small>{tx("unitsOnHand")}</small><b>{qty(totalOnHand)}</b></span>}
             <span><small>{t("stk.incoming")} <HelpHint label={t("stk.incoming")}>{t("stk.incomingPairs", { n: incoming.length })}</HelpHint></small><b>{qty(stocked.reduce((s2, i) => s2 + i.incomingQty, 0))}</b></span>
+            {showWay && (wholeCompany ? [["onWay", "wayOut"] as const] : [["comingIn", "wayIn"], ["sentOut", "wayOut"]] as const).map(([label, k]) => (
+              <span key={label}><small>{tx(label)} <HelpHint label={tx(label)}>{tx(`${label}Hint`)}</HelpHint></small>
+                <b><Link href="/inventory/transfer?state=OPEN" className="inv-factlink">{qty(stocked.reduce((s2, i) => s2 + i[k], 0))}</Link></b></span>
+            ))}
             <span><small>{t("stk.reserved")} <HelpHint label={t("stk.reserved")}>{t("stk.reservedPairs", { n: reserved.length })}</HelpHint></small><b>{qty(stocked.reduce((s2, i) => s2 + i.reservedQty, 0))}</b></span>
             <span><small>{t("stk.consigned")}</small><b><Link href="/inventory/consignment" className="inv-factlink">{qty(stocked.reduce((s2, i) => s2 + i.consignedQty, 0))}</Link></b></span>
           </div>
@@ -176,12 +182,14 @@ export default async function Stock({
              ["IN", STATUS.IN, stocked.filter((i) => i.status === "IN" && i.onHand !== 0).length],
              ...(alerts ? [["LOW", STATUS.LOW, stocked.filter((i) => i.status === "LOW").length] as const] : []),
              ["OUT", STATUS.OUT, stocked.filter((i) => i.status === "OUT").length],
+             ...(anyWay ? [["WAY", tx("onWay"), stocked.filter((i) => i.wayIn || i.wayOut).length] as const] : []),
              ...(anyExpiry ? [["SOON", tx("expSoon"), expiringSoon] as const] : [])] as const).map(([key, label, n]) => {
             const q = new URLSearchParams();
             if (!allLocations) q.set("location", selectedLocationId);
             if (key === "OUT" || (key === "" && showZeros)) q.set("zeros", "1");
-            if (key) q.set(key === "SOON" ? "f_expiry" : "f_status", key);
-            const on = mode === "list" && (key === "SOON" ? chosen.expiry === "SOON" : (chosen.status ?? "") === key && !(key === "" && chosen.expiry));
+            if (key) q.set(key === "SOON" ? "f_expiry" : key === "WAY" ? "f_way" : "f_status", key);
+            const on = mode === "list" && (key === "SOON" ? chosen.expiry === "SOON" : key === "WAY" ? chosen.way === "WAY"
+              : (chosen.status ?? "") === key && !(key === "" && (chosen.expiry || chosen.way)));
             return (
               <Link key={key || "all"} scroll={false} href={`/items/stock${q.size ? `?${q}` : ""}`}
                     className={`stk-tile${on ? " on" : ""}${key === "OUT" && n > 0 ? " bad" : (key === "LOW" || key === "SOON") && n > 0 ? " warn" : ""}`}
@@ -221,6 +229,7 @@ export default async function Stock({
                 options: ((alerts ? ["IN", "LOW", "OUT"] : ["IN", "OUT"]) as ("IN" | "LOW" | "OUT")[]).map((s) => ({ value: s, label: STATUS[s] })) },
               ...(anyExpiry ? [{ key: "expiry", allLabel: tx("allExpiry"), label: tx("expiry"),
                 options: [{ value: "SOON", label: tx("expSoon") }, { value: "D90", label: tx("exp90") }, { value: "OVER", label: tx("expOver") }] }] : []),
+              ...(anyWay ? [{ key: "way", allLabel: tx("anyPlace"), label: tx("onWay"), more: true, options: [{ value: "WAY", label: tx("onWay") }] }] : []),
               { key: "category", allLabel: tx("allCategories"), label: c("category"), more: true,
                 options: facetOptions(visible.map((i) => i.parent_group_name ?? i.group_name)) },
               ...(multiBrand ? [{ key: "brand", allLabel: tx("allBrands"), label: c("brand"), more: true,
