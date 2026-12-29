@@ -2,9 +2,10 @@
 
 import type { TransactionSql } from "postgres";
 import { takesReserved } from "./available";
+import { isUuid } from "./input";
 import { getOpenOrdersAwaitingGoods, getReservedQty } from "./queries";
 
-type Line = { itemId: string; qty: number; uomId?: string | null; sourceLineId?: string | null; source?: string; consignorId?: string | null };
+type Line = { itemId: string; qty: number; uomId?: string | null; sourceLineId?: string | null; source?: string };
 
 /**
  * Why these lines may not leave this warehouse, or be billed from it to go
@@ -15,10 +16,11 @@ type Line = { itemId: string; qty: number; uomId?: string | null; sourceLineId?:
  */
 export async function reservedProblem(tx: TransactionSql, companyId: string, warehouse: string, given: Line[],
   { from: source = null, pos = false, move = false }: { from?: string | null; pos?: boolean; move?: boolean } = {}): Promise<string | null> {
-  // Consigned goods are somebody else's stock: orders hold the shop's own.
-  // Ids as the database writes them: it takes capitals as the same id, the lookups below would not find them and let the line through.
+  // Ids as the database writes them: it reads capitals, braces and missing dashes as the same id, the lookups below would not find them and let the line through.
+  if ([warehouse, source, ...given.flatMap((l) => [l.itemId, l.uomId, l.sourceLineId])].some((id) => id && !isUuid(id))) throw new Error("Could not read the lines. Reload the page and try again.");
   const locationId = warehouse.toLowerCase(), from = source?.toLowerCase() ?? null;
-  const lines = given.filter((l) => l.source !== "CONSIGNMENT" && !l.consignorId)
+  // Consigned goods are somebody else's stock: orders hold the shop's own. `source` alone says so, as it does to the posting.
+  const lines = given.filter((l) => l.source !== "CONSIGNMENT")
     .map((l) => ({ ...l, itemId: l.itemId.toLowerCase(), uomId: l.uomId?.toLowerCase(), sourceLineId: l.sourceLineId?.toLowerCase() }));
   const ids = [...new Set(lines.map((l) => l.itemId))];
   if (!ids.length) return null;

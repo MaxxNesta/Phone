@@ -151,6 +151,9 @@ try {
   check("10 here: 10 yes, 11 no", (await why({ itemId: few, qty: 10 })) === null && /11 PCS needed, 10 on hand/.test(await why({ itemId: few, qty: 11 })), await why({ itemId: few, qty: 11 }));
   const loud = await sql.begin((tx) => reservedProblem(tx, co.id, wh.id.toUpperCase(), [{ itemId: noodle.toUpperCase(), qty: 2, uomId: pk.toUpperCase() }]));
   check("ids in capitals are the same goods, packs and warehouse", loud !== null, loud);
+  for (const odd of [`{${noodle}}`, noodle.replaceAll("-", "")])
+    check("an id spelt another way is refused", await why({ itemId: odd, qty: 1 }).then(() => false, (e) => /Could not read/.test(e.message)), odd);
+  check("naming a consignor does not make the shop's own goods consigned", await why({ itemId: noodle, qty: 2, uomId: pk, source: "OWNED", consignorId: co.id }) !== null);
   check("nor 11 over two lines", (await why({ itemId: few, qty: 6 }, { itemId: few, qty: 5 })) !== null, 0);
   const big = await order(mine, few, 25, 500);
   check("an order may ask for 25, and bill the 10 that came", (await why({ itemId: few, qty: 10, sourceLineId: big.line })) === null && (await why({ itemId: few, qty: 25, sourceLineId: big.line })) !== null,
