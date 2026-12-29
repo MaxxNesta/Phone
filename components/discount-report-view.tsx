@@ -97,7 +97,7 @@ export async function DiscountReportView({ side, r, period, hrefFor, seeCost, br
     return {
       key: f.id,
       searchText: [f.doc_no, f.partner, f.item_code, f.item_name, f.reason, c.label].join(" "),
-      sort: { date: f.date, doc: f.doc_no, partner: f.partner, category: c.label, qty: f.qty, cost: f.cost },
+      sort: { date: f.date, doc: f.doc_no, partner: f.partner, category: c.label, qty: f.qty, ...(seeCost ? { cost: f.cost } : {}) },
       node: (
         <tr>
           <td className="code">{shortDate(f.date)}</td>
@@ -243,7 +243,7 @@ export async function DiscountReportView({ side, r, period, hrefFor, seeCost, br
               { key: "category", label: tx("colCategory"), sortable: true },
               { key: "reason", label: tx("colReason") },
               { key: "qty", label: tx("colQty"), sortable: true, align: "r" },
-              { key: "cost", label: tx("colCost"), sortable: true, align: "r" },
+              { key: "cost", label: tx("colCost"), sortable: seeCost, align: "r" },
               ...(sales ? [{ key: "charged", label: tx("colCostWent") }, { key: "revenue", label: tx("colRevenueShare"), align: "r" as const }] : []),
             ]}
           />

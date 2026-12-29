@@ -49,7 +49,7 @@ async function TakenOut({ tab, companyId, seeCost }: { tab?: string; companyId: 
   const spent = (w: string) => rows.filter((r) => r.why === w && !r.void && r.date.slice(0, 7) === today.slice(0, 7)).reduce((s, r) => s + r.cost, 0);
   const data: DataRow[] = rows.filter((r) => !on || r.why === on).map((r) => ({
     key: r.id, searchText: [r.no, t(`why.${r.why}`), r.detail, r.what, r.place].filter(Boolean).join(" "),
-    facet: { place: r.place }, sort: { date: Date.parse(r.date), cost: r.cost },
+    facet: { place: r.place }, sort: { date: Date.parse(r.date), ...(seeCost ? { cost: r.cost } : {}) },
     csv: { no: r.no, date: r.date, why: [t(`why.${r.why}`), r.detail].filter(Boolean).join(", "), what: r.what, from: r.place, ...(seeCost ? { cost: r.cost } : {}), now: t(r.void ? "voided" : "takenOut") },
     node: <tr className="link">
       <td>{shortDate(r.date)}<small><Link href={`/documents/${r.id}`}>{r.no}</Link></small></td>

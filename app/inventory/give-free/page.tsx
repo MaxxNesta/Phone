@@ -48,7 +48,7 @@ async function Given({ tab, companyId, seeCost, seeSales }: { tab?: string; comp
   const data: DataRow[] = rows.filter((r) => !on || r.kind === on).map((r) => ({
     key: r.id, searchText: [r.no, r.who, r.what, t(`why.${r.why}`), r.reference, r.place].filter(Boolean).join(" "),
     facet: { place: r.place, why: r.why },
-    sort: { date: Date.parse(r.date), who: r.who, cost: r.cost },
+    sort: { date: Date.parse(r.date), who: r.who, ...(seeCost ? { cost: r.cost } : {}) },
     csv: { no: r.no, date: r.date, who: r.who, what: r.what, why: t(`why.${r.why}`), ...(seeCost ? { cost: r.cost } : {}), after: r.after?.total ?? r.after?.date ?? "" },
     node: <tr className="link">
       <td>{shortDate(r.date)}<small><Link href={`/documents/${r.id}`}>{r.no}</Link></small></td>
