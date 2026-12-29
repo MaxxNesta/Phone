@@ -179,7 +179,7 @@ export function GiveFreeForm({ products, customers, places, no, seeCost, canSend
   const [recipient, setRecipient] = useState("");
   const [whyPick, setWhy] = useState("SAMPLE");
   const [invoiceNo, setInvoice] = useState("");
-  const [invoices, setInvoices] = useState<{ no: string; date: string; amount: number }[]>([]);
+  const [invoices, setInvoices] = useState<{ no: string; date: string; amount: number | null }[]>([]);
   const [send, setSend] = useState(false);
   const [address, setAddress] = useState("");
   const [locationId, setLocation] = useState(places[0]?.id ?? "");
@@ -239,7 +239,7 @@ export function GiveFreeForm({ products, customers, places, no, seeCost, canSend
             <Choices value={why} label={t("whyLabel")} onPick={setWhy} options={whys.map((w) => ({ value: w, label: t(`why.${w}`), note: t(`note.${w}`) }))} /></div>}
           {why === "REWARD" && <label className="gv-field">{t("rewardFor")}<select value={invoiceNo} onChange={(e) => setInvoice(e.target.value)}>
             <option value="">{t("chooseInvoice")}</option>
-            {invoices.map((i) => <option key={i.no} value={i.no}>{i.no} · {i.date === today ? t("today") : `${i.date.slice(8)}/${i.date.slice(5, 7)}/${i.date.slice(0, 4)}`} · {fmt(i.amount)} MMK</option>)}
+            {invoices.map((i) => <option key={i.no} value={i.no}>{i.no} · {i.date === today ? t("today") : `${i.date.slice(8)}/${i.date.slice(5, 7)}/${i.date.slice(0, 4)}`}{i.amount === null ? "" : ` · ${fmt(i.amount)} MMK`}</option>)}
           </select></label>}
           {canSend && <div className="gv-how">
             <div><small className="gv-lab">{t("how")}</small><Seg value={send ? "send" : "now"} label={t("how")} onPick={(v) => setSend(v === "send")} options={[{ value: "now", label: t("takeNow") }, { value: "send", label: t("byDriver") }]} /></div>

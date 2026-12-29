@@ -130,7 +130,22 @@ try {
   check("nobody named", !!(await refused(() => give("EVENT", { partnerId: null, recipient: " " }))));
 
   console.log("\n  History\n");
-  const past = await givenFree(co.id, null), took = await takenOut(co.id, null);
+  // The next invoice after the sample: money only for someone who may see sales, and only their own branches' sales.
+  const P = await import("../lib/posting.ts");
+  const [home] = await sql`select location_id as id from document where id = ${sample.id}`;
+  const [other] = await sql`select id from location where company_id = ${co.id} and id <> ${home.id} and is_stock_location and not is_quarantine and not is_transit order by code limit 1`;
+  const sellAt = async (locationId, unitPrice) => {
+    await P.postGoodsReceipt({ companyId: co.id, partnerId: supp.id, locationId, docDate: "2026-12-20", lines: [{ itemId: item.id, qty: 1, unitCost: 1000 }] });
+    await P.postSaleWithDelivery({ companyId: co.id, partnerId: cust.id, locationId, docDate: "2026-12-20", dueDate: "2026-12-20", paymentType: "CREDIT",
+      allowOverCreditLimit: true, creditOverrideReason: "test", lines: [{ itemId: item.id, qty: 1, unitPrice }] });
+  };
+  await sellAt(home.id, 5500); await sellAt(other.id, 7700);
+  const after = async (locs, may) => (await givenFree(co.id, locs, may)).rows.find((r) => r.id === sample.id)?.after;
+  const full = await after(null, true), blind = await after(null, false), own = await after([home.id], true);
+  check("what they bought after is shown to someone who may see sales", full?.total >= 13200 && full.amount > 0, JSON.stringify(full));
+  check("a stock keeper sees the day, not the money", !!blind?.date && blind.amount === null && blind.total === null, JSON.stringify(blind));
+  check("another branch's sale is not told to someone who sees only this one", full.total - (own?.total ?? 0) === 7700, JSON.stringify(own));
+  const past = await givenFree(co.id, null, true), took = await takenOut(co.id, null);
   const row = (id) => past.rows.find((r) => r.id === id);
   const { discountReport } = await import("../lib/discount-report.ts");
   const told = (await discountReport(co.id, "sales", "2026-01-01", "2027-01-01", null)).free;

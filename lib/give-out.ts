@@ -40,7 +40,7 @@ const goodsText = async (ids: string[]) => new Map([...await goodsChips(ids)]
 
 export type GivenRow = {
   id: string; no: string; date: string; who: string; kind: "OLD" | "NEW" | "PUBLIC"; why: string; what: string; reference: string | null;
-  cost: number; state: "GONE" | "WAITING" | "VOID"; after: { amount: number; date: string; total: number } | null; partnerId: string | null; place: string;
+  cost: number; state: "GONE" | "WAITING" | "VOID"; after: { amount: number | null; date: string; total: number | null } | null; partnerId: string | null; place: string;
 };
 
 /**
@@ -48,7 +48,7 @@ export type GivenRow = {
  * day; what a new one bought after it says whether the sample worked.
  * shortcut: the whole list in one read, page it when a shop passes ~5,000.
  */
-export async function givenFree(companyId: string, locs: string[] | null): Promise<{ rows: GivenRow[]; monthCost: number }> {
+export async function givenFree(companyId: string, locs: string[] | null, seeSales: boolean): Promise<{ rows: GivenRow[]; monthCost: number }> {
   const seen = locs ? sql`and d.location_id = any(${locs})` : sql``;
   // At cost: what its deliveries took out, less what came back.
   const [rows, [month]] = await Promise.all([sql`
@@ -67,7 +67,7 @@ export async function givenFree(companyId: string, locs: string[] | null): Promi
       left join lateral (
         select (array_agg(i.gross_total::float order by i.doc_date, i.created_at))[1] as amount, min(i.doc_date)::text as date, sum(i.gross_total)::float as total
           from document i where i.company_id = d.company_id and i.partner_id = d.partner_id and i.doc_type = 'SALES_INVOICE' and i.status = 'POSTED' and i.reverses_document_id is null
-           and (i.doc_date, i.created_at) > (d.doc_date, d.created_at)) nxt on true
+           ${locs ? sql`and i.location_id = any(${locs})` : sql``} and (i.doc_date, i.created_at) > (d.doc_date, d.created_at)) nxt on true
      where d.company_id = ${companyId} and d.doc_type = 'FREE_GOODS' and d.reverses_document_id is null ${seen}
      order by d.doc_date desc, d.created_at desc`,
     sql`
@@ -82,7 +82,7 @@ export async function givenFree(companyId: string, locs: string[] | null): Promi
     rows: rows.map((r) => ({
       id: r.id, no: r.no, date: r.date, who: r.who ?? "", kind: !r.partnerId ? "PUBLIC" : r.old ? "OLD" : "NEW", why: r.why, what: what.get(r.id) ?? "", reference: r.reference,
       cost: r.cost, state: r.status !== "POSTED" ? "VOID" : r.waiting ? "WAITING" : "GONE",
-      after: r.next_date ? { amount: r.next_amount, date: r.next_date, total: r.next_total } : null, partnerId: r.partnerId, place: r.place,
+      after: r.next_date ? { amount: seeSales ? r.next_amount : null, date: r.next_date, total: seeSales ? r.next_total : null } : null, partnerId: r.partnerId, place: r.place,
     })),
   };
 }

@@ -99,16 +99,17 @@ export async function outCost(input: { why: string; locationId: string; lines: O
   };
 }
 
-/** The customer's last invoices, for a reward that belongs to one. */
-export async function rewardInvoices(partnerId: string): Promise<{ no: string; date: string; amount: number }[]> {
+type RewardInvoice = { no: string; date: string; amount: number | null };
+/** The customer's last invoices, for a reward that belongs to one. What they came to is shown only to someone who may see sales. */
+export async function rewardInvoices(partnerId: string): Promise<RewardInvoice[]> {
   const u = await requirePermission("inventory.manage");
   if (!isUuid(partnerId)) return [];
   const locs = await seenLocations();
   return await sql`
-    select doc_no as no, doc_date::text as date, gross_total::float as amount from document
+    select doc_no as no, doc_date::text as date, ${can(u, "sales.view") ? sql`gross_total::float` : sql`null::float`} as amount from document
      where company_id = ${u.companyId} and partner_id = ${partnerId} and doc_type = 'SALES_INVOICE' and status = 'POSTED' and reverses_document_id is null
        ${locs ? sql`and location_id = any(${locs})` : sql``}
-     order by doc_date desc, created_at desc limit 30` as unknown as { no: string; date: string; amount: number }[];
+     order by doc_date desc, created_at desc limit 30` as unknown as RewardInvoice[];
 }
 
 class PhoneTaken extends Error { constructor(readonly use: { id: string; name: string }, phone: string) { super(`${phone} already belongs to ${use.name}. Use that customer, or type another number.`); } }
