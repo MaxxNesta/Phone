@@ -29,24 +29,34 @@ export const TRIP_DRIVER = (doc: ReturnType<typeof sql>) => sql`(
   select dr.name from delivery_trip_stop ts join delivery_trip tr on tr.id = ts.trip_id join driver dr on dr.id = tr.driver_id
    where ts.document_id = ${doc} and tr.status <> 'CANCELLED' order by tr.trip_date desc, tr.created_at desc limit 1)`;
 
+/** What the carrier is told when nothing is paid on delivery terms. */
+function carryText(d: { arrived: boolean; free: boolean; invoiced: boolean; cash: boolean; owed: number }) {
+  return d.arrived ? "Delivered"
+    : d.free ? "Free of charge · collect 0 MMK"
+    : !d.invoiced ? "Deliver · invoice to follow · collect nothing"
+    : d.owed <= 0.005 ? "Paid at the shop · collect nothing"
+    : d.cash ? `Collect ${d.owed.toLocaleString("en-US", { maximumFractionDigits: 0 })} MMK`
+    : "Credit sale · collect nothing";
+}
+
 function fromParcel(p: Parcel, tripDriver: string | null, phone: string | null, address: string | null): Carried {
   const state = p.state === "HANDED_OVER" || p.state === "RETURNED" || p.state === "LOST" ? "DONE" : p.state;
   return {
-    id: p.id, no: p.no, date: p.date, kind: "COD", invoiceId: p.invoiceId, invoiceNo: p.invoiceNo,
+    id: p.id, no: p.no, date: p.date, kind: p.cod ? "COD" : "DELIVERY", invoiceId: p.invoiceId, invoiceNo: p.invoiceNo,
     customer: p.customer, phone, address, carrier: p.collector?.name ?? tripDriver,
-    state, instruction: collectText(p),
+    state, instruction: p.cod ? collectText(p) : p.state === "REFUSED" ? "Bring it back to the shop" : carryText({ ...p, arrived: state === "DONE", invoiced: true }),
     signer: p.state === "REFUSED" ? "Checked back in by (shop)" : "Received by (customer)",
     warehouseId: p.warehouseId, parcel: p,
   };
 }
 
-/** A delivery that is not cash on delivery, with what the board shows of it. */
+/** A delivery that posted as it left, with what the board shows of it. */
 type OutDelivery = Carried & { free: boolean; customerId: string; carrierKind: "DRIVER" | "COURIER"; at: string; reason: string | null; retryOn: string | null; took: number | null };
 
 /** Deliveries still out, and those that arrived on or after `since` (a shop day). */
 export const deliveriesOut = (companyId: string, since: string) => deliveries(companyId, null, since);
 
-/** Deliveries (not COD handovers) by id, or every one still out when ids is null (and those arrived since a day, when given). */
+/** Deliveries from a warehouse (not what a parcel handed over) by id, or every one still out when ids is null (and those arrived since a day, when given). */
 async function deliveries(companyId: string, ids: string[] | null, since: string | null = null): Promise<OutDelivery[]> {
   const rows = await sql`
     select d.id, d.doc_no, d.doc_date::text as date, d.location_id,
@@ -82,7 +92,7 @@ async function deliveries(companyId: string, ids: string[] | null, since: string
                           order by e.created_at desc, e.id desc limit 1) ev on true
       left join lateral (select max(e.created_at) as at from dispatch_event e where e.parcel_id = d.id and e.kind = 'SENT') sent on true
      where d.company_id = ${companyId} and d.doc_type = 'DELIVERY' and d.status = 'POSTED'
-       and d.reverses_document_id is null and coalesce(inv.ar_on_handover, false) = false
+       and d.reverses_document_id is null and not exists (select 1 from location b where b.id = d.location_id and b.is_transit)
        ${ids ? sql`and d.id = any(${ids}::uuid[])` : since ? sql`
        and ((not exists (select 1 from dispatch_event e where e.parcel_id = d.id and e.kind in ('DELIVERED', 'HANDED_OVER'))
              and not exists (select 1 from delivery_trip_stop ts where ts.document_id = d.id and ts.status = 'DELIVERED'))
@@ -91,12 +101,7 @@ async function deliveries(companyId: string, ids: string[] | null, since: string
        and not exists (select 1 from delivery_trip_stop ts where ts.document_id = d.id and ts.status = 'DELIVERED')`}
      order by d.doc_date, d.doc_no`;
   return rows.map((r) => {
-    const instruction = r.arrived ? "Delivered"
-      : r.free ? "Free of charge · collect 0 MMK"
-      : !r.invoice_id ? "Deliver · invoice to follow · collect nothing"
-      : r.payment_type === "CASH" && Number(r.outstanding) <= 0.005 ? "Paid at the shop · collect nothing"
-      : r.payment_type === "CASH" ? `Collect ${Number(r.outstanding).toLocaleString("en-US", { maximumFractionDigits: 0 })} MMK`
-      : "Credit sale · collect nothing";
+    const instruction = carryText({ arrived: !!r.arrived, free: !!r.free, invoiced: !!r.invoice_id, cash: r.payment_type === "CASH", owed: Number(r.outstanding) });
     return {
       id: r.id as string, no: r.doc_no as string, date: r.date as string, kind: "DELIVERY" as const,
       invoiceId: (r.invoice_id as string) ?? null, invoiceNo: (r.invoice_no as string) ?? null,
@@ -114,13 +119,13 @@ async function deliveries(companyId: string, ids: string[] | null, since: string
 export async function partyOf(ids: string[]) {
   if (!ids.length) return new Map<string, { phone: string | null; address: string | null; trip_driver: string | null }>();
   const rows = await sql`
-    select t.id, bp.phone, concat_ws(', ', nullif(bp.address, ''), nullif(bp.township, ''), nullif(bp.region, '')) as address,
+    select t.id, bp.phone, coalesce(i.ship_to, concat_ws(', ', nullif(bp.address, ''), nullif(bp.township, ''), nullif(bp.region, ''))) as address,
            ${TRIP_DRIVER(sql`t.id`)} as trip_driver
-      from document t join business_partner bp on bp.id = t.partner_id where t.id = any(${ids}::uuid[])`;
+      from document t left join business_partner bp on bp.id = t.partner_id left join document i on i.id = t.source_document_id where t.id = any(${ids}::uuid[])`;
   return new Map(rows.map((r) => [r.id as string, r as unknown as { phone: string | null; address: string | null; trip_driver: string | null }]));
 }
 
-/** One slip: a COD parcel or a delivery, by id. */
+/** One slip: a parcel or a delivery, by id. */
 export async function carriedOne(companyId: string, id: string): Promise<Carried | null> {
   const p = await codParcel(id);
   if (p) {
@@ -137,7 +142,7 @@ export async function carriedMany(companyId: string, ids: string[]): Promise<Map
   if (ids.length === 0) return new Map();
   const [dels, parcelIds] = await Promise.all([
     deliveries(companyId, ids),
-    sql`select t.id, t.source_document_id from document t join location b on b.id = t.to_location_id and b.is_transit
+    sql`select t.id, t.source_document_id from document t join location b on b.id = t.to_location_id and b.transit_for = 'CUSTOMER'
          where t.id = any(${ids}::uuid[]) and t.company_id = ${companyId}`,
   ]);
   const invoices = [...new Set(parcelIds.map((r) => r.source_document_id as string))];

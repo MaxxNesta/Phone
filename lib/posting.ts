@@ -1338,7 +1338,9 @@ async function assertNotOverBilled(
 async function assertNotOverDelivered(
   tx: TransactionSql,
   invoiceId: string,
-  typed: ReadonlyArray<{ itemId: string; qty: number; uomId?: string | null; sourceLineId?: string | null }>
+  typed: ReadonlyArray<{ itemId: string; qty: number; uomId?: string | null; sourceLineId?: string | null }>,
+  /** Handing over what a driver already has: only what was handed over before counts against it. */
+  fromBin = false,
 ): Promise<void> {
   const invLines = await tx`
     select dl.id, dl.item_id, dl.base_qty as qty, dl.net_amount as net,
@@ -1351,13 +1353,16 @@ async function assertNotOverDelivered(
   if (invLines.length === 0) return;
   const lines = await inBaseQty(tx, typed);
 
-  const prior = await tx`
+  const prior = fromBin ? await tx`
     select dl.item_id, dl.base_qty as qty, dl.source_line_id
       from document_line dl
       join document d on d.id = dl.document_id
      where d.doc_type = 'DELIVERY' and d.status = 'POSTED'
        and d.source_document_id = ${invoiceId}
-     order by d.posting_date, d.doc_no, dl.line_no`;
+     order by d.posting_date, d.doc_no, dl.line_no` : await tx`
+    select item_id, sum(qty) as qty, source_line_id from v_goods_sent
+     where invoice_id = ${invoiceId} group by item_id, source_line_id having sum(qty) > 0
+     order by source_line_id nulls last`;
 
   const draw = grirMatcher(invLines as unknown as MatchableLine[]);
   for (const p of prior) draw(p.item_id, Number(p.qty), p.source_line_id);
@@ -1549,6 +1554,26 @@ type FifoPlan = {
   /** PURCHASE_INVOICE, GOODS_RECEIPT, or NONE when never bought. */
   priceSource: string;
 };
+
+/**
+ * The accounts an issue takes its cost out of: Inventory from a shelf, Goods on
+ * the Way from a transit bin (0300). A layer sent before that migration left its
+ * value in Inventory, so the bin is asked layer by layer.
+ */
+async function stockCredits(tx: TransactionSql, companyId: string, itemId: string, locationId: string, plan: FifoPlan) {
+  const rows = await tx`
+    select d.lot, fn_stock_account(${companyId}, ${itemId}, ${locationId}, d.lot) as a
+      from unnest(${plan.draws.length ? plan.draws.map((d) => d.lotId) : [null]}::uuid[]) d(lot)`;
+  const of = new Map(rows.map((r) => [r.lot as string | null, r.a as string]));
+  const main = rows[0].a as string;
+  const by = new Map<string, number>([[main, 0]]);
+  for (const d of plan.draws) {
+    const a = of.get(d.lotId)!;
+    if (a !== main) by.set(a, round4((by.get(a) ?? 0) + d.qty * d.unitCost));
+  }
+  by.set(main, round4(plan.totalCost - [...by.values()].reduce((t, v) => t + v, 0)));
+  return [...by].map(([accountId, amount]) => ({ accountId, amount }));
+}
 
 /**
  * Reads the open lots oldest-first and decides what this issue draws from
@@ -2760,9 +2785,7 @@ async function adjustReceiptCost(
         (${input.companyId}, ${at.itemId}, ${at.locationId}, ${input.docDate}::date,
          0, 0, ${at.amount}, ${input.documentId})`;
 
-    const inv = await tx`
-      select fn_resolve_account_for_item(
-        ${input.companyId}, 'INVENTORY', ${at.itemId}, null, ${at.locationId}) as a`;
+    const inv = await tx`select fn_stock_account(${input.companyId}, ${at.itemId}, ${at.locationId}) as a`;
     journal.push({ accountId: inv[0].a, amount: at.amount, locationId: at.locationId });
     parts.push({ treatment: "INVENTORY", accountId: inv[0].a, locationId: at.locationId, amount: at.amount });
     toInventory = round4(toInventory + at.amount);
@@ -3334,7 +3357,8 @@ async function _postDelivery(tx: TransactionSql, input: FulfillmentInput) {
       }
     }
     if (src?.doc_type === "SALES_INVOICE" || isFree) {
-      await assertNotOverDelivered(tx, input.sourceDocumentId, input.lines);
+      const [at] = await tx`select is_transit from location where id = ${locationId}`;
+      await assertNotOverDelivered(tx, input.sourceDocumentId, input.lines, !!at?.is_transit);
     }
   }
 
@@ -3584,9 +3608,9 @@ async function _postDelivery(tx: TransactionSql, input: FulfillmentInput) {
       // it was made rather than wherever cost of sales resolves by then.
       expenseAccountId);
 
-    const inventory = await tx`
-      select fn_resolve_account_for_item(${companyId}, 'INVENTORY', ${line.itemId}) as a`;
-    journal.push({ accountId: inventory[0].a, amount: -totalCost, locationId });
+    for (const c of await stockCredits(tx, companyId, line.itemId, locationId, plan)) {
+      journal.push({ accountId: c.accountId, amount: -c.amount, locationId });
+    }
 
     /* Where the cost sits, which is not the same question as where it is
        destined.
@@ -5779,7 +5803,9 @@ async function _postGoodsReceipt(tx: TransactionSql, input: FulfillmentInput) {
                  and n.expense_account_id is null
                  and n.to_location_id is null
                  and jl.base_amount > 0
-                 and ad.account_id is null`;
+                 and ad.account_id is null
+                 and not exists (select 1 from system_account sa where sa.company_id = jl.company_id and sa.account_id = jl.account_id
+                                    and sa.role in ('GOODS_TO_CUSTOMERS', 'GOODS_BETWEEN_BRANCHES'))`;
             if (debits.length === 1) account = debits[0].account_id as string;
           }
         }
@@ -7488,9 +7514,9 @@ async function _postStockAdjustment(
           { batchNo: line.batchNo, expiryDate: line.expiryDate });
       }
 
-      const inventory = await tx`
-        select fn_resolve_account_for_item(${companyId}, 'INVENTORY', ${line.itemId}) as a`;
-      journal.push({ accountId: inventory[0].a, amount: totalCost, locationId });
+      const at = plan ? await stockCredits(tx, companyId, line.itemId, locationId, plan)
+        : [{ accountId: (await tx`select fn_stock_account(${companyId}, ${line.itemId}, ${locationId}) as a`)[0].a as string, amount: -totalCost }];
+      for (const c of at) journal.push({ accountId: c.accountId, amount: -c.amount, locationId });
     }
 
     netValue = round4(netValue);
@@ -7865,10 +7891,7 @@ export async function postStockTransfer(input: TransferInput, outer?: Transactio
         }
       }
 
-      const [fromAcct] = await tx`
-        select fn_resolve_account_for_item(${companyId}, 'INVENTORY', ${line.itemId}, null, ${fromLocationId}) as a`;
-      const [toAcct] = await tx`
-        select fn_resolve_account_for_item(${companyId}, 'INVENTORY', ${line.itemId}, null, ${toLocationId}) as a`;
+      const [toAcct] = await tx`select fn_stock_account(${companyId}, ${line.itemId}, ${toLocationId}) as a`;
       // Both sides are always posted, even when the two warehouses share one
       // Inventory account. On a company-wide ledger that pair is a genuine
       // no-op — debit and credit the same account — and it used to be skipped
@@ -7882,7 +7905,9 @@ export async function postStockTransfer(input: TransferInput, outer?: Transactio
       // location as well as account, and postStockTransfer refuses a transfer
       // whose two locations are the same, so they always survive as a pair.
       journal.push({ accountId: toAcct.a, amount: totalCost, locationId: toLocationId });
-      journal.push({ accountId: fromAcct.a, amount: -totalCost, locationId: fromLocationId });
+      for (const c of await stockCredits(tx, companyId, line.itemId, fromLocationId, plan)) {
+        journal.push({ accountId: c.accountId, amount: -c.amount, locationId: fromLocationId });
+      }
     }
 
     const entryId = journal.length > 0
@@ -11506,7 +11531,7 @@ async function voidDocumentIn(
           // voided first), so their landed cost waits in 1090; a counter
           // sale's went to cost of sales with the sale.
           const [inv] = await tx`
-            select fn_resolve_account_for_item(${doc.company_id}, 'INVENTORY', ${slice.item_id}, null, ${slice.location_id}) as a`;
+            select fn_stock_account(${doc.company_id}, ${slice.item_id}, ${slice.location_id}) as a`;
           const [from] = doc.doc_type === "DELIVERY"
             ? await tx`select fn_system_account(${doc.company_id}, 'SHIPPED_NOT_INVOICED') as a`
             : slice.expense_account_id

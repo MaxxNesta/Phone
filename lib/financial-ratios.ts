@@ -67,8 +67,12 @@ async function totalsAt(db: Sql, companyId: string, dates: string[], branchId: s
     ),
     path as (select leaf as id, array_agg(code) as codes from up group by leaf),
     role as (
-      select account_id, array_agg(distinct role) as roles from account_determination
-       where company_id = ${companyId} and role in ('INVENTORY', 'AR_CONTROL', 'AP_CONTROL')
+      select account_id, array_agg(distinct role) as roles from (
+        select account_id, role from account_determination
+         where company_id = ${companyId} and role in ('INVENTORY', 'AR_CONTROL', 'AP_CONTROL')
+        -- Goods on the way are still stock (0300).
+        union all select account_id, 'INVENTORY' from system_account
+         where company_id = ${companyId} and role in ('GOODS_TO_CUSTOMERS', 'GOODS_BETWEEN_BRANCHES')) x
        group by account_id
     ),
     -- Each account's place in the chart worked out once, as flags, not per journal line.

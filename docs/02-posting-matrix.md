@@ -124,7 +124,8 @@ MMK invoices get rounded, so rounding differences need somewhere to land.
 
 ## Invoice before delivery (deliver later)
 
-The sale is earned when the goods go (migration 0191). Until then the price
+The sale is earned when the customer receives the goods (migrations 0191,
+0300). Until then the price
 waits in **21303 Billed Not Delivered (Unearned Revenue)**; the tax is due
 when the customer is billed, so it stays on the invoice.
 
@@ -137,14 +138,28 @@ Dr  Accounts Receivable         350,000     Partner.ar_control
 
 No cost of sales and nothing in 14303 yet: the goods have not left.
 
-**Delivery** — 4 of the 10 leave:
+**Our driver or a courier takes them** — a stock transfer to the Out for
+delivery bin. The goods are still ours, so nothing is sold:
+
+```
+Dr  Goods on the Way to Customers           system (GOODS_TO_CUSTOMERS)
+    Cr  Inventory                           ItemGroup.inventory_account
+```
+
+**The customer receives** — 4 of the 10, dated the day they received them:
 
 ```
 Dr  Billed Not Delivered        140,000     system
     Cr  Sales                               140,000    ItemGroup.revenue_account
 Dr  Cost of Sales            (actual FIFO)  ItemGroup.cogs_account
-    Cr  Inventory                           ItemGroup.inventory_account
+    Cr  Goods on the Way to Customers       system (GOODS_TO_CUSTOMERS)
 ```
+
+The other 6 stay on the way until they are received, come back (Dr Inventory)
+or are lost. Collected, or on the customer's own transport: the sale and cost
+post as the goods leave, straight from Inventory. Cash on delivery is the same
+journey with Dr Cash for Dr Billed Not Delivered. Deliveries made before their
+invoice, sales at purchase price and consigned goods still post as they leave.
 
 Each delivery releases its share by quantity (and the discount behind it, to
 Sales Discounts); the one that completes a line releases whatever is left. A

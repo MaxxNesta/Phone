@@ -27,7 +27,7 @@ export default async function DriverCashPage({ searchParams }: { searchParams: P
     getBranches(user.companyId).then((b) => onlyMyLocations(b as unknown as { id: string; code: string; name: string }[])),
     boardTools(user), driverHandins(user.companyId, seen),
   ]);
-  const out = parcels.filter((p) => p.collector?.kind === "DRIVER" && p.state !== "REFUSED");
+  const out = parcels.filter((p) => p.cod && p.collector?.kind === "DRIVER" && p.state !== "REFUSED");
   // Drivers with cash first, then those still out with parcels to collect.
   const drivers = [...holding, ...tools.drivers.filter((d) => !holding.some((h) => h.driverId === d.id) && out.some((p) => p.collector!.id === d.id))
     .map((d) => ({ driverId: d.id, driver: d.name, held: 0, collections: [] }))]

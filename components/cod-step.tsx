@@ -25,12 +25,12 @@ export function Step({ action, children, ...rest }: { action: Act; children: Rea
   );
 }
 
-export function DateField({ today }: { today: string }) {
+export function DateField({ today, min, label }: { today: string; min?: string; label?: string }) {
   const t = useTranslations("codPanel");
   return (
     <div className="field">
-      <label>{t("date")}</label>
-      <input name="doc_date" type="date" defaultValue={today} max={today} required />
+      <label>{label ?? t("date")}</label>
+      <input name="doc_date" type="date" defaultValue={today} min={min} max={today} required />
     </div>
   );
 }

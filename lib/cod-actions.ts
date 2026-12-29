@@ -15,7 +15,7 @@ import { sql } from "./db";
 import { assertMyBranch, myLocations } from "./branch-scope";
 import { postOnce } from "./idempotency";
 import {
-  confirmHandover, lostInTransit, parcel, receiveFromDriver, receiveReturn, recordDeposit, refused, type Payment,
+  confirmHandover, confirmReceived, lostInTransit, parcel, receiveFromDriver, receiveReturn, recordDeposit, refused, type Payment,
 } from "./cod";
 import { markDelivered, sendGoods, tryAgain, tryFailed } from "./send-goods";
 
@@ -49,11 +49,18 @@ function payment(fd: FormData): Payment {
 
 async function parcelInBranch(companyId: string, parcelId: string) {
   const p = await parcel(parcelId);
-  if (!p) throw new Error("That is not a cash-on-delivery parcel.");
+  if (!p) throw new Error("That parcel no longer exists. Refresh the page.");
   const [i] = await sql`select company_id from document where id = ${p.invoiceId}`;
-  if (i?.company_id !== companyId) throw new Error("That is not a cash-on-delivery parcel.");
+  if (i?.company_id !== companyId) throw new Error("That parcel no longer exists. Refresh the page.");
   await assertMyBranch(p.warehouseId);
   return p;
+}
+
+/** The quantities typed on a send or received dialog. */
+function typedLines(fd: FormData) {
+  const lines = JSON.parse(str(fd, "lines") || "[]") as { lineId: string; qty: number; serials?: string[] }[];
+  if (lines.some((l) => !Number.isFinite(Number(l.qty)) || Number(l.qty) < 0)) throw new Error("Enter each quantity as a number.");
+  return lines.map((l) => ({ lineId: String(l.lineId), qty: Number(l.qty), serials: (l.serials ?? []).map(String) }));
 }
 
 /** One invoice's goods out with a driver or courier, some of them or all: cash on delivery, paid or on credit. */
@@ -64,13 +71,11 @@ export async function sendGoodsAction(_prev: Result, fd: FormData): Promise<Resu
     const [inv] = await sql`select location_id from document where id = ${invoiceId} and company_id = ${u.companyId}`;
     if (!inv) return { error: "That invoice no longer exists." };
     await assertMyBranch(inv.location_id as string);
-    const lines = JSON.parse(str(fd, "lines") || "[]") as { lineId: string; qty: number; serials?: string[] }[];
-    if (lines.some((l) => !Number.isFinite(Number(l.qty)) || Number(l.qty) < 0)) return { error: "Enter each quantity as a number." };
-    if (!lines.some((l) => Number(l.qty) > 0)) return { error: "Nothing is chosen to send. Enter how many go out on at least one line." };
+    const lines = typedLines(fd);
+    if (!lines.some((l) => l.qty > 0)) return { error: "Nothing is chosen to send. Enter how many go out on at least one line." };
     const by = collector(fd);
     const t = await postOnce(u.companyId, key(fd), (tx) => sendGoods(tx, {
-      companyId: u.companyId, invoiceId, docDate: str(fd, "doc_date") || todayLocal(), by, userId: u.id,
-      lines: lines.map((l) => ({ lineId: String(l.lineId), qty: Number(l.qty), serials: (l.serials ?? []).map(String) })),
+      companyId: u.companyId, invoiceId, docDate: str(fd, "doc_date") || todayLocal(), by, userId: u.id, lines,
     }));
     refresh(invoiceId);
     return { ok: by.pickup ? `Picked up · ${t.docNo}` : `Sent · ${t.docNo}` };
@@ -131,6 +136,23 @@ export async function handoverAction(_prev: Result, fd: FormData): Promise<Resul
     });
     refresh(p.invoiceId);
     return { ok: done.repeated ? `Already handed over · ${done.docNo}` : `Paid and handed over · ${done.docNo}` };
+  } catch (e) { return fail(e); }
+}
+
+/** The customer has it, all or part: the sale and its cost post on the day it was received (0300). */
+export async function receivedAction(_prev: Result, fd: FormData): Promise<Result> {
+  const u = await requirePermission("sales.post");
+  try {
+    const p = await parcelInBranch(u.companyId, str(fd, "parcel_id"));
+    const lines = typedLines(fd);
+    let whole = true;
+    const done = await postOnce(u.companyId, key(fd), async (tx) => {
+      const r = await confirmReceived(tx, { companyId: u.companyId, parcelId: p.id, docDate: str(fd, "doc_date") || todayLocal(), lines, userId: u.id });
+      whole = r.whole;
+      return { id: r.id, docNo: r.docNo };
+    });
+    refresh(p.invoiceId, p.id);
+    return { ok: done.repeated ? `Already received · ${done.docNo}` : whole ? `Received · ${done.docNo}` : `Part received · ${done.docNo}. The rest is still on the way.` };
   } catch (e) { return fail(e); }
 }
 

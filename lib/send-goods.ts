@@ -1,8 +1,9 @@
 /**
- * Goods leaving for a customer, whatever the invoice (0296): cash on delivery
- * goes out as a parcel (lib/cod.ts), anything already paid or on credit as a
- * delivery that names who carries it. One line at a time or all of it, one
- * invoice or several with the same driver.
+ * Goods leaving for a customer, whatever the invoice (0296, 0300). With our
+ * driver or a courier they go out as a parcel (lib/cod.ts) and stay ours until
+ * the customer has them; collected at the shop, or on the customer's own
+ * transport, they are theirs as they leave and the delivery posts now. One
+ * line at a time or all of it, one invoice or several with the same driver.
  */
 
 import type { TransactionSql } from "postgres";
@@ -12,13 +13,13 @@ import { postDelivery } from "./posting";
 import { getPendingDeliveryLines } from "./queries";
 import { soldAs } from "./pack-split";
 
-/** Who takes it: a driver, a courier, or the customer picking it up at the shop. */
+/** Who takes it: a driver, a courier, or the customer (picked up, or their own transport at their own risk). */
 export type SentBy = { driverId?: string | null; courierId?: string | null; pickup?: boolean };
 type Wanted = { lineId: string; qty: number; serials?: string[] };
 
 /** An ordinary invoice's lines still to go out. */
-export async function linesToSend(companyId: string, invoiceId: string): Promise<(ToSend & { focReasonId: string | null })[]> {
-  const d = (await getPendingDeliveryLines(companyId)).find((x: { id: string }) => x.id === invoiceId);
+export async function linesToSend(companyId: string, invoiceId: string, db: typeof sql | TransactionSql = sql): Promise<(ToSend & { focReasonId: string | null })[]> {
+  const [d] = await getPendingDeliveryLines(companyId, invoiceId, db);
   return (d?.lines ?? []).map((l: Record<string, unknown>) => ({
     lineId: l.lineId, itemId: l.itemId, item: l.itemName, serial: l.serial, qty: l.qty, base: l.base, pack: l.pack, factor: l.factor, focReasonId: l.focReasonId,
   })) as (ToSend & { focReasonId: string | null })[];
@@ -32,22 +33,14 @@ export async function sendGoods(tx: TransactionSql, input: {
     select id, doc_no, partner_id, location_id, status, ar_on_handover, to_deliver from document
      where id = ${input.invoiceId} and company_id = ${input.companyId} and doc_type in ('SALES_INVOICE', 'FREE_GOODS') for update`;
   if (!inv || inv.status !== "POSTED") throw new Error("Only a posted invoice can be sent. It may have been voided: refresh the page.");
-  if (inv.ar_on_handover) {
-    if (input.by.pickup) throw new Error(`${inv.doc_no} is cash on delivery: choose the driver or courier who carries it and collects the money.`);
-    return codDispatch(tx, { companyId: input.companyId, invoiceId: inv.id, docDate: input.docDate,
-                             driverId: input.by.driverId ?? null, courierId: input.by.courierId ?? null, lines: input.lines });
-  }
-  if (!input.by.pickup && !!input.by.driverId === !!input.by.courierId) throw new Error("Choose who carries it, or that the customer picks it up.");
-  if (input.by.driverId) {
-    const [d] = await tx`select 1 from driver where id = ${input.by.driverId} and company_id = ${input.companyId} and is_active`;
-    if (!d) throw new Error("That driver is not on the driver list.");
-  }
-  if (input.by.courierId) {
-    const [k] = await tx`select 1 from business_partner where id = ${input.by.courierId} and company_id = ${input.companyId} and is_courier and is_active`;
-    if (!k) throw new Error("That courier is not on the courier list.");
-  }
+  if (inv.ar_on_handover && input.by.pickup) throw new Error(`${inv.doc_no} is cash on delivery: choose the driver or courier who carries it and collects the money.`);
   // Read with the invoice locked, so two people sending at once cannot send it twice.
-  const open = await linesToSend(input.companyId, inv.id);
+  const open = inv.ar_on_handover ? undefined : await linesToSend(input.companyId, inv.id, tx);
+  if (!open || !input.by.pickup) {
+    return codDispatch(tx, { companyId: input.companyId, invoiceId: inv.id, docDate: input.docDate, open,
+                             driverId: input.by.driverId ?? null, courierId: input.by.courierId ?? null,
+                             lines: input.lines ?? open?.map((l) => ({ lineId: l.lineId, qty: l.qty })) });
+  }
   const wanted = input.lines ?? open.map((l) => ({ lineId: l.lineId, qty: l.qty, serials: [] as string[] }));
   const lines = onePerLine(wanted.filter((w) => w.qty > 0)).map((w) => {
     const o = open.find((l) => l.lineId === w.lineId);
@@ -59,16 +52,14 @@ export async function sendGoods(tx: TransactionSql, input: {
   if (!lines.length) throw new Error(`Everything on ${inv.doc_no} has already gone.`);
   const d = await postDelivery({
     companyId: input.companyId, partnerId: inv.partner_id, locationId: inv.location_id, docDate: input.docDate,
-    reference: inv.doc_no, sourceDocumentId: inv.id, driverId: input.by.driverId ?? null, courierId: input.by.courierId ?? null, lines,
+    reference: inv.doc_no, sourceDocumentId: inv.id, lines,
   }, tx);
-  if (input.by.pickup) {
-    await tx`insert into dispatch_event (company_id, parcel_id, invoice_id, kind, acted_by)
-             values (${input.companyId}, ${d.id}, ${inv.id}, 'DELIVERED', ${input.userId ?? null})`;
-  }
+  await tx`insert into dispatch_event (company_id, parcel_id, invoice_id, kind, acted_by)
+           values (${input.companyId}, ${d.id}, ${inv.id}, 'DELIVERED', ${input.userId ?? null})`;
   return d;
 }
 
-/** A delivery already posted (not cash on delivery) and still on its way, locked so two answers for it cannot both be kept. */
+/** A delivery that posted as it left (one with no invoice yet, or sent before 0300) and still on its way, locked so two answers for it cannot both be kept. */
 async function deliveryOut(tx: TransactionSql, companyId: string, id: string) {
   await tx`select id from document where id = ${id} and company_id = ${companyId} for update`;
   const [d] = await tx`

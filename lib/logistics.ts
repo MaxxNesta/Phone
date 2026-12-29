@@ -2,7 +2,7 @@ import { sql } from "./db";
 import { todayLocal } from "./format";
 import { near } from "./route-math";
 import { carriedMany } from "./delivery-slip";
-import { confirmHandover, notHome, refused, driversCash } from "./cod";
+import { confirmHandover, confirmReceived, notHome, refused, driversCash } from "./cod";
 import { postOnce } from "./idempotency";
 import type { DriverPhone } from "./driver-api";
 
@@ -45,7 +45,7 @@ export async function tripsWithStops(co: string, where: ReturnType<typeof sql>):
   const stops = await sql`
     select s.id, s.trip_id, s.seq, s.status, s.arrived_at, s.delivered_at, s.failure_reason, s.place_name,
            s.document_id, doc.doc_no, doc.doc_type,
-           exists (select 1 from location b where b.id = doc.to_location_id and b.is_transit) as cod,
+           coalesce((select i.ar_on_handover from document i join location b on b.id = doc.to_location_id and b.transit_for = 'CUSTOMER' where i.id = doc.source_document_id), false) as cod,
            p.id as partner_id, coalesce(doc.recipient, p.name) as partner, p.phone,
            coalesce(doc.ship_to, concat_ws(', ', nullif(p.address, ''), nullif(p.township, ''), nullif(p.city, ''))) as address,
            coalesce(s.geo_lat, p.geo_lat) as lat, coalesce(s.geo_lng, p.geo_lng) as lng, p.geo_lat is not null as pinned
@@ -144,13 +144,15 @@ export async function recordPings(p: DriverPhone, tripId: string | null, points:
 /**
  * What happened at a stop, from the driver's phone. Cash on delivery goes
  * through the same rule as the invoice screen: handed over means the amount
- * shown was collected in cash and is now with this driver. A delivery on
- * credit, a visit or a place is answered like the office's trip sheet.
+ * shown was collected in cash and is now with this driver. A parcel on credit,
+ * paid or free is received by the customer as the driver presses it, and its
+ * sale posts then (0300). A visit or a place is answered like the trip sheet.
  */
 export async function answerStop(p: DriverPhone, input: { stopId: string; outcome: "DONE" | "NOT_HOME" | "REFUSED"; reason?: string; key?: string | null }) {
   const [s] = await sql`
     select s.id, s.status, s.document_id, t.status as trip_status, d.doc_type, d.source_document_id,
-           exists (select 1 from location b where b.id = d.to_location_id and b.is_transit) as cod
+           exists (select 1 from location b where b.id = d.to_location_id and b.transit_for = 'CUSTOMER') as parcel,
+           coalesce((select i.ar_on_handover from document i where i.id = d.source_document_id), false) as cod
       from delivery_trip_stop s join delivery_trip t on t.id = s.trip_id left join document d on d.id = s.document_id
      where s.id = ${input.stopId} and t.company_id = ${p.co} and t.driver_id = ${p.driver.id}`;
   if (!s) throw new Error("That stop is not on your trips.");
@@ -158,9 +160,10 @@ export async function answerStop(p: DriverPhone, input: { stopId: string; outcom
   if (s.status !== "PENDING" && input.outcome === "DONE" && s.status === "DELIVERED") return { already: true };
   const reason = (input.reason ?? "").trim() || (input.outcome === "NOT_HOME" ? "Nobody there" : input.outcome === "REFUSED" ? "Customer refused" : "");
 
-  if (s.cod) {
+  if (s.parcel) {
     if (input.outcome === "DONE") {
       await postOnce(p.co, input.key ? `drv:${input.key}` : null, async (tx) => {
+        if (!s.cod) return confirmReceived(tx, { companyId: p.co, parcelId: s.document_id, docDate: todayLocal() });
         const r = await confirmHandover(tx, { companyId: p.co, parcelId: s.document_id, docDate: todayLocal(), payment: { to: "DRIVER", amount: "DUE" } });
         return { id: r.delivery.id, docNo: r.delivery.docNo };
       });

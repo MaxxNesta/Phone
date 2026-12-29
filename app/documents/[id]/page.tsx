@@ -28,9 +28,10 @@ import { serialsOnDocument, serialsByLine } from "@/lib/phone";
 import { ReplaceSettlement } from "@/components/replace-settlement";
 import { VoidDocument } from "@/components/void-document";
 import { LinkToOrder } from "@/components/link-to-order";
-import { CodNextStep, CodPanel } from "@/components/cod-panel";
+import { CodNextStep, CodPanel, ReceiveBack } from "@/components/cod-panel";
 import { ConfirmDelivered } from "@/components/confirm-delivered";
-import { codSheet, collectTotal } from "@/lib/cod";
+import { Received } from "@/components/send-goods";
+import { codSheet, collectTotal, invoiceParcels } from "@/lib/cod";
 import { moneyAccounts as codMoneyAccounts } from "@/lib/courier-payables";
 import { channelsAt } from "@/lib/payment-channels";
 import { OffOrderNote, type OffOrderReceived } from "@/components/off-order-note";
@@ -551,7 +552,7 @@ export default async function DocumentPage({
     // list is where that delivery is posted, and without this the chain runs
     // forwards everywhere except the one place it is actually waiting.
     if ((from === "SALES_INVOICE" || from === "FREE_GOODS") && stageType === "DELIVERY" && doc.to_deliver)
-      return "/sales/deliver";
+      return "/sales/deliver/parcels";
     return null;
   };
 
@@ -774,7 +775,8 @@ export default async function DocumentPage({
      handover, a confirmed arrival or a trip stop marked delivered. */
   const dispatches = doc.status === "POSTED" && (doc.doc_type === "SALES_INVOICE" || doc.doc_type === "DELIVERY") && !isCod ? await sql`
     select d.id, d.doc_no,
-           exists (select 1 from dispatch_event e where e.parcel_id = d.id and e.kind in ('DELIVERED', 'HANDED_OVER'))
+           exists (select 1 from dispatch_event e where (e.parcel_id = d.id and e.kind in ('DELIVERED', 'HANDED_OVER'))
+                      or (e.document_id = d.id and e.kind in ('HANDED_OVER', 'PART_RECEIVED')))
              or exists (select 1 from delivery_trip_stop ts where ts.document_id = d.id and ts.status = 'DELIVERED') as arrived
       from document d
      where d.doc_type = 'DELIVERY' and d.status = 'POSTED' and d.reversed_by_document_id is null
@@ -782,6 +784,10 @@ export default async function DocumentPage({
             or (${doc.doc_type === "SALES_INVOICE"} and d.source_document_id = ${doc.id}))
      order by d.doc_date, d.doc_no` as unknown as { id: string; doc_no: string; arrived: boolean }[] : [];
   const notArrived = dispatches.filter((d) => !d.arrived);
+  // Not cash on delivery (0300): what is on the way to the customer, sold only once they receive it.
+  const onWay = doc.status === "POSTED" && !isCod && (doc.doc_type === "SALES_INVOICE" || doc.doc_type === "FREE_GOODS")
+    ? (await invoiceParcels(doc.id)).filter((p) => p.state === "OUT" || p.state === "NOT_HOME" || p.state === "REFUSED") : [];
+  const wayWord = onWay.length === 0 ? null : onWay.every((p) => p.state === "REFUSED") ? "codShort.returnTransit" : "outForDelivery";
   const codState = cod
     ? cod.parcels.some((p) => p.state === "REFUSED") ? "returnTransit"
       : cod.parcels.some((p) => p.state === "OUT" || p.state === "NOT_HOME") ? "out"
@@ -1426,6 +1432,11 @@ export default async function DocumentPage({
       {notArrived[0] && can(user, "sales.post") && ordersAndDeliveriesOn(company) && (
         <ConfirmDelivered deliveryId={notArrived[0].id} deliveryNo={notArrived[0].doc_no} />
       )}
+      {onWay.length > 0 && can(user, "sales.post") && (
+        onWay.length > 1 ? <Link href="/sales/deliver/parcels" className="btn primary"><Truck size={15} aria-hidden="true" /> {tx("parcelsOnWay", { n: onWay.length })}</Link>
+          : onWay[0].state === "REFUSED" ? <ReceiveBack p={onWay[0]} today={todayLocal()} primary />
+          : <Received p={onWay[0]} today={todayLocal()} className="btn primary" label={tx("customerReceived")} />
+      )}
       {/* Money still owed on an invoice: the first thing anyone opening it does. */}
       {isInvoice && outstanding > 0.005 && !isCod && (
         <Link
@@ -1885,9 +1896,10 @@ export default async function DocumentPage({
           {codState && (
             <span className={`dl-pill ${codOk ? "ok" : "warn"}`}>{tx(`cod.${codState}`)}</span>
           )}
+          {!match && wayWord && <span className="dl-pill warn">{tx(wayWord)}</span>}
           {match && (
-            <span className={`dl-pill ${match.state === "FULL" ? "ok" : match.state === "PARTIAL" ? "warn" : "neutral"}`}>
-              {isSi && notArrived.length > 0 && match.state !== "NONE" ? tx("outForDelivery")
+            <span className={`dl-pill ${wayWord ? "warn" : match.state === "FULL" ? "ok" : match.state === "PARTIAL" ? "warn" : "neutral"}`}>
+              {wayWord ? tx(wayWord) : isSi && notArrived.length > 0 && match.state !== "NONE" ? tx("outForDelivery")
                 : match.state === "FULL" ? (movesGoods ? tx("fullyInvoiced") : tx(`fully${gk}`))
                 : match.state === "PARTIAL" ? (movesGoods ? tx("partlyInvoiced") : tx(`partly${gk}`))
                 : (movesGoods ? tx("notInvoiced") : tx(`not${gk}`))}
@@ -2010,6 +2022,8 @@ export default async function DocumentPage({
                         promises to the customer: said on the invoice's face. */}
                     {codState ? (
                       <span className={`pill ${codOk ? "ok" : "warn"}`}>{tx(`codShort.${codState}`)}</span>
+                    ) : wayWord ? (
+                      <span className="pill warn">{tx(wayWord)}</span>
                     ) : dispatches.length === 0 ? (
                       doc.to_deliver
                         ? <span className="pill warn">{tx("waitingDispatch")}</span>

@@ -46,13 +46,13 @@ try {
 
   const inv = await bill(false);
   const sent = await both(() => sql.begin((tx) => S.sendGoods(tx, { companyId, invoiceId: inv.id, docDate: day, by: { driverId: driver.id } })));
-  check("an invoice sent twice goes out once", sent.kept === 1 && (await out("DELIVERY", inv)) === 10, [sent, await out("DELIVERY", inv)]);
-  const d = await one(sql`select id from document where source_document_id = ${inv.id} and doc_type = 'DELIVERY'`);
+  check("an invoice sent twice goes out once", sent.kept === 1 && (await out("STOCK_TRANSFER", inv)) === 10, [sent, await out("STOCK_TRANSFER", inv)]);
+  const d = await one(sql`select id from document where source_document_id = ${inv.id} and doc_type = 'STOCK_TRANSFER'`);
   await S.tryFailed({ companyId, id: d.id, reason: "Nobody home" });
   const again = await both(() => S.tryAgain({ companyId, id: d.id }));
   check("sent again twice counts one more try", again.kept === 1, again);
-  await both(() => S.markDelivered({ companyId, id: d.id }));
-  check("delivered pressed twice is kept once", (await events(d.id, "DELIVERED")) === 1, await events(d.id, "DELIVERED"));
+  const took = await both(() => sql.begin((tx) => C.confirmReceived(tx, { companyId, parcelId: d.id, docDate: day })));
+  check("received pressed twice is sold once", took.kept === 1 && (await events(d.id, "HANDED_OVER")) === 1 && (await out("DELIVERY", inv)) === 10, [took, await out("DELIVERY", inv)]);
 
   const cod = await bill(true);
   const disp = await both(() => sql.begin((tx) => C.codDispatch(tx, { companyId, invoiceId: cod.id, docDate: day, driverId: driver.id })));

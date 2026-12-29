@@ -360,6 +360,8 @@ export function SalesVoucher({
   const [fulfilMode, setFulfilMode] = useState<"counter" | "send" | "later" | "match">(
     restored?.fulfilMode === "send" || restored?.fulfilMode === "later" || restored?.fulfilMode === "counter"
       ? restored.fulfilMode : restored?.toDeliver ? "later" : "counter");
+  /** On the customer's own transport: theirs as it leaves, so the sale posts at once (0300). */
+  const theirs = collector === "PICKUP" && fulfilMode === "send" && paymentType !== "COD";
   const [sourceFor, setSourceFor] = useState<number | null>(null);
   const [fee, setFee] = useState(restored?.fee ?? "");
   /** The voucher discount on the whole invoice (2026-12-02), typed in the summary. */
@@ -1366,7 +1368,7 @@ export function SalesVoucher({
                 key: "send" as const,
                 icon: <Truck size={18} aria-hidden="true" />,
                 title: "Dispatch now",
-                lead: "The goods leave now with the driver or courier you name.",
+                lead: "The goods leave now, on our truck or the customer's own transport.",
                 note: "You can charge for carrying it",
                 disabled: false,
               },
@@ -1429,7 +1431,7 @@ export function SalesVoucher({
                     : fulfilMode === "match"
                       ? "Stock already left with that delivery — nothing moves again."
                       : fulfilMode === "send"
-                        ? `The goods leave the warehouse with ${carrierName ?? "the driver or courier named below"} when this posts.`
+                        ? `The goods leave the warehouse ${theirs ? "on the customer's own transport" : `with ${carrierName ?? "the driver or courier named below"}`} when this posts.`
                         : "The goods leave with the customer when this posts."}
                 </li>
                 <li>
@@ -1443,11 +1445,12 @@ export function SalesVoucher({
                   {paymentType === "COD"
                     ? "Nothing is owed or earned until the customer pays at the door and takes it. Until then it stays company stock, out of sale."
                     : fulfilMode === "later"
-                    ? "The customer owes it from now; the sale and its cost are booked when it is dispatched."
+                    ? "The customer owes it from now; the sale and its cost are posted when the customer receives the goods."
                     : fulfilMode === "match"
                       ? "Revenue posts now; the cost was taken by the delivery."
                       : fulfilMode === "send"
-                        ? "A delivery records it leaving; it shows as out for delivery until someone confirms it arrived."
+                        ? theirs ? "The sale and its cost post now: the goods are the customer's as soon as they leave."
+                          : "The customer owes it from now. The sale and its cost post when someone presses Received; until then the goods are on the way."
                         : "A delivery is recorded for you — no separate step."}
                 </li>
               </ul>
@@ -2021,14 +2024,17 @@ export function SalesVoucher({
             {(fulfilment || paymentType === "COD") && <div className="row">
               {(fulfilMode === "send" || fulfilMode === "later") && (
                 <div className="field">
-                  <label htmlFor="collector">Delivered by{paymentType === "COD" && fulfilMode === "send" ? " *" : ""}</label>
-                  <select id="collector" name="collector" value={collector} onChange={(e) => setCollector(e.target.value)}
-                    required={paymentType === "COD" && fulfilMode === "send"}>
+                  <label htmlFor="collector">Delivered by{fulfilMode === "send" ? " *" : ""}</label>
+                  <select id="collector" name="collector" value={collector === "PICKUP" && !theirs ? "" : collector} onChange={(e) => setCollector(e.target.value)}
+                    required={fulfilMode === "send"}>
                     <option value="">{fulfilMode === "later" ? "Decide at dispatch" : "Choose…"}</option>
                     {drivers.length > 0 && <optgroup label="Our drivers">{drivers.map((d) => <option key={d.id} value={`D:${d.id}`}>{d.name}</option>)}</optgroup>}
                     {couriers.length > 0 && <optgroup label="Courier companies">{couriers.map((c) => <option key={c.id} value={`C:${c.id}`}>{c.name}</option>)}</optgroup>}
+                    {paymentType !== "COD" && fulfilMode === "send" && <option value="PICKUP">Customer&apos;s own transport</option>}
                   </select>
-                  <span className="hint">{paymentType !== "COD"
+                  <span className="hint">{theirs
+                    ? "The customer collects it or sends their own transport, so it is theirs as it leaves."
+                    : paymentType !== "COD"
                     ? "Who carries it. Nothing is collected at the door: the customer pays on the invoice's terms."
                     : courier
                     ? "The courier collects and pays in later, under its fee arrangement."

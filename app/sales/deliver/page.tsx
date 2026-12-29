@@ -147,6 +147,8 @@ export default async function Deliver({
   ]);
   const unbilled = history.filter((d) => d.marks.includes("UNBILLED")).length;
   const currency = String(company.base_currency);
+  // Left the shop and nobody has said it arrived: no sale is posted until somebody does (0300).
+  const notReceived = board.filter((r) => r.stage === "ROAD" || r.stage === "RETRY").length;
   const view = open === "orders" || open === "undelivered" || open === "uninvoiced" ? open : null;
   const next = waiting[0];
   const most = Math.max(1, ...week.map((d) => d.value));
@@ -154,6 +156,7 @@ export default async function Deliver({
     { n: orders.size, href: "/sales/deliver?open=orders", ok: b("ordersOk"), not: b("ordersOpen", { n: orders.size }) },
     { n: waiting.length, href: "/sales/deliver?open=undelivered", ok: b("invoicesOk"), not: b("invoicesOpen", { n: waiting.length }) },
     { n: unbilled, href: "/sales/deliver?open=uninvoiced", ok: b("billedOk"), not: b("billedOpen", { n: unbilled }) },
+    { n: notReceived, href: "/sales/deliver/parcels", ok: b("receivedOk"), not: b("receivedOpen", { n: notReceived }) },
   ];
 
   const awaiting: DataRow[] = [...orders.values()].map((o) => ({

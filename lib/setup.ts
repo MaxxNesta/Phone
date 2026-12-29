@@ -156,6 +156,10 @@ export async function scaffoldCompany(input: SetupInput) {
         from account_determination d
        where d.account_id = a.id and d.company_id = ${co.id} and d.role = 'INVENTORY'`;
     await tx`
+      update account a set subledger = 'INVENTORY'
+        from system_account s
+       where s.account_id = a.id and s.company_id = ${co.id} and s.role in ('GOODS_TO_CUSTOMERS', 'GOODS_BETWEEN_BRANCHES')`;
+    await tx`
       update account a set subledger = 'PURCHASE_MATCHING'
         from system_account s
        where s.account_id = a.id and s.company_id = ${co.id} and s.role = 'GRIR_CLEARING'`;

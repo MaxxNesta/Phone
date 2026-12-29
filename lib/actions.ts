@@ -29,7 +29,7 @@ import type { Permission } from "./auth-core";
 import { hidesPay } from "./hr";
 import { begin as beginHeavy, end as endHeavy } from "./heavy";
 import { courierBill } from "./courier-payables";
-import { codDispatch, notHome as codNotHome } from "./cod";
+import { codDispatch, confirmReceived, notHome as codNotHome } from "./cod";
 import { reservedProblem } from "./reserved-guard";
 import { assertMyBranch, assertSourcesSeen, onlyMyLocations, seenLocations } from "./branch-scope";
 import { settleCountLines } from "./stock-count";
@@ -2696,25 +2696,34 @@ export async function createSalesInvoice(_prev: unknown, fd: FormData): Promise<
       if (fulfil === "send" && !driverId && !courierId) return { error: "Dispatch now: choose the driver or courier taking it." };
       if (lines.some((l) => l.source === "CONSIGNMENT")) return { error: "Consigned stock cannot go out on cash on delivery." };
     }
+    /* Dispatch now (0300): on the customer's own transport the goods are theirs
+       as they leave, like a counter sale. With our driver or a courier they
+       stay ours until received, so they go out as a parcel and the sale waits.
+       Consigned goods, and a branch buying at our cost, still post as they leave. */
+    if (fulfil === "send" && !cod && !driverId && !courierId && carrier !== "PICKUP") {
+      return { error: "Dispatch now: choose who carries it, one of your drivers, a courier, or the customer's own transport." };
+    }
+    const byUs = fulfil === "send" && !cod && !atCost && !deliveryId && !toDeliver && Boolean(driverId || courierId)
+      && !lines.some((l) => l.source === "CONSIGNMENT");
     // Leaving now: only what nobody else holds, and the order's own goods on the order's own line.
     const leaves = !deliveryId && (cod ? fulfil === "send" : !toDeliver);
     const userId = (await requireUser()).id;
     const result = await postOnce(co, attemptKey(fd), async (tx) => {
       const held = leaves ? await reservedProblem(tx, co, input.locationId, lines) : null;
       if (held) throw new Error(held);
+      const sendOut = async (inv: { id: string }) => {
+        const invLines = await tx`
+          select dl.id, dl.base_qty::float as qty, i.is_stocked from document_line dl join item i on i.id = dl.item_id
+           where dl.document_id = ${inv.id} order by dl.line_no`;
+        // Dispatch counts pieces: 2 packets of 30 go out as 60, not as 2.
+        const going = lines.map((l, i) => ({ lineId: invLines[i]?.id as string, qty: invLines[i]?.qty as number, stocked: !!invLines[i]?.is_stocked, serials: l.serials ?? [], batches: l.batches }))
+          .filter((l) => l.lineId && l.stocked);
+        if (going.length) await codDispatch(tx, { companyId: co, invoiceId: inv.id, docDate: input.docDate, driverId, courierId, lines: going,
+                                                  allowNegativeStock: input.allowNegativeStock, negativeStockReason: input.negativeStockReason });
+      };
       if (cod) {
         const inv = await postSalesInvoice({ ...input, toDeliver: true, codOnHandover: true, cashIn: 0, cashAccountId: null }, tx);
-        if (fulfil === "send") {
-          const invLines = await tx`
-            select dl.id, dl.base_qty::float as qty from document_line dl join item i on i.id = dl.item_id
-             where dl.document_id = ${inv.id} order by dl.line_no`;
-          // Dispatch counts pieces: 2 packets of 30 go out as 60, not as 2.
-          await codDispatch(tx, {
-            companyId: co, invoiceId: inv.id, docDate: input.docDate, driverId, courierId,
-            lines: lines.map((l, i) => ({ lineId: invLines[i]?.id as string, qty: invLines[i]?.qty as number, serials: l.serials ?? [] }))
-              .filter((l) => l.lineId),
-          });
-        }
+        if (fulfil === "send") await sendOut(inv);
         return inv;
       }
       const posted = await (deliveryId
@@ -2725,11 +2734,12 @@ export async function createSalesInvoice(_prev: unknown, fd: FormData): Promise<
             // must not wipe a fee entered when the goods went out.
             deliveryFee: fd.get("delivery_fee") === null ? undefined : deliveryFee,
           }, tx)
-        : toDeliver
-          ? postSalesInvoice(input, tx)
+        : toDeliver || byUs
+          ? postSalesInvoice({ ...input, toDeliver: true }, tx)
           : retail
             ? postRetailSale(input, tx)
             : postSaleWithDelivery(input, tx));
+      if (byUs) await sendOut(posted);
       if (tenders.length > 0) {
         const [rc] = await tx`
           select id from document where source_document_id = ${posted.id} and doc_type = 'CUSTOMER_RECEIPT'`;
@@ -2751,8 +2761,8 @@ export async function createSalesInvoice(_prev: unknown, fd: FormData): Promise<
           update document d set payment_type = 'CREDIT' from v_open_item o
            where d.id = ${posted.id} and o.document_id = d.id and o.outstanding > 0.005`;
       }
-      // The customer took it at the counter: its delivery was a handover, so it says delivered (0233).
-      if (fulfil === "counter" && !retail && !deliveryId && !toDeliver) {
+      // The customer took it at the counter, or on their own transport: its delivery was a handover, so it says delivered (0233).
+      if ((fulfil === "counter" || (fulfil === "send" && carrier === "PICKUP")) && !retail && !deliveryId && !toDeliver) {
         await tx`
           insert into dispatch_event (company_id, parcel_id, invoice_id, kind, acted_by)
           select ${co}, d.id, ${posted.id}, 'DELIVERED', ${userId}
@@ -3396,6 +3406,13 @@ export async function createDelivery(_prev: unknown, fd: FormData): Promise<Acti
 
     const sourceId = str(fd, "source_document_id") || null;
     await assertSourcesSeen(co, [sourceId], lines.map((l) => l.sourceLineId));
+    // Invoiced goods leave through Send (0300), which says who carries them and when the sale is earned.
+    const [billed] = await sql`
+      select doc_no from document
+       where doc_type in ('SALES_INVOICE', 'FREE_GOODS') and company_id = ${co}
+         and (id = ${sourceId} or id in (select document_id from document_line where id = any(${lines.map((l) => l.sourceLineId).filter((x): x is string => !!x)}::uuid[])))
+       limit 1`;
+    if (billed) return { error: `${billed.doc_no} is already invoiced. Open Parcels out and press Send, then Received when the customer has the goods.` };
 
     const delivery = await postOnce(co, attemptKey(fd), async (tx) => {
       const held = await reservedProblem(tx, co, str(fd, "location_id"), lines, { from: sourceId });
@@ -7580,7 +7597,8 @@ export async function answerTripStop(_prev: unknown, fd: FormData): Promise<Acti
 
     const [stop] = await sql`
       select s.trip_id, s.document_id, d.doc_type, d.source_document_id,
-             exists (select 1 from location b where b.id = d.to_location_id and b.is_transit) as cod_parcel
+             exists (select 1 from location b where b.id = d.to_location_id and b.transit_for = 'CUSTOMER') as parcel,
+             coalesce((select i.ar_on_handover from document i where i.id = d.source_document_id), false) as cod
         from delivery_trip_stop s
         join delivery_trip t on t.id = s.trip_id
         left join document d on d.id = s.document_id
@@ -7589,8 +7607,15 @@ export async function answerTripStop(_prev: unknown, fd: FormData): Promise<Acti
 
     /* A cash-on-delivery parcel is released only against payment (0233), so
        the stop answers through the same rule as the invoice: delivered means
-       Confirm payment & hand over; failed is a not-home attempt kept for retry. */
-    if (stop.cod_parcel) {
+       Confirm payment & hand over; failed is a not-home attempt kept for retry.
+       Any other parcel is received by the customer, and its sale posts now (0300). */
+    if (stop.parcel) {
+      if (status === "DELIVERED" && !stop.cod) {
+        await sql.begin((tx) => confirmReceived(tx, { companyId: co, parcelId: stop.document_id as string, docDate: todayLocal() }));
+        revalidatePath(`/logistics/trips/${stop.trip_id}`);
+        revalidatePath(`/documents/${stop.source_document_id}`);
+        return { ok: true };
+      }
       if (status === "DELIVERED") {
         return { error: "Cash on delivery: open the invoice and use Confirm payment & hand over, so the phone is released only when it is paid." };
       }

@@ -101,7 +101,7 @@ end loop;
 
 -- -------------------------------------------------------------- accounts --
 -- The MTK chart, generated from db/chart.mjs by scripts/gen-seed-chart.mjs.
--- The same 208 accounts lib/setup.ts scaffolds and scripts/load-coa.mjs
+-- The same 216 accounts lib/setup.ts scaffolds and scripts/load-coa.mjs
 -- loads: the demo and a real company are the same shape, so a report that
 -- reads right here reads right there. Regenerate after changing the chart.
 
@@ -191,19 +191,23 @@ from (values
     ('12', '1210', 'Accounts Receivable',                 'ASSET'::account_type,   true,   false,  false),
     ('12', '1220', 'Advance (Other Department)',          'ASSET'::account_type,   false,  false,  false),
     ('12', '1230', 'COD Receivable (Courier)',            'ASSET'::account_type,   false,  false,  false),
+    ('12', '1240', 'Other Receivables',                   'ASSET'::account_type,   false,  false,  false),
     ('13', '1310', 'Inventory',                           'ASSET'::account_type,   false,  false,  false),
     ('13', '1320', 'Branch Stock Transfer',               'ASSET'::account_type,   false,  false,  false),
+    ('13', '1330', 'Goods on the Way to Customers',       'ASSET'::account_type,   false,  false,  false),
     ('14', '1410', 'GR/IR Clearing',                      'ASSET'::account_type,   false,  false,  false),
     ('14', '1420', 'Goods Shipped Not Invoiced',          'ASSET'::account_type,   false,  false,  false),
     ('14', '1430', 'Landed Cost Clearing',                'ASSET'::account_type,   false,  false,  false),
     ('14', '1440', 'Input Commercial Tax',                'ASSET'::account_type,   false,  false,  false),
     ('14', '1450', 'Trade-in Clearing',                   'ASSET'::account_type,   false,  false,  false),
+    ('14', '1460', 'Withholding Tax Receivable',          'ASSET'::account_type,   false,  false,  false),
     ('15', '1510', 'Prepayment (Sup)',                    'ASSET'::account_type,   false,  false,  false),
     ('15', '1520', 'Purchase Advance',                    'ASSET'::account_type,   false,  false,  false),
     ('15', '1530', 'Prepaid Rent',                        'ASSET'::account_type,   false,  false,  false),
     ('15', '1540', 'Prepaid Tax',                         'ASSET'::account_type,   false,  false,  false),
     ('15', '1550', 'Prepaid Delivery',                    'ASSET'::account_type,   false,  false,  false),
     ('15', '1560', 'Supplier Rebates Receivable',         'ASSET'::account_type,   false,  false,  false),
+    ('15', '1570', 'Hundi Advance',                       'ASSET'::account_type,   false,  false,  false),
     ('16', '1601', 'Land',                                'ASSET'::account_type,   false,  false,  false),
     ('16', '1602', 'Buildings',                           'ASSET'::account_type,   false,  false,  false),
     ('16', '1610', 'Generator & Solar',                   'ASSET'::account_type,   false,  false,  false),
@@ -234,6 +238,8 @@ from (values
     ('21', '2140', 'Accrued Expense',                     'LIABILITY'::account_type,  false,  false,  false),
     ('21', '2150', 'Salary Payable',                      'LIABILITY'::account_type,  false,  false,  false),
     ('21', '2160', 'Foreign Payables Revaluation',        'LIABILITY'::account_type,  false,  false,  false),
+    ('21', '2170', 'Hundi Payable',                       'LIABILITY'::account_type,  false,  false,  false),
+    ('21', '2180', 'Other Payables',                      'LIABILITY'::account_type,  false,  false,  false),
     ('22', '2210', 'Sale Advance',                        'LIABILITY'::account_type,  false,  false,  false),
     ('22', '2220', 'Prereceive Customer',                 'LIABILITY'::account_type,  false,  false,  false),
     ('22', '2230', 'Billed Not Delivered (Unearned Revenue)',  'LIABILITY'::account_type,  false,  false,  false),
@@ -289,6 +295,7 @@ from (values
     ('62', '6220', 'Money Adjust',                        'EXPENSE'::account_type,  false,  false,  false),
     ('62', '6230', 'Promotion',                           'EXPENSE'::account_type,  false,  false,  false),
     ('62', '6240', 'Packing Materials',                   'EXPENSE'::account_type,  false,  false,  false),
+    ('62', '6250', 'Advertising and Events',              'EXPENSE'::account_type,  false,  false,  false),
     ('63', '6301', 'General Expenses',                    'EXPENSE'::account_type,  false,  false,  false),
     ('63', '6302', 'Municipal Tax',                       'EXPENSE'::account_type,  false,  false,  false),
     ('63', '6303', 'Training Expenses',                   'EXPENSE'::account_type,  false,  false,  false),
@@ -314,6 +321,7 @@ from (values
     ('63', '6323', 'Other Materials',                     'EXPENSE'::account_type,  false,  false,  false),
     ('63', '6330', 'Inventory Loss',                      'EXPENSE'::account_type,  false,  false,  false),
     ('63', '6331', 'Office Use',                          'EXPENSE'::account_type,  false,  false,  false),
+    ('63', '6332', 'Donations',                           'EXPENSE'::account_type,  false,  false,  false),
     ('63', '6350', 'Warranty Service Expenses',           'EXPENSE'::account_type,  false,  false,  false),
     ('64', '6401', 'Depreciation For Buildings',          'EXPENSE'::account_type,  false,  false,  false),
     ('64', '6410', 'Depreciation For Generator/Solar',    'EXPENSE'::account_type,  false,  false,  false),
@@ -341,6 +349,8 @@ join account p on p.company_id = co and p.code = x.parent;
 insert into system_account (company_id, role, account_id)
 select co, r.role, a.id
 from (values
+    ('GOODS_TO_CUSTOMERS',          '1330'),
+    ('GOODS_BETWEEN_BRANCHES',      '1320'),
     ('GRIR_CLEARING',               '1410'),
     ('OPENING_BALANCE_EQUITY',      '3310'),
     ('RETAINED_EARNINGS',           '3210'),
@@ -366,6 +376,11 @@ from (values
     ('CARRIAGE_OUTWARD',            '6130'),
     ('CASH_WITH_DRIVERS',           '1113'),
     ('BANK_CHARGES',                '6309'),
+    ('HUNDI_ADVANCE',               '1570'),
+    ('HUNDI_PAYABLE',               '2170'),
+    ('NON_TRADE_RECEIVABLE',        '1240'),
+    ('NON_TRADE_PAYABLE',           '2180'),
+    ('WHT_RECEIVABLE',              '1460'),
     ('CUSTOMER_ADVANCE',            '2210'),
     ('SUPPLIER_ADVANCE',            '1520'),
     ('BILLED_NOT_DELIVERED',        '2230'),

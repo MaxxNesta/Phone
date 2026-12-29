@@ -1,11 +1,10 @@
 import { todayLocal } from "@/lib/format";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { getFormData, createDelivery } from "@/lib/actions";
 import {
   getOpenSalesOrders, getStockByLocation, getOwnershipMap,
-  getInvoiceDeliveryContext, getRelatedDocuments, getPickOrder, getCompany } from "@/lib/queries";
-import { DeliverAgainstInvoice } from "@/components/deliver-against-invoice";
-import { RelatedDocumentsPanel } from "@/components/related-documents";
+  getPickOrder, getCompany } from "@/lib/queries";
 import { allCategories } from "@/lib/tree";
 import { sql } from "@/lib/db";
 import { DeliveryForm } from "@/components/delivery-form";
@@ -31,37 +30,9 @@ export default async function NewDelivery({
   const co = await getCompany();
   if (!co) return <div className="empty">{tc("noCompany")}</div>;
 
-  /**
-   * An invoice was chosen before this page opened, so the page is about that
-   * invoice — the mirror of receiving against a bill, and for the same
-   * reason: the first question has already been answered and asking it again
-   * is what made the screen hard to read.
-   */
-  if (match_invoice_id) {
-    const invoice = await getInvoiceDeliveryContext(co.id, match_invoice_id);
-    const seen = await seenLocations();
-    // Another branch's invoice is not this person's to deliver: the plain form opens.
-    if (invoice && (!seen || seen.includes(invoice.locationId as string))) {
-      const related = await getRelatedDocuments(invoice.id);
-      const orderId = invoice.lines.find((l) => l.orderId)?.orderId ?? null;
-      const inPacks = unitPacksOn(co);
-      const [pickLayers, packs] = inPacks
-        ? await Promise.all([getPickOrder(co.id), packsOfItems([...new Set(invoice.lines.map((l) => l.itemId as string))])])
-        : [[], new Map() as Awaited<ReturnType<typeof packsOfItems>>];
-      return (
-        <DeliverAgainstInvoice
-          action={createDelivery}
-          invoice={invoice as never}
-          today={todayLocal()}
-          related={<RelatedDocumentsPanel related={related} />}
-          pickLayers={pickLayers as never}
-          packs={Object.fromEntries([...packs].map(([id, p]) => [id, p.packs]))}
-          backHref={orderId ? `/documents/${orderId}` : `/documents/${invoice.id}`}
-          backLabel={orderId ? t("backToOrder") : t("backToInvoice")}
-        />
-      );
-    }
-  }
+  // Invoiced goods leave through Send on the invoice's parcels (0300); an old link lands on the invoice.
+  if (match_invoice_id) redirect(`/documents/${match_invoice_id}`);
+
   const [categories, openOrders, stockByLocation, focReasons, ownership, pickLayers] = await Promise.all([
     allCategories(co.id),
     getOpenSalesOrders(co.id).then((r) => seenRows(r as never)),

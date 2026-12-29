@@ -50,7 +50,8 @@ export async function booksHealth(co: string, opts: { assets: boolean; cashFlow:
     sql`select (select coalesce(sum(total_cost), 0) from stock_movement where company_id = ${co})::float as stock,
                (select coalesce(sum(jl.base_amount), 0) from journal_line jl
                  where jl.company_id = ${co} and jl.account_id in
-                   (select account_id from account_determination where company_id = ${co} and role = 'INVENTORY'))::float as gl`,
+                   (select account_id from account_determination where company_id = ${co} and role = 'INVENTORY'
+                    union select account_id from system_account where company_id = ${co} and role in ('GOODS_TO_CUSTOMERS', 'GOODS_BETWEEN_BRANCHES')))::float as gl`,
     chartMisfits(co),
     // The gain account, the top heading it sits under, and the Other Income heading it belongs under.
     sql`with recursive up as (select a.id, a.parent_id, a.code, a.name, 0 as depth from fa_setting s join account a on a.id = s.gain_account_id where s.company_id = ${co}

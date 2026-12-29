@@ -235,9 +235,9 @@ export async function planVoidIn(db: Db, documentId: string,
        -- being undone in the same breath.
        and (${doc.lifecycle_owner_id ?? null}::uuid is null
             or id <> ${doc.lifecycle_owner_id ?? null}::uuid)
-       -- A COD invoice's parcels that came back are finished with: the
-       -- dispatch and its return cancel out. One still out is asked about below.
-       and not (${!!doc.ar_on_handover} and doc_type = 'STOCK_TRANSFER')`;
+       -- Parcels that came back are finished with: the dispatch and its return
+       -- cancel out. One still out is asked about below.
+       and doc_type <> 'STOCK_TRANSFER'`;
   for (const c of children as unknown as { id: string; doc_no: string; doc_type: string }[]) {
     blockers.push({
       reason: `${c.doc_no} was raised from this document. Void that first, then come back here.`,
@@ -245,9 +245,9 @@ export async function planVoidIn(db: Db, documentId: string,
       fix: { label: `Void ${c.doc_no} first`, href: `/documents/${c.id}?void=1&back=${documentId}` },
     });
   }
-  if (doc.ar_on_handover) {
+  if (doc.doc_type === "SALES_INVOICE" || doc.doc_type === "FREE_GOODS") {
     const out = await db`
-      select t.id, t.doc_no from document t join location b on b.id = t.to_location_id and b.is_transit
+      select t.id, t.doc_no from document t join location b on b.id = t.to_location_id and b.transit_for = 'CUSTOMER'
        where t.source_document_id = ${documentId} and t.doc_type = 'STOCK_TRANSFER' and t.status = 'POSTED'
          and not exists (select 1 from dispatch_event e join document ed on ed.id = e.document_id and ed.status = 'POSTED'
                           where e.parcel_id = t.id and e.kind in ('HANDED_OVER', 'RETURNED', 'LOST'))`;

@@ -17,7 +17,7 @@ export type HistoryRow = {
   sourceId: string | null; sourceNo: string | null;
   /** At the price sold for; null while nothing prices it. */
   value: number | null; goods: BoardGoods[]; carrier: string | null;
-  /** The slip is the parcel's when it went as cash on delivery. */
+  /** The slip is the parcel's when it went out as one. */
   slipId: string;
 };
 
@@ -51,7 +51,7 @@ export async function deliveryHistory(companyId: string, seen: string[] | null, 
       left join lateral (select i.* from document i where i.doc_type = 'SALES_INVOICE' and i.status = 'POSTED' and i.reverses_document_id is null
                             and (i.id = d.source_document_id or i.source_document_id = d.id) order by i.doc_date, i.doc_no limit 1) inv on true
       left join v_open_item o on o.document_id = inv.id
-      left join lateral (select e.parcel_id from dispatch_event e where e.document_id = d.id and e.kind = 'HANDED_OVER' limit 1) ev on true
+      left join lateral (select e.parcel_id from dispatch_event e where e.document_id = d.id and e.kind in ('HANDED_OVER', 'PART_RECEIVED') limit 1) ev on true
       left join document t on t.id = ev.parcel_id
       left join driver dr on dr.id = coalesce(d.driver_id, t.driver_id) left join business_partner cr on cr.id = coalesce(d.courier_id, t.courier_id)
       ${VALUE}

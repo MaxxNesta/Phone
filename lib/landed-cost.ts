@@ -549,7 +549,7 @@ async function whereIs(tx: TransactionSql, serialId: string): Promise<Where> {
 /** The account a phone's cost is in now: inventory where it stands, 1090 while it waits for an invoice, else where its sale charged it. */
 async function accountFor(tx: TransactionSql, companyId: string, w: Where): Promise<string> {
   if (w.treatment === "INVENTORY") {
-    return (await tx`select fn_resolve_account_for_item(${companyId}, 'INVENTORY', ${w.item_id}, null, ${w.location_id}) as a`)[0].a;
+    return (await tx`select fn_stock_account(${companyId}, ${w.item_id}, ${w.location_id}) as a`)[0].a;
   }
   if (w.treatment === "HOLDING") {
     return (await tx`select fn_system_account(${companyId}, 'SHIPPED_NOT_INVOICED') as a`)[0].a;

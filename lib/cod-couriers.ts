@@ -59,16 +59,16 @@ export async function codCouriers(companyId: string, seen: string[] | null = nul
                           ${seen ? sql`and t.location_id = any(${seen})` : sql``}))`,
     openParcels(companyId, null, seen)]);
   const list = (rows as unknown as Omit<CodCourier, "out" | "outCount">[]).map((c) => {
-    const mine = parcels.filter((p) => p.collector?.kind === "COURIER" && p.collector.id === c.id && p.state !== "REFUSED");
+    const mine = parcels.filter((p) => p.collector?.kind === "COURIER" && p.collector.id === c.id && p.cod && p.state !== "REFUSED");
     return { ...c, out: collectTotal(mine), outCount: mine.length };
   });
   return list.sort((a, b) => (b.held + b.out) - (a.held + a.out) || a.name.localeCompare(b.name));
 }
 
-/** Parcels out with couriers (not refused), oldest first. */
+/** Cash on delivery parcels out with couriers (not refused), oldest first. */
 export async function courierParcels(companyId: string, courierId: string | null, seen: string[] | null = null): Promise<Parcel[]> {
   return (await openParcels(companyId, courierId, seen))
-    .filter((p) => p.collector?.kind === "COURIER" && p.state !== "REFUSED");
+    .filter((p) => p.cod && p.collector?.kind === "COURIER" && p.state !== "REFUSED");
 }
 
 /**

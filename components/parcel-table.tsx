@@ -11,7 +11,7 @@ import { MarkChips, StageChips } from "./filter-chips";
 import { RowMenu } from "./row-menu";
 import { DateField, Step } from "./cod-step";
 import { Handover, LostInTransit, NotHome, PartPayment, ReceiveBack, Refused } from "./cod-panel";
-import { SendDialog, type Carrier } from "./send-goods";
+import { Received, SendDialog, type Carrier } from "./send-goods";
 import { GoodsChips, plainName, Steps, tookWords } from "./delivery-ui";
 import { confirmDeliveredAction, receiveFromDriverAction, sendAgainAction } from "@/lib/cod-actions";
 import { MoneyInput } from "./money-input";
@@ -124,8 +124,8 @@ function RowActions({ r, t, tools, who }: { r: BoardRow; t: ReturnType<typeof us
   const open = <>{r.invoiceId && <Link href={`/documents/${r.invoiceId}`} className="dv-item">{t("openInvoice")}</Link>}
     {r.id && <Link href={`/documents/${r.id}`} className="dv-item">{t("openDelivery")}</Link>}</>;
   const menu = (more?: React.ReactNode) => <RowMenu label={t("more", { no: r.no ?? r.invoiceNo ?? "" })}>{more}{slip}{open}</RowMenu>;
-  const arrived = (cls: string) => p
-    ? <Handover p={p} today={today} accounts={banks} label={t("delivered")} className={cls} />
+  const arrived = (cls: string) => p && !p.cod ? <Received p={p} today={today} className={cls} />
+    : p ? <Handover p={p} today={today} accounts={banks} label={t("delivered")} className={cls} />
     : <Step action={confirmDeliveredAction} className={cls} label={t("delivered")} title={t("deliveredTitle", { no: r.no! })} detail={t("deliveredDetail")} confirmLabel={t("delivered")}>
         <input type="hidden" name="delivery_id" value={r.id!} /></Step>;
 
@@ -138,14 +138,14 @@ function RowActions({ r, t, tools, who }: { r: BoardRow; t: ReturnType<typeof us
   if (r.stage === "ROAD") return (
     <span className="dv-acts">
       <NotHome id={r.id!} no={r.no!} carrier={who} today={today} className="dv-soft" label={t("notHome")} />{arrived("dv-go")}
-      {menu(p && <><PartPayment p={p} today={today} accounts={banks} /><Refused p={p} />{tools.canAdjust && <LostInTransit p={p} today={today} />}</>)}</span>
+      {menu(p && <>{p.cod && <PartPayment p={p} today={today} accounts={banks} />}<Refused p={p} />{tools.canAdjust && <LostInTransit p={p} today={today} />}</>)}</span>
   );
   if (r.stage === "RETRY") return (
     <span className="dv-acts">
       {/* One tap: nothing posts, it is on the road again. */}
       <Step action={sendAgainAction} className="dv-go" label={t("sendAgain")} title={`${t("sendAgain")} · ${r.no}`} detail={t("withSince", { name, time: today === r.when?.date ? r.when.time : r.when?.date ?? "" })} confirmLabel={t("sendAgain")}>
         <input type="hidden" name="parcel_id" value={r.id!} /></Step>
-      {menu(<>{arrived("")}{p && <><PartPayment p={p} today={today} accounts={banks} /><ReceiveBack p={p} today={today} /><Refused p={p} />{tools.canAdjust && <LostInTransit p={p} today={today} />}</>}</>)}</span>
+      {menu(<>{arrived("")}{p && <>{p.cod && <PartPayment p={p} today={today} accounts={banks} />}<ReceiveBack p={p} today={today} /><Refused p={p} />{tools.canAdjust && <LostInTransit p={p} today={today} />}</>}</>)}</span>
   );
   if (r.stage === "BACK" && p) return (
     <span className="dv-acts"><ReceiveBack p={p} today={today} className="dv-go" />{menu(tools.canAdjust && <LostInTransit p={p} today={today} />)}</span>

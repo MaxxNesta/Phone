@@ -1,27 +1,25 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
 import { DateField, Step } from "./cod-step";
-import { sendGoodsAction } from "@/lib/cod-actions";
-import type { ToSend } from "@/lib/cod";
+import { receivedAction, sendGoodsAction } from "@/lib/cod-actions";
+import type { Parcel, ToSend } from "@/lib/cod";
 import { soldAs } from "@/lib/pack-split";
 
 export type Carrier = { id: string; name: string };
 const whole = (n: number) => Math.abs(n - Math.round(n)) < 1e-6;
 
 /**
- * An invoice's goods going out: who takes them, and how many of each line.
- * Every line starts at all that is left, in the unit it was sold in; part of
- * a pack is sent by choosing the piece.
+ * How many of each line, starting at all of it in the unit it was sold in;
+ * part of a pack is typed by choosing the piece. Posted as `lines`, in pieces.
  */
-export function SendDialog({ cod, invoiceId, invoiceNo, lines, drivers, couriers, defaultBy, today, className, label }: {
-  cod: boolean; invoiceId: string; invoiceNo: string; lines: ToSend[]; drivers: Carrier[]; couriers: Carrier[];
-  /** "D:<driver>" or "C:<courier>" chosen on the invoice, if any. */
-  defaultBy: string; today: string; className?: string; label?: string;
+export function GoodsLines({ lines, note, scan, scanAll, onPart }: {
+  lines: ToSend[]; note: (left: string) => string; scan: string;
+  /** IMEIs are asked for even when all of the line goes. */
+  scanAll?: boolean; onPart: (part: boolean) => void;
 }) {
   const t = useTranslations("deliveryBoard");
-  const p = useTranslations("codPanel");
   // A line is counted in its pack while what is left makes whole packs.
   const inPacks = (l: ToSend) => l.factor > 1 && !!l.pack && whole(l.qty / l.factor);
   const start = (l: ToSend) => ({ n: String(inPacks(l) ? Math.round(l.qty / l.factor) : l.qty), pack: inPacks(l), serials: "" });
@@ -34,25 +32,14 @@ export function SendDialog({ cod, invoiceId, invoiceNo, lines, drivers, couriers
   const json = useMemo(() => JSON.stringify(lines.map((l) => ({ lineId: l.lineId, qty: pieces(l), serials: of(l).serials.split(/[\s,]+/).filter(Boolean) }))
     .filter((l) => l.qty > 0)), [lines, form]); // eslint-disable-line react-hooks/exhaustive-deps
   const part = lines.some((l) => pieces(l) < l.qty - 0.0001);
+  useEffect(() => onPart(part), [part, onPart]);
   return (
-    <Step action={sendGoodsAction} className={className} label={label ?? t("send")} pendingLabel={p("posting")}
-      title={t("sendTitle", { no: invoiceNo })} detail={cod ? p("dispatchDetail") : t("sendDetail")} confirmLabel={part ? t("sendPart") : t("sendAll")}>
-      <input type="hidden" name="invoice_id" value={invoiceId} />
+    <>
       <input type="hidden" name="lines" value={json} />
-      <div className="field">
-        <label>{t("whoTakes")}</label>
-        <select name="collector" defaultValue={defaultBy} required aria-label={t("whoTakes")}>
-          <option value="" disabled>{p("choose")}</option>
-          {drivers.length > 0 && <optgroup label={p("ourDrivers")}>{drivers.map((d) => <option key={d.id} value={`D:${d.id}`}>{d.name}</option>)}</optgroup>}
-          {couriers.length > 0 && <optgroup label={p("courierCompanies")}>{couriers.map((c) => <option key={c.id} value={`C:${c.id}`}>{c.name}</option>)}</optgroup>}
-          {!cod && <option value="PICKUP">{t("pickup")}</option>}
-        </select>
-      </div>
-      <DateField today={today} />
       <ul className="sg-lines cod-wide">
         {lines.map((l) => (
           <li key={l.lineId}>
-            <span className="sg-item">{l.item}<small>{t("leftToSend", { n: soldAs(l.qty, l) })}</small></span>
+            <span className="sg-item">{l.item}<small>{note(soldAs(l.qty, l))}</small></span>
             <span className="sg-qty">
               <input type="number" min="0" max={of(l).pack ? l.qty / l.factor : l.qty} step={l.serial || of(l).pack ? 1 : "any"} value={of(l).n}
                 aria-label={t("howMany", { item: l.item })} onChange={(e) => set(l, { n: e.target.value })} />
@@ -64,14 +51,71 @@ export function SendDialog({ cod, invoiceId, invoiceNo, lines, drivers, couriers
                 </select>
               ) : <b>{l.base}</b>}
             </span>
-            {l.serial && (
-              <textarea rows={2} placeholder={p("scanGoingOut")} aria-label={p("scanGoingOut")} value={of(l).serials}
+            {l.serial && (scanAll || (pieces(l) > 0 && pieces(l) < l.qty)) && (
+              <textarea rows={2} placeholder={scan} aria-label={scan} value={of(l).serials}
                 onChange={(e) => set(l, { serials: e.target.value })} />
             )}
           </li>
         ))}
       </ul>
+    </>
+  );
+}
+
+/**
+ * An invoice's goods going out: how they travel, who takes them, and how many
+ * of each line. On our truck they stay ours until received; on the customer's
+ * own transport they are theirs as they leave (0300).
+ */
+export function SendDialog({ cod, invoiceId, invoiceNo, lines, drivers, couriers, defaultBy, today, className, label }: {
+  cod: boolean; invoiceId: string; invoiceNo: string; lines: ToSend[]; drivers: Carrier[]; couriers: Carrier[];
+  /** "D:<driver>" or "C:<courier>" chosen on the invoice, if any. */
+  defaultBy: string; today: string; className?: string; label?: string;
+}) {
+  const t = useTranslations("deliveryBoard");
+  const p = useTranslations("codPanel");
+  const [part, setPart] = useState(false);
+  const [theirs, setTheirs] = useState(false);
+  return (
+    <Step action={sendGoodsAction} className={className} label={label ?? t("send")} pendingLabel={p("posting")}
+      title={t("sendTitle", { no: invoiceNo })} detail={cod ? p("dispatchDetail") : theirs ? t("theirsDetail") : t("sendDetail")} confirmLabel={part ? t("sendPart") : t("sendAll")}>
+      <input type="hidden" name="invoice_id" value={invoiceId} />
+      {!cod && (
+        <div className="cod-wide pay-pick" role="group" aria-label={t("howTravels")}>
+          <button type="button" aria-pressed={!theirs} className={theirs ? "" : "on"} onClick={() => setTheirs(false)}>{t("ourTruck")}</button>
+          <button type="button" aria-pressed={theirs} className={theirs ? "on" : ""} onClick={() => setTheirs(true)}>{t("theirTransport")}</button>
+        </div>
+      )}
+      {theirs ? <input type="hidden" name="collector" value="PICKUP" /> : (
+        <div className="field">
+          <label>{t("whoTakes")}</label>
+          <select name="collector" defaultValue={defaultBy} required aria-label={t("whoTakes")}>
+            <option value="" disabled>{p("choose")}</option>
+            {drivers.length > 0 && <optgroup label={p("ourDrivers")}>{drivers.map((d) => <option key={d.id} value={`D:${d.id}`}>{d.name}</option>)}</optgroup>}
+            {couriers.length > 0 && <optgroup label={p("courierCompanies")}>{couriers.map((c) => <option key={c.id} value={`C:${c.id}`}>{c.name}</option>)}</optgroup>}
+          </select>
+        </div>
+      )}
+      <DateField today={today} />
+      <GoodsLines lines={lines} note={(n) => t("leftToSend", { n })} scan={p("scanGoingOut")} scanAll onPart={setPart} />
       {part && <p className="hint cod-wide">{t("restWaits")}</p>}
+    </Step>
+  );
+}
+
+/** The customer has it: all, or fewer with the rest still on the way. The sale posts on the day it was received. */
+export function Received({ p, today, className, label }: { p: Parcel; today: string; className?: string; label?: string }) {
+  const t = useTranslations("deliveryBoard");
+  const c = useTranslations("codPanel");
+  const [part, setPart] = useState(false);
+  const lines = useMemo(() => p.lines.map((l) => ({ ...l, serial: l.serials.length > 0 })), [p.lines]);
+  return (
+    <Step action={receivedAction} className={className} label={label ?? t("received")} pendingLabel={c("posting")}
+      title={t("receivedTitle", { no: p.no })} detail={p.free ? t("receivedFree") : t("receivedDetail")} confirmLabel={part ? t("receivedPart") : t("receivedAll")}>
+      <input type="hidden" name="parcel_id" value={p.id} />
+      <DateField today={today} min={p.date} label={t("receivedOn")} />
+      <GoodsLines lines={lines} note={(n) => t("onTheWay", { n })} scan={t("scanTaken")} onPart={setPart} />
+      {part && <p className="hint cod-wide">{t("restOnWay")}</p>}
     </Step>
   );
 }

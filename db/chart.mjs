@@ -72,6 +72,8 @@ export const CHART = [
   // It was "Inventory (Opening)" in the legacy chart, which it never was.
   ["1310", "Inventory",                                "ASSET",     true,  { from: "14101" }],
   ["1320", "Branch Stock Transfer",                    "ASSET",     true,  { from: "14201" }],
+  // With our driver or a courier, and still ours until the customer receives them (0300).
+  ["1330", "Goods on the Way to Customers",            "ASSET",     true,  { added: true }],
   // Not in the customer's chart; the posting engine needs all four.
   ["14",   "Clearing and Tax",                         "ASSET",     false, { under: "1-CA", from: ["143"] }],
   ["1410", "GR/IR Clearing",                           "ASSET",     true,  { from: "14301", added: true }],
@@ -314,6 +316,7 @@ export const CHART = [
 // does not fail — it posts, balanced, to the wrong account, which is the
 // failure mode migration 0022 exists to record.
 export const SYSTEM = {
+  GOODS_TO_CUSTOMERS: "1330", GOODS_BETWEEN_BRANCHES: "1320",
   GRIR_CLEARING: "1410", OPENING_BALANCE_EQUITY: "3310", RETAINED_EARNINGS: "3210",
   PURCHASE_PRICE_VARIANCE: "5940", PURCHASE_DISCOUNT_RECEIVED: "5130",
   SALES_DISCOUNT_ALLOWED: "4190", PROMOTION_EXPENSE: "6230", STOCK_ADJUSTMENT: "5910",

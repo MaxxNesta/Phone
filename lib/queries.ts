@@ -3620,21 +3620,20 @@ export async function getInvoiceDeliveryContext(companyId: string, invoiceId: st
   };
 }
 
-export async function getPendingDeliveryLines(companyId: string) {
-  const docs = await sql`
+export async function getPendingDeliveryLines(companyId: string, invoiceId: string | null = null, db: Sql = sql) {
+  const docs = await db`
     select inv.id, inv.doc_no, inv.doc_date, inv.partner_id, inv.location_id, inv.ar_on_handover, inv.driver_id, inv.courier_id,
            coalesce(inv.recipient, p.name) as partner_name, p.phone, inv.doc_type = 'FREE_GOODS' as free
       from document inv
       left join business_partner p on p.id = inv.partner_id
      where inv.company_id = ${companyId} and inv.doc_type in ('SALES_INVOICE', 'FREE_GOODS')
-       and inv.to_deliver and inv.status = 'POSTED'
+       and inv.to_deliver and inv.status = 'POSTED' ${invoiceId ? db`and inv.id = ${invoiceId}` : db``}
        -- Only those with something of an item still to go: every invoice ever sent later stays marked to_deliver.
        and exists (select 1 from document_line il join item ii on ii.id = il.item_id and ii.is_stocked
                     where il.document_id = inv.id
                     group by il.item_id
                    having sum(il.base_qty) > 0.00005 + coalesce((
-                     select sum(gl.base_qty) from document g join document_line gl on gl.document_id = g.id
-                      where g.source_document_id = inv.id and g.doc_type = 'DELIVERY' and g.status = 'POSTED' and gl.item_id = il.item_id), 0))
+                     select sum(v.qty) from v_goods_sent v where v.invoice_id = inv.id and v.item_id = il.item_id), 0))
      order by inv.doc_date`;
   if (docs.length === 0) return [];
 
@@ -3642,7 +3641,7 @@ export async function getPendingDeliveryLines(companyId: string) {
 
   // Only stocked lines: a service line on a to-deliver invoice has nothing
   // to ship, and counting it would keep the invoice on the list forever.
-  const lines = await sql`
+  const lines = await db`
     select dl.id, dl.document_id, dl.item_id, dl.base_qty as qty, dl.net_amount as net,
            dl.unit_price, dl.foc_reason_id, i.code as item_code, i.name as item_name,
            bu.code as base, iu.code as pack, dl.conversion_factor::float as factor, i.tracks_serial as serial
@@ -3653,16 +3652,11 @@ export async function getPendingDeliveryLines(companyId: string) {
      where dl.document_id = any(${ids}) and i.is_stocked
      order by dl.line_no`;
 
-  const delivered = await sql`
-    select d.source_document_id as invoice_id, dl.item_id,
-           dl.base_qty as qty, dl.source_line_id
-      from document_line dl
-      join document d on d.id = dl.document_id
-     where d.company_id = ${companyId}
-       and d.doc_type = 'DELIVERY'
-       and d.status = 'POSTED'
-       and d.source_document_id = any(${ids})
-     order by d.posting_date, d.doc_no, dl.line_no`;
+  // What has left the warehouse for them: out with a driver counts, brought back or lost does not (0300).
+  const delivered = await db`
+    select invoice_id, item_id, sum(qty) as qty, source_line_id from v_goods_sent
+     where invoice_id = any(${ids}) group by invoice_id, item_id, source_line_id having sum(qty) > 0
+     order by source_line_id nulls last`;
 
   const byDoc = (rows: any, key: string) => {
     const m = new Map<string, any[]>();
@@ -5711,6 +5705,9 @@ async function totalsAt(db: Sql, companyId: string, dates: string[]) {
       select role, account_id from account_determination
        where company_id = ${companyId} and role in ('INVENTORY', 'AR_CONTROL', 'AP_CONTROL')
        group by role, account_id
+      -- Goods on the way are still stock (0300).
+      union select 'INVENTORY', account_id from system_account
+       where company_id = ${companyId} and role in ('GOODS_TO_CUSTOMERS', 'GOODS_BETWEEN_BRANCHES')
     ),
     -- Current assets and liabilities are a place in the chart, not a type.
     tree as (select id, parent_id, code from account where company_id = ${companyId}),
@@ -6038,7 +6035,7 @@ export async function getTrip(companyId: string, tripId: string) {
   const stops = await sql`
     select s.id, s.seq, s.status, s.delivered_at, s.failure_reason, s.note,
            s.document_id, d.doc_no, d.doc_date, d.source_document_id,
-           exists (select 1 from location b where b.id = d.to_location_id and b.is_transit) as cod_parcel,
+           coalesce((select i.ar_on_handover from document i join location b on b.id = d.to_location_id and b.transit_for = 'CUSTOMER' where i.id = d.source_document_id), false) as cod_parcel,
            coalesce(d.gross_total, 0) as gross_total,
            p.id as partner_id, p.name as partner_name,
            p.township, p.region, p.phone, p.address
@@ -6077,12 +6074,12 @@ export async function getUncarriedDeliveries(companyId: string, tripId?: string)
      where d.company_id = ${companyId}
        and d.status = 'POSTED'
        and d.reverses_document_id is null
-       -- A delivery, or a cash-on-delivery parcel still out (0233). A COD
-       -- handover is already in the customer's hands.
+       -- A delivery, or a parcel still out (0233). What was handed over from
+       -- the bin is already in the customer's hands.
        and ((d.doc_type = 'DELIVERY'
-             and not exists (select 1 from document i where i.id = d.source_document_id and i.ar_on_handover))
+             and not exists (select 1 from location b where b.id = d.location_id and b.is_transit))
             or (d.doc_type = 'STOCK_TRANSFER'
-                and exists (select 1 from location b where b.id = d.to_location_id and b.is_transit)
+                and exists (select 1 from location b where b.id = d.to_location_id and b.transit_for = 'CUSTOMER')
                 and not exists (select 1 from dispatch_event e join document ed on ed.id = e.document_id and ed.status = 'POSTED'
                                  where e.parcel_id = d.id and e.kind in ('HANDED_OVER', 'RETURNED', 'LOST'))))
        and not exists (
@@ -8203,13 +8200,16 @@ export async function getInventoryCogsReconciliation(
     select fn_resolve_account(${companyId}, 'INVENTORY', null, null, null) as inventory,
            fn_resolve_account(${companyId}, 'COGS',      null, null, null) as cogs,
            fn_system_account(${companyId}, 'SHIPPED_NOT_INVOICED') as held,
+           -- Goods on the way are still stock (0300): leaving on the truck is a transfer, not an issue.
+           (select coalesce(array_agg(account_id), '{}') from system_account
+             where company_id = ${companyId} and role in ('GOODS_TO_CUSTOMERS', 'GOODS_BETWEEN_BRANCHES')) as on_way,
            -- Optional: a chart without one simply has no carriage line.
            (select account_id from system_account
              where company_id = ${companyId} and role = 'CARRIAGE_INWARD') as carriage`) as unknown as
-    Array<{ inventory: string | null; cogs: string | null; held: string | null; carriage: string | null }>;
+    Array<{ inventory: string | null; cogs: string | null; held: string | null; on_way: string[]; carriage: string | null }>;
 
   if (!roles?.inventory) return null;
-  const inventoryId = roles.inventory;
+  const inventoryIds = [roles.inventory, ...roles.on_way];
   const cogsId = roles.cogs;
   const heldId = roles.held;
 
@@ -8226,7 +8226,7 @@ export async function getInventoryCogsReconciliation(
         from journal_line jl
         join journal_entry je on je.id = jl.journal_entry_id
        where jl.company_id = ${companyId}
-         and jl.account_id = ${inventoryId}
+         and jl.account_id = any(${inventoryIds}::uuid[])
          ${branchFilter(branchId)}`) as unknown as
       Array<{ opening: string; closing: string }>;
 
@@ -8275,7 +8275,7 @@ export async function getInventoryCogsReconciliation(
           join journal_entry je on je.id = jl.journal_entry_id
           left join document d on d.id = je.source_id
          where jl.company_id = ${companyId}
-           and jl.account_id = ${inventoryId}
+           and jl.account_id = any(${inventoryIds}::uuid[])
            and je.entry_date between ${from}::date and ${to}::date
            ${branchFilter(branchId)}
          group by je.id, je.source_type
@@ -8285,7 +8285,7 @@ export async function getInventoryCogsReconciliation(
                sum(jl.base_amount) as amount
           from journal_line jl
          where jl.journal_entry_id in (select entry_id from inv)
-           and jl.account_id <> ${inventoryId}
+           and jl.account_id <> all(${inventoryIds}::uuid[])
          group by jl.journal_entry_id, jl.account_id
       ),
       only_one as (
@@ -8595,7 +8595,7 @@ export async function getInventoryCogsReconciliation(
     : null;
 
   return {
-    inventoryId, cogsId, heldId, bal, movement, fifo, negative, consumption,
+    inventoryIds, cogsId, heldId, bal, movement, fifo, negative, consumption,
     postedCogs, returnedToCogs, carriage,
     heldCode: codes?.held ?? "Shipped not invoiced", cogsCode: codes?.cogs ?? "cost of sales",
     held: held ? { ...held, unclaimed: unclaimed.value } : null,

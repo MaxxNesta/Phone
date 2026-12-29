@@ -161,10 +161,17 @@ export async function deliveryBoard(companyId: string, seen: string[] | null, op
   const invoices = [...new Set([...parcels.map((p) => p.invoiceId), ...dels.flatMap((d) => (d.invoiceId ? [d.invoiceId] : [])),
     ...codWaiting.map((w) => w.id), ...pending.map((p) => p.id as string)])];
   const customers = [...new Set([...parcels.map((p) => p.customerId), ...dels.map((d) => d.customerId), ...codWaiting.map((w) => w.customerId), ...pending.map((p) => p.partner_id as string)])].filter(Boolean);
-  const [goods, party, money, last, took] = await Promise.all([
+  const [goods, party, money, last, took, back] = await Promise.all([
     goodsChips([...parcels.map((p) => p.id), ...dels.map((d) => d.id)]), partyOf(parcels.map((p) => p.id)),
-    invoiceMoney(invoices), lastTimes(companyId, customers), handoverMoney(companyId, parcels.filter((p) => p.state === "HANDED_OVER").map((p) => p.id)),
+    invoiceMoney(invoices), lastTimes(companyId, customers), handoverMoney(companyId, parcels.filter((p) => p.cod && p.state === "HANDED_OVER").map((p) => p.id)),
+    // Came back from a try: refused, or brought back after nobody was home, and why.
+    pending.length ? sql`
+      select distinct on (e.invoice_id) e.invoice_id, coalesce(b.reason, '') as reason
+        from dispatch_event e join document ed on ed.id = e.document_id and ed.status = 'POSTED'
+        left join lateral (select x.reason from dispatch_event x where x.parcel_id = e.parcel_id and x.kind in ('REFUSED', 'NOT_HOME') order by x.created_at desc limit 1) b on true
+       where e.kind = 'RETURNED' and e.invoice_id = any(${pending.map((p) => p.id as string)}::uuid[]) order by e.invoice_id, e.created_at desc` : [],
   ]);
+  const cameBack = new Map(back.map((r) => [r.invoice_id as string, r.reason as string]));
   // Invoices with goods still in the warehouse; sent in part when something of them has gone.
   const goneOf = new Set([...parcels.filter((p) => p.state !== "RETURNED" && p.state !== "LOST").map((p) => p.invoiceId), ...pending.filter((p) => p.some_sent).map((p) => p.id as string)]);
   const waitingIds = new Set([...codWaiting.map((w) => w.id), ...pending.map((p) => p.id as string)]);
@@ -196,26 +203,28 @@ export async function deliveryBoard(companyId: string, seen: string[] | null, op
   for (const p of pending) {
     const m = money.get(p.id);
     const lines = p.lines.map((l: Record<string, unknown>) => ({ lineId: l.lineId, itemId: l.itemId, item: l.itemName, serial: l.serial, qty: l.qty, base: l.base, pack: l.pack, factor: l.factor })) as ToSend[];
-    rows.push({ key: `w-${p.id}`, kind: "DELIVERY", stage: "WAITING", marks: marksOf(p.id, false), id: null, no: null, invoiceId: p.id, invoiceNo: p.doc_no,
+    rows.push({ key: `w-${p.id}`, kind: "DELIVERY", stage: "WAITING", marks: [...marksOf(p.id, false), ...(cameBack.has(p.id) ? ["CAME_BACK" as const] : [])], id: null, no: null, invoiceId: p.id, invoiceNo: p.doc_no,
       customerId: p.partner_id ?? "", customer: p.partner_name, phone: p.phone ?? null, date: whenOf(p.doc_date).date, goods: chipsOf(lines), imeis: [], carrier: null,
-      when: null, reason: null, retryOn: null, took: null, lastTook: last.get(p.partner_id) ?? null,
+      when: null, reason: cameBack.get(p.id) || null, retryOn: null, took: null, lastTook: last.get(p.partner_id) ?? null,
       money: { collect: 0, ifLast: null, taken: 0, holder: null, terms: p.free ? "FREE" : !m || m.owed <= 0.005 ? "PAID" : m.terms === "CASH" ? "CASH" : "CREDIT", paidBefore: 0, owed: m?.owed ?? 0 },
       receipts: null, parcel: null, send: { lines, by: p.driver_id ? `D:${p.driver_id}` : p.courier_id ? `C:${p.courier_id}` : "" } });
   }
   for (const p of parcels) {
     if (p.state === "RETURNED" || p.state === "LOST") continue;
-    const m = took.get(p.id), done = p.state === "HANDED_OVER";
+    const m = took.get(p.id), done = p.state === "HANDED_OVER", bill = money.get(p.invoiceId);
     const sent = p.sentAgainAt ?? p.sentAt;
     const x = party.get(p.id);
-    rows.push({ key: p.id, kind: "COD", stage: done ? "DELIVERED" : p.state === "REFUSED" ? "BACK" : p.state === "NOT_HOME" ? "RETRY" : "ROAD",
+    rows.push({ key: p.id, kind: p.cod ? "COD" : "DELIVERY", stage: done ? "DELIVERED" : p.state === "REFUSED" ? "BACK" : p.state === "NOT_HOME" ? "RETRY" : "ROAD",
       marks: [...marksOf(p.invoiceId, done), ...(m?.holder === "DRIVER" ? ["WITH_DRIVER" as const] : m?.holder === "COURIER" ? ["WITH_COURIER" as const] : [])],
       id: p.id, no: p.no, invoiceId: p.invoiceId, invoiceNo: p.invoiceNo, customerId: p.customerId, customer: p.customer, phone: x?.phone ?? null, date: p.date,
-      goods: goods.get(p.id) ?? [], imeis: p.lines.flatMap((l) => l.serials),
+      // Part received: only what is still on the way.
+      goods: (p.part && !done ? chipsOf(p.lines.map((l) => ({ ...l, item: l.name }))) : goods.get(p.id)) ?? [], imeis: p.lines.flatMap((l) => l.serials),
       carrier: p.collector ?? (x?.trip_driver ? { kind: "DRIVER", id: null, name: x.trip_driver } : null),
       when: whenOf(p.state === "OUT" ? sent : p.lastAt ?? sent), reason: p.lastReason, retryOn: p.retryOn,
       took: done && p.lastAt ? Math.round((new Date(p.lastAt).getTime() - new Date(sent).getTime()) / 60000) : null, lastTook: last.get(p.customerId) ?? null,
       money: { collect: done || p.state === "REFUSED" ? 0 : p.collectNow, ifLast: !done && p.othersGoods > 0 && Math.abs(p.collectNow - p.collectLast) > 0.005 ? p.collectLast : null,
-        taken: m?.amount ?? 0, holder: m?.holder ?? null, terms: "COD", paidBefore: done ? 0 : p.deposit, owed: 0 },
+        taken: m?.amount ?? 0, holder: m?.holder ?? null,
+        terms: p.cod ? "COD" : p.free ? "FREE" : !bill || bill.owed <= 0.005 ? "PAID" : bill.terms === "CASH" ? "CASH" : "CREDIT", paidBefore: done || !p.cod ? 0 : p.deposit, owed: p.cod ? 0 : bill?.owed ?? 0 },
       receipts: m?.holder === "DRIVER" && m.driverId ? { ids: [m.receiptId], driverId: m.driverId, branchId: p.branchId } : null,
       parcel: p, send: null });
   }

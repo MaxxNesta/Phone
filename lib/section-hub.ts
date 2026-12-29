@@ -69,7 +69,7 @@ export async function salesHub(co: string, locs: string[] | null, opts: { branch
     docCounts(co, ["SALES_INVOICE", "DELIVERY", "SALES_RETURN", "CREDIT_NOTE", "CUSTOMER_REFUND"], locs),
   ]);
   const held = [...advances.values()].filter((v) => v > 0.005);
-  const out = parcels.filter((p) => p.state === "OUT" || p.state === "NOT_HOME");
+  const out = parcels.filter((p) => p.cod && (p.state === "OUT" || p.state === "NOT_HOME"));
   return {
     drafts: draft, orders, overdue: late,
     due: { n: Number(due.invoices), v: Number(due.total) },

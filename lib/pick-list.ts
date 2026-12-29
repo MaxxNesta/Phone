@@ -32,10 +32,7 @@ async function asked(companyId: string): Promise<Map<string, number>> {
         from pick_list_line l join pick_list p on p.id = l.pick_list_id
        where p.company_id = ${companyId} and p.cancelled_at is null group by l.line_id)
     select s.line_id, (s.qty - coalesce((
-             select sum(gl.base_qty) from document_line gl join document g on g.id = gl.document_id left join location t on t.id = g.to_location_id
-              where gl.source_line_id = s.line_id and g.status = 'POSTED' and g.created_at >= s.since
-                -- Cash on delivery leaves as a parcel; its handover is not a second departure.
-                and case when i.ar_on_handover then g.doc_type = 'STOCK_TRANSFER' and t.is_transit else g.doc_type = 'DELIVERY' end), 0))::float as qty
+             select sum(g.qty) from v_goods_sent g where g.source_line_id = s.line_id and g.qty > 0 and g.created_at >= s.since), 0))::float as qty
       from listed s join document_line il on il.id = s.line_id join document i on i.id = il.document_id
      where i.status = 'POSTED'`;
   return new Map(rows.map((r) => [r.line_id as string, Math.max(0, r.qty)]));
