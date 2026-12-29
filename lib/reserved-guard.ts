@@ -13,10 +13,13 @@ type Line = { itemId: string; qty: number; uomId?: string | null; sourceLineId?:
  * both be told that the last free piece is theirs. `from` is the order or
  * invoice a delivery is for: what that document holds is its own to take.
  */
-export async function reservedProblem(tx: TransactionSql, companyId: string, locationId: string, given: Line[],
-  { from = null, pos = false, move = false }: { from?: string | null; pos?: boolean; move?: boolean } = {}): Promise<string | null> {
+export async function reservedProblem(tx: TransactionSql, companyId: string, warehouse: string, given: Line[],
+  { from: source = null, pos = false, move = false }: { from?: string | null; pos?: boolean; move?: boolean } = {}): Promise<string | null> {
   // Consigned goods are somebody else's stock: orders hold the shop's own.
-  const lines = given.filter((l) => l.source !== "CONSIGNMENT" && !l.consignorId);
+  // Ids as the database writes them: it takes capitals as the same id, the lookups below would not find them and let the line through.
+  const locationId = warehouse.toLowerCase(), from = source?.toLowerCase() ?? null;
+  const lines = given.filter((l) => l.source !== "CONSIGNMENT" && !l.consignorId)
+    .map((l) => ({ ...l, itemId: l.itemId.toLowerCase(), uomId: l.uomId?.toLowerCase(), sourceLineId: l.sourceLineId?.toLowerCase() }));
   const ids = [...new Set(lines.map((l) => l.itemId))];
   if (!ids.length) return null;
   await tx`select pg_advisory_xact_lock(hashtextextended('reserved:' || ${companyId} || ':' || ${locationId}, 0))`;
