@@ -34,7 +34,7 @@ import { lookupKeys } from "./imei";
 import { soldAs, type Goods } from "./pack-split";
 export { collectText, collectTotal } from "./cod-collect";
 import {
-  applyAdvance, inTransaction, postBankVoucher, postCashVoucher, postCustomerReceipt, postDelivery, postStockAdjustment, postStockTransfer, round4, type TransferLine,
+  applyAdvance, assertInvoicedOrdersOpen, inTransaction, postBankVoucher, postCashVoucher, postCustomerReceipt, postDelivery, postStockAdjustment, postStockTransfer, round4, type TransferLine,
 } from "./posting";
 
 type Db = typeof sql | TransactionSql;
@@ -291,6 +291,7 @@ export async function codDispatch(tx: TransactionSql, input: {
     return { itemId: o.itemId, qty: w.qty, serials: o.serial || w.serials?.length ? w.serials : undefined, sourceLineId: o.lineId, batches: w.batches };
   });
   if (lines.length === 0) throw new Error(`Everything on ${inv.doc_no} has already gone.`);
+  await assertInvoicedOrdersOpen(tx, lines.map((l) => l.sourceLineId));
   const [bin] = await tx`select fn_transit_location(${inv.location_id}) as id`;
   return postStockTransfer({
     companyId: input.companyId, fromLocationId: inv.location_id, toLocationId: bin.id, docDate: input.docDate,

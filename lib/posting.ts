@@ -882,6 +882,16 @@ async function assertOrderNotClosed(
   );
 }
 
+/** The same, for goods leaving on an invoice that billed an order: said before they go, not when the customer already has them. */
+export async function assertInvoicedOrdersOpen(tx: TransactionSql, invoiceLineIds: string[]) {
+  const orders = await tx`
+    select o.id, o.doc_no from document o where o.doc_type = 'SALES_ORDER' and o.id in (
+      select fn_current_document(ol.document_id) from document_line il join document_line ol on ol.id = il.source_line_id
+       where il.id = any(${invoiceLineIds}::uuid[]))
+     order by o.id for update`;
+  for (const o of orders) await assertOrderNotClosed(tx, o.id as string, o.doc_no as string, "delivery");
+}
+
 async function assertSourceLines(
   tx: TransactionSql,
   /** The document the lines must come from, or several that may each be it. */
