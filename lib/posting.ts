@@ -4455,6 +4455,10 @@ async function _postSalesInvoice(
   // A retail sale is one document: it cannot also bill a delivery or promise
   // one. It may draw a consignor's units (0262): goods counted, not named; a
   // consigned phone needs its IMEI recorded at receipt, which is not built yet.
+  // Whose goods go is settled by what leaves. Billed for later, a consigned line would be promised out of nobody's stock.
+  if (input.toDeliver && input.lines.some((l) => l.source === "CONSIGNMENT")) {
+    throw new Error("Consigned goods cannot be billed to go later. Hand them over with the invoice, or sell the shop's own.");
+  }
   if (input.issueStock) {
     if (input.deliveryId || input.toDeliver) {
       throw new Error("A counter sale hands the goods over as it posts; it cannot bill or promise a delivery.");

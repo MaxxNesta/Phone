@@ -81,6 +81,8 @@ try {
   const c = await order(mine, late, 10, 500);
   const inv = await P.postSalesInvoice({ ...base, partnerId: mine, dueDate: day, toDeliver: true, allowOverCreditLimit: true, creditOverrideReason: "test",
     lines: [{ itemId: late, qty: 10, unitPrice: 500, sourceLineId: c.line }] });
+  check("consigned goods are not billed to go later", await P.postSalesInvoice({ ...base, partnerId: mine, dueDate: day, toDeliver: true, allowOverCreditLimit: true, creditOverrideReason: "test",
+    lines: [{ itemId: late, qty: 1, unitPrice: 500, source: "CONSIGNMENT" }] }).then(() => false, (e) => /Consigned goods cannot be billed/.test(e.message)));
   check("10 held, not 20", (await held(late)) === 10, await held(late));
   check("the order is not offered to bill again", !(await card(c)).length, await card(c));
   const [il] = await sql`select id from document_line where document_id = ${inv.id}`;
