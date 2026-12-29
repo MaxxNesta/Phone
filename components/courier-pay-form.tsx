@@ -6,6 +6,7 @@ import { DocRefs } from "./doc-refs";
 import { Building2, CalendarDays, Hash, StickyNote, User, Wallet } from "lucide-react";
 import { useNotice } from "@/components/toast";
 import { useTranslations } from "next-intl";
+import { MoneyInput } from "./money-input";
 
 type Charge = { id: string; partnerId: string; lcId: string; lcNo: string; date: string; type: string; receipts: { id: string; no: string }[]; open: number; owed: number };
 type Opt = { id: string; label: string };
@@ -101,7 +102,7 @@ export function CourierPayForm({ action, couriers, charges, branches, accounts, 
                   <td className="r">{fmt(c.owed)}</td>
                   <td className="r">{fmt(c.open)}</td>
                   <td className="narrow pricecell">
-                    <input type="number" min="0" step="any" value={amounts[c.id] ?? ""} disabled={!ticked[c.id]} aria-label={t("amountFor", { no: c.lcNo })}
+                    <MoneyInput min="0" value={amounts[c.id] ?? ""} disabled={!ticked[c.id]} aria-label={t("amountFor", { no: c.lcNo })}
                       style={{ width: "9.5rem", textAlign: "right" }}
                       onChange={(e) => setAmounts((m) => ({ ...m, [c.id]: e.target.value }))} />
                   </td>

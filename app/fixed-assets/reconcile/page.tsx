@@ -12,6 +12,7 @@ import { linkJournalLine, unlinkAllocation } from "@/lib/fa-actions";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { AutoApply } from "@/components/auto-apply";
 import { FaLinkForm } from "@/components/fa-link-form";
+import { MoneyInput } from "@/components/money-input";
 
 export const metadata = { title: "Journal Reconciliation" };
 
@@ -154,7 +155,7 @@ export default async function Reconcile({ searchParams }: { searchParams: Promis
         <input type="month" name="month" defaultValue={sp.month ?? ""} aria-label="Period" className="dt-filter" />
         <input type="date" name="from" defaultValue={sp.from ?? ""} aria-label="From" className="dt-filter" />
         <input type="date" name="to" defaultValue={sp.to ?? ""} aria-label="To" className="dt-filter" />
-        <input name="amount" defaultValue={sp.amount ?? ""} placeholder="Amount" inputMode="decimal" aria-label="Amount" className="dt-filter far-amt" />
+        <MoneyInput name="amount" defaultValue={sp.amount ?? ""} placeholder="Amount" aria-label="Amount" className="dt-filter far-amt" />
         <select name="branch" defaultValue={sp.branch ?? ""} aria-label="Branch" className={`dt-filter${sp.branch ? " dt-filter-on" : ""}`}>
           <option value="">All branches</option>
           <option value="company">Company level (no branch)</option>

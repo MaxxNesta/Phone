@@ -6,6 +6,7 @@ import { Building2, CalendarDays, Hash, StickyNote, Truck, Wallet } from "lucide
 import { useNotice } from "@/components/toast";
 import { useTranslations } from "next-intl";
 import { collectTotal } from "@/lib/cod-collect";
+import { MoneyInput } from "./money-input";
 
 type Parcel = { id: string; courierId: string; no: string; invoiceNo: string; date: string; customer: string;
   invoiceId: string; goods: number; extras: number; deposit: number; note: string; branchId: string | null };
@@ -147,14 +148,14 @@ export function CodRemitForm({ action, couriers, parcels, branches, accounts, in
             {feeMode === "DEDUCTED" && (
             <div className="field">
               <label htmlFor="fee">{t("feeKept")}</label>
-              <input id="fee" name="fee" type="number" min="0" step="any" placeholder="0" value={fee}
+              <MoneyInput id="fee" name="fee" min="0" placeholder="0" value={fee}
                 onChange={(e) => { setFee(e.target.value); setReceived(null); }} />
               <span className="hint">{t("bookedTo")}</span>
             </div>
             )}
             <div className="field">
               <label htmlFor="received">{t("moneyReceived")}</label>
-              <input id="received" name="received" type="number" min="0" step="any" value={received ?? String(receivedN)}
+              <MoneyInput id="received" name="received" min="0" value={received ?? String(receivedN)}
                 onChange={(e) => setReceived(e.target.value)} />
               <span className="hint">{t("whatArrived")}</span>
             </div>

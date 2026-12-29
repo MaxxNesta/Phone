@@ -4,6 +4,7 @@ import { useActionState, useState } from "react";
 import Link from "next/link";
 import { previewDebitNote, type ActionResult } from "@/lib/actions";
 import { useNotice } from "@/components/toast";
+import { MoneyInput } from "./money-input";
 
 type Invoice = {
   id: string; doc_no: string; doc_date: string;
@@ -129,8 +130,8 @@ export function NoteForm({
           <div className="doc-fields cols-4">
             <div className="field">
               <label htmlFor="amount">Amount before tax ({unit})</label>
-              <input
-                id="amount" name="amount" type="number" min="0" step="any" required
+              <MoneyInput
+                id="amount" name="amount" min="0" required
                 value={amount} onChange={(e) => { setAmount(e.target.value); stale(); }}
               />
             </div>

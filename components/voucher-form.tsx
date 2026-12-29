@@ -7,6 +7,7 @@ import { PrintableDocument } from "@/components/printable-document";
 import { AccountCombo } from "@/components/account-combo";
 import type { VoucherCopy } from "@/lib/queries";
 import { useNotice } from "@/components/toast";
+import { MoneyInput } from "./money-input";
 
 type Account = {
   id: string; code: string; name: string; name_my?: string | null; parent_id: string | null;
@@ -325,7 +326,7 @@ export function VoucherForm({
                         onChange={(e) => setSRow(r.key, { memo: e.target.value })} />
                     </td>
                     <td className="narrow">
-                      <input type="number" min="0" step="any" value={r.amount} aria-label="Amount"
+                      <MoneyInput min="0" value={r.amount} aria-label="Amount"
                         className="amt" placeholder="0" id={i === 0 ? "amount" : undefined}
                         onChange={(e) => setSRow(r.key, { amount: e.target.value })} />
                     </td>
@@ -376,12 +377,12 @@ export function VoucherForm({
                         onChange={(e) => setRow(r.key, { memo: e.target.value })} aria-label="Description" />
                     </td>
                     <td className="narrow">
-                      <input type="number" min="0" step="any" value={r.debit} aria-label="Debit"
+                      <MoneyInput min="0" value={r.debit} aria-label="Debit"
                         className="amt dr" placeholder="0"
                         onChange={(e) => setRow(r.key, { debit: e.target.value, credit: "" })} />
                     </td>
                     <td className="narrow">
-                      <input type="number" min="0" step="any" value={r.credit} aria-label="Credit"
+                      <MoneyInput min="0" value={r.credit} aria-label="Credit"
                         className="amt cr" placeholder="0"
                         onChange={(e) => setRow(r.key, { credit: e.target.value, debit: "" })} />
                     </td>

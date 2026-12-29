@@ -6,6 +6,7 @@ import { Wallet, X } from "lucide-react";
 import { money } from "@/lib/format";
 import type { ActionResult } from "@/lib/actions";
 import { useNotice } from "@/components/toast";
+import { MoneyInput } from "./money-input";
 
 export type OpenAdvance = {
   paymentId: string;
@@ -141,8 +142,7 @@ export function ApplyAdvance({
                         </td>
                         <td className="r">{money(a.available)}</td>
                         <td className="narrow">
-                          <input
-                            type="number" min="0" max={a.available} step="any"
+                          <MoneyInput min="0" max={a.available}
                             aria-label={`Apply from ${a.docNo}`}
                             value={picks[a.paymentId] ?? ""}
                             onChange={(e) =>

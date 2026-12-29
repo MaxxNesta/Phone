@@ -10,6 +10,7 @@ import type { BoardGoods } from "@/lib/delivery-board";
 import { shortDate } from "@/lib/format";
 import { PartnerCell } from "./balance-hero";
 import { GoodsChips, Paper, plainName } from "./delivery-ui";
+import { MoneyInput } from "./money-input";
 
 type Opt = { id: string; label: string };
 const fmt = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 0 });
@@ -73,7 +74,7 @@ export function DriverHandinForm({ action, driver, goods, branches, tills, today
       {driver.held > 0.005 && (
         <Paper label={t("cashFrom", { name })} foot={<button type="submit" className="dv-go" disabled={pending || countedN <= 0}>{pending ? t("posting") : t("receive", { amount: fmt(countedN) })}</button>}>
           <small>{t("cashFrom", { name })}</small>
-          <input id="counted" className="dv-count" name="counted" type="number" min="0" step="any" value={counted ?? String(expected)} aria-label={t("counted")}
+          <MoneyInput id="counted" className="dv-count" name="counted" min="0" value={counted ?? String(expected)} aria-label={t("counted")}
             onChange={(e) => setCounted(e.target.value)} />
           {state?.error && <div className="alert">{state.error}</div>}
           <ul>

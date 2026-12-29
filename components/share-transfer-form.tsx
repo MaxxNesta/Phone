@@ -4,6 +4,7 @@ import { useActionState, useState } from "react";
 import { ArrowRightLeft, CalendarDays, Hash, Landmark, PlusCircle, ShoppingBag, StickyNote, User } from "lucide-react";
 import { ConfirmDelete } from "./confirm-delete";
 import { useNotice } from "@/components/toast";
+import { MoneyInput } from "./money-input";
 
 type Result = { error?: string } | null;
 type Holder = { id: string; code: string; name: string; folio_no: string | null; is_active: boolean };
@@ -127,7 +128,7 @@ export function ShareTransferForm({ action, holders, holdings, nextIssueNo, equi
           </div>
           <div className="field">
             <label htmlFor="rate">Rate per share</label>
-            <input id="rate" name="rate" type="number" min="0" step="any" inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} required />
+            <MoneyInput id="rate" name="rate" min="0" value={rate} onChange={(e) => setRate(e.target.value)} required />
           </div>
           <div className="field">
             <label>Amount</label>
@@ -208,7 +209,7 @@ export function ShareholderForm({ action, equityAccounts, initial }: {
           <div className="field"><label htmlFor="no_of_shares"><Hash size={13} aria-hidden="true" /> Number of shares</label>
             <input id="no_of_shares" name="no_of_shares" inputMode="numeric" placeholder="Not set" defaultValue={v?.no_of_shares ?? ""} /></div>
           <div className="field"><label htmlFor="share_price">Price per share</label>
-            <input id="share_price" name="share_price" inputMode="decimal" placeholder="Not set" defaultValue={v?.share_price ?? ""} /></div>
+            <MoneyInput id="share_price" name="share_price" placeholder="Not set" defaultValue={v?.share_price ?? ""} /></div>
         </div></div>
       </section>
       <div className="actions form-commit">

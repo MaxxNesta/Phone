@@ -4,6 +4,7 @@ import { useActionState, useState, useTransition } from "react";
 import type { ActionResult } from "@/lib/actions";
 import { FileDrop, type Upload } from "./file-drop";
 import { useNotice } from "@/components/toast";
+import { MoneyInput } from "./money-input";
 
 const money = (n: number | string) =>
   Number(n ?? 0).toLocaleString("en-US", { maximumFractionDigits: 2 });
@@ -241,13 +242,11 @@ export function BankStatementImport({
                 <div className="row">
                   <div className="field">
                     <label htmlFor="opening_balance">Opening balance</label>
-                    <input id="opening_balance" name="opening_balance"
-                           type="number" step="any" />
+                    <MoneyInput id="opening_balance" name="opening_balance" />
                   </div>
                   <div className="field">
                     <label htmlFor="closing_balance">Closing balance</label>
-                    <input id="closing_balance" name="closing_balance"
-                           type="number" step="any" />
+                    <MoneyInput id="closing_balance" name="closing_balance" />
                     <span className="hint">
                       The only independent check that the imported lines are complete
                     </span>

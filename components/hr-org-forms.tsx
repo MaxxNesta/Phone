@@ -6,6 +6,7 @@ import type { ActionResult } from "@/lib/actions";
 import { useForm } from "@/components/hr-forms";
 import { DepartmentIcon } from "@/components/department-icon";
 import { DEPARTMENT_ICONS, type DepartmentIcon as IconKey } from "@/lib/hr-org-icons";
+import { MoneyInput } from "./money-input";
 
 type Action = (p: unknown, fd: FormData) => Promise<ActionResult>;
 
@@ -74,7 +75,7 @@ export function BonusFineForm({ action, employees, value, today }: {
           {employees.map((e) => <option key={e.id} value={e.id}>{e.code} · {e.name}</option>)}
         </select></label>
       <label className="hrd-f"><span>Date</span><input type="date" name="day" defaultValue={value?.day ?? today} required /></label>
-      <label className="hrd-f"><span>Amount (MMK)</span><input name="amount" inputMode="decimal" defaultValue={value ? String(Number(value.amount)) : ""} required placeholder="20000" /></label>
+      <label className="hrd-f"><span>Amount (MMK)</span><MoneyInput name="amount" defaultValue={value ? String(Number(value.amount)) : ""} required placeholder="20000" /></label>
       <label className="hrd-f wide"><span>What for <small>shows on the payslip</small></span><input name="reason" defaultValue={value?.reason} required maxLength={120} placeholder="e.g. Top seller of the month · Late for stock count" /></label>
       <div className="hrb-actions">
         {value && <Link href="/hr/bonuses" className="hr3-btn">Cancel</Link>}

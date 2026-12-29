@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useTranslations } from "next-intl";
+import { MoneyInput } from "./money-input";
 
 /**
  * Credit allowed, then — only if it is — the terms and the limit. No is the
@@ -39,7 +40,7 @@ export function CreditFields({ defaultLimit, defaultTerms, limitHint }: {
           </div>
           <div className="field">
             <label htmlFor="credit_limit">{t("creditLimit")}</label>
-            <input id="credit_limit" name="credit_limit" type="number" min="0" step="any"
+            <MoneyInput id="credit_limit" name="credit_limit" min="0"
               value={limit} onChange={(e) => setLimit(e.target.value)} />
             <span className="hint">{limitHint}</span>
           </div>

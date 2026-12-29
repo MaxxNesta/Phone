@@ -3,6 +3,7 @@
 import { Banknote, CircleEllipsis, CreditCard, Landmark, QrCode, Smartphone } from "lucide-react";
 import type { Channel, ChannelKind } from "@/lib/payment-channels";
 import { useTranslations } from "next-intl";
+import { MoneyInput } from "./money-input";
 
 const ICON: Record<ChannelKind, typeof Banknote> = {
   CASH: Banknote, BANK: Landmark, WALLET: Smartphone, QR: QrCode, CARD: CreditCard, OTHER: CircleEllipsis,
@@ -64,7 +65,7 @@ export function RefundFields({ channels, value, onChange, max }: {
       <div className="row">
         <div className="field">
           <label htmlFor="refund_amount">{t("amount")}</label>
-          <input id="refund_amount" type="number" min={0} step="any" inputMode="decimal"
+          <MoneyInput id="refund_amount" min={0}
             value={value.amount} onChange={(e) => onChange({ ...value, amount: e.target.value })} />
           {max != null && <span className="hint">{t("upTo", { amount: Math.round(max).toLocaleString("en-US") })}</span>}
         </div>

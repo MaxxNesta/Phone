@@ -3,6 +3,7 @@
 import { useActionState } from "react";
 import { saveCurrency, saveRate } from "@/lib/currency-actions";
 import { useNotice } from "@/components/toast";
+import { MoneyInput } from "./money-input";
 
 export function CurrencyForm({ currency }: {
   currency?: { code: string; name: string; symbol: string | null; decimal_places: number };
@@ -50,7 +51,7 @@ export function RateForm({ currencies, base, today }: { currencies: string[]; ba
       </div>
       <div className="field">
         <label htmlFor="rf-rate">costs ({base})</label>
-        <input id="rf-rate" name="rate" type="number" step="any" min="0" required placeholder="450" />
+        <MoneyInput id="rf-rate" name="rate" min="0" required placeholder="450" />
       </div>
       <div className="field">
         <label htmlFor="rf-date">From</label>

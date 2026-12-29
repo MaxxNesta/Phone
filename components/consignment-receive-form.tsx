@@ -7,6 +7,7 @@ import type { ActionResult } from "@/lib/actions";
 import { useNotice } from "@/components/toast";
 import { WarehouseSelect } from "@/components/warehouse-select";
 import { scans } from "@/lib/barcode";
+import { MoneyInput } from "./money-input";
 
 /**
  * Receive consigned goods (2026-12-08, from the owner-approved preview):
@@ -125,7 +126,7 @@ export function ConsignmentReceiveForm({ agreements, locations, today, action, i
                   <span className="csg-terms">
                     <select value={x.method} aria-label={t("howYouPay", { name: x.name })} onChange={(e) => setExtras((xs) => xs.map((y) => y.itemId === x.itemId ? { ...y, method: e.target.value as Extra["method"] } : y))}>
                       <option value="PERCENTAGE">{t("optPct")}</option><option value="FIXED">{t("optFixed")}</option></select>
-                    <input inputMode="decimal" value={x.value} placeholder={x.method === "PERCENTAGE" ? "75" : "15000"} aria-label={t("whatYouPay", { name: x.name })}
+                    <MoneyInput value={x.value} placeholder={x.method === "PERCENTAGE" ? "75" : "15000"} aria-label={t("whatYouPay", { name: x.name })}
                       onChange={(e) => setExtras((xs) => xs.map((y) => y.itemId === x.itemId ? { ...y, value: e.target.value.replace(/[^\d.]/g, "") } : y))} />
                     <button type="button" className="csg-x" aria-label={t("remove", { name: x.name })} onClick={() => { setExtras((xs) => xs.filter((y) => y.itemId !== x.itemId)); setQty((m) => ({ ...m, [x.itemId]: 0 })); }}><X size={14} /></button>
                   </span></span>

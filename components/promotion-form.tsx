@@ -7,6 +7,7 @@ import { useNotice } from "@/components/toast";
 import type { OfferRow } from "@/lib/retail-data";
 
 import { SearchSelect } from "@/components/search-select";
+import { MoneyInput } from "./money-input";
 type Opt = { id: string; name: string; code?: string };
 const KINDS = ["BUY_GET", "BUNDLE", "AMOUNT_OFF", "PCT_OFF"] as const;
 
@@ -53,7 +54,7 @@ export function PromotionForm({ offer, items, groups, tiers, today }: {
         </div>)}
 
       {kind === "PCT_OFF" && <label className="csg-f2">{t("pctOff")}<input name="discount_pct" type="number" min={0.01} max={100} step="any" required defaultValue={offer?.discount_pct ?? ""} /></label>}
-      {kind === "AMOUNT_OFF" && <label className="csg-f2">{t("amountOff")}<input name="amount_off" type="number" min={1} required defaultValue={offer?.amount_off ?? ""} /></label>}
+      {kind === "AMOUNT_OFF" && <label className="csg-f2">{t("amountOff")}<MoneyInput name="amount_off" min={1} required defaultValue={offer?.amount_off ?? ""} /></label>}
       {kind === "BUY_GET" && (<>
         <div className="csg-row2">
           <label className="csg-f2">{t("buyQty")}<input name="buy_qty" type="number" min={1} required defaultValue={offer?.buy_qty ?? 1} /></label>
@@ -75,7 +76,7 @@ export function PromotionForm({ offer, items, groups, tiers, today }: {
             </div>))}
           <button type="button" className="csg-link" onClick={() => setBundle((bs) => [...bs, { item_id: "", qty: 1 }])}>+ {t("addItem")}</button>
         </div>
-        <label className="csg-f2">{t("bundlePrice")}<input name="bundle_price" type="number" min={0} required defaultValue={offer?.bundle_price ?? ""} /></label>
+        <label className="csg-f2">{t("bundlePrice")}<MoneyInput name="bundle_price" min={0} required defaultValue={offer?.bundle_price ?? ""} /></label>
       </>)}
 
       <div className="csg-row2">

@@ -7,6 +7,7 @@ import { money } from "@/lib/format";
 import type { ActionResult } from "@/lib/actions";
 import { Portal } from "@/components/portal";
 import { useNotice } from "@/components/toast";
+import { MoneyInput } from "./money-input";
 
 export type CorrectableInvoice = {
   document_id: string;
@@ -144,7 +145,7 @@ export function CorrectSettlement({
                                 )}
                               </td>
                               <td className="r">
-                                <input type="number" step="any" min="0"
+                                <MoneyInput min="0"
                                   value={amounts[i.document_id] ?? ""}
                                   style={tooMuch ? { borderColor: "var(--bad)" } : undefined}
                                   onChange={(e) => setAmounts((a) =>

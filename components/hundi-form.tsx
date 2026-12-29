@@ -4,6 +4,7 @@ import { useActionState, useState } from "react";
 import { ArrowRight, Building2, CalendarDays, Hash, StickyNote, UserRound, Wallet } from "lucide-react";
 import { useNotice } from "@/components/toast";
 import { hundiPosition } from "@/lib/hundi-position";
+import { MoneyInput } from "./money-input";
 
 type Agent = { id: string; name: string; held: number; owed: number };
 type Opt = { id: string; label: string };
@@ -96,14 +97,14 @@ export function HundiForm({ mode, action, agents, accounts, branches, initialAge
           <div className="row">
             <div className="field">
               <label htmlFor="amount">Amount (K)</label>
-              <input id="amount" name="amount" type="number" min="0" step="any" required inputMode="decimal"
+              <MoneyInput id="amount" name="amount" min="0" required
                 value={amount} onChange={(e) => setAmount(e.target.value)} />
               {!give && agent && <span className="hint">Up to {fmt(most)} K</span>}
             </div>
             {give && (
               <div className="field">
                 <label htmlFor="fee">Of which the agent&rsquo;s fee <span className="opt">optional</span></label>
-                <input id="fee" name="fee" type="number" min="0" step="any" inputMode="decimal" placeholder="0"
+                <MoneyInput id="fee" name="fee" min="0" placeholder="0"
                   value={fee} onChange={(e) => setFee(e.target.value)} />
                 <span className="hint">Booked to Bank Charges</span>
               </div>

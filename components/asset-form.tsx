@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowLeft, Lock, Link2 } from "lucide-react";
 import type { ActionResult } from "@/lib/actions";
 import { useNotice } from "@/components/toast";
+import { MoneyInput } from "./money-input";
 
 export type AssetFormValue = {
   id?: string; code: string; name: string; category_id: string; branch_id: string;
@@ -197,14 +198,14 @@ export function AssetForm({ action, value, categories, branches, pinned, company
               <input name="quantity" value={v.quantity} onChange={onQty} inputMode="decimal" required /></label>
             <label className="ie-field"><span>Cost each</span>
               <span className="ie-money"><i>MMK</i>
-                <input value={each} onChange={onEach} inputMode="decimal" aria-label="Cost each (MMK)" {...lock} /></span></label>
+                <MoneyInput value={each} onChange={onEach} aria-label="Cost each (MMK)" {...lock} /></span></label>
             <label className="ie-field"><span>Total cost</span>
               <span className="ie-money"><i>MMK</i>
-                <input name="acquisition_cost" value={v.acquisition_cost} onChange={onTotal} inputMode="decimal" required {...lock} /></span>
+                <MoneyInput name="acquisition_cost" value={v.acquisition_cost} onChange={onTotal} required {...lock} /></span>
               {fromPurchase && <small className="fa-muted">Up to {Number(fromPurchase.remaining).toLocaleString("en-US")} from the purchase</small>}</label>
             <label className="ie-field"><span>Residual value <small className="fa-muted">(total)</small></span>
               <span className="ie-money"><i>MMK</i>
-                <input name="residual_value" value={v.residual_value} onChange={set("residual_value")} inputMode="decimal" {...lock} /></span></label>
+                <MoneyInput name="residual_value" value={v.residual_value} onChange={set("residual_value")} {...lock} /></span></label>
           </div>
           <div className="ie-grid4" style={{ marginTop: "var(--s2)" }}>
             <label className="ie-field"><span>Acquired on</span>
@@ -229,7 +230,7 @@ export function AssetForm({ action, value, categories, branches, pinned, company
               <input type="month" name="depreciation_start" value={v.depreciation_start} onChange={set("depreciation_start")} {...lock} /></label>
             <label className="ie-field"><span>Opening accumulated <small className="fa-muted">(old books)</small></span>
               <span className="ie-money"><i>MMK</i>
-                <input name="opening_accumulated" value={v.opening_accumulated} onChange={set("opening_accumulated")} inputMode="decimal" {...lock} /></span></label>
+                <MoneyInput name="opening_accumulated" value={v.opening_accumulated} onChange={set("opening_accumulated")} {...lock} /></span></label>
             <label className="ie-field"><span>Opening accumulated through</span>
               <input type="month" name="opening_through" value={v.opening_through} onChange={set("opening_through")} {...lock} /></label>
             </>}

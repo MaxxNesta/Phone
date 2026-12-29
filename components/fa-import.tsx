@@ -12,6 +12,7 @@ import {
   type Branch, type Category, type DraftRow, type ExistingAsset, type ReviewedRow,
 } from "@/lib/fa-import";
 import type { Convention } from "@/lib/fa-engine";
+import { MoneyInput } from "./money-input";
 
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const money = (n: number | null | undefined) => (n === null || n === undefined ? "—" : n.toLocaleString("en-US", { maximumFractionDigits: 0 }));
@@ -319,10 +320,10 @@ function RowEditor({ row, categories, headings, branches, onChange, onDone }: {
       <label className="ie-field"><span>In-service date</span><input type="date" value={row.inService ?? ""} onChange={(e) => onChange({ inService: e.target.value || null })} /></label>
       <label className="ie-field"><span>Depreciation start</span><input type="month" value={row.start ?? ""} onChange={(e) => onChange({ start: e.target.value || null, startText: e.target.value })} /></label>
       <label className="ie-field"><span>Quantity</span><input inputMode="decimal" value={row.qty ?? ""} onChange={(e) => onChange({ qty: n(e.target.value) })} /></label>
-      <label className="ie-field"><span>Total cost</span><input inputMode="decimal" value={row.cost ?? ""} onChange={(e) => onChange({ cost: n(e.target.value) })} /></label>
-      <label className="ie-field"><span>Residual value</span><input inputMode="decimal" value={row.residual} onChange={(e) => onChange({ residual: n(e.target.value) ?? 0 })} /></label>
+      <label className="ie-field"><span>Total cost</span><MoneyInput value={row.cost ?? ""} onChange={(e) => onChange({ cost: n(e.target.value) })} /></label>
+      <label className="ie-field"><span>Residual value</span><MoneyInput value={row.residual} onChange={(e) => onChange({ residual: n(e.target.value) ?? 0 })} /></label>
       <label className="ie-field"><span>Useful life (months)</span><input inputMode="numeric" value={row.life ?? ""} onChange={(e) => { const v = n(e.target.value); onChange({ life: v && Number.isInteger(v) && v > 0 && v <= 1200 ? v : null, lifeText: v ? `${v} months` : e.target.value }); }} /></label>
-      <label className="ie-field"><span>Opening accumulated</span><input inputMode="decimal" value={row.opening ?? ""} onChange={(e) => onChange({ opening: n(e.target.value), openingBlank: e.target.value.trim() === "" })} /></label>
+      <label className="ie-field"><span>Opening accumulated</span><MoneyInput value={row.opening ?? ""} onChange={(e) => onChange({ opening: n(e.target.value), openingBlank: e.target.value.trim() === "" })} /></label>
       <label className="ie-field"><span>Opening through</span><input type="month" value={row.openingThrough ?? ""} onChange={(e) => onChange({ openingThrough: e.target.value || null })} /></label>
       <button type="button" className="ie-btn primary fai-done" onClick={onDone}>Done</button>
     </div>

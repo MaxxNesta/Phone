@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowLeft, Plus, Trash2 } from "lucide-react";
 import type { ActionResult } from "@/lib/actions";
 import { useNotice } from "@/components/toast";
+import { MoneyInput } from "./money-input";
 
 type Action = (p: unknown, fd: FormData) => Promise<ActionResult>;
 type Opt = { id: string; code?: string; name: string };
@@ -27,7 +28,7 @@ export function useForm(action: Action, ok?: string, confirmFirst?: string) {
 }
 const Key = () => { const [k] = useState(() => crypto.randomUUID()); return <input type="hidden" name="idempotency_key" value={k} />; };
 const Money = ({ name, value, required, max }: { name: string; value?: string; required?: boolean; max?: string }) => (
-  <span className="ie-money"><i>MMK</i><input name={name} defaultValue={value} inputMode="decimal" required={required} placeholder={max ? `up to ${max}` : undefined} /></span>
+  <span className="ie-money"><i>MMK</i><MoneyInput name={name} defaultValue={value} required={required} placeholder={max ? `up to ${max}` : undefined} /></span>
 );
 const Pick = ({ name, list, value, required, empty = "Choose…" }: { name: string; list: Opt[]; value?: string | null; required?: boolean; empty?: string }) => (
   <select name={name} defaultValue={value ?? ""} required={required}>
@@ -234,7 +235,7 @@ export function SalaryForm({ action, employeeId, latest, today }: {
         <tbody>{rows.map((r, i) => (
           <tr key={i}>
             <td><input name="allowance_name" defaultValue={r.name} placeholder="e.g. Transport" aria-label="Allowance name" /></td>
-            <td className="r"><input name="allowance_amount" defaultValue={r.amount ? String(Number(r.amount)) : ""} inputMode="decimal" aria-label="Allowance amount" /></td>
+            <td className="r"><MoneyInput name="allowance_amount" defaultValue={r.amount ? String(Number(r.amount)) : ""} aria-label="Allowance amount" /></td>
             <td><button type="button" className="linkish" onClick={() => setRows(rows.filter((_, k) => k !== i))} aria-label="Remove allowance"><Trash2 size={14} /></button></td>
           </tr>))}</tbody>
       </table>
@@ -383,7 +384,7 @@ export function SlipForm({ action, slipId, lines, advances }: {
           placeholder={kind === "ALLOWANCE" ? "Allowance name" : kind === "BONUS" ? "Bonus: what for" : kind === "FINE" ? "Fine: what for" : kind === "OTHER_EARNING" ? "Other earning: describe" : "Other deduction: describe"} />
         : <><input type="hidden" name="label" value={extra?.label ?? ""} />{text}</>}
         <input type="hidden" name="kind" value={kind} /><input type="hidden" name="advance_id" value={extra?.advance ?? ""} /></td>
-      <td className="r"><input name="amount" defaultValue={amt} inputMode="decimal" placeholder={extra?.max ? `up to ${Number(extra.max).toLocaleString("en-US")}` : "0"} aria-label="Amount" /></td>
+      <td className="r"><MoneyInput name="amount" defaultValue={amt} placeholder={extra?.max ? `up to ${Number(extra.max).toLocaleString("en-US")}` : "0"} aria-label="Amount" /></td>
     </tr>
   );
   const fmt = (x: number) => x.toLocaleString("en-US", { maximumFractionDigits: 2 });
@@ -572,7 +573,7 @@ export function PaySettingsForm({ action, value }: { action: Action; value: Reco
       <div className={late === "OFF" ? "hr3-off" : ""}>
         {(late === "PER_TIME" || late === "PER_MINUTE") && (
           <div className="hr3-set"><div><b>{late === "PER_TIME" ? "Amount each time" : "Amount per minute late"}</b><small>Kyat taken from pay.</small></div>
-            <input className="short" name="late_amount" inputMode="decimal" value={lateAmt} onChange={(e) => setLateAmt(e.target.value)} aria-label="Late amount" /></div>
+            <MoneyInput className="short" name="late_amount" value={lateAmt} onChange={(e) => setLateAmt(e.target.value)} aria-label="Late amount" /></div>
         )}
         {late === "PER_LATES" && (
           <div className="hr3-set"><div><b>Every</b><small>So many lates in a month cost part of a day&apos;s pay (the day rate above).</small></div>
@@ -591,7 +592,7 @@ export function PaySettingsForm({ action, value }: { action: Action; value: Reco
 
       <div className="hr3-cardhead" style={{ borderTop: "1px solid var(--line)" }}><h2>Perfect attendance bonus</h2></div>
       <div className="hr3-set"><div><b>Bonus</b><small>Paid to staff on attendance with no absent day and no unpaid leave in the month. Blank for none.</small></div>
-        <input name="perfect_bonus" inputMode="decimal" defaultValue={v.perfect_bonus == null || Number(v.perfect_bonus) === 0 ? "" : Number(v.perfect_bonus).toLocaleString("en-US")} placeholder="No bonus" aria-label="Perfect attendance bonus" /></div>
+        <MoneyInput name="perfect_bonus" defaultValue={v.perfect_bonus == null || Number(v.perfect_bonus) === 0 ? "" : Number(v.perfect_bonus).toLocaleString("en-US")} placeholder="No bonus" aria-label="Perfect attendance bonus" /></div>
       <div className="hr3-set"><div><b>Lates allowed</b><small>More lates than this and the bonus is not paid.</small></div>
         <input className="short" name="perfect_max_late" inputMode="numeric" defaultValue={String(Number(v.perfect_max_late ?? 0))} aria-label="Lates allowed" /></div>
       <div className="hr3-set"><div><b>Paid leave keeps the bonus</b><small>Off: any day on leave loses it.</small></div>{sw("perfect_leave_ok", "", v.perfect_leave_ok !== false)}</div>
@@ -600,7 +601,7 @@ export function PaySettingsForm({ action, value }: { action: Action; value: Reco
       <div className={ssb ? "" : "hr3-off"}>
         <div className="hr3-set"><div><b>Employee share</b><small>Taken from pay.</small></div><span><input className="short" name="ssb_employee_pct" inputMode="decimal" value={emp} onChange={(e) => setEmp(e.target.value)} aria-label="Employee share" /> %</span></div>
         <div className="hr3-set"><div><b>Employer share</b><small>Paid by the company on top; set its expense account below.</small></div><span><input className="short" name="ssb_employer_pct" inputMode="decimal" value={er} onChange={(e) => setEr(e.target.value)} aria-label="Employer share" /> %</span></div>
-        <div className="hr3-set"><div><b>Wage cap</b><small>Wages above this are not counted. Blank for none.</small></div><input name="ssb_wage_cap" inputMode="decimal" value={cap} onChange={(e) => setCap(e.target.value)} placeholder="No cap" aria-label="Wage cap" /></div>
+        <div className="hr3-set"><div><b>Wage cap</b><small>Wages above this are not counted. Blank for none.</small></div><MoneyInput name="ssb_wage_cap" value={cap} onChange={(e) => setCap(e.target.value)} placeholder="No cap" aria-label="Wage cap" /></div>
         <div className="hr3-set"><div><b>Example</b><small>A {k(ex)} wage pays on {k(base)}.</small></div><b className="num">{k(base * (Number(emp) || 0) / 100)} + {k(base * (Number(er) || 0) / 100)}</b></div>
       </div>
       <div className="hr3-cardfoot" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>

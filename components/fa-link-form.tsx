@@ -4,6 +4,7 @@ import { useActionState, useState } from "react";
 import { Plus, X } from "lucide-react";
 import type { ActionResult } from "@/lib/actions";
 import { useNotice } from "@/components/toast";
+import { MoneyInput } from "./money-input";
 
 type Asset = { id: string; code: string; name: string; expected: Record<string, string> };
 type Row = { assetId: string; kind: "DEPRECIATION" | "CORRECTION" | "ACQUISITION" | "OPENING"; month: string; amount: string };
@@ -64,7 +65,7 @@ export function FaLinkForm({ action, lineId, role, credit, remaining, defaultMon
               </>
             )}
             <span className="ie-money"><i>MMK</i>
-              <input value={r.amount} onChange={(e) => set(i, { amount: e.target.value })} inputMode="decimal" aria-label="Amount" placeholder="0" /></span>
+              <MoneyInput value={r.amount} onChange={(e) => set(i, { amount: e.target.value })} aria-label="Amount" placeholder="0" /></span>
             <button type="button" className="far-x" aria-label="Remove row" onClick={() => setRows(rows.length > 1 ? rows.filter((_, k) => k !== i) : [blank()])}><X size={14} /></button>
             {exp !== undefined && (
               <small className={`far-exp${differs ? " differs" : ""}`}>Schedule expects {kyat(exp)} for {r.month}{differs ? "; the difference is absorbed by later months" : ""}</small>

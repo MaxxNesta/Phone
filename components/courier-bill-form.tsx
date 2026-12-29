@@ -8,6 +8,7 @@ import { packSplit, type Carried } from "@/lib/pack-split";
 import { useNotice } from "@/components/toast";
 import { useTranslations } from "next-intl";
 import { PerUnitField, SpreadField, SPREAD, perUnit, perUnitTotal, postedSpread, type Spread } from "./spread-field";
+import { MoneyInput } from "./money-input";
 
 type Opt = { id: string; label: string };
 type Receipt = { id: string; no: string; date: string; supplier: string | null; warehouse: string | null; units: number; landed: number;
@@ -113,7 +114,7 @@ export function CourierBillForm({ action, preview, couriers, receipts, types, ca
             {lines.map((l) => (
               <div className="field" key={l.id}>
                 <label htmlFor={`amount-${l.id}`}><Hash size={13} aria-hidden="true" />{lines.length > 1 || types.length > 1 ? `${l.label} · ` : ""}{method !== "PER" ? t("totalCharge") : each1 ? t("perUnit", { unit: each1 }) : t("perItem")}</label>
-                <input id={`amount-${l.id}`} type="number" min="0" step="any" inputMode="decimal" value={l.entered}
+                <MoneyInput id={`amount-${l.id}`} min="0" value={l.entered}
                   onChange={(e) => setAmounts((a) => ({ ...a, [l.id]: e.target.value }))} placeholder={method === "PER" ? t("egPer") : t("egTotal")} required />
               </div>
             ))}

@@ -7,6 +7,7 @@ import { money, qty } from "@/lib/format";
 import type { ActionResult } from "@/lib/actions";
 import { Portal } from "@/components/portal";
 import { useNotice } from "@/components/toast";
+import { MoneyInput } from "./money-input";
 
 export type CorrectableLine = {
   /**
@@ -253,8 +254,7 @@ export function CorrectOrder({
                           />
                         </td>
                         <td className="narrow">
-                          <input
-                            type="number" min="0" step="any"
+                          <MoneyInput min="0"
                             value={draft[i]?.unitPrice ?? ""}
                             aria-label={`Unit price of ${l.itemCode}`}
                             onChange={(e) => change(i, "unitPrice", e.target.value)}

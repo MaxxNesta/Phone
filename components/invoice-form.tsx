@@ -31,6 +31,7 @@ import { LineRemove } from "./line-remove";
 import { Flagged, DocNote } from "./cell-flag";
 import { useNotice } from "@/components/toast";
 import { useTranslations } from "next-intl";
+import { MoneyInput } from "./money-input";
 
 type Item = PickerItem;
 type Node = { id: string; code: string; segment: string; name: string; parent_id: string | null };
@@ -1176,10 +1177,8 @@ export function InvoiceForm({
                           difference there is what variance exists for. */}
                       <Flagged note={priceGap ? tx("priceGap", { price: fmt(ordered!) })
                         : l.itemId && Number(l.qty) > 0 && !(Number(l.unitPrice) > 0) && tx("needsPrice")}>
-                      <input
-                        type="number"
+                      <MoneyInput
                         min="0"
-                        step="any"
                         value={l.unitPrice}
                         onChange={(e) => setLine(l.key, { unitPrice: e.target.value })}
                         aria-label={tx("colUnitPrice")}
@@ -1351,7 +1350,7 @@ export function InvoiceForm({
                         onChange={(e) => setLine(l.key, { qty: e.target.value })} />
                     </label>
                     <label className="le-field">{tx("colUnitPrice")}{foreign ? ` (${currency})` : ""}
-                      <input type="number" min="0" step="any" value={l.unitPrice} readOnly={!!l.orderLineId}
+                      <MoneyInput min="0" value={l.unitPrice} readOnly={!!l.orderLineId}
                         onChange={(e) => setLine(l.key, { unitPrice: e.target.value })} />
                     </label>
                     {item && (item.packs ?? []).length > 0 && (() => {
@@ -1400,7 +1399,7 @@ export function InvoiceForm({
                         </div>
                         <label className="le-field le-affix">{pct ? tx("percentOff") : tx("amountOff")}
                           <span className="le-input">
-                            <input type="number" min="0" max={pct ? 100 : undefined} step="any" value={l.discount ?? ""} placeholder="0" autoFocus
+                            <MoneyInput min="0" max={pct ? 100 : undefined} value={l.discount ?? ""} placeholder="0" autoFocus
                               onChange={(e) => setLine(l.key, { discount: e.target.value })} />
                             <span className="le-unit">{pct ? "%" : foreign ? currency : base}</span>
                           </span>
@@ -1511,7 +1510,7 @@ export function InvoiceForm({
             <div className="row">
               <div className="field">
                 <label htmlFor="cash_out">{payMode === "full" ? tx("paidFull") : tx("amountPaidNow")}</label>
-                <input id="cash_out" name="cash_out" type="number" min="0" step="any"
+                <MoneyInput id="cash_out" name="cash_out" min="0"
                   value={cashOut} onChange={(e) => setCashOut(e.target.value)}
                   readOnly={payMode === "full"} className={payMode === "full" ? "readonly" : undefined}
                   placeholder="0" />
@@ -1568,7 +1567,7 @@ export function InvoiceForm({
                   <dt>
                     <label htmlFor="bill_discount">{tx("billDiscount")}</label>
                     <span className="disc-entry">
-                      <input id="bill_discount" type="number" min="0" step="any" value={billDiscount} placeholder="0"
+                      <MoneyInput id="bill_discount" min="0" value={billDiscount} placeholder="0"
                         onChange={(e) => setBillDiscount(e.target.value)} />
                       <select value={billKind} aria-label={tx("billDiscountAs")} onChange={(e) => setBillKind(e.target.value as "pct" | "amount")}>
                         <option value="pct">%</option>

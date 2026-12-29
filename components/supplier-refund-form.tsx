@@ -3,6 +3,7 @@
 import { useActionState, useState } from "react";
 import type { ActionResult } from "@/lib/actions";
 import { useNotice } from "@/components/toast";
+import { MoneyInput } from "./money-input";
 
 const money = (v: number) => Number(v ?? 0).toLocaleString("en-US", { maximumFractionDigits: 0 });
 
@@ -34,7 +35,7 @@ export function SupplierRefundForm({ action, noteId, noteNo, supplier, billNo, r
       </div></div></div>
       <div className="card"><div className="card-head"><h2>Money received</h2></div><div className="card-body"><div className="row">
         <div className="field"><label htmlFor="amount">Amount (MMK)</label>
-          <input id="amount" name="amount" type="number" min="0" step="any" required value={amount}
+          <MoneyInput id="amount" name="amount" min="0" required value={amount}
             onChange={(e) => setAmount(e.target.value)} /></div>
         <div className="field"><label htmlFor="cash_account_id">Into</label>
           <select id="cash_account_id" name="cash_account_id" required defaultValue="">

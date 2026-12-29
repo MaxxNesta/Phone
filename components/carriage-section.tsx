@@ -5,6 +5,7 @@ import { HelpHint } from "./help-hint";
 import { CircleSlash, Clock, FileText, Hash, Wallet } from "lucide-react";
 import { PerUnitField, SpreadField, perUnit, perUnitTotal, postedSpread, type Spread } from "./spread-field";
 import type { Carried } from "@/lib/pack-split";
+import { MoneyInput } from "./money-input";
 
 type Partner = { id: string; code?: string | null; name: string };
 
@@ -86,7 +87,7 @@ export function CarriageSection({ couriers, goods, base, onBlocked, paidFrom = [
             {method === "PER" && <PerUnitField id="carriage_per" goods={goods} value={per.uomId} onChange={setPicked} />}
             <div className="field">
               <label htmlFor="carriage_amount"><Hash size={13} aria-hidden="true" />{method === "PER" ? `Per ${each ?? "item"} (${base})` : `Total charge (${base})`}</label>
-              <input id="carriage_amount" type="number" min="0" step="any" inputMode="decimal"
+              <MoneyInput id="carriage_amount" min="0"
                 value={amount} onChange={(e) => setAmount(e.target.value)} placeholder={method === "PER" ? "e.g. 45000" : "e.g. 900000"} />
             </div>
             <div className="field">

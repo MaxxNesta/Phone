@@ -6,6 +6,7 @@ import type { ActionResult } from "@/lib/actions";
 import { PartnerPicker } from "./partner-picker";
 import { useNotice } from "@/components/toast";
 import { useTranslations } from "next-intl";
+import { MoneyInput } from "./money-input";
 
 type Batch = {
   item_id: string; item_code: string; item_name: string;
@@ -173,7 +174,7 @@ export function ConsignmentSaleForm({
                   </div>
                   <div>
                     <label style={{ display: "block", fontSize: "var(--erp-text-xs)", color: "var(--erp-fg-muted)" }}>{t("sellingPrice")}</label>
-                    <input type="number" min="0" step="0.01" value={r.line.unitPrice}
+                    <MoneyInput min="0" value={r.line.unitPrice}
                            onChange={(e) => setLine(r.line.key, { unitPrice: e.target.value })}
                            style={{ width: 110, textAlign: "right" }} />
                   </div>

@@ -7,6 +7,7 @@ import { closeShiftAction } from "@/lib/retail-actions";
 import { useNotice } from "@/components/toast";
 import { tillUnsent, QUEUE_EVENT } from "@/lib/till-store";
 import { Ring, Arc, money, short } from "./space-bits";
+import { MoneyInput } from "./money-input";
 
 const NOTES = [10000, 5000, 1000, 500, 200, 100, 50];
 
@@ -75,7 +76,7 @@ export function ShiftCount({ locationId, expected, floatIn, cashIn, cashOut, acc
         )}
         <div className="csg-row2">
           <label className="csg-f2 rs-ink">{t("takeOut")}
-            <input name="take_out" type="number" inputMode="numeric" min={0} value={out} onChange={(e) => setOut(e.target.value)} placeholder="0" />
+            <MoneyInput name="take_out" min={0} value={out} onChange={(e) => setOut(e.target.value)} placeholder="0" />
           </label>
           <label className="csg-f2 rs-ink">{t("takeOutTo")}
             <select name="take_out_account" required={Number(out) > 0} defaultValue="">

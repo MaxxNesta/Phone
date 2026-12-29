@@ -4,6 +4,7 @@ import { useActionState, useState } from "react";
 import { useTranslations } from "next-intl";
 import { sellGiftCardAction } from "@/lib/retail-actions";
 import { useNotice } from "@/components/toast";
+import { MoneyInput } from "./money-input";
 
 type Channel = { id: string; name: string; kind: string; requiresReference: boolean; accountId: string | null };
 
@@ -33,7 +34,7 @@ export function GiftCardSell({ locations, channels, customers }: {
           {[50000, 100000, 200000, 500000].map((v) => (
             <button key={v} type="button" aria-pressed={value === String(v)} className={value === String(v) ? "on" : ""} onClick={() => setValue(String(v))}>{v.toLocaleString("en-US")}</button>))}
         </div>
-        <input name="value" type="number" inputMode="numeric" min={1} required value={value} onChange={(e) => setValue(e.target.value)} placeholder={t("anyAmount")} aria-label={t("value")} />
+        <MoneyInput name="value" min={1} required value={value} onChange={(e) => setValue(e.target.value)} placeholder={t("anyAmount")} aria-label={t("value")} />
       </div>
       <div className="csg-f2">{t("paidBy")}
         <div className="rs-chips" role="group" aria-label={t("paidBy")}>

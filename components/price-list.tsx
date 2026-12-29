@@ -6,6 +6,7 @@ import type { ActionResult } from "@/lib/actions";
 import { useNotice } from "@/components/toast";
 import { ChangePrices } from "@/components/change-prices";
 import { useTranslations } from "next-intl";
+import { MoneyInput } from "./money-input";
 
 type Saved = { price: number | null; old?: number | null; from: string; note?: string | null; at?: string; who?: string | null };
 type Cell = { price: number | null; validFrom: string | null; history: Saved[] };
@@ -227,7 +228,7 @@ function SetPrice({ product, pick, levels, today, siblings, setAction, clearActi
           </select>
         </label>
         <label className="pl3-field">{t("priceMmk")}
-          <input name="price" type="number" min="0" step="any" inputMode="decimal" required autoFocus
+          <MoneyInput name="price" min="0" required autoFocus
             defaultValue={now?.price ?? ""} placeholder={now?.price == null ? t("noPricePh") : undefined} />
         </label>
         {siblings > 1 && (

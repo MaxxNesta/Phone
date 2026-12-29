@@ -6,6 +6,7 @@ import type { ActionResult, PickerItem } from "@/lib/actions";
 import { lookupImei } from "@/lib/secondhand-actions";
 import { ItemPicker } from "./item-picker";
 import { useNotice } from "@/components/toast";
+import { MoneyInput } from "./money-input";
 
 type Catalog = { items: PickerItem[]; categories: never[]; uoms: never[] };
 type Opt = { id: string; code?: string; name: string };
@@ -145,7 +146,7 @@ export function BuySecondhandForm({ action, catalog, locations, cashAccounts, to
             <div className="field"><label htmlFor="location_id">Warehouse</label>
               <select id="location_id" name="location_id" required>{locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select></div>
             <div className="field"><label htmlFor="price">Buyback price (MMK)</label>
-              <input id="price" name="price" type="number" min="1" required value={price} onChange={(e) => setPrice(e.target.value)} /></div>
+              <MoneyInput id="price" name="price" min="1" required value={price} onChange={(e) => setPrice(e.target.value)} /></div>
             <div className="field"><label htmlFor="payment">Payment</label>
               <select id="payment" name="payment" value={payment} onChange={(e) => setPayment(e.target.value)}>
                 <option value="NOW">Paid now</option><option value="LATER">Pay later (owed)</option></select></div>
@@ -203,7 +204,7 @@ export function TradeInForm({ action, catalog, locations, cashAccounts, today, c
                 ? <p className="hint">✓ {fresh.unit?.model} — in stock{fresh.unit?.used ? " (secondhand)" : ""}</p>
                 : <p className="alert">Not in stock. Choose a phone on the shelf.</p>)}
               <div className="field"><label htmlFor="new_price">Selling price (MMK)</label>
-                <input id="new_price" name="new_price" type="number" min="1" required value={newPrice} onChange={(e) => setNewPrice(e.target.value)} /></div>
+                <MoneyInput id="new_price" name="new_price" min="1" required value={newPrice} onChange={(e) => setNewPrice(e.target.value)} /></div>
             </div>
           </div>
           <div className="card">
@@ -214,10 +215,10 @@ export function TradeInForm({ action, catalog, locations, cashAccounts, today, c
               <Model catalog={catalog} value={oldItem} onPick={setOldItem} />
               <History info={old} />
               <div className="field"><label htmlFor="inspected_value">Inspected value (MMK)</label>
-                <input id="inspected_value" name="inspected_value" type="number" min="1" required value={inspected} onChange={(e) => setInspected(e.target.value)} />
+                <MoneyInput id="inspected_value" name="inspected_value" min="1" required value={inspected} onChange={(e) => setInspected(e.target.value)} />
                 <span className="hint">What the old phone is worth as stock</span></div>
               <div className="field"><label htmlFor="top_up">Promotion top-up (MMK)</label>
-                <input id="top_up" name="top_up" type="number" min="0" value={topUp} onChange={(e) => setTopUp(e.target.value)} />
+                <MoneyInput id="top_up" name="top_up" min="0" value={topUp} onChange={(e) => setTopUp(e.target.value)} />
                 <span className="hint">Extra allowance; posted as a discount on the new phone</span></div>
             </div>
           </div>

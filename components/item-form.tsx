@@ -18,6 +18,7 @@ import type { ItemDraftPayload } from "@/lib/item-drafts";
 import { saveItemDraft } from "@/lib/item-draft-actions";
 
 import { SearchSelect } from "@/components/search-select";
+import { MoneyInput } from "./money-input";
 type Node = {
   id: string; code: string; segment: string; name: string;
   parent_id: string | null;
@@ -481,14 +482,14 @@ export function ItemForm({
                   </label>
                   <span className="pf2-money">
                     <span>{priceLevels && baseCode ? `MMK / ${baseCode}` : "MMK"}</span>
-                    <input id="sale_price" name="sale_price" type="number" min="0" step="any" placeholder="0" defaultValue={d?.salePrice ?? ""} />
+                    <MoneyInput id="sale_price" name="sale_price" min="0" placeholder="0" defaultValue={d?.salePrice ?? ""} />
                   </span>
                 </div>}
                 {!notForSale && priceLevels && <div className="field">
                   <label htmlFor="retail_price">{tx("levelPrice", { level: priceLevels[1] })}</label>
                   <span className="pf2-money">
                     <span>{baseCode ? `MMK / ${baseCode}` : "MMK"}</span>
-                    <input id="retail_price" name="retail_price" type="number" min="0" step="any" placeholder="0" defaultValue={d?.retailPrice ?? ""} />
+                    <MoneyInput id="retail_price" name="retail_price" min="0" placeholder="0" defaultValue={d?.retailPrice ?? ""} />
                   </span>
                 </div>}
 

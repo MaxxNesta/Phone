@@ -6,6 +6,7 @@ import { shortDate } from "@/lib/format";
 import { getTranslations } from "next-intl/server";
 import { PostRevaluation, VoidRevaluation } from "@/components/fx-revaluation-forms";
 import { StatusBanner } from "@/components/status-banner";
+import { MoneyInput } from "@/components/money-input";
 
 /**
  * Month-end exchange revaluation (0223, docs/06 D-P6).
@@ -78,7 +79,7 @@ export default async function FxRevaluation({ searchParams }: {
           {!standing && Object.keys({ ...plan!.rates, ...Object.fromEntries(plan!.missingRates.map((c) => [c, 0])) }).map((cur) => (
             <div className="field" key={cur}>
               <label htmlFor={`rate_${cur}`}>{t("fxr.rateFor", { cur, base: plan!.base })}</label>
-              <input id={`rate_${cur}`} name={`rate_${cur}`} type="number" step="any" min="0"
+              <MoneyInput id={`rate_${cur}`} name={`rate_${cur}`} min="0"
                 defaultValue={plan!.rates[cur] ?? ""} placeholder={t("fxr.ratePlaceholder")} />
             </div>
           ))}

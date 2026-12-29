@@ -11,6 +11,7 @@ import { LineRemove } from "./line-remove";
 import { useNotice } from "@/components/toast";
 import { HelpHint } from "@/components/help-hint";
 import { Copy, Plus, Warehouse as WarehouseIcon, CalendarDays, Clock, Hash, Tag } from "lucide-react";
+import { MoneyInput } from "./money-input";
 
 type Item = PickerItem;
 type Node = { id: string; code: string; segment: string; name: string; parent_id: string | null };
@@ -314,7 +315,7 @@ export function AdjustmentForm({
                       {loss ? (
                         <span className="m rtn-fixed">{fmt(effectiveCost(l))}</span>
                       ) : (
-                        <input type="number" min="0" step="any" value={l.unitCost}
+                        <MoneyInput min="0" value={l.unitCost}
                           onChange={(e) => setLine(l.key, { unitCost: e.target.value })}
                           aria-label={t("unitCost")} />
                       )}

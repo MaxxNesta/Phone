@@ -5,6 +5,7 @@ import Link from "next/link";
 import type { ActionResult } from "@/lib/actions";
 import type { MoneyAccount, OpenForeignBill } from "@/lib/foreign-cash";
 import { useNotice } from "@/components/toast";
+import { MoneyInput } from "./money-input";
 
 type Branch = { id: string; code: string; name: string };
 
@@ -180,14 +181,14 @@ export function TransferForm({ action, accounts, branches, toBranches, today, ra
                 <div className="field">
                   <label htmlFor="fxt-amount">{kind === "plain" ? "Amount" : kind === "move" ? `${title(cur!)} to move`
                     : know === "fc" ? (kind === "buy" ? `${title(cur!)} to get` : `${title(cur!)} to sell`) : (kind === "buy" ? "Kyat to send" : "Kyat to receive")}</label>
-                  <input id="fxt-amount" type="number" min="0" step="any" inputMode="decimal" value={amount}
+                  <MoneyInput id="fxt-amount" min="0" value={amount}
                     onChange={(e) => setAmount(e.target.value)} required aria-invalid={tooMuch || undefined} />
                   {tooMuch && <span className="hint bad">{held!.name} holds only {sym(cur!)}{two(held!.fc)}</span>}
                 </div>
                 {(kind === "buy" || kind === "sell") && (
                   <div className="field">
                     <label htmlFor="fxt-rate">Rate (kyat per 1 {cur})</label>
-                    <input id="fxt-rate" type="number" min="0" step="any" inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} required />
+                    <MoneyInput id="fxt-rate" min="0" value={rate} onChange={(e) => setRate(e.target.value)} required />
                     {rates[cur!] ? <span className="hint">Settings rate today: {two(rates[cur!])}</span> : null}
                   </div>
                 )}
@@ -203,7 +204,7 @@ export function TransferForm({ action, accounts, branches, toBranches, today, ra
 
             {(kind === "buy" || kind === "plain") && (showFee
               ? <div className="field"><label htmlFor="fxt-fee">Fee the bank kept <span className="opt">optional</span></label>
-                  <input id="fxt-fee" type="number" min="0" step="any" value={fee} onChange={(e) => setFee(e.target.value)} />
+                  <MoneyInput id="fxt-fee" min="0" value={fee} onChange={(e) => setFee(e.target.value)} />
                   <span className="hint">A bank charge, not part of what the {cur ? word(cur) : "money"} cost.</span></div>
               : <button type="button" className="ghost tiny fxt-addfee" onClick={() => setShowFee(true)}>+ Add a fee</button>)}
 

@@ -30,6 +30,7 @@ import {
 } from "@/lib/pos-facets";
 import { useTranslations } from "next-intl";
 import { scans } from "@/lib/barcode";
+import { MoneyInput } from "./money-input";
 
 type Loc = { id: string; name: string; branch: string | null };
 type Opt = { id: string; name: string; code?: string; tier?: string | null };
@@ -758,7 +759,7 @@ export function PosTill(props: {
                 <label>{tq("qty")}<input type="number" min={0} step="any" value={l.qty}
                   onChange={(e) => setLine(l.key, { qty: Number(e.target.value) || 0 })} /></label>
               )}
-              <label>{tr("price")}<input type="number" min={0} value={l.unitPrice} autoFocus={noPrice}
+              <label>{tr("price")}<MoneyInput min={0} value={l.unitPrice} autoFocus={noPrice}
                 onChange={(e) => setLine(l.key, { unitPrice: Number(e.target.value) || 0, manualPrice: true })} /></label>
               {!l.focReasonId && (
                 <label>{tr("discountPct")}<input type="number" min={0} max={props.discountCeiling ?? 100} value={l.discountPct}
@@ -815,7 +816,7 @@ export function PosTill(props: {
         )}
         {isOpen && (
           <div className="pos3-edit">
-            <label>{tr("price")}<input type="number" min={0} value={l.unitPrice} autoFocus={noPrice}
+            <label>{tr("price")}<MoneyInput min={0} value={l.unitPrice} autoFocus={noPrice}
               onChange={(e) => setLine(l.key, { unitPrice: Number(e.target.value) || 0, manualPrice: true })} /></label>
             {!l.focReasonId && (
               <label>{tr("discountPct")}<input type="number" min={0} max={props.discountCeiling ?? 100} value={l.discountPct}
@@ -1086,7 +1087,7 @@ export function PosTill(props: {
                 <dt className="pos3-voucher">
                   <label htmlFor="pos-voucher">{tr("voucherDiscount")}</label>
                   <span className="pos3-voucher-entry">
-                    <input id="pos-voucher" type="number" inputMode="decimal" min={0} max={voucher.kind === "pct" ? 100 : undefined}
+                    <MoneyInput id="pos-voucher" min={0} max={voucher.kind === "pct" ? 100 : undefined}
                       value={voucher.value} placeholder="0" autoFocus
                       onChange={(e) => setVoucher((v) => ({ ...v, value: e.target.value }))} />
                     <span className="pos3-voucher-kind" role="group" aria-label={tr("voucherAs")}>
@@ -1168,7 +1169,7 @@ export function PosTill(props: {
             <div className="pos3-cash">
               <label htmlFor="pos-received">{tr("cashReceived")}</label>
               <div className="pos3-money">
-                <input id="pos-received" type="number" inputMode="decimal" min={0} value={received}
+                <MoneyInput id="pos-received" min={0} value={received}
                   placeholder={tend.dueCents > 0 ? exactText(tend.dueCents) : "0"}
                   onChange={(e) => setReceived(e.target.value)} />
                 <span>MMK</span>
@@ -1214,7 +1215,7 @@ export function PosTill(props: {
                       onChange={(e) => setSplit((ps) => ps.map((x, j) => (j === i ? { ...x, channelId: e.target.value, reference: "" } : x)))}>
                       {usable.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
                     </select>
-                    <input type="number" min={0} inputMode="decimal" aria-label={tr("amount")} value={p.amount} className="pos-num"
+                    <MoneyInput min={0} aria-label={tr("amount")} value={p.amount} className="pos-num"
                       placeholder={i === split.length - 1 && splitCalc.remainingCents > 0 ? exactText(splitCalc.remainingCents) : "0"}
                       onChange={(e) => setSplit((ps) => ps.map((x, j) => (j === i ? { ...x, amount: e.target.value } : x)))} />
                     {c && c.kind !== "CASH" && (

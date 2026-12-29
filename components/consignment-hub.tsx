@@ -9,6 +9,7 @@ import { useTranslations } from "next-intl";
 import { useNotice } from "@/components/toast";
 
 import { SearchSelect } from "@/components/search-select";
+import { MoneyInput } from "./money-input";
 type AgreementLine = {
   lineId: string; itemId: string; itemCode: string; itemName: string;
   pricingMethod: "PERCENTAGE" | "FIXED"; pricingValue: number;
@@ -260,7 +261,7 @@ export function ConsignmentHub({
                     <label style={{ display: "block", fontSize: "var(--erp-text-xs)", color: "var(--erp-fg-muted)" }}>
                       {method === "PERCENTAGE" ? t("cons.percent") : t("cons.amountUnit")}
                     </label>
-                    <input name="pricing_value" type="number" step="0.01" min="0"
+                    <MoneyInput name="pricing_value" min="0"
                            max={method === "PERCENTAGE" ? 100 : undefined} required style={{ width: 110 }} />
                   </div>
                   <button type="submit" className="erp-btn erp-btn-primary">{t("cons.add")}</button>

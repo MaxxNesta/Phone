@@ -11,6 +11,7 @@ import {
 import type { CodSheet, Parcel } from "@/lib/cod";
 import { collectText } from "@/lib/cod-collect";
 import { RowMenu } from "./row-menu";
+import { MoneyInput } from "./money-input";
 
 type Opt = { id: string; name: string };
 type Account = { id: string; label: string };
@@ -43,7 +44,7 @@ export function PayFields({ parcel, amount, accounts, deposit }: { parcel: Parce
       </div>
       <div className="field">
         <label>{deposit ? t("amountPaid") : t("amountCollected")}</label>
-        <input name="amount" type="number" min="0" step="any" value={paid} onChange={(e) => setPaid(e.target.value)} required />
+        <MoneyInput name="amount" min="0" value={paid} onChange={(e) => setPaid(e.target.value)} required />
       </div>
       {all !== null && (
         <div className="cod-wide pay-pick" role="group" aria-label={t("amountCollected")}>

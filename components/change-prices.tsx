@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import type { ActionResult } from "@/lib/actions";
 import { useNotice } from "@/components/toast";
 import type { PriceProduct } from "@/components/price-list";
+import { MoneyInput } from "./money-input";
 
 type Level = { id: string; name: string; isDefault: boolean };
 type Act = (prev: unknown, fd: FormData) => Promise<ActionResult>;
@@ -145,7 +146,7 @@ export function ChangePrices({ open, onClose, products, selected, matching, q, l
           </fieldset>
           <label className="pl3-field">{by === "amount" ? "Amount (MMK)" : "Percentage"}
             <span className="pl3-hint">{by === "amount" ? "Added to or taken off each price as it is." : "Of each price as it is."}</span>
-            <input name="value" type="number" min="0" step="any" inputMode="decimal" required autoFocus value={value}
+            <MoneyInput name="value" min="0" required autoFocus value={value}
               placeholder={by === "amount" ? "10,000" : "1"} onChange={(e) => setValue(e.target.value)} />
           </label>
           <div className="cp-pair">

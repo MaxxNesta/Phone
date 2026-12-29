@@ -10,6 +10,7 @@ import {
 } from "@/lib/crm-actions";
 import type { Holiday } from "@/lib/crm-days";
 import { sendOrKeep } from "@/lib/crm-queue";
+import { MoneyInput } from "./money-input";
 
 /**
  * The follow-up space's interactive parts (0254), drawn from the approved
@@ -566,7 +567,7 @@ export function SettingsForm({ steps, terms, rate, statementName, payTo, sundayO
     <form action={act} className="crx-settings">
       <label><span>Collection steps <small>days overdue that make a follow-up for the owner</small></span><input name="steps" defaultValue={steps.join(", ")} placeholder="1, 15, 30" /></label>
       <label><span>Default credit term <small>days, when a customer has none of their own</small></span><input name="default_terms" type="number" min={0} max={365} defaultValue={terms} /></label>
-      <label><span>Dollar reference <small>kyat per dollar today, typed by the owner; balances show “≈ $”</small></span><input name="usd_rate" inputMode="decimal" defaultValue={rate ?? ""} placeholder="e.g. 4245" /></label>
+      <label><span>Dollar reference <small>kyat per dollar today, typed by the owner; balances show “≈ $”</small></span><MoneyInput name="usd_rate" defaultValue={rate ?? ""} placeholder="e.g. 4245" /></label>
       <label><span>Name on statements <small>the shop name at the top of the statement picture</small></span><input name="statement_name" maxLength={80} defaultValue={statementName ?? ""} placeholder={shop} /></label>
       <label><span>Pay to <small>shown on every statement, e.g. “KBZPay 09 4500 1180 · AYA 0123456789”</small></span><input name="pay_to" maxLength={160} defaultValue={payTo ?? ""} /></label>
       <label className="crx-check"><input type="checkbox" name="sunday_off" defaultChecked={sundayOff} /><span>Sundays are a day off <small>no reminders or follow-ups on Sundays</small></span></label>

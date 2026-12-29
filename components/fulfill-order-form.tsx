@@ -10,6 +10,7 @@ import type { ActionResult } from "@/lib/actions";
 import { SerialEntry, type ScannedSerial } from "./serial-entry";
 import { useNotice } from "@/components/toast";
 import { useTranslations } from "next-intl";
+import { MoneyInput } from "./money-input";
 
 type Line = {
   lineId: string;
@@ -326,8 +327,7 @@ export function FulfillOrderForm({
                         )}
                         {kind === "purchase" && (
                           <td className="narrow">
-                            <input
-                              type="number" min="0" step="any"
+                            <MoneyInput min="0"
                               value={cost[l.lineId]}
                               onChange={(e) => setCost((c) => ({ ...c, [l.lineId]: e.target.value }))}
                             />
@@ -360,8 +360,7 @@ export function FulfillOrderForm({
                     invoice. One thing with two labels is how it comes to be
                     entered twice. */}
                 <label htmlFor={`delivery_fee_${orderId}`}>{t("transportCharge")}</label>
-                <input id={`delivery_fee_${orderId}`} name="delivery_fee"
-                       type="number" min="0" step="0.01" placeholder="0" />
+                <MoneyInput id={`delivery_fee_${orderId}`} name="delivery_fee" min="0" placeholder="0" />
                 <span className="hint">{t("transportHint")}</span>
               </div>
             )}

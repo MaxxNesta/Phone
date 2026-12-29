@@ -4,6 +4,7 @@ import { useActionState } from "react";
 import { useTranslations } from "next-intl";
 import { saveTier, saveLoyaltySetting, setMemberTier, reviewTiersNow } from "@/lib/retail-actions";
 import { useNotice } from "@/components/toast";
+import { MoneyInput } from "./money-input";
 
 type Tier = { id: string; name: string; min_spend: number; discount_pct: number; points_per_1000: number; price_level_id: string | null; sort_order: number; is_active: boolean };
 
@@ -16,7 +17,7 @@ export function TierEditor({ tier, levels }: { tier: Tier | null; levels: { id: 
     <form action={action} className="rs-tier">
       {tier && <input type="hidden" name="id" value={tier.id} />}
       <label className="csg-f2">{t("tierName")}<input name="name" required maxLength={40} defaultValue={tier?.name ?? ""} /></label>
-      <label className="csg-f2">{t("minSpend")}<input name="min_spend" type="number" min={0} defaultValue={tier?.min_spend ?? 0} /></label>
+      <label className="csg-f2">{t("minSpend")}<MoneyInput name="min_spend" min={0} defaultValue={tier?.min_spend ?? 0} /></label>
       <label className="csg-f2">{t("discountPct")}<input name="discount_pct" type="number" min={0} max={100} step="any" defaultValue={tier?.discount_pct ?? 0} /></label>
       <label className="csg-f2">{t("pointsPer")}<input name="points_per_1000" type="number" min={0} step="any" defaultValue={tier?.points_per_1000 ?? 0} /></label>
       <label className="csg-f2">{t("priceLevel")}
@@ -38,7 +39,7 @@ export function LoyaltyForm({ pointValue, lapseMonths }: { pointValue: number; l
   useNotice(state);
   return (
     <form action={action} className="rs-tier">
-      <label className="csg-f2">{t("pointValue")}<input name="point_value" type="number" min={0.01} step="any" defaultValue={pointValue} /></label>
+      <label className="csg-f2">{t("pointValue")}<MoneyInput name="point_value" min={0.01} defaultValue={pointValue} /></label>
       <label className="csg-f2">{t("lapseMonths")}<input name="lapse_months" type="number" min={1} max={120} defaultValue={lapseMonths} /></label>
       <button type="submit" className="csg-pill sm" disabled={pending}>{t("save")}</button>
     </form>

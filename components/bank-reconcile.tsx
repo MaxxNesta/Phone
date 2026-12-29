@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import type { ActionResult } from "@/lib/actions";
 import { useNotice } from "@/components/toast";
+import { MoneyInput } from "./money-input";
 
 const money = (v: string | number | null | undefined) =>
   Number(v ?? 0).toLocaleString("en-US", { maximumFractionDigits: 0 });
@@ -208,12 +209,12 @@ export function BankReconcile({
                 <input type="hidden" name="statement_id" value={statement.id} />
                 <div className="field">
                   <label htmlFor="opening_balance">Bank&rsquo;s opening balance</label>
-                  <input id="opening_balance" name="opening_balance" inputMode="decimal"
+                  <MoneyInput id="opening_balance" name="opening_balance"
                          defaultValue={position.opening ?? position.fileBalances?.opening ?? ""} />
                 </div>
                 <div className="field">
                   <label htmlFor="closing_balance">Bank&rsquo;s closing balance</label>
-                  <input id="closing_balance" name="closing_balance" inputMode="decimal"
+                  <MoneyInput id="closing_balance" name="closing_balance"
                          defaultValue={position.closing ?? position.fileBalances?.closing ?? ""} />
                 </div>
                 <button type="submit" className="btn ghost" disabled={savingBal}>{savingBal ? "Saving…" : "Save balances"}</button>

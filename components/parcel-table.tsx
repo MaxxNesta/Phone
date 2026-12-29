@@ -14,6 +14,7 @@ import { Handover, LostInTransit, NotHome, PartPayment, ReceiveBack, Refused } f
 import { SendDialog, type Carrier } from "./send-goods";
 import { GoodsChips, plainName, Steps, tookWords } from "./delivery-ui";
 import { confirmDeliveredAction, receiveFromDriverAction, sendAgainAction } from "@/lib/cod-actions";
+import { MoneyInput } from "./money-input";
 
 const STAGES: Stage[] = ["WAITING", "ROAD", "RETRY", "BACK", "DELIVERED"];
 const MARKS: Mark[] = ["PART_SENT", "PART_PAID", "PAID_AHEAD", "WITH_DRIVER", "WITH_COURIER", "CREDIT", "CAME_BACK"];
@@ -89,6 +90,7 @@ function ParcelRow({ r, t, tools }: { r: BoardRow; t: ReturnType<typeof useTrans
     : r.stage === "DELIVERED" && m.terms === "COD" ? [t("alreadyPaid"), t("paidWithBefore")]
     : m.terms === "CREDIT" ? [t("onCredit"), t("collectNothing")]
     : m.terms === "CASH" ? [fmt(m.owed), t("owedCash")]
+    : m.terms === "FREE" ? [t("freeGift"), t("collectZero")]
     : m.terms === "LATER" ? [t("invoiceLater"), t("collectNothing")]
     : [t("alreadyPaid"), t("collectNothing")];
   return (
@@ -157,7 +159,7 @@ function RowActions({ r, t, tools, who }: { r: BoardRow; t: ReturnType<typeof us
           <input type="hidden" name="driver_id" value={r.receipts.driverId} />
           <input type="hidden" name="location_id" value={r.receipts.branchId} />
           {r.receipts.ids.map((id) => <input key={id} type="hidden" name="receipt_id" value={id} />)}
-          <div className="field"><label>{t("counted")}</label><input name="counted" type="number" min="0" step="any" defaultValue={r.money.taken} required /></div>
+          <div className="field"><label>{t("counted")}</label><MoneyInput name="counted" min="0" defaultValue={r.money.taken} required /></div>
           <DateField today={today} />
           <div className="field cod-wide"><label>{t("into")}</label>
             <select name="till_account_id" required defaultValue={tills[0]?.id}>{tills.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}</select></div>

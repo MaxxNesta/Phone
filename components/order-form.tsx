@@ -17,6 +17,7 @@ import { AwaitingOrders, AlreadyAwaited } from "./awaiting-orders";
 import { LineRemove } from "./line-remove";
 import { useNotice } from "@/components/toast";
 import { useTranslations } from "next-intl";
+import { MoneyInput } from "./money-input";
 
 type Item = PickerItem;
 type Node = { id: string; code: string; segment: string; name: string; parent_id: string | null };
@@ -453,7 +454,7 @@ export function OrderForm({
                       {item && addingPack !== l.key && <UnitSteps packs={packsFor(item)} base={item.uom_code} />}
                     </td>
                     <td className="narrow pricecell">
-                      <input type="number" min="0" step="any" value={l.unitPrice}
+                      <MoneyInput min="0" value={l.unitPrice}
                         onChange={(e) => setLine(l.key, { unitPrice: e.target.value })}
                         aria-label={t("colExpectedPrice")} />
                       <PerUnit item={item && { ...item, packs: packsFor(item) }} uomId={l.uomId} />

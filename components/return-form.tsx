@@ -22,6 +22,7 @@ import { useTranslations } from "next-intl";
 import { Copy, Plus, Building2, User, Warehouse as WarehouseIcon, FileText, CalendarDays, Clock, Hash, ShieldAlert,
   PackageCheck, ClipboardList, XCircle, AlertTriangle, CheckCircle2 } from "lucide-react";
 import { HelpHint } from "@/components/help-hint";
+import { MoneyInput } from "./money-input";
 
 type Item = PickerItem;
 type Node = { id: string; code: string; segment: string; name: string; parent_id: string | null };
@@ -514,7 +515,7 @@ export function ReturnForm({
                       </span>
                     </td>
                     <td className="narrow">
-                      <input type="number" min="0" step="any" value={l.unitPrice}
+                      <MoneyInput min="0" value={l.unitPrice}
                         onChange={(e) => setLine(l.key, { unitPrice: e.target.value })}
                         readOnly={l.itemId ? receiptRate(l.itemId) !== null : false}
                         title={l.itemId && receiptRate(l.itemId) !== null

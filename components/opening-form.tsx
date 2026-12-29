@@ -5,6 +5,7 @@ import type { ActionResult } from "@/lib/actions";
 import { groupAccountsBySection } from "@/lib/format";
 import { ACCOUNT_TYPE_LABEL } from "./account-form";
 import { useNotice } from "@/components/toast";
+import { MoneyInput } from "./money-input";
 
 type Account = {
   id: string; code: string; name: string; parent_id?: string | null;
@@ -161,11 +162,11 @@ export function OpeningForm({
                     </select>
                   </td>
                   <td className="narrow">
-                    <input type="number" min="0" step="any" value={r.debit} aria-label="Debit"
+                    <MoneyInput min="0" value={r.debit} aria-label="Debit"
                       onChange={(e) => setRow(r.key, { debit: e.target.value, credit: "" })} />
                   </td>
                   <td className="narrow">
-                    <input type="number" min="0" step="any" value={r.credit} aria-label="Credit"
+                    <MoneyInput min="0" value={r.credit} aria-label="Credit"
                       onChange={(e) => setRow(r.key, { credit: e.target.value, debit: "" })} />
                   </td>
                   <td className="tight">

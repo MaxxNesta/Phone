@@ -3,6 +3,7 @@
 import { useActionState } from "react";
 import type { ActionResult } from "@/lib/actions";
 import { useNotice } from "@/components/toast";
+import { MoneyInput } from "./money-input";
 
 /** A new life or residual from a month on; what is posted stays as it was. */
 export function EstimateForm({ action, assetId, from, life, residual }: {
@@ -20,7 +21,7 @@ export function EstimateForm({ action, assetId, from, life, residual }: {
         <label className="ie-field"><span>Useful life, total (months)</span>
           <input type="number" name="useful_life_months" min={1} max={1200} defaultValue={life} required /></label>
         <label className="ie-field"><span>Residual value</span>
-          <span className="ie-money"><i>MMK</i><input name="residual_value" defaultValue={residual} inputMode="decimal" required /></span></label>
+          <span className="ie-money"><i>MMK</i><MoneyInput name="residual_value" defaultValue={residual} required /></span></label>
         <label className="ie-field"><span>Reason</span><input name="reason" required placeholder="e.g. expected to last longer" /></label>
       </div>
       <div className="fa-estimate-go">

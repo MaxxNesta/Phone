@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { UOM, unitLabel } from "@/lib/uom-labels";
+import { MoneyInput } from "./money-input";
 
 type Uom = { id: string; code: string; name: string; name_my?: string | null };
 /** `factor` is how many of `of` one pack holds; `of` is another pack's unit, or "" for the stock unit. */
@@ -180,7 +181,7 @@ export function PackSizes({
                 {available.map((u) => <option key={u.id} value={u.id}>{unitLabel(u)}</option>)}
               </select>
               {holds(p)}
-              {priced && <input type="number" min="0" step="any" value={p.price} placeholder={pk("pricePlaceholder")}
+              {priced && <MoneyInput min="0" value={p.price} placeholder={pk("pricePlaceholder")}
                      onChange={(e) => set(p.key, { price: e.target.value })} aria-label={pk("packPrice")} />}
               <input value={p.barcode} placeholder={px("scanBox")} onChange={(e) => set(p.key, { barcode: e.target.value })}
                      aria-label={px("packBarcode")} />
@@ -204,7 +205,7 @@ export function PackSizes({
               {holds(p)}
               {(["price", "retail"] as const).map((k, i) => (
                 <label key={k}><small>{levels[i]}</small>
-                  <input type="number" min="0" step="any" value={p[k]} placeholder={pk("pricePlaceholder")}
+                  <MoneyInput min="0" value={p[k]} placeholder={pk("pricePlaceholder")}
                          onChange={(e) => set(p.key, { [k]: e.target.value })} aria-label={`${pk("packPrice")}: ${levels[i]}`} /></label>
               ))}
               <button type="button" className="ghost tiny" onClick={() => remove(p.key)}>{pk("remove")}</button>
@@ -228,8 +229,7 @@ export function PackSizes({
             {holds(p)}
             {(spareParts || askPrice) && <>
               <span className="packrow-eq">{pk("sellsAt")}</span>
-              <input
-                type="number" min="0" step="any" value={p.price} placeholder={pk("pricePlaceholder")}
+              <MoneyInput min="0" value={p.price} placeholder={pk("pricePlaceholder")}
                 onChange={(e) => set(p.key, { price: e.target.value })}
                 aria-label={pk("packPrice")}
               />

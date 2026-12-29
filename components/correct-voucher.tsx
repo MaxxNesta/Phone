@@ -8,6 +8,7 @@ import type { ActionResult } from "@/lib/actions";
 import { Portal } from "@/components/portal";
 import { useNotice } from "@/components/toast";
 import { AccountCombo } from "@/components/account-combo";
+import { MoneyInput } from "./money-input";
 
 export type VoucherAccount = { id: string; code: string; name: string; name_my?: string | null; parent_id?: string | null; is_control?: boolean };
 type ChartNode = { id: string; code: string; name: string; parent_id: string | null; is_postable?: boolean };
@@ -141,11 +142,11 @@ export function CorrectVoucher({
                             <td>
                               {/* One side at a time. A line carrying both is
                                   not a line anybody meant to write. */}
-                              <input type="number" step="any" min="0" value={r.debit}
+                              <MoneyInput min="0" value={r.debit}
                                      onChange={(e) => set(r.key, { debit: e.target.value, credit: "" })} />
                             </td>
                             <td>
-                              <input type="number" step="any" min="0" value={r.credit}
+                              <MoneyInput min="0" value={r.credit}
                                      onChange={(e) => set(r.key, { credit: e.target.value, debit: "" })} />
                             </td>
                             <td>

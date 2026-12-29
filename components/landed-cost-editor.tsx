@@ -5,6 +5,7 @@ import { Plus, Trash2, Link2 } from "lucide-react";
 import { saveLandedCostAction, landedCostStepAction } from "@/lib/landed-cost-actions";
 import { ConfirmDelete } from "./confirm-delete";
 import { useNotice } from "@/components/toast";
+import { MoneyInput } from "./money-input";
 
 type Method = "VALUE" | "EQUAL" | "MANUAL" | "WEIGHT";
 const METHODS: [Method, string][] = [
@@ -245,14 +246,14 @@ export function LandedCostEditor(props: {
                     </div>
                     <div className="field">
                       <label htmlFor={`a${c.key}`}>Amount{foreign ? ` in ${c.currency}` : ""}</label>
-                      <input id={`a${c.key}`} type="number" inputMode="decimal" min="0" step="any" value={c.amount} required
+                      <MoneyInput id={`a${c.key}`} min="0" value={c.amount} required
                         onChange={(e) => set(c.key, { amount: e.target.value })} />
                     </div>
                     {foreign && (
                       <>
                         <div className="field">
                           <label htmlFor={`r${c.key}`}>Rate — {props.base} per 1 {c.currency}</label>
-                          <input id={`r${c.key}`} type="number" inputMode="decimal" min="0" step="any" value={c.exchangeRate} required
+                          <MoneyInput id={`r${c.key}`} min="0" value={c.exchangeRate} required
                             onChange={(e) => set(c.key, { exchangeRate: e.target.value })} />
                         </div>
                         <div className="field">
@@ -317,7 +318,7 @@ export function LandedCostEditor(props: {
                     {props.variants.map((v) => (
                       <div key={v.itemId} className="lc-manual-row">
                         <label htmlFor={`mv${c.key}-${v.itemId}`}>{v.name} <span className="m">({v.phones})</span></label>
-                        <input id={`mv${c.key}-${v.itemId}`} type="number" inputMode="numeric" min="0" step="1"
+                        <MoneyInput id={`mv${c.key}-${v.itemId}`} min="0"
                           value={c.manual[v.itemId] ?? ""}
                           onChange={(e) => set(c.key, { manual: { ...c.manual, [v.itemId]: e.target.value } })} />
                       </div>

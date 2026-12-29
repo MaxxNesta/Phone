@@ -7,6 +7,7 @@ import Link from "next/link";
 import { HelpHint } from "./help-hint";
 import { saveRate } from "@/lib/currency-actions";
 import { notify } from "./toast";
+import { MoneyInput } from "./money-input";
 
 export type FxOption = { code: string; symbol: string | null; rate: number | null };
 
@@ -78,7 +79,7 @@ export function CurrencyRate({ options, base, currency, rate, onChange, locked, 
           {foreign && (
             <span className="fx-rate">
               <label htmlFor="fx-rate" className="fx-rate-lbl"><ArrowLeftRight size={12} aria-hidden="true" />1 {currency} =</label>
-              <input id="fx-rate" type="number" step="any" min="0" required value={rate}
+              <MoneyInput id="fx-rate" min="0" required value={rate}
                 aria-label={`${base} per 1 ${currency}`}
                 readOnly={Boolean(locked)} onChange={(e) => onChange(currency, e.target.value)} />
               <span className="fx-base">{base}</span>

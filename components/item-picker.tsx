@@ -9,6 +9,7 @@ import { createItemInline, type PickerItem } from "@/lib/actions";
 import { Thumb } from "./add-items-bar";
 import { VariantTags, asVariant } from "@/components/variant-tags";
 import { useTranslations } from "next-intl";
+import { MoneyInput } from "./money-input";
 
 export type Node = { id: string; code: string; segment: string; name: string; parent_id: string | null };
 export type Uom = { id: string; code: string; name: string };
@@ -350,7 +351,7 @@ export function NewItemForm({ name, categories, uoms, mode, onDone, onCancel }: 
 
       <div className="field">
         <label>{mode === "sales" ? pk("salePrice") : pk("purchasePrice")}</label>
-        <input type="number" min="0" step="any" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="0" />
+        <MoneyInput min="0" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="0" />
       </div>
 
       <label className="check" style={{ margin: "0.4rem 0" }}>

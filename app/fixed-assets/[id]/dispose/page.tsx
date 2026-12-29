@@ -11,6 +11,7 @@ import { nonTradeAccounts } from "@/lib/posting";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { FaActionForm } from "@/components/fa-move-forms";
 import { UnitPicker } from "@/components/fa-unit-picker";
+import { MoneyInput } from "@/components/money-input";
 
 export const metadata = { title: "Dispose of asset" };
 const money = (s: string) => Number(s).toLocaleString("en-US", { maximumFractionDigits: 2 });
@@ -67,7 +68,7 @@ export default async function DisposeAsset({ params, searchParams }: { params: P
             {units.length > 1 && chosen.map((u) => <input key={u} type="hidden" name="unit" value={u} />)}
             <label className="ie-field"><span>Disposal date</span><input type="date" name="date" defaultValue={date} required /></label>
             <label className="ie-field"><span>Sale proceeds</span>
-              <span className="ie-money"><i>MMK</i><input name="proceeds" defaultValue={proceeds === "0" ? "" : proceeds} inputMode="decimal" placeholder="0" /></span></label>
+              <span className="ie-money"><i>MMK</i><MoneyInput name="proceeds" defaultValue={proceeds === "0" ? "" : proceeds} placeholder="0" /></span></label>
             <label className="ie-field"><span>Proceeds to</span>
               <select name="account" defaultValue={spAccount ?? ""}>
                 <option value="">No proceeds</option>
