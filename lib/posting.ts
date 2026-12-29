@@ -3297,7 +3297,7 @@ async function _postDelivery(tx: TransactionSql, input: FulfillmentInput) {
       id: input.sourceDocumentId,
       companyId,
       partnerId,
-      expect: ["SALES_ORDER", "SALES_INVOICE"],
+      expect: ["SALES_ORDER", "SALES_INVOICE", "FREE_GOODS"],
       role: "document this delivery fulfils",
     });
     await assertSourceLines(tx, input.sourceDocumentId, input.lines);
@@ -3312,7 +3312,11 @@ async function _postDelivery(tx: TransactionSql, input: FulfillmentInput) {
      * breakage as a sale. The screen reads it off the invoice; the engine
      * checks it is the same one rather than trusting what came back.
      */
-    if (src?.doc_type === "SALES_INVOICE") {
+    const isFree = src?.doc_type === "FREE_GOODS";
+    if (isFree && input.lines.some((l) => !l.focReasonId || !l.sourceLineId)) {
+      throw new Error(`${src!.doc_no} is free goods: a delivery for it carries only what is on it.`);
+    }
+    if (src?.doc_type === "SALES_INVOICE" || isFree) {
       for (const [i, line] of input.lines.entries()) {
         if (!line.focReasonId || !line.sourceLineId) continue;
         const [ok] = await tx`
@@ -3329,7 +3333,7 @@ async function _postDelivery(tx: TransactionSql, input: FulfillmentInput) {
         }
       }
     }
-    if (src?.doc_type === "SALES_INVOICE") {
+    if (src?.doc_type === "SALES_INVOICE" || isFree) {
       await assertNotOverDelivered(tx, input.sourceDocumentId, input.lines);
     }
   }
@@ -3343,10 +3347,8 @@ async function _postDelivery(tx: TransactionSql, input: FulfillmentInput) {
      customer's limit twice for one sale. Against an order, or against
      nothing at all, this is the moment the exposure starts, valued at the
      order's agreed price where there is one and at cost where there is not. */
-  const billedAlready = input.sourceDocumentId
-    ? (await tx`select doc_type from document where id = ${input.sourceDocumentId}`)[0]?.doc_type
-      === "SALES_INVOICE"
-    : false;
+  const free = src?.doc_type === "FREE_GOODS";
+  const billedAlready = src?.doc_type === "SALES_INVOICE" || free;
 
   let goingOut = 0;
   // Cash on delivery draws on no credit: the goods go out against payment.
@@ -3375,7 +3377,8 @@ async function _postDelivery(tx: TransactionSql, input: FulfillmentInput) {
         : await estimateCurrentCost(tx, companyId, line.itemId, locationId));
     }
   }
-  const creditDel = await assertCreditLimit(
+  // Free goods may go to an event or a monastery: nobody's account, no limit.
+  const creditDel = free ? { over: false } : await assertCreditLimit(
     tx, companyId, partnerId, round4(goingOut), input);
 
   const [doc] = await tx`
@@ -3384,7 +3387,7 @@ async function _postDelivery(tx: TransactionSql, input: FulfillmentInput) {
        partner_id, location_id, currency, exchange_rate, status,
        net_total, tax_total, gross_total, memo, posted_at, reference, source_document_id,
        delivery_fee, negative_stock_confirmed, negative_stock_confirmed_at,
-       negative_stock_reason, credit_override_reason, credit_override_at, driver_id, courier_id)
+       negative_stock_reason, credit_override_reason, credit_override_at, driver_id, courier_id, recipient, ship_to)
     values
       (${companyId}, 'DELIVERY', ${docNo}, ${fiscalYear}, ${docDate}::date,
        ${docDate}::date, ${partnerId}, ${locationId}, 'MMK', 1, 'POSTED',
@@ -3398,7 +3401,9 @@ async function _postDelivery(tx: TransactionSql, input: FulfillmentInput) {
        ${input.allowNegativeStock === true
          ? (input.negativeStockReason?.trim() || null) : null},
        ${creditDel.over ? (input.creditOverrideReason?.trim() ?? null) : null},
-       ${creditDel.over ? new Date() : null}, ${input.driverId ?? null}, ${input.courierId ?? null})
+       ${creditDel.over ? new Date() : null}, ${input.driverId ?? null}, ${input.courierId ?? null},
+       (select recipient from document where id = ${input.sourceDocumentId ?? null}),
+       (select ship_to from document where id = ${input.sourceDocumentId ?? null}))
     returning id`;
 
   const journal: JournalLine[] = [];
@@ -3551,10 +3556,10 @@ async function _postDelivery(tx: TransactionSql, input: FulfillmentInput) {
     if (line.focReasonId) {
       // A free line is settled the moment it leaves: no invoice will bill it,
       // so its cost never passes through the holding account below. Given
-      // with a sale it is cost of sales; a standalone giveaway (a delivery of
-      // nothing but free goods, for no order or invoice) goes to its reason.
+      // with a sale it is cost of sales; a standalone giveaway (Give free, or a
+      // delivery of nothing but free goods, for no order or invoice) goes to its reason.
       expenseAccountId = await focExpenseAccount(tx, companyId, line.itemId, line.focReasonId,
-        !!input.sourceDocumentId || input.lines.some((l) => !l.focReasonId));
+        !free && (!!input.sourceDocumentId || input.lines.some((l) => !l.focReasonId)));
     } else {
       const cogs = await tx`
         select fn_resolve_account_for_item(${companyId}, 'COGS', ${line.itemId}) as a`;
@@ -5301,6 +5306,16 @@ export async function postSaleWithDelivery(input: SalesInvoiceInput, outer?: Tra
  * The bill hasn't necessarily arrived yet — that's exactly what GR/IR
  * clearing holds open until it does.
  */
+/** What each item last cost: the weight of a free one beside paid goods of another kind (allocateFreeUnits). */
+async function lastUnitCosts(tx: TransactionSql, companyId: string, itemIds: string[]): Promise<Map<string, number>> {
+  const ids = [...new Set(itemIds)];
+  const rows = ids.length ? await tx`
+    select distinct on (item_id) item_id, unit_cost from stock_lot
+     where company_id = ${companyId} and item_id = any(${ids}) and unit_cost > 0
+     order by item_id, created_at desc` : [];
+  return new Map(rows.map((r) => [r.item_id as string, Number(r.unit_cost)]));
+}
+
 async function _postGoodsReceipt(tx: TransactionSql, input: FulfillmentInput) {
   if (input.lines.length === 0) throw new Error("A goods receipt needs at least one line");
   assertLines(input.lines);
@@ -5422,6 +5437,21 @@ async function _postGoodsReceipt(tx: TransactionSql, input: FulfillmentInput) {
 
   const netTotal = round4(lines.reduce((s, l) => s + l.qty * (l.unitCost ?? 0), 0));
 
+  // Units the supplier sent free share what the paid ones cost, exactly as on
+  // a bill (allocateFreeUnits). The line keeps its price, so only the paid
+  // ones are owed; its stock_cost says what reached the shelf.
+  const isFree = (l: (typeof lines)[number]) => !!l.focReasonId && !(Number(l.unitCost) > 0) && !billed.has(l.itemId);
+  let shelfCost: number[] | null = null;
+  if (lines.some(isFree)) {
+    await supplierFoc(tx, companyId, lines.filter(isFree) as never);
+    const bases = new Map((await tx`select id, base_uom_id from item where id = any(${[...new Set(lines.map((l) => l.itemId))]})`).map((r) => [r.id as string, r.base_uom_id as string]));
+    const costed: Parameters<typeof allocateFreeUnits>[0] = [];
+    for (const l of lines) costed.push({ itemId: l.itemId, free: isFree(l), cost: round4(l.qty * (l.unitCost ?? 0)),
+      qty: round4(l.qty * (await packFactor(tx, l.itemId, l.uomId, bases.get(l.itemId) ?? "")).factor) });
+    const lastCost = await lastUnitCosts(tx, companyId, lines.filter(isFree).map((l) => l.itemId));
+    shelfCost = allocateFreeUnits(costed, (itemId) => lastCost.get(itemId) ?? null);
+  }
+
   const [doc] = await tx`
     insert into document
       (company_id, doc_type, doc_no, fiscal_year_id, doc_date, posting_date,
@@ -5456,19 +5486,20 @@ async function _postGoodsReceipt(tx: TransactionSql, input: FulfillmentInput) {
     const baseQty = round4(enteredQty * pack.factor);
     const unitCost = line.unitCost ?? 0;
     const net = round4(enteredQty * unitCost);
-    const baseUnitCost = pack.factor === 1 ? unitCost : round4(net / baseQty);
+    const value = shelfCost ? shelfCost[lineNo - 1] : net;
+    const baseUnitCost = pack.factor === 1 && value === net ? unitCost : round4(value / baseQty);
 
     const [docLine] = await tx`
       insert into document_line
         (company_id, document_id, line_no, item_id, location_id,
          entered_qty, entered_uom_id, conversion_factor, base_qty, unit_price,
-         net_amount, tax_amount, gross_amount, source_line_id, foc_reason_id,
+         net_amount, tax_amount, gross_amount, source_line_id, foc_reason_id, stock_cost,
          reject_reason, reject_outcome)
       values
         (${companyId}, ${doc.id}, ${lineNo}, ${line.itemId}, ${at},
          ${enteredQty}, ${pack.uomId}, ${pack.factor}, ${baseQty}, ${unitCost},
          ${net}, 0, ${net}, ${line.sourceLineId ?? null},
-         ${unitCost === 0 ? line.focReasonId ?? null : null},
+         ${unitCost === 0 ? line.focReasonId ?? null : null}, ${value === net ? null : value},
          ${line.rejected?.reason.trim() ?? null}, ${line.rejected?.outcome ?? null})
       returning id`;
 
@@ -5480,7 +5511,7 @@ async function _postGoodsReceipt(tx: TransactionSql, input: FulfillmentInput) {
          unit_cost, total_cost, document_id, document_line_id, batch_no, expiry_date)
       values
         (${companyId}, ${line.itemId}, ${at}, ${docDate}::date,
-         ${baseQty}, ${baseUnitCost}, ${net}, ${doc.id}, ${docLine.id},
+         ${baseQty}, ${baseUnitCost}, ${value}, ${doc.id}, ${docLine.id},
          ${line.batchNo?.trim() || null}, ${line.expiryDate || null})
       returning id`;
 
@@ -5594,7 +5625,7 @@ async function _postGoodsReceipt(tx: TransactionSql, input: FulfillmentInput) {
 
     const inventory = await tx`
       select fn_resolve_account_for_item(${companyId}, 'INVENTORY', ${line.itemId}) as a`;
-    journal.push({ accountId: inventory[0].a, amount: net, locationId: at });
+    journal.push({ accountId: inventory[0].a, amount: value, locationId: at });
 
     /**
      * The sale charged a provisional figure; this receipt says what the goods
@@ -6565,7 +6596,7 @@ const SALE_FOC_ONLY = "A free line on a sale needs a giveaway reason; the suppli
 async function focExpenseAccount(
   tx: TransactionSql, companyId: string, itemId: string, focReasonId: string, withSale: boolean,
 ): Promise<string> {
-  const [foc] = await tx`select account_id from foc_reason where id = ${focReasonId} and applies_to = 'SALE'`;
+  const [foc] = await tx`select account_id from foc_reason where id = ${focReasonId} and company_id = ${companyId} and applies_to <> 'PURCHASE'`;
   if (!foc) throw new Error(SALE_FOC_ONLY);
   if (!withSale) return foc.account_id as string;
   const [c] = await tx`select fn_resolve_account_for_item(${companyId}, 'COGS', ${itemId}) as a`;
@@ -6721,13 +6752,7 @@ async function _postPurchaseInvoice(
   const stockedIdx = input.lines.map((l, i) => (itemOf.get(l.itemId)!.is_stocked ? i : -1)).filter((i) => i >= 0);
   const costOf = splits.map((v) => (grossMethod ? v.grossEx : v.net));
   const freeItems = [...new Set(stockedIdx.filter((i) => input.lines[i].focReasonId).map((i) => input.lines[i].itemId))];
-  const lastCost = new Map<string, number>();
-  if (freeItems.length) {
-    for (const r of await tx`
-      select distinct on (item_id) item_id, unit_cost from stock_lot
-       where company_id = ${companyId} and item_id = any(${freeItems}) and unit_cost > 0
-       order by item_id, created_at desc`) lastCost.set(r.item_id as string, Number(r.unit_cost));
-  }
+  const lastCost = await lastUnitCosts(tx, companyId, freeItems);
   const allocated = allocateFreeUnits(
     stockedIdx.map((i) => ({ itemId: input.lines[i].itemId, qty: round4(input.lines[i].qty * packs[i].factor),
                              cost: costOf[i], free: !!input.lines[i].focReasonId })),
@@ -7240,6 +7265,8 @@ export type AdjustmentLine = {
   /** A write-off of defective stock names the receipt line it arrived on,
    *  so that receipt can say what became of it. */
   sourceLineId?: string | null;
+  /** The unit `qty` is in, for goods taken out by the carton. Unset, the item's own. */
+  uomId?: string | null;
 };
 export type AdjustmentInput = {
   companyId: string;
@@ -7273,6 +7300,10 @@ export type AdjustmentInput = {
   partnerId?: string | null;
   sourceDocumentId?: string | null;
   journalLocationId?: string | null;
+  /** Taken out for a reason (0299): office use, staff, a donation, damage. Its account is charged, and only stock going out can name one. */
+  focReasonId?: string | null;
+  /** Who took it, or what happened to it. */
+  recipient?: string | null;
   lines: AdjustmentLine[];
 };
 
@@ -7294,10 +7325,20 @@ async function _postStockAdjustment(
   tx: TransactionSql,
   input: AdjustmentInput & { importBatchId?: string | null }
 ) {
-  const lines = input.lines.filter((l) => l.qty !== 0);
-  if (lines.length === 0) throw new Error("An adjustment needs at least one line");
+  const typed = input.lines.filter((l) => l.qty !== 0);
+  if (typed.length === 0) throw new Error("An adjustment needs at least one line");
   // Signed: a stock loss is a negative quantity by design.
-  assertLines(lines, { signedQty: true });
+  assertLines(typed, { signedQty: true });
+  // Everything below counts in base units; the document line keeps the unit it was typed in.
+  const lines = [];
+  for (const l of typed) {
+    const [i] = l.uomId ? await tx`select base_uom_id from item where id = ${l.itemId}` : [];
+    const pack = i ? await packFactor(tx, l.itemId, l.uomId, i.base_uom_id as string) : null;
+    lines.push({ ...l, qty: round4(l.qty * (pack?.factor ?? 1)), typedQty: l.qty, pack });
+  }
+  const reasonAcct = input.focReasonId ? await focExpenseAccount(tx, input.companyId, "", input.focReasonId, false) : null;
+  if (reasonAcct && (input.openingCount || input.chargeAccountId)) throw new Error("Goods taken out for a reason are charged to that reason's account only");
+  if (reasonAcct && lines.some((l) => l.qty > 0)) throw new Error("A reason is for goods going out. Use a count correction for stock found.");
   if (input.writeOff && lines.some((l) => l.qty > 0)) {
     throw new Error("A write-off only takes stock away. Use a count adjustment for stock found.");
   }
@@ -7339,12 +7380,13 @@ async function _postStockAdjustment(
         (company_id, doc_type, doc_no, fiscal_year_id, doc_date, posting_date,
          location_id, currency, exchange_rate, status,
          net_total, tax_total, gross_total, memo, posted_at, reference,
-         driver_id, partner_id, source_document_id)
+         driver_id, partner_id, source_document_id, foc_reason_id, recipient)
       values
         (${companyId}, 'STOCK_ADJUSTMENT', ${docNo}, ${fiscalYear}, ${docDate}::date,
          ${docDate}::date, ${locationId}, 'MMK', 1, 'POSTED',
          0, 0, 0, ${input.memo ?? null}, now(), ${input.reference ?? null},
-         ${input.driverId ?? null}, ${input.partnerId ?? null}, ${input.sourceDocumentId ?? null})
+         ${input.driverId ?? null}, ${input.partnerId ?? null}, ${input.sourceDocumentId ?? null},
+         ${input.focReasonId ?? null}, ${input.recipient?.trim() || null})
       returning id`;
 
     const journal: JournalLine[] = [];
@@ -7411,11 +7453,11 @@ async function _postStockAdjustment(
       const [docLine] = await tx`
         insert into document_line
           (company_id, document_id, line_no, item_id, location_id,
-           entered_qty, entered_uom_id, base_qty, unit_price, net_amount, gross_amount,
+           entered_qty, entered_uom_id, conversion_factor, base_qty, unit_price, net_amount, gross_amount,
            batch_no, expiry_date, source_line_id)
         values
           (${companyId}, ${doc.id}, ${lineNo}, ${line.itemId}, ${locationId},
-           ${line.qty}, ${item.base_uom_id}, ${line.qty}, ${unitCost}, ${totalCost}, ${totalCost},
+           ${line.typedQty}, ${line.pack?.uomId ?? item.base_uom_id}, ${line.pack?.factor ?? 1}, ${line.qty}, ${unitCost}, ${totalCost}, ${totalCost},
            ${line.qty > 0 ? (line.batchNo?.trim() || null) : null},
            ${line.qty > 0 ? (line.expiryDate || null) : null},
            ${line.sourceLineId ?? null})
@@ -7435,7 +7477,7 @@ async function _postStockAdjustment(
           const adjAcct = await tx`
             select fn_system_account(${companyId}, ${offsetRole}) as a`;
           const ids = await recordFifoConsumption(
-            tx, companyId, movement.id, plan, openingAcct ?? adjAcct[0].a as string);
+            tx, companyId, movement.id, plan, reasonAcct ?? openingAcct ?? adjAcct[0].a as string);
           if (units) {
             await recordSerialIssues(tx, companyId, movement.id, units, ids,
               { kind: "WRITTEN_OFF", documentId: doc.id, locationId });
@@ -7453,7 +7495,7 @@ async function _postStockAdjustment(
 
     netValue = round4(netValue);
     const adj = await tx`select fn_system_account(${companyId}, ${offsetRole}) as a`;
-    journal.push({ accountId: input.chargeAccountId ?? openingAcct ?? adj[0].a, amount: -netValue, locationId,
+    journal.push({ accountId: input.chargeAccountId ?? reasonAcct ?? openingAcct ?? adj[0].a, amount: -netValue, locationId,
                    ...(input.chargePartnerId ? { partnerId: input.chargePartnerId } : {}) });
     // Stock that left a bin is booked at its warehouse, for the branch reports.
     if (input.journalLocationId) for (const j of journal) if (j.locationId === locationId) j.locationId = input.journalLocationId;
@@ -7470,6 +7512,105 @@ async function _postStockAdjustment(
 
     return { id: doc.id as string, docNo: docNo as string };
   }
+}
+
+export type FreeGoodsInput = {
+  companyId: string;
+  /** The customer. Null for an event or a donation, which `recipient` names. */
+  partnerId: string | null;
+  recipient?: string | null;
+  focReasonId: string;
+  locationId: string;
+  docDate: string;
+  reference?: string | null;
+  /** Where the driver takes them, when not the customer's own address. */
+  shipTo?: string | null;
+  /** Waits for a driver: held in stock, and charged on the day it leaves. Otherwise they take it now. */
+  toDeliver: boolean;
+  lines: { itemId: string; qty: number; uomId?: string | null; serials?: string[] }[];
+};
+
+/**
+ * Goods given free with no sale behind them (0299). The document says who and
+ * why and posts nothing: a promise is not a cost. The delivery raised from it
+ * moves the stock and charges the reason's account at stock cost, now or on
+ * the day a driver takes them. Nothing reaches sales, and nobody owes anything.
+ */
+export async function postFreeGoods(input: FreeGoodsInput, outer?: TransactionSql) {
+  if (!input.lines.length) throw new Error("Add at least one item");
+  assertLines(input.lines);
+  const recipient = input.recipient?.trim() || null;
+  if (!input.partnerId && !recipient) throw new Error("Say who gets it");
+  return inTransaction(outer, async (tx) => {
+    const { companyId, partnerId, locationId, docDate, focReasonId } = input;
+    await focExpenseAccount(tx, companyId, "", focReasonId, false);
+    if (partnerId && !(await tx`select 1 from business_partner where id = ${partnerId} and company_id = ${companyId}`).length) throw new Error("That customer no longer exists");
+    const [{ fy }] = await tx`select fn_fiscal_year_for(${companyId}, ${docDate}::date) as fy`;
+    if (!fy) throw new Error(`No fiscal year covers ${docDate}`);
+    const [{ no }] = await tx`select fn_next_document_no(${companyId}, 'FREE_GOODS', ${docDate}::date) as no`;
+    const [doc] = await tx`
+      insert into document
+        (company_id, doc_type, doc_no, fiscal_year_id, doc_date, posting_date, partner_id, location_id, currency, exchange_rate, status,
+         net_total, tax_total, gross_total, posted_at, reference, to_deliver, foc_reason_id, recipient, ship_to)
+      values
+        (${companyId}, 'FREE_GOODS', ${no}, ${fy}, ${docDate}::date, ${docDate}::date, ${partnerId}, ${locationId}, 'MMK', 1, 'POSTED',
+         0, 0, 0, now(), ${input.reference ?? null}, ${input.toDeliver}, ${focReasonId}, ${partnerId ? null : recipient}, ${input.shipTo?.trim() || null})
+      returning id`;
+    const out: FulfillmentLine[] = [];
+    const need = new Map<string, number>();
+    for (const [i, line] of input.lines.entries()) {
+      const [item] = await tx`select code, name, is_stocked, base_uom_id from item where id = ${line.itemId} and company_id = ${companyId}`;
+      if (!item) throw new Error("Item not found");
+      if (!item.is_stocked) throw new Error(`${item.name} is a service, not goods, so it cannot be given from stock`);
+      const pack = await packFactor(tx, line.itemId, line.uomId, item.base_uom_id as string);
+      const baseQty = round4(line.qty * pack.factor);
+      const wanted = round4((need.get(line.itemId) ?? 0) + baseQty);
+      need.set(line.itemId, wanted);
+      const [{ q }] = await tx`select fn_qty_on_hand(${companyId}, ${line.itemId}, ${locationId})::float as q`;
+      if (wanted > q) throw new Error(`${item.name}: ${wanted} needed and only ${q} here`);
+      const [dl] = await tx`
+        insert into document_line
+          (company_id, document_id, line_no, item_id, location_id, entered_qty, entered_uom_id, conversion_factor, base_qty,
+           unit_price, net_amount, gross_amount, foc_reason_id)
+        values
+          (${companyId}, ${doc.id}, ${i + 1}, ${line.itemId}, ${locationId}, ${line.qty}, ${pack.uomId}, ${pack.factor}, ${baseQty}, 0, 0, 0, ${focReasonId})
+        returning id`;
+      out.push({ itemId: line.itemId, qty: line.qty, uomId: line.uomId, serials: line.serials, sourceLineId: dl.id as string, focReasonId });
+    }
+    if (!input.toDeliver) {
+      const d = await _postDelivery(tx, { companyId, partnerId: partnerId as string, locationId, docDate, reference: no as string, sourceDocumentId: doc.id as string, lines: out });
+      // Written by this document, so voiding it takes the delivery with it; and it is already with them.
+      await tx`update document set lifecycle_owner_id = ${doc.id} where id = ${d.id}`;
+      await tx`insert into dispatch_event (company_id, parcel_id, invoice_id, kind) values (${companyId}, ${d.id}, ${doc.id}, 'DELIVERED')`;
+    }
+    return { id: doc.id as string, docNo: no as string };
+  });
+}
+
+/**
+ * What these goods would cost to take out, and the accounts it would post to:
+ * the same first-in-first-out cost and the same accounts the posting uses, so
+ * the panel shows the entry it will make. Reads only.
+ */
+export async function costOfGoing(tx: TransactionSql, input: {
+  companyId: string; locationId: string; focReasonId: string; lines: { itemId: string; qty: number; serials?: string[] }[];
+}) {
+  const lots = async (l: { itemId: string; serials?: string[] }) => (l.serials?.length
+    ? (await tx`select stock_lot_id as lot from v_stock_serial_available
+                 where item_id = ${l.itemId} and location_id = ${input.locationId} and serial_no = any(${l.serials})`).map((r) => r.lot as string) : []);
+  const costs: { itemId: string; cost: number }[] = [];
+  const credit = new Map<string, number>();
+  for (const l of input.lines) {
+    const named = await lots(l);
+    const plan = await planFifoConsumption(tx, input.companyId, l.itemId, input.locationId, l.qty, true, named.length === l.qty ? named : undefined);
+    const [{ a }] = await tx`select fn_resolve_account_for_item(${input.companyId}, 'INVENTORY', ${l.itemId}) as a`;
+    costs.push({ itemId: l.itemId, cost: round4(plan.totalCost) });
+    credit.set(a as string, round4((credit.get(a as string) ?? 0) + plan.totalCost));
+  }
+  const debit = await focExpenseAccount(tx, input.companyId, "", input.focReasonId, false);
+  const named = new Map((await tx`select id, code, name from account where id = any(${[debit, ...credit.keys()]}::uuid[])`).map((r) => [r.id as string, { code: r.code as string, name: r.name as string }]));
+  const total = round4(costs.reduce((t, c) => t + c.cost, 0));
+  return { costs, total, debit: { ...named.get(debit)!, amount: total }, credit: [...credit].map(([id, amount]) => ({ ...named.get(id)!, amount })) };
 }
 
 /** Dr Inventory / Cr Stock Adjustment, in a transaction of its own. */
@@ -8504,8 +8645,14 @@ export async function postSalesReturn(input: ReturnInput, outer?: TransactionSql
         if (billedCost === 0) {
           // Every unit came back before it was billed; nothing to take from cost of sales.
         } else if (line.focReasonId) {
-          // Back where it was charged: cost of sales if it came with a sale.
-          const acct = await focExpenseAccount(tx, companyId, line.itemId, line.focReasonId,
+          // Back where it was charged: the account it left on, else cost of sales if it came with a sale.
+          const [left] = await tx`
+            select c.expense_account_id as a
+              from document_line dl join stock_movement sm on sm.document_line_id = dl.id
+              join stock_lot_consumption c on c.stock_movement_id = sm.id
+             where dl.document_id = ${input.sourceDocumentId ?? null} and dl.item_id = ${line.itemId}
+               and dl.foc_reason_id = ${line.focReasonId} and c.expense_account_id is not null limit 1`;
+          const acct = (left?.a as string) ?? await focExpenseAccount(tx, companyId, line.itemId, line.focReasonId,
             !!input.sourceDocumentId || input.lines.some((l) => !l.focReasonId));
           journal.push({ accountId: acct, amount: -billedCost, locationId });
         } else {
@@ -11105,7 +11252,7 @@ async function voidDocumentIn(
              currency, amount as fc_amount
         from journal_line where journal_entry_id = ${doc.journal_entry_id}
        order by line_no`;
-    if (lines.length === 0 && !doc.ar_on_handover) {
+    if (lines.length === 0 && !doc.ar_on_handover && doc.doc_type !== "FREE_GOODS") {
       // planVoidIn refuses this above, in words that say why. Kept as the
       // last line of defence for a caller that reaches this function some
       // other way, and deliberately the same sentence the plan uses, so the
@@ -11147,7 +11294,7 @@ async function voidDocumentIn(
     // re-running the posting rules would follow today's rules, and those may
     // have been edited since — the point is to undo what was actually posted.
     // A COD invoice nobody took posted nothing (0233): its void posts nothing either.
-    const entryId = (lines as unknown[]).length === 0 && doc.ar_on_handover ? null : await writeJournal(
+    const entryId = (lines as unknown[]).length === 0 && (doc.ar_on_handover || doc.doc_type === "FREE_GOODS") ? null : await writeJournal(
       tx, doc.company_id, plan.reversalDate, doc.doc_type, reversal.id,
       `${reversalNo} void of ${doc.doc_no}`,
       (lines as unknown as {

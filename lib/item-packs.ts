@@ -37,7 +37,7 @@ export async function shelfEvents(ids: string[], db: typeof sql | TransactionSql
   if (!ids.length) return [];
   const packOf = (doc: string, line: string, src: string, qty: string) => db.unsafe(`
     case when ${doc}.doc_type in ('GOODS_RECEIPT', 'DELIVERY') then greatest(coalesce(${line}.conversion_factor, 1), coalesce(${src}.conversion_factor, 1))
-         when ${doc}.doc_type = 'STOCK_ADJUSTMENT' and ${qty} < 0 then 1
+         when ${doc}.doc_type = 'STOCK_ADJUSTMENT' and ${qty} < 0 then coalesce(${line}.conversion_factor, 1)
          when ${doc}.doc_type = 'STOCK_TRANSFER' then
               (select ${src}.conversion_factor from document sold where sold.id = ${src}.document_id and sold.doc_type = 'SALES_INVOICE')
          when ${doc}.doc_type in ('STOCK_ADJUSTMENT', 'OPENING_BALANCE') then null
@@ -108,8 +108,8 @@ export async function onHandInUnits(rows: { id: string; qty: number }[], packs: 
 
 export type PackProduct = { id: string; code: string; name: string; unit: string; qty: number; photo: string | null; barcodes: string[] };
 
-/** Products with packs that are in stock at these places (null: everywhere), the ones opened or packed lately first. */
-export async function packProducts(companyId: string, locs: string[] | null): Promise<PackProduct[]> {
+/** Products in stock at these places (null: everywhere): the ones with packs, opened or packed lately first, or every one of them. */
+export async function packProducts(companyId: string, locs: string[] | null, every = false): Promise<PackProduct[]> {
   const rows = await sql`
     select i.id, i.code, i.name, u.code as unit, s.qty::float as qty,
            case when i.photo_updated_at is not null then '/items/' || i.id || '/photo?v=' || to_char(i.photo_updated_at, 'YYYYMMDDHH24MISSMS')
@@ -120,7 +120,7 @@ export async function packProducts(companyId: string, locs: string[] | null): Pr
              where company_id = ${companyId} ${locs ? sql`and location_id = any(${locs})` : sql``} group by item_id) s
       join item i on i.id = s.item_id join uom u on u.id = i.base_uom_id left join item p on p.id = i.parent_item_id
       left join (select item_id, max(created_at) as at from unit_conversion where company_id = ${companyId} group by item_id) c on c.item_id = i.id
-     where s.qty > 0 and exists (select 1 from item_uom x where x.item_id = i.id)
+     where s.qty > 0 ${every ? sql`` : sql`and exists (select 1 from item_uom x where x.item_id = i.id)`}
      order by c.at desc nulls last, i.name, i.code`;
   return rows as unknown as PackProduct[];
 }

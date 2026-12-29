@@ -1,4 +1,8 @@
 import { sql } from "./db";
+import { soldUnits, type SoldLine } from "./pack-split";
+
+/** Free lines counted in the units they were given in: "2 CTN · 6 PKT · 3 PCS". Cartons and pieces are never one number. */
+const inUnits = (rows: readonly unknown[]) => soldUnits(rows as SoldLine[]).map((u) => `${u.n.toLocaleString("en-US")} ${u.unit}`).join(" · ");
 
 /**
  * Discounts and free goods, for one side of the business (Sales → Discounts
@@ -33,7 +37,7 @@ export async function discountReport(companyId: string, side: Side, from: string
     db`
       select dl.id, d.id as document_id, d.doc_no, to_char(d.posting_date, 'YYYY-MM-DD') as date,
              d.partner_id, coalesce(p.name, 'Walk-in') as partner, i.code as item_code, i.name as item_name,
-             dl.base_qty::float as qty,
+             dl.base_qty::float as qty, eu.code as pack, coalesce(dl.conversion_factor, 1)::float as factor, bu.code as base,
              coalesce(dl.discount_amount, 0)::float as line_d,
              coalesce(dl.volume_discount_amount, 0)::float as volume_d,
              coalesce(dl.invoice_discount_amount, 0)::float as invoice_d,
@@ -46,6 +50,8 @@ export async function discountReport(companyId: string, side: Side, from: string
         from document d
         join document_line dl on dl.document_id = d.id
         join item i on i.id = dl.item_id
+        join uom bu on bu.id = i.base_uom_id
+        left join uom eu on eu.id = dl.entered_uom_id
         left join business_partner p on p.id = d.partner_id
        where d.company_id = ${companyId} and d.doc_type = ${invType} and d.status = 'POSTED'
          and ${period} ${inScope}
@@ -74,9 +80,11 @@ export async function discountReport(companyId: string, side: Side, from: string
       -- them, or on the delivery. A deliver-later invoice's free line is
       -- counted by its delivery, never twice.
       select dl.id, d.id as document_id, d.doc_type, d.doc_no, to_char(d.posting_date, 'YYYY-MM-DD') as date,
-             coalesce(p.name, 'Walk-in') as partner, i.code as item_code, i.name as item_name,
-             dl.base_qty::float as qty, r.code as reason_code, r.name as reason,
-             case when d.doc_type = 'SALES_INVOICE' or d.source_document_id is not null
+             coalesce(p.name, d.recipient, src.recipient, 'Walk-in') as partner, i.code as item_code, i.name as item_name,
+             dl.base_qty::float as qty, eu.code as pack, coalesce(dl.conversion_factor, 1)::float as factor, bu.code as base, r.code as reason_code, r.name as reason,
+             -- Sent out for Give free (0299): no sale behind it.
+             case when src.doc_type = 'FREE_GOODS' then 'STANDALONE'
+                  when d.doc_type = 'SALES_INVOICE' or d.source_document_id is not null
                        or exists (select 1 from document_line o where o.document_id = d.id and o.foc_reason_id is null)
                   then 'WITH_SALE' else 'STANDALONE' end as category,
              coalesce((select -sum(sm.total_cost) from stock_movement sm where sm.document_line_id = dl.id), 0)::float as cost,
@@ -88,25 +96,39 @@ export async function discountReport(companyId: string, side: Side, from: string
         join document_line dl on dl.document_id = d.id and dl.foc_reason_id is not null
         join foc_reason r on r.id = dl.foc_reason_id
         join item i on i.id = dl.item_id
+        join uom bu on bu.id = i.base_uom_id
+        left join uom eu on eu.id = dl.entered_uom_id
         left join business_partner p on p.id = d.partner_id
+        left join document src on src.id = d.source_document_id
        where d.company_id = ${companyId} and d.doc_type in ('SALES_INVOICE', 'DELIVERY') and d.status = 'POSTED'
          and ${period} ${inScope}
          and exists (select 1 from stock_movement sm where sm.document_line_id = dl.id)
        order by d.posting_date desc, d.doc_no desc` : db`
       select dl.id, d.id as document_id, d.doc_type, d.doc_no, to_char(d.posting_date, 'YYYY-MM-DD') as date,
              coalesce(p.name, '—') as partner, i.code as item_code, i.name as item_name,
-             dl.base_qty::float as qty, r.code as reason_code, r.name as reason,
-             'FROM_SUPPLIER' as category,
-             -- The share of the bill these units carry (0204); bills from
+             dl.base_qty::float as qty, eu.code as pack, coalesce(dl.conversion_factor, 1)::float as factor, bu.code as base, r.code as reason_code, r.name as reason,
+             -- Beside goods that were paid for, or on their own: those share no
+             -- price, so they stand on the shelf at nothing (IAS 2).
+             case when exists (select 1 from document_line o where o.document_id = d.id and o.foc_reason_id is null)
+                  then 'FROM_SUPPLIER' else 'ALONE' end as category,
+             -- The share of the price these units carry (0204); bills from
              -- before it put free units on stock at nothing.
              coalesce(dl.stock_cost, 0)::float as cost, null as charged_to, null::float as revenue
         from document d
         join document_line dl on dl.document_id = d.id and dl.foc_reason_id is not null
         join foc_reason r on r.id = dl.foc_reason_id
         join item i on i.id = dl.item_id
+        join uom bu on bu.id = i.base_uom_id
+        left join uom eu on eu.id = dl.entered_uom_id
         left join business_partner p on p.id = d.partner_id
-       where d.company_id = ${companyId} and d.doc_type = 'PURCHASE_INVOICE' and d.status = 'POSTED'
-         and ${period} ${inScope}
+       -- On the bill, or on the receipt when the goods came first: a free line
+       -- is never billed, so the receipt is the only paper it is on.
+       where d.company_id = ${companyId} and d.status = 'POSTED' and ${period} ${inScope}
+         and (d.doc_type = 'PURCHASE_INVOICE'
+              or (d.doc_type = 'GOODS_RECEIPT'
+                  and not exists (select 1 from document b where b.id = d.source_document_id and b.doc_type = 'PURCHASE_INVOICE')
+                  and not exists (select 1 from document_line bl join document b on b.id = bl.document_id
+                                   where bl.source_line_id = dl.id and b.doc_type = 'PURCHASE_INVOICE' and b.status = 'POSTED')))
        order by d.posting_date desc, d.doc_no desc`,
     db`
       select sa.role, a.code, a.name,
@@ -144,15 +166,15 @@ export async function discountReport(companyId: string, side: Side, from: string
   for (const nt of notes) at(nt.partner_id as string | null, nt.partner as string).afterwards += Number(nt.amount);
 
   // Month by month (2026-12-02): the same rows, so each month adds up to the period's totals.
-  const months = new Map<string, { month: string; onLines: number; afterwards: number; ledger: number; freeQty: number; freeCost: number }>();
+  const months = new Map<string, { month: string; onLines: number; afterwards: number; ledger: number; free: SoldLine[]; freeCost: number }>();
   const mo = (date: string) => {
     const k = date.slice(0, 7);
-    if (!months.has(k)) months.set(k, { month: k, onLines: 0, afterwards: 0, ledger: 0, freeQty: 0, freeCost: 0 });
+    if (!months.has(k)) months.set(k, { month: k, onLines: 0, afterwards: 0, ledger: 0, free: [], freeCost: 0 });
     return months.get(k)!;
   };
   for (const l of lines) mo(l.date as string).onLines += Number(l.line_d) + Number(l.volume_d) + Number(l.invoice_d);
   for (const nt of notes) mo(nt.date as string).afterwards += Number(nt.amount);
-  for (const f of free) { const m = mo(f.date as string); m.freeQty += Number(f.qty); m.freeCost += Number(f.cost); }
+  for (const f of free) { const m = mo(f.date as string); m.free.push(f as unknown as SoldLine); m.freeCost += Number(f.cost); }
   for (const g of ledgerByMonth) mo(g.month as string).ledger = sales ? Number(g.v) : -Number(g.v);
 
   return {
@@ -163,7 +185,7 @@ export async function discountReport(companyId: string, side: Side, from: string
     totals: {
       onLines, afterwards, total: onLines + afterwards,
       grossOfDiscounted: sum(lines, "net") + onLines,
-      freeQty: sum(free, "qty"), freeCost: sum(free, "cost"),
+      freeUnits: inUnits(free), freeCost: sum(free, "cost"),
       freeWithSale: free.filter((f) => f.category === "WITH_SALE").reduce((t, f) => t + Number(f.cost), 0),
       freeStandalone: free.filter((f) => f.category === "STANDALONE").reduce((t, f) => t + Number(f.cost), 0),
       freeRevenue: sum(free, "revenue"),
@@ -171,14 +193,14 @@ export async function discountReport(companyId: string, side: Side, from: string
     byPartner: [...by.values()].map((b) => ({ partner: b.partner, docs: b.docs.size, onLines: b.onLines,
       afterwards: b.afterwards, total: b.onLines + b.afterwards, gross: b.gross }))
       .sort((a, b) => b.total - a.total),
-    byMonth: [...months.values()].map((m) => ({ ...m, total: m.onLines + m.afterwards }))
+    byMonth: [...months.values()].map(({ free: f, ...m }) => ({ ...m, freeUnits: inUnits(f), total: m.onLines + m.afterwards }))
       .sort((a, b) => (a.month < b.month ? 1 : -1)),
   };
 }
 
 export type DiscountLine = {
   id: string; document_id: string; doc_no: string; date: string; partner_id: string | null; partner: string;
-  item_code: string; item_name: string; qty: number; line_d: number; volume_d: number; invoice_d: number;
+  item_code: string; item_name: string; qty: number; pack: string | null; factor: number; base: string; line_d: number; volume_d: number; invoice_d: number;
   net: number; credited: boolean | null;
 };
 export type DiscountNote = {
@@ -188,6 +210,6 @@ export type DiscountNote = {
 };
 export type FreeLine = {
   id: string; document_id: string; doc_type: string; doc_no: string; date: string; partner: string;
-  item_code: string; item_name: string; qty: number; reason_code: string; reason: string;
-  category: "WITH_SALE" | "STANDALONE" | "FROM_SUPPLIER"; cost: number; charged_to: string | null; revenue: number | null;
+  item_code: string; item_name: string; qty: number; pack: string | null; factor: number; base: string; reason_code: string; reason: string;
+  category: "WITH_SALE" | "STANDALONE" | "FROM_SUPPLIER" | "ALONE"; cost: number; charged_to: string | null; revenue: number | null;
 };

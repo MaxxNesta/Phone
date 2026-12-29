@@ -23,6 +23,7 @@ import { MissingNumbers, type EmptyPlace } from "@/components/missing-numbers";
 import { pasteProblems, type Grow } from "@/lib/paste-problems";
 import { trackProductsBy } from "@/lib/actions";
 import { openingDraftKey, type OpeningFormPart } from "@/components/opening-draft-clear";
+import { MoneyInput } from "./money-input";
 
 /** What one paste did: refused rows, and those skipped because they are on the list already. */
 type PasteResult = PasteError[] | { errors: PasteError[]; added: number; existed?: number; /** Said in the result popup. */ notes?: string[];
@@ -119,15 +120,6 @@ const slotsOf = (r: StockRow): Phone[] => {
 const FOLD_AT = 10;
 /** More stock rows than this: only those that need a person are shown at first. */
 const BIG_STOCK = 150;
-
-/** An amount with thousands commas, except while it is being typed (the caret would jump). n() reads it either way. */
-function Money(props: React.InputHTMLAttributes<HTMLInputElement> & { value: string }) {
-  const [editing, setEditing] = useState(false);
-  const t = String(props.value ?? "").replace(/,/g, "");
-  const shown = !editing && /^-?\d+(\.\d+)?$/.test(t) ? Number(t).toLocaleString("en-US", { maximumFractionDigits: 4 }) : props.value;
-  return <input {...props} type="text" inputMode="decimal" value={shown}
-                onFocus={(e) => { setEditing(true); props.onFocus?.(e); }} onBlur={(e) => { setEditing(false); props.onBlur?.(e); }} />;
-}
 
 const n = (v: string | undefined) => {
   const x = Number(String(v ?? "").replace(/,/g, ""));
@@ -301,7 +293,7 @@ function PasteArea({ columns, onAdd, done, also, asIs, quiet = [], fill }: {
                             onChange: (e: React.ChangeEvent<HTMLInputElement>) => write(grid.map((x, i) => (i !== ri ? x : columns.map((_, j) => (j === ci ? e.target.value.replace(/[\t\r\n]/g, " ") : x[j] ?? ""))))),
                           };
                           // Money columns with commas; codes, IMEIs and quantities as typed.
-                          return /^(Amount|Debit|Credit|Unit cost|Selling price)/.test(c) ? <Money {...cell} className="r" />
+                          return /^(Amount|Debit|Credit|Unit cost|Selling price)/.test(c) ? <MoneyInput {...cell} className="r" />
                             : <input {...cell} className={/^Quantity/.test(c) ? "r" : undefined} inputMode={/^Quantity/.test(c) ? "decimal" : undefined} />;
                         })()}
                       </td>
@@ -964,7 +956,7 @@ export function OpeningSetup({
                   </td></>}
                   {many && <td>{branchSelect(r.locationId, (v) => update(set, r.key, { locationId: v }))}</td>}
                   <td className="r ob-num">
-                    <Money value={r.amount} aria-label="Amount" className="r"
+                    <MoneyInput value={r.amount} aria-label="Amount" className="r"
                            onChange={(e) => update(set, r.key, { amount: e.target.value })} />
                   </td>
                   <td><button type="button" className="ghost tiny" aria-label="Remove row" onClick={() => drop(set, r.key)}>×</button></td>
@@ -1033,7 +1025,7 @@ export function OpeningSetup({
                 </td>
                 {many && <td>{branchSelect(r.locationId, (v) => update(setHundi, r.key, { locationId: v }))}</td>}
                 <td className="r ob-num">
-                  <Money value={r.amount} aria-label="Amount" className="r"
+                  <MoneyInput value={r.amount} aria-label="Amount" className="r"
                          onChange={(e) => update(setHundi, r.key, { amount: e.target.value })} />
                 </td>
                 <td><button type="button" className="ghost tiny" aria-label="Remove row" onClick={() => drop(setHundi, r.key)}>×</button></td>
@@ -1101,7 +1093,7 @@ export function OpeningSetup({
                 </td>
                 {many && <td>{branchSelect(r.locationId, (v) => update(setNonTrade, r.key, { locationId: v }))}</td>}
                 <td className="r ob-num">
-                  <Money value={r.amount} aria-label="Amount" className="r"
+                  <MoneyInput value={r.amount} aria-label="Amount" className="r"
                          onChange={(e) => update(setNonTrade, r.key, { amount: e.target.value })} />
                 </td>
                 <td><button type="button" className="ghost tiny" aria-label="Remove row" onClick={() => drop(setNonTrade, r.key)}>×</button></td>
@@ -1472,7 +1464,7 @@ export function OpeningSetup({
                                }} />
                       </td>
                       <td className="r">
-                        <Money value={r.unitCost} aria-label="Unit cost" className="r"
+                        <MoneyInput value={r.unitCost} aria-label="Unit cost" className="r"
                                onChange={(e) => update(setStock, r.key, { unitCost: e.target.value })} />
                       </td>
                       <td className="r m">{money(rowValue(r))}</td>
@@ -1540,7 +1532,7 @@ export function OpeningSetup({
                                 </td>
                                 <td />
                                 <td className="r">
-                                  <Money value={p.cost} className="r" aria-label={`Phone ${i + 1} cost`}
+                                  <MoneyInput value={p.cost} className="r" aria-label={`Phone ${i + 1} cost`}
                                     placeholder={r.unitCost ? money(n(r.unitCost)) : "Cost"} onChange={(e) => edit(i, { cost: e.target.value })} />
                                 </td>
                                 <td className="r m">{p.serial.trim() ? money(p.cost.trim() ? n(p.cost) : n(r.unitCost)) : ""}</td>
@@ -1630,19 +1622,19 @@ export function OpeningSetup({
                         <td className="r">
                           {cur ? (
                             <span className="ob-fc">
-                              <Money value={r.fc ?? ""} aria-label={`${cur} on hand`} className="r"
+                              <MoneyInput value={r.fc ?? ""} aria-label={`${cur} on hand`} className="r"
                                      onChange={(e) => update(setOthers, r.key, { fc: e.target.value })} />
                               <span>{cur}</span>
                             </span>
                           ) : null}
                         </td>
                         <td className="r">
-                          <Money value={r.debit} aria-label={cur ? "Kyat it cost" : "Debit"} className="r"
+                          <MoneyInput value={r.debit} aria-label={cur ? "Kyat it cost" : "Debit"} className="r"
                                  placeholder={cur ? "kyat cost" : undefined}
                                  onChange={(e) => update(setOthers, r.key, { debit: e.target.value, credit: "" })} />
                         </td>
                         <td className="r">
-                          <Money value={r.credit} aria-label="Credit" className="r" disabled={Boolean(cur)}
+                          <MoneyInput value={r.credit} aria-label="Credit" className="r" disabled={Boolean(cur)}
                                  onChange={(e) => update(setOthers, r.key, { credit: e.target.value, debit: "" })} />
                         </td>
                         <td><button type="button" className="ghost tiny" aria-label="Remove row" onClick={() => drop(setOthers, r.key)}>×</button></td>
@@ -1673,7 +1665,7 @@ export function OpeningSetup({
                             onClick={() => setProfit((p) => ({ ...p, kind: k }))}>{k === "profit" ? "Profit" : "Loss"}</button>
                   ))}
                 </div>
-                <Money value={profit.amount} aria-label="Profit this year so far" className="r"
+                <MoneyInput value={profit.amount} aria-label="Profit this year so far" className="r"
                        onChange={(e) => setProfit((p) => ({ ...p, amount: e.target.value }))} />
                 {many && branchSelect(profit.locationId, (v) => setProfit((p) => ({ ...p, locationId: v })))}
               </div>

@@ -49,7 +49,7 @@ const LABEL: Record<string, string> = {
   SUPPLIER_PAYMENT: "Supplier payment", SALES_ORDER: "Sales order",
   DELIVERY: "Delivery", SALES_INVOICE: "Sales invoice",
   SALES_RETURN: "Sales return", CUSTOMER_RECEIPT: "Customer receipt", CUSTOMER_REFUND: "Customer refund", SUPPLIER_REFUND: "Supplier refund",
-  STOCK_ADJUSTMENT: "Stock adjustment", STOCK_TRANSFER: "Stock transfer", LANDED_COST: "Landed cost",
+  STOCK_ADJUSTMENT: "Stock adjustment", FREE_GOODS: "Give free", STOCK_TRANSFER: "Stock transfer", LANDED_COST: "Landed cost",
   OPENING_BALANCE: "Opening balance", CASH_VOUCHER: "Cash voucher",
   BANK_VOUCHER: "Bank voucher", JOURNAL_VOUCHER: "Journal voucher",
   CASH_TRANSFER: "Cash transfer",

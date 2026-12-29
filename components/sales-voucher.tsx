@@ -31,6 +31,7 @@ import { posSearchAction, posUnitsAction } from "@/lib/pos-actions";
 import { DocHeading } from "./doc-heading";
 import { LineRemove } from "./line-remove";
 import { useNotice } from "@/components/toast";
+import { MoneyInput } from "./money-input";
 
 type Item = PickerItem;
 type Node = { id: string; code: string; segment: string; name: string; parent_id: string | null };
@@ -599,7 +600,7 @@ export function SalesVoucher({
     const rows = theirOrders.filter((a) => a.order_id === orderId);
     if (orderId && rows.length === 0) return;
     // Billing a delivery and filling from an order are two different invoices.
-    if (matchedDeliveryId) chooseFulfilMode("counter");
+    if (fulfilMode === "match") chooseFulfilMode("counter");
     if (!orderId && theirOrders.some((a) => a.order_id === fromOrderId && a.doc_no === reference)) setReference("");
     setFromOrderId(orderId);
     setBillPart(false);
@@ -1286,7 +1287,7 @@ export function SalesVoucher({
                 <option value="CREDIT">Credit</option>
                 <option value="CASH">Cash</option>
                 {/* Paid at the door, so only where goods can be dispatched. */}
-                {fulfilment && !atCost && <option value="COD">Cash on delivery</option>}
+                {fulfilment && !atCost && <option value="COD" disabled={fulfilMode === "match"}>Cash on delivery</option>}
               </select>
             </div>
             <div className="field">
@@ -1365,7 +1366,7 @@ export function SalesVoucher({
                 key: "send" as const,
                 icon: <Truck size={18} aria-hidden="true" />,
                 title: "Dispatch now",
-                lead: "The phone leaves now with the driver or courier you name.",
+                lead: "The goods leave now with the driver or courier you name.",
                 note: "You can charge for carrying it",
                 disabled: false,
               },
@@ -1690,7 +1691,7 @@ export function SalesVoucher({
                       )}
                     </td>
                     <td className="narrow vc-price" data-label="Unit price">
-                      <input type="number" min="0" step="any" value={l.unitPrice} aria-label="Unit price"
+                      <MoneyInput min="0" value={l.unitPrice} aria-label="Unit price"
                         readOnly={l.allFree || l.agreedPrice != null || (atCost && !!item?.is_stocked)}
                         title={l.allFree ? "Given free" : l.agreedPrice != null
                           ? `Agreed on ${l.orderNo ?? "the order"}`
@@ -1839,7 +1840,7 @@ export function SalesVoucher({
                         onChange={(e) => setLine(l.key, { qty: e.target.value })} />
                     </label>
                     <label className="le-field">Unit price{currency ? ` (${currency})` : ""}
-                      <input type="number" min="0" step="any" value={l.unitPrice} readOnly={l.allFree || l.agreedPrice != null || (atCost && !!item?.is_stocked)}
+                      <MoneyInput min="0" value={l.unitPrice} readOnly={l.allFree || l.agreedPrice != null || (atCost && !!item?.is_stocked)}
                         onChange={(e) => setLine(l.key, { unitPrice: e.target.value })} />
                     </label>
                     {item && (item.packs ?? []).length > 0 && (
@@ -1888,7 +1889,7 @@ export function SalesVoucher({
                             {pct
                               ? <input type="number" min="0" max="100" step="any" value={l.discountPct} placeholder="0" autoFocus
                                   onChange={(e) => setLine(l.key, { discountPct: e.target.value })} />
-                              : <input type="number" min="0" step="any" value={l.discountAmt ?? ""} placeholder="0" autoFocus
+                              : <MoneyInput min="0" value={l.discountAmt ?? ""} placeholder="0" autoFocus
                                   onChange={(e) => setLine(l.key, { discountAmt: e.target.value })} />}
                             <span className="le-unit">{pct ? "%" : currency || ""}</span>
                           </span>
@@ -1905,7 +1906,7 @@ export function SalesVoucher({
                       <input type="checkbox" checked={freeOn}
                         onChange={(e) => setLine(l.key, !e.target.checked ? { ...charged, hasFree: false, focQty: "" }
                           : canAllFree ? wholeFree : { hasFree: true, focReasonId: freeReason })} />
-                      <span><strong>Give free (FOC)</strong><small>Price 0. The cost goes to expense, not to cost of sales.</small></span>
+                      <span><strong>Give free (FOC)</strong><small>Price 0. What it cost you goes to cost of sales, with the rest of this sale.</small></span>
                     </label>
                     {freeOn && (
                       <div className="le-sub">
@@ -2003,8 +2004,8 @@ export function SalesVoucher({
         {totalFree > 0 && (
           <div className="card-body">
             <span className="hint">
-              {fmt(totalFree)} free unit{totalFree === 1 ? "" : "s"} — cost goes to
-              promotion expense, not to cost of sales.
+              {fmt(totalFree)} free unit{totalFree === 1 ? "" : "s"}: nothing is charged, and what
+              {totalFree === 1 ? " it" : " they"} cost you goes to cost of sales.
             </span>
           </div>
         )}
@@ -2043,7 +2044,7 @@ export function SalesVoucher({
                 return (
               <div className="field">
                 <label htmlFor="delivery_fee">Transport charge to customer</label>
-                <input id="delivery_fee" name="delivery_fee" type="number" min="0" step="0.01"
+                <MoneyInput id="delivery_fee" name="delivery_fee" min="0"
                   value={noCharge ? "" : fee} onChange={(e) => setFee(e.target.value)}
                   placeholder="0" disabled={noCharge} />
                 <span className="hint">
@@ -2107,7 +2108,7 @@ export function SalesVoucher({
                       </div>
                       <div className="field">
                         <label htmlFor={`tender_amt_${t.key}`}>Amount taken now</label>
-                        <input id={`tender_amt_${t.key}`} name={ch ? undefined : "cash_in"} type="number" min="0" step="any" inputMode="decimal"
+                        <MoneyInput id={`tender_amt_${t.key}`} name={ch ? undefined : "cash_in"} min="0"
                           required value={t.amount ?? String(toTake)} onChange={(e) => setTender(t.key, { amount: e.target.value })} />
                       </div>
                       {tenderRows.length > 1 ? (
@@ -2177,7 +2178,7 @@ export function SalesVoucher({
               {!atCost && <><dt className="vsum-entry">
                 <label htmlFor="voucher_discount">Voucher Discount</label>
                 <span className="disc-entry">
-                  <input id="voucher_discount" type="number" min="0" step="any" inputMode="decimal" placeholder="0"
+                  <MoneyInput id="voucher_discount" min="0" placeholder="0"
                     value={voucherValue} onChange={(e) => setVoucherValue(e.target.value)} />
                   <select value={voucherKind} aria-label="Voucher discount as" onChange={(e) => setVoucherKind(e.target.value as "amt" | "pct")}>
                     <option value="amt">{currency}</option>

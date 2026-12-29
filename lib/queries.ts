@@ -178,7 +178,8 @@ export async function getActionItems(companyId: string) {
          select 1 from document si
           where si.doc_type = 'SALES_INVOICE' and si.status = 'POSTED'
             and (si.source_document_id = d.id or d.source_document_id = si.id)
-       )`;
+       )
+       and not exists (select 1 from document f where f.id = d.source_document_id and f.doc_type = 'FREE_GOODS')`;
 
   /**
    * Money somebody could actually pay.
@@ -1083,6 +1084,8 @@ export async function getOpenGoodsReceipts(companyId: string, limit: number | nu
       left join document ord on ord.id = ol.document_id
                             and ord.doc_type = 'PURCHASE_ORDER'
      where dl.document_id = any(${ids})
+       -- Sent free by the supplier: there is nothing to bill.
+       and dl.foc_reason_id is null
      order by dl.line_no`;
 
   const invoiced = await sql`
@@ -1427,6 +1430,7 @@ export async function getOpenDeliveries(companyId: string, limit: number | null 
         from document d
         left join document src on src.id = d.source_document_id
        where d.company_id = ${companyId} and d.doc_type = 'DELIVERY' and d.status = 'POSTED'
+         and src.doc_type is distinct from 'FREE_GOODS'
        order by d.doc_date desc, d.doc_no desc`
     : await sql`
       select d.id, d.doc_no, d.doc_date, d.partner_id, d.location_id,
@@ -1438,6 +1442,7 @@ export async function getOpenDeliveries(companyId: string, limit: number | null 
         from document d
         left join document src on src.id = d.source_document_id
        where d.company_id = ${companyId} and d.doc_type = 'DELIVERY' and d.status = 'POSTED'
+         and src.doc_type is distinct from 'FREE_GOODS'
        order by d.doc_date desc, d.doc_no desc
        limit ${limit}`;
   if (docs.length === 0) return [];
@@ -1556,7 +1561,9 @@ export async function getOpenDeliveries(companyId: string, limit: number | null 
 
 export async function getDocument(id: string) {
   const [doc] = await sql`
-    select d.*, p.name as partner_name, p.code as partner_code,
+    select d.*, p.code as partner_code,
+           -- Goods given to an event or as a donation have a name and no partner.
+           coalesce(p.name, case when d.doc_type in ('FREE_GOODS', 'DELIVERY') then d.recipient end) as partner_name,
            (select pc.name from payment_channel pc where pc.id = d.payment_channel_id) as payment_channel_name,
            (select c.name from business_partner c where c.id = d.courier_id) as courier_name,
            (select r.name from driver r where r.id = d.driver_id) as driver_name,
@@ -1568,8 +1575,9 @@ export async function getDocument(id: string) {
            -- Where to send it. The printed document is the one place these
            -- are read, so they travel with the document rather than needing
            -- a second query from the print view.
-           p.address as partner_address, p.township as partner_township,
+           coalesce(d.ship_to, p.address) as partner_address, case when d.ship_to is null then p.township end as partner_township,
            p.phone as partner_phone,
+           fr.code as why_code, fa.code || ' ' || fa.name as why_account, src.doc_type as source_doc_type,
            l.code as location_code, l.name as location_name,
            src.doc_no as source_doc_no, src.id as source_id,
            je.entry_no,
@@ -1580,6 +1588,8 @@ export async function getDocument(id: string) {
       left join document        src on src.id = d.source_document_id
       left join journal_entry   je  on je.id = d.journal_entry_id
       left join salesman        sm  on sm.id = d.salesman_id
+      left join foc_reason      fr  on fr.id = coalesce(d.foc_reason_id, case when src.doc_type = 'FREE_GOODS' then src.foc_reason_id end)
+      left join account         fa  on fa.id = fr.account_id
      where d.id = ${id}`;
   return doc ?? null;
 }
@@ -1719,7 +1729,7 @@ export async function getDocumentLines(id: string) {
       left join promotion pr on pr.id = dl.promotion_id
       left join lateral (
         select dl.base_qty / s.conversion_factor as qty, s.conversion_factor as factor, su.code as uom
-          from document_line s join document sd on sd.id = s.document_id and sd.doc_type = 'SALES_INVOICE'
+          from document_line s join document sd on sd.id = s.document_id and sd.doc_type in ('SALES_INVOICE', 'FREE_GOODS')
           join uom su on su.id = s.entered_uom_id join document own on own.id = dl.document_id
          where s.id = dl.source_line_id and s.item_id = dl.item_id and own.doc_type in ('DELIVERY', 'STOCK_TRANSFER')
            and dl.conversion_factor = 1 and s.conversion_factor > 1 and mod(dl.base_qty, s.conversion_factor) = 0) sold on true
@@ -2100,6 +2110,7 @@ const REL_LABEL: Record<string, string> = {
   CUSTOMER_RECEIPT: "Receive payment",
   CUSTOMER_REFUND: "Customer refund",
   SUPPLIER_REFUND: "Supplier refund",
+  FREE_GOODS: "Goods given free",
   SALES_RETURN: "Customer return",
   PURCHASE_ORDER: "Purchase order",
   GOODS_RECEIPT: "Goods receipt",
@@ -3612,11 +3623,18 @@ export async function getInvoiceDeliveryContext(companyId: string, invoiceId: st
 export async function getPendingDeliveryLines(companyId: string) {
   const docs = await sql`
     select inv.id, inv.doc_no, inv.doc_date, inv.partner_id, inv.location_id, inv.ar_on_handover, inv.driver_id, inv.courier_id,
-           p.name as partner_name, p.phone
+           coalesce(inv.recipient, p.name) as partner_name, p.phone, inv.doc_type = 'FREE_GOODS' as free
       from document inv
-      join business_partner p on p.id = inv.partner_id
-     where inv.company_id = ${companyId} and inv.doc_type = 'SALES_INVOICE'
+      left join business_partner p on p.id = inv.partner_id
+     where inv.company_id = ${companyId} and inv.doc_type in ('SALES_INVOICE', 'FREE_GOODS')
        and inv.to_deliver and inv.status = 'POSTED'
+       -- Only those with something of an item still to go: every invoice ever sent later stays marked to_deliver.
+       and exists (select 1 from document_line il join item ii on ii.id = il.item_id and ii.is_stocked
+                    where il.document_id = inv.id
+                    group by il.item_id
+                   having sum(il.base_qty) > 0.00005 + coalesce((
+                     select sum(gl.base_qty) from document g join document_line gl on gl.document_id = g.id
+                      where g.source_document_id = inv.id and g.doc_type = 'DELIVERY' and g.status = 'POSTED' and gl.item_id = il.item_id), 0))
      order by inv.doc_date`;
   if (docs.length === 0) return [];
 
@@ -3646,13 +3664,20 @@ export async function getPendingDeliveryLines(companyId: string) {
        and d.source_document_id = any(${ids})
      order by d.posting_date, d.doc_no, dl.line_no`;
 
+  const byDoc = (rows: any, key: string) => {
+    const m = new Map<string, any[]>();
+    for (const r of rows) (m.get(r[key]) ?? m.set(r[key], []).get(r[key])!).push(r);
+    return m;
+  };
+  const linesOf = byDoc(lines, "document_id"), sentOf = byDoc(delivered, "invoice_id");
+
   return docs
     .map((d: any) => {
-      const own = lines.filter((l: any) => l.document_id === d.id);
+      const own = linesOf.get(d.id) ?? [];
       const draw = grirMatcher(own as unknown as MatchableLine[]);
       const gone = new Map<string, number>();
 
-      for (const del of delivered.filter((x: any) => x.invoice_id === d.id)) {
+      for (const del of sentOf.get(d.id) ?? []) {
         for (const t of draw(del.item_id, Number(del.qty), del.source_line_id).taken) {
           gone.set(t.lineId, (gone.get(t.lineId) ?? 0) + t.qty);
         }
@@ -3935,6 +3960,8 @@ export async function getVariantProfitability(
         join document d on d.id = sm.document_id
        where sm.company_id = ${companyId}
          and d.doc_type = 'DELIVERY' and d.status = 'POSTED' and sm.qty < 0
+         -- Given free with no sale: an expense, not what a sale cost (0299).
+         and not exists (select 1 from document f where f.id = d.source_document_id and f.doc_type = 'FREE_GOODS')
          and sm.movement_date >= ${from}::date and sm.movement_date < ${to}::date
          and (${locationId ?? null}::uuid is null
               or sm.location_id = ${locationId ?? null})
@@ -4267,7 +4294,13 @@ const orderInvoiced = (companyId: string, invoice: "SALES_INVOICE" | "PURCHASE_I
 /** Reserved stock, one rule for every shop: open sales orders, invoices waiting to go out, and phones held by IMEI. `itemIds` keeps it to those items (one product's page) instead of the whole catalogue. */
 export async function getReservedQty(companyId: string, itemIds: string[] | null = null, db: Sql = sql) {
   return db`
-    with so_remaining as (
+    -- The last word on each order that was ever closed, as v_order_outstanding reads it.
+    with closed as (
+      select distinct on (c.order_id) c.order_id, c.is_open
+        from (select fn_current_document(oc.document_id) as order_id, oc.is_open, oc.closed_at from order_closure oc) c
+       order by c.order_id, c.closed_at desc
+    ),
+    so_remaining as (
       /*
        * What an open order still holds back.
        *
@@ -4290,27 +4323,26 @@ export async function getReservedQty(companyId: string, itemIds: string[] | null
                                       - coalesce(fl.linked_qty, 0) - coalesce(oi.qty, 0), 0)) as qty
         from document o
         join document_line ol on ol.document_id = o.id
-        left join (
-          select dl.source_line_id, sum(dl.base_qty) as delivered_qty
+        -- Asked per order line: added up for every delivery there has ever been, it grows with the shop's history.
+        left join lateral (
+          select sum(dl.base_qty) as delivered_qty
             from document_line dl join document dd on dd.id = dl.document_id
-           where dd.doc_type = 'DELIVERY' and dd.status = 'POSTED'
+           where dl.source_line_id = ol.id and dd.doc_type = 'DELIVERY' and dd.status = 'POSTED'
              and not exists (
                    select 1 from fulfilment_link fl2
                     where fl2.fulfilment_line_id = dl.id
                       and fl2.order_line_id is not distinct from dl.source_line_id)
-           group by dl.source_line_id
-        ) d on d.source_line_id = ol.id
+        ) d on true
         left join (
               select order_line_id, sum(qty) as linked_qty
                 from fulfilment_link group by order_line_id
         ) fl on fl.order_line_id = ol.id
         left join (${orderInvoiced(companyId, "SALES_INVOICE")}) oi on oi.order_line_id = ol.id
        where o.company_id = ${companyId} and o.doc_type = 'SALES_ORDER' and o.status = 'POSTED'
+         ${itemIds ? sql`and ol.item_id = any(${itemIds}::uuid[])` : sql``}
          -- An order closed short is expecting nothing more, so it commits
          -- nothing more either.
-         and not exists (
-               select 1 from v_order_outstanding v
-                where v.order_id = o.id and v.is_closed)
+         and not exists (select 1 from closed c where c.order_id = o.id and not c.is_open)
        group by o.partner_id, ol.item_id, ol.location_id
     ),
     -- Committed to a customer and not yet shipped. Per invoice and item,
@@ -4322,8 +4354,9 @@ export async function getReservedQty(companyId: string, itemIds: string[] | null
       select inv.id as inv_id, il.item_id, il.location_id, sum(il.base_qty) as qty
         from document inv
         join document_line il on il.document_id = inv.id
-       where inv.company_id = ${companyId} and inv.doc_type = 'SALES_INVOICE'
+       where inv.company_id = ${companyId} and inv.doc_type in ('SALES_INVOICE', 'FREE_GOODS')
          and inv.to_deliver and inv.status = 'POSTED'
+         ${itemIds ? sql`and il.item_id = any(${itemIds}::uuid[])` : sql``}
        group by inv.id, il.item_id, il.location_id
     ),
     invoice_shipped as (
@@ -4331,7 +4364,8 @@ export async function getReservedQty(companyId: string, itemIds: string[] | null
         from document d
         join document_line dl on dl.document_id = d.id
        where d.company_id = ${companyId} and d.doc_type = 'DELIVERY'
-         and d.status = 'POSTED' and d.source_document_id is not null
+         and d.status = 'POSTED' and d.source_document_id in (select inv_id from invoice_billed)
+         ${itemIds ? sql`and dl.item_id = any(${itemIds}::uuid[])` : sql``}
        group by d.source_document_id, dl.item_id
     ),
     -- Cash on delivery, with the driver: still the customer's, but in the
@@ -6035,7 +6069,7 @@ export async function getTrip(companyId: string, tripId: string) {
 export async function getUncarriedDeliveries(companyId: string, tripId?: string) {
   return sql`
     select d.id, d.doc_no, d.doc_date, d.gross_total,
-           p.name as partner_name, p.township, p.region,
+           coalesce(d.recipient, p.name) as partner_name, p.township, p.region,
            l.code as location_code
       from document d
       left join business_partner p on p.id = d.partner_id
@@ -6170,8 +6204,9 @@ export async function getMatchStatus(documentId: string): Promise<MatchStatus | 
       left join uom u on u.id = dl.entered_uom_id
      where dl.document_id = ${documentId}
        -- Only goods are received or delivered: a non-stock line (a service, an
-       -- office or asset purchase) is settled by the invoice alone.
-       and i.is_stocked
+       -- office or asset purchase) is settled by the invoice alone. Nor is
+       -- anything owed for units a receipt says came free.
+       and i.is_stocked ${doc.doc_type === "GOODS_RECEIPT" ? sql`and dl.foc_reason_id is null` : sql``}
      order by dl.line_no`;
   if (lines.length === 0) return null;
 

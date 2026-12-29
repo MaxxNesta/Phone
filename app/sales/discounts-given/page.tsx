@@ -39,8 +39,8 @@ export default async function DiscountsGiven({ searchParams }: { searchParams: P
           {t.rich("help2", { b: (c) => <strong>{c}</strong> })}
         </HelpHint>
       </div>
-      {branches.length > 1 && <div className="pl-strip-bar" style={{ width: "fit-content" }}><BranchFilter branches={branches} value={branch} /></div>}
-      <DiscountReportView side="sales" r={r} period={period} hrefFor={(k) => `?p=${k}${branch ? `&branch=${branch}` : ""}`} seeCost={can(user, "cost.view")} months={months} />
+      <DiscountReportView side="sales" r={r} period={period} hrefFor={(k) => `?p=${k}${branch ? `&branch=${branch}` : ""}`} seeCost={can(user, "cost.view")} months={months}
+        branch={<BranchFilter branches={branches} value={branch} />} />
     </>
   );
 }

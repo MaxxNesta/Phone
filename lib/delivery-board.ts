@@ -39,7 +39,7 @@ export type BoardRow = {
   /** The same, the last time this customer had a delivery. */
   lastTook: number | null;
   /** What is to be collected, or was, and where that money is now. */
-  money: { collect: number; ifLast: number | null; taken: number; holder: "DRIVER" | "COURIER" | "OFFICE" | null; terms: "COD" | "PAID" | "CASH" | "CREDIT" | "LATER"; paidBefore: number; owed: number };
+  money: { collect: number; ifLast: number | null; taken: number; holder: "DRIVER" | "COURIER" | "OFFICE" | null; terms: "COD" | "PAID" | "CASH" | "CREDIT" | "LATER" | "FREE"; paidBefore: number; owed: number };
   /** The driver's receipts for it, not handed in. */
   receipts: { ids: string[]; driverId: string; branchId: string } | null;
   parcel: Parcel | null;
@@ -160,7 +160,7 @@ export async function deliveryBoard(companyId: string, seen: string[] | null, op
   ]);
   const invoices = [...new Set([...parcels.map((p) => p.invoiceId), ...dels.flatMap((d) => (d.invoiceId ? [d.invoiceId] : [])),
     ...codWaiting.map((w) => w.id), ...pending.map((p) => p.id as string)])];
-  const customers = [...new Set([...parcels.map((p) => p.customerId), ...dels.map((d) => d.customerId), ...codWaiting.map((w) => w.customerId), ...pending.map((p) => p.partner_id as string)])];
+  const customers = [...new Set([...parcels.map((p) => p.customerId), ...dels.map((d) => d.customerId), ...codWaiting.map((w) => w.customerId), ...pending.map((p) => p.partner_id as string)])].filter(Boolean);
   const [goods, party, money, last, took] = await Promise.all([
     goodsChips([...parcels.map((p) => p.id), ...dels.map((d) => d.id)]), partyOf(parcels.map((p) => p.id)),
     invoiceMoney(invoices), lastTimes(companyId, customers), handoverMoney(companyId, parcels.filter((p) => p.state === "HANDED_OVER").map((p) => p.id)),
@@ -197,9 +197,9 @@ export async function deliveryBoard(companyId: string, seen: string[] | null, op
     const m = money.get(p.id);
     const lines = p.lines.map((l: Record<string, unknown>) => ({ lineId: l.lineId, itemId: l.itemId, item: l.itemName, serial: l.serial, qty: l.qty, base: l.base, pack: l.pack, factor: l.factor })) as ToSend[];
     rows.push({ key: `w-${p.id}`, kind: "DELIVERY", stage: "WAITING", marks: marksOf(p.id, false), id: null, no: null, invoiceId: p.id, invoiceNo: p.doc_no,
-      customerId: p.partner_id, customer: p.partner_name, phone: p.phone ?? null, date: whenOf(p.doc_date).date, goods: chipsOf(lines), imeis: [], carrier: null,
+      customerId: p.partner_id ?? "", customer: p.partner_name, phone: p.phone ?? null, date: whenOf(p.doc_date).date, goods: chipsOf(lines), imeis: [], carrier: null,
       when: null, reason: null, retryOn: null, took: null, lastTook: last.get(p.partner_id) ?? null,
-      money: { collect: 0, ifLast: null, taken: 0, holder: null, terms: !m || m.owed <= 0.005 ? "PAID" : m.terms === "CASH" ? "CASH" : "CREDIT", paidBefore: 0, owed: m?.owed ?? 0 },
+      money: { collect: 0, ifLast: null, taken: 0, holder: null, terms: p.free ? "FREE" : !m || m.owed <= 0.005 ? "PAID" : m.terms === "CASH" ? "CASH" : "CREDIT", paidBefore: 0, owed: m?.owed ?? 0 },
       receipts: null, parcel: null, send: { lines, by: p.driver_id ? `D:${p.driver_id}` : p.courier_id ? `C:${p.courier_id}` : "" } });
   }
   for (const p of parcels) {
@@ -225,7 +225,7 @@ export async function deliveryBoard(companyId: string, seen: string[] | null, op
       id: d.id, no: d.no, invoiceId: d.invoiceId, invoiceNo: d.invoiceNo, customerId: d.customerId, customer: d.customer, phone: d.phone, date: d.date,
       goods: goods.get(d.id) ?? [], imeis: [], carrier: d.carrier ? { kind: d.carrierKind, id: null, name: d.carrier } : null,
       when: whenOf(d.at), reason: d.reason, retryOn: d.retryOn, took: d.took, lastTook: last.get(d.customerId) ?? null,
-      money: { collect: 0, ifLast: null, taken: 0, holder: null, terms: !d.invoiceId ? "LATER" : !m || m.owed <= 0.005 ? "PAID" : m.terms === "CASH" ? "CASH" : "CREDIT", paidBefore: 0, owed: m?.owed ?? 0 },
+      money: { collect: 0, ifLast: null, taken: 0, holder: null, terms: d.free ? "FREE" : !d.invoiceId ? "LATER" : !m || m.owed <= 0.005 ? "PAID" : m.terms === "CASH" ? "CASH" : "CREDIT", paidBefore: 0, owed: m?.owed ?? 0 },
       receipts: null, parcel: null, send: null });
   }
   // What a waiting cash-on-delivery invoice will collect: all of it, less what was billed, paid ahead or is out already.

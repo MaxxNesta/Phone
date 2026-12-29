@@ -869,7 +869,7 @@ input:focus, select:focus, textarea:focus {
   border-color: var(--brand);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 14%, transparent);
 }
-input[type="number"] { font-family: var(--mono); font-variant-numeric: tabular-nums; text-align: right; }
+input:is([type="number"], .money-in) { font-family: var(--mono); font-variant-numeric: tabular-nums; text-align: right; }
 
 /* The calendar button is the only way into the picker on Windows, and in a
    dense header row it was being squeezed to a sliver. Given a real size and a
@@ -4745,7 +4745,7 @@ h1 { font-size: 1.625rem; font-weight: 700; letter-spacing: -0.022em; line-heigh
 h2 { font-weight: 600; letter-spacing: -0.012em; }
 
 /* Figures in the system face, still lined up. */
-.num, .kpi-value, input[type="number"], td.r, th.r { font-variant-numeric: tabular-nums; }
+.num, .kpi-value, input:is([type="number"], .money-in), td.r, th.r { font-variant-numeric: tabular-nums; }
 
 /* A header names the column; it is not another row of data shouting. */
 thead th {
@@ -5681,8 +5681,8 @@ span.dt-step[aria-disabled="true"] { opacity: 0.35; }
 .voucher-scan input { flex: 0 1 360px; }
 
 /* Quantity and price stay readable however wide the item cell grows. */
-.linetable input[type="number"] { min-width: 84px; }
-.linetable td.r input[type="number"], .linetable .price input { min-width: 120px; }
+.linetable input:is([type="number"], .money-in) { min-width: 84px; }
+.linetable td.r input:is([type="number"], .money-in), .linetable .price input { min-width: 120px; }
 
 /* ======================================================= invoice lines ====
    A line reads like a receipt: the product, its options underneath, how
@@ -8179,7 +8179,7 @@ button.dt-cols-go:disabled { opacity: 0.45; cursor: not-allowed; }
 .ags-preview li { display: grid; grid-template-columns: auto 1fr; column-gap: 8px; align-items: center; padding: var(--s2); border: 1px solid var(--line); border-radius: 11px; }
 .ags-preview li span { grid-column: 2; color: var(--muted); font-size: var(--t-sm); }
 .ags-pace { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: var(--s2); }
-.ags-cats input[type="number"] { width: 5.5rem; }
+.ags-cats input:is([type="number"], .money-in) { width: 5.5rem; }
 @media (max-width: 640px) { .ags-preview { grid-template-columns: repeat(2, 1fr); } .ags-row { grid-template-columns: 10px 1fr 110px; } }
 .ag-top { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); }
 .ag-kpis .kpi { align-items: center; }
@@ -8603,9 +8603,9 @@ button.line-del:disabled { opacity: 0.3; cursor: default; }
 /* A field flagged in place: the exclamation sits inside the input's end, its
    hover says why. Replaces banners above and below the lines. */
 .flagged { position: relative; display: block; }
-.flagged > input { padding-right: 24px; }
-.flagged > input::-webkit-inner-spin-button, .flagged > input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
-.flagged > input[type="number"] { -moz-appearance: textfield; }
+.flagged:has(> .cell-flag) > input { padding-right: 24px; }
+.flagged:has(> .cell-flag) > input::-webkit-inner-spin-button, .flagged:has(> .cell-flag) > input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.flagged:has(> .cell-flag) > input:is([type="number"], .money-in) { -moz-appearance: textfield; }
 .cell-flag { position: absolute; right: 7px; top: 50%; transform: translateY(-50%); display: inline-flex; color: var(--warn); cursor: help; }
 .doc-note { display: flex; gap: 10px; align-items: flex-start; margin: 0 0 0.75rem; padding: 10px 14px; border: 1px solid var(--line);
   border-radius: 10px; background: var(--surface); color: var(--ink-soft); font-size: var(--t-sm); line-height: 1.5; }
@@ -8810,10 +8810,10 @@ button.line-del:disabled { opacity: 0.3; cursor: default; }
 .le-grid { display: grid; grid-template-columns: 1fr 1.4fr; gap: 12px; }
 .le-grid > :nth-child(3) { grid-column: 1 / -1; }
 .le-field { display: grid; gap: 5px; font-size: 0.75rem; font-weight: 500; color: var(--ink-soft); }
-.le input[type="number"] { height: 34px; min-height: 34px; padding: 0 10px; font-size: 0.9375rem; font-weight: 400; color: var(--ink);
+.le input:is([type="number"], .money-in) { height: 34px; min-height: 34px; padding: 0 10px; font-size: 0.9375rem; font-weight: 400; color: var(--ink);
   border: 1px solid var(--line); border-radius: 8px; background: var(--surface); box-shadow: none;
   text-align: right; font-variant-numeric: tabular-nums; width: 100%; min-width: 0; }
-.le input[type="number"]:focus { outline: none; border-color: var(--ink); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ink) 10%, transparent); }
+.le input:is([type="number"], .money-in):focus { outline: none; border-color: var(--ink); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ink) 10%, transparent); }
 .le input[readonly] { background: var(--line-soft); color: var(--ink-soft); }
 .le-sec { display: grid; gap: 12px; padding-top: 16px; border-top: 1px solid var(--line-soft); }
 .le-check { display: flex; gap: 10px; align-items: start; cursor: pointer; }
@@ -8823,7 +8823,7 @@ button.line-del:disabled { opacity: 0.3; cursor: default; }
 .le-sub { display: grid; gap: 12px; padding-left: 28px; }
 .le-sub .segmented { justify-self: start; }
 .le-input { position: relative; display: block; max-width: 220px; }
-.le-input input[type="number"] { padding-right: 52px; }
+.le-input input:is([type="number"], .money-in) { padding-right: 52px; }
 .le-unit { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); font-size: 0.8125rem; color: var(--muted); pointer-events: none; }
 .le-narrow { max-width: 160px; }
 .le-note { margin: 0; font-size: 0.8125rem; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -8897,7 +8897,7 @@ button.line-del:disabled { opacity: 0.3; cursor: default; }
   .linetable.vgrid:not(.vlines) tbody tr:not(:first-child) > td { border-top: 1px solid var(--line); }
   .linetable.vgrid:not(.vlines) td { padding-top: 10px; padding-bottom: 10px; }
   .linetable.vgrid:not(.vlines) td.qtycell, .linetable.vgrid:not(.vlines) td.pricecell { padding: 4px; }
-  .linetable.vgrid:not(.vlines) td.qtycell input[type="number"], .linetable.vgrid:not(.vlines) td.pricecell input[type="number"] {
+  .linetable.vgrid:not(.vlines) td.qtycell input:is([type="number"], .money-in), .linetable.vgrid:not(.vlines) td.pricecell input:is([type="number"], .money-in) {
     width: 100%; border: 0; background: transparent; box-shadow: none; text-align: right; border-radius: 8px; font-variant-numeric: tabular-nums; }
   .linetable.vgrid:not(.vlines) td.qtycell input:hover:not([readonly]), .linetable.vgrid:not(.vlines) td.pricecell input:hover:not([readonly]) { background: var(--ground); }
   .linetable.vgrid:not(.vlines) td.qtycell input:focus, .linetable.vgrid:not(.vlines) td.pricecell input:focus {
@@ -8913,7 +8913,7 @@ button.line-del:disabled { opacity: 0.3; cursor: default; }
   .linetable.vgrid .pickeditem { justify-content: flex-start; }
   .linetable.vgrid .pickeditem .pickedbtn { flex: 0 1 auto; }
   .linetable.vgrid .pickeditem .pickedopen { color: var(--link); align-self: flex-start; margin-top: 2px; }
-  .linetable.vgrid td.qtycell input[type="number"], .linetable.vgrid td.pricecell input[type="number"],
+  .linetable.vgrid td.qtycell input:is([type="number"], .money-in), .linetable.vgrid td.pricecell input:is([type="number"], .money-in),
   .vlines.vgrid td.vc-qty input, .vlines.vgrid td.vc-price input { font-size: 0.9375rem; }
 }
 
@@ -8936,7 +8936,7 @@ button.line-del:disabled { opacity: 0.3; cursor: default; }
   /* Only quantity and unit are pulled in; prices and amounts keep their room. */
   .linetable.vgrid td.qtycell, .linetable.vgrid td.unitcell, .linetable.vgrid td.vc-qty,
   .linetable.vgrid td.vc-act, .linetable.vgrid td.tight { width: 1%; white-space: nowrap; }
-  .linetable.vgrid td.qtycell input[type="number"], .vlines.vgrid td.vc-qty input[aria-label="Quantity"] { width: 72px; min-width: 72px; }
+  .linetable.vgrid td.qtycell input:is([type="number"], .money-in), .vlines.vgrid td.vc-qty input[aria-label="Quantity"] { width: 72px; min-width: 72px; }
   .linetable.vgrid td.pricecell, .linetable.vgrid td.vc-price { width: 200px; }
   .linetable.vgrid td.r:not(.vc-qty) { width: 150px; white-space: nowrap; }
   .linetable.vgrid td.unitcell select { width: auto; }
@@ -9376,7 +9376,7 @@ td.disccell { width: 9.5rem; }
 .summary.vsum dt.grand, .summary.vsum dd.grand { font-size: 1rem; font-weight: 700; border-top: 1px solid var(--fg); border-bottom: 1px solid var(--line-soft); padding-top: 9px; }
 @media (max-width: 600px) { .summary.vsum dt.vsum-entry .disc-entry > input { font-size: 16px; } }
 .summary.vsum select { height: 30px; min-height: 30px; padding-top: 0; padding-bottom: 0; font-size: 0.8125rem; max-width: 9rem; margin-left: auto; }
-.summary.vsum input[type=number] { -moz-appearance: textfield; appearance: textfield; }
+.summary.vsum input:is([type="number"], .money-in) { -moz-appearance: textfield; appearance: textfield; }
 /* Fields in the summary sit on a hairline, no box (owner, 2026-12-02). */
 .summary.vsum input, .summary.vsum select { border: 0 !important; border-bottom: 1px solid var(--line) !important; border-radius: 0 !important; background: transparent !important; box-shadow: none !important; padding-left: 4px; padding-right: 4px; }
 .summary.vsum select { padding-right: 18px; }
@@ -11171,7 +11171,7 @@ table.ctable.stable td.r { padding-right: 14px; }
 .rcv-effects dt a, .rcv-effects dd a { color: var(--link, var(--blue)); }
 /* Receive-now box: room for the number beside its unit. */
 .rcv-table th.vc-qty { width: 136px; }
-.rcv-table td .rcv-qty input[type="number"] { width: 72px; min-width: 72px; padding: 0 8px; text-align: right; }
+.rcv-table td .rcv-qty input:is([type="number"], .money-in) { width: 72px; min-width: 72px; padding: 0 8px; text-align: right; }
 /* Nine columns on a delivery: tighter cells so nothing scrolls sideways. */
 .rcv-table th, .rcv-table td { padding-left: 10px; padding-right: 10px; }
 .rcv-table .rcv-locked { white-space: nowrap; }
@@ -12318,7 +12318,7 @@ button.pos3-card.nophoto { grid-template-rows: auto; }
 .cod-collect .cod-wide { grid-column: 1 / -1; }
 .cod-collect textarea { width: 100%; font-family: var(--mono, ui-monospace, monospace); font-size: 13px; }
 .cod-line { display: grid; grid-template-columns: 90px 1fr; gap: 10px; align-items: start; }
-.cod-line input[type="number"] { width: 100%; }
+.cod-line input:is([type="number"], .money-in) { width: 100%; }
 /* A courier's fee setting (0234): only beside a ticked Courier. */
 .cod-fee { flex-basis: 100%; max-width: 320px; margin-top: 8px; }
 .cod-fee select { width: 100%; min-width: 260px; }
@@ -12401,7 +12401,7 @@ table.dl-table.cod-parcels tbody tr:nth-child(n) > td { background: none; }
 .uc-inside { display: grid; gap: 10px; min-width: 0; justify-items: start; }
 .uc-tiles { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-bottom: 5px; } .uc-tiles i { width: 14px; height: 14px; border-radius: 4px; background: #C99A56; } .uc-tiles i.big { width: 26px; height: 22px; border-radius: 5px; background: #DDBB87; box-shadow: inset 0 0 0 1px #B98B47; }
 .uc-tiles em { font-style: normal; font-size: 0.8125rem; font-weight: 600; margin-left: 2px; }
-.uc-qty { display: flex; align-items: center; gap: 8px; font-size: 0.875rem; } .uc-qty > span { margin-right: 4px; color: var(--ink-soft); } .le .uc-qty input[type="number"] { width: 72px; text-align: center; }
+.uc-qty { display: flex; align-items: center; gap: 8px; font-size: 0.875rem; } .uc-qty > span { margin-right: 4px; color: var(--ink-soft); } .le .uc-qty input:is([type="number"], .money-in) { width: 72px; text-align: center; }
 .uc-qty button:not(.linkish) { width: 34px; height: 34px; min-height: 34px; padding: 0; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); cursor: pointer; } .uc-qty button:disabled { opacity: 0.4; cursor: not-allowed; }
 .uc-error { margin: 0; font-size: 0.875rem; color: var(--bad); }
 .uc-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
@@ -12552,7 +12552,7 @@ td:has(> .line-unit) > input, td:has(> .line-unit) > .flagged { display: inline-
 html:has(.pl3-page) body, .main:has(.pl3-page) { background: var(--u-bg); }
 .pl3-field input { text-align: left; }
 .pl3-field input::-webkit-inner-spin-button, .pl3-field input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
-.pl3-field input[type="number"] { -moz-appearance: textfield; }
+.pl3-field input:is([type="number"], .money-in) { -moz-appearance: textfield; }
 .pl3-table tbody tr > td, .pl3-levels tbody tr > td { background: var(--u-bg) !important; }
 .pl3-cell { white-space: nowrap; }
 .pl3-panel-foot .pl3-btn { padding: 9px 14px; font-size: 14px; }
@@ -12660,7 +12660,7 @@ html:has(.ie3) body, .main:has(.ie3) { background: var(--u-bg); }
 .ie3 .ie3-body .packgrid-qty select { width: 96px !important; flex: none; }
 .ie3 .ie3-body .packgrid-qty .hint { white-space: nowrap; flex: none; }
 .ie3 .ie3-body .packgrid-head, .ie3 .ie3-body .packgrid-row { grid-template-columns: minmax(140px, 1fr) minmax(280px, 1.6fr) minmax(140px, 1fr) auto; gap: 20px; }
-.ie3 .ie3-field input[type="number"] { text-align: left; }
+.ie3 .ie3-field input:is([type="number"], .money-in) { text-align: left; }
 
 /* Units and packs on the product edit page (2026-11-25 preview): one line a pack. */
 .pk3 { display: flex; flex-direction: column; gap: 16px; }
@@ -12668,7 +12668,7 @@ html:has(.ie3) body, .main:has(.ie3) { background: var(--u-bg); }
 .pk3-head, .pk3-row { display: grid; grid-template-columns: 150px 100px 130px 110px minmax(160px, 1fr) 80px; gap: 20px; align-items: end; }
 .pk3-head span { font-size: 13px; color: var(--u-sub); }
 .pk3-total { font-size: 15px; color: var(--u-sub); padding-bottom: 9px; font-variant-numeric: tabular-nums; }
-.ie3 .ie3-body .pk3-row input[type="number"] { text-align: right; }
+.ie3 .ie3-body .pk3-row input:is([type="number"], .money-in) { text-align: right; }
 .pk3-remove, .pk3-add { appearance: none; border: 0; background: none; box-shadow: none; min-height: 0; padding: 6px 0; font: inherit; font-size: 14px; cursor: pointer; text-align: left; }
 .pk3-remove { color: var(--u-ink); padding-bottom: 9px; }
 .pk3-remove:hover { color: #C00; }
@@ -14095,7 +14095,7 @@ a.hrd-chip:hover { background: color-mix(in srgb, var(--hx-ink) 7%, var(--hx-bg)
 }
 .fxt .fxt-form select { padding-right: 22px; }
 .fxt .fxt-form textarea { resize: vertical; }
-.fxt .fxt-form input[type=number] { -moz-appearance: textfield; appearance: textfield; text-align: left; }
+.fxt .fxt-form input:is([type="number"], .money-in) { -moz-appearance: textfield; appearance: textfield; text-align: left; }
 .fxt .fxt-form input[type=number]::-webkit-inner-spin-button, .fxt .fxt-form input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .fxt .fxt-form input:focus, .fxt .fxt-form select:focus, .fxt .fxt-form textarea:focus { outline: none; border-bottom-color: var(--blue, var(--link)) !important; }
 .fxt .fxt-form input:focus-visible, .fxt .fxt-form select:focus-visible, .fxt .fxt-form textarea:focus-visible { box-shadow: 0 1px 0 0 var(--blue, var(--link)) !important; }
@@ -16719,7 +16719,7 @@ form.vhair .vnarr { margin: 1.25rem 0 1.5rem; }
 .lp-table { width: 100%; }
 .lp-table td b { display: block; font-weight: 500; }
 .lp-table td small { color: var(--muted); font-size: 12px; }
-.lp-table input[type="number"] { width: 84px; text-align: right; }
+.lp-table input:is([type="number"], .money-in) { width: 84px; text-align: right; }
 .lp-x { border: 0; background: none; color: var(--muted); cursor: pointer; width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; }
 .lp-x:hover { background: var(--line-soft); color: var(--text); }
 .lp-sizes { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }

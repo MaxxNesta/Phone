@@ -56,7 +56,8 @@ export default async function NewGoodsReceipt({
     }
   }
   const categories = await allCategories(co.id);
-  const paidFrom = await moneyAccounts(co.id);
+  const [paidFrom, [foc]] = await Promise.all([moneyAccounts(co.id),
+    sql`select id from foc_reason where company_id = ${co.id} and applies_to = 'PURCHASE' order by code limit 1`]);
   const draftRow = draftId ? await getDocumentDraft(co.id, draftId) : null;
   const purchaseInvoices = await seenRows(await getOpenPurchaseInvoices(co.id) as never) as unknown as Awaited<ReturnType<typeof getOpenPurchaseInvoices>>;
 
@@ -148,6 +149,7 @@ export default async function NewGoodsReceipt({
         fx={d.fx}
         paidFrom={paidFrom.map((a) => ({ id: a.id, label: `${a.code} · ${a.name}` }))}
         saveDraft={saveReceiptDraft}
+        supplierFocId={(foc?.id as string | undefined) ?? null}
         draft={draftRow?.doc_type === "GOODS_RECEIPT" ? {
           id: draftRow.id as string,
           state: String((draftRow.payload as Record<string, unknown>)?.draft_state ?? ""),

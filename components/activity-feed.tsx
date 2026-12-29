@@ -1,6 +1,6 @@
 import Link from "next/link";
 import {
-  ShoppingCart, Truck, Receipt, RotateCcw, Wallet, ClipboardList, Package, ArrowLeftRight,
+  ShoppingCart, Truck, Receipt, RotateCcw, Wallet, ClipboardList, Package, ArrowLeftRight, Gift,
 } from "lucide-react";
 import { money, timeAgo } from "@/lib/format";
 
@@ -17,7 +17,7 @@ const ICON: Record<string, React.ComponentType<{ size?: number }>> = {
   PURCHASE_INVOICE: Receipt,
   PURCHASE_RETURN: RotateCcw,
   SUPPLIER_PAYMENT: Wallet,
-  STOCK_ADJUSTMENT: ArrowLeftRight,
+  STOCK_ADJUSTMENT: ArrowLeftRight, FREE_GOODS: Gift,
   STOCK_TRANSFER: ArrowLeftRight,
 };
 

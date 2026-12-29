@@ -390,7 +390,7 @@ export default async function Dashboard({
     CUSTOMER_REFUND: { short: "RF", tint: "var(--bad)" },
     SUPPLIER_REFUND: { short: "SRF", tint: "var(--brand)" },
     STOCK_TRANSFER: { short: "TR", tint: "var(--muted)" },
-    STOCK_ADJUSTMENT: { short: "ADJ", tint: "var(--muted)" },
+    STOCK_ADJUSTMENT: { short: "ADJ", tint: "var(--muted)" }, FREE_GOODS: { short: "FREE", tint: "var(--muted)" },
   };
   const recent = (docs as unknown as {
     id: string; doc_type: string; doc_no: string | null; partner_name: string | null;

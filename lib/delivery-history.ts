@@ -9,7 +9,7 @@ import { goodsChips, type BoardGoods } from "./delivery-board";
 import { TRIP_DRIVER } from "./delivery-slip";
 
 export const HISTORY_LIMIT = 300;
-export type HistoryMark = "PART" | "UNBILLED" | "COD" | "CREDIT" | "PAID";
+export type HistoryMark = "PART" | "UNBILLED" | "FREE" | "COD" | "CREDIT" | "PAID";
 export type HistoryRow = {
   id: string; no: string; date: string; stage: "DELIVERED" | "ROAD" | "VOID"; marks: HistoryMark[];
   customerId: string; customer: string; from: string | null;
@@ -38,8 +38,8 @@ const VALUE = sql`
  */
 export async function deliveryHistory(companyId: string, seen: string[] | null, is: { road: Set<string>; part: Set<string>; unbilled: Set<string> }): Promise<HistoryRow[]> {
   const rows = await sql`
-    select d.id, d.doc_no, d.doc_date::text as date, d.status, bp.id as customer_id, bp.name as customer,
-           case when l.is_transit then pl.name else l.name end as from_name, src.id as src_id, src.doc_no as src_no, v.value,
+    select d.id, d.doc_no, d.doc_date::text as date, d.status, bp.id as customer_id, coalesce(d.recipient, bp.name) as customer,
+           case when l.is_transit then pl.name else l.name end as from_name, src.id as src_id, src.doc_no as src_no, src.doc_type as src_type, v.value,
            coalesce(dr.name, cr.name, ${TRIP_DRIVER(sql`coalesce(ev.parcel_id, d.id)`)}) as carrier, ev.parcel_id,
            inv.ar_on_handover as cod, inv.payment_type, inv.id as inv_id, inv.doc_no as inv_no, coalesce(o.outstanding, 0)::float as owed
       from (select * from document where company_id = ${companyId} and doc_type = 'DELIVERY' and reverses_document_id is null
@@ -62,6 +62,7 @@ export async function deliveryHistory(companyId: string, seen: string[] | null, 
     const marks: HistoryMark[] = stage === "VOID" ? [] : [
       ...(is.part.has(r.src_id) || is.part.has(r.inv_id) ? ["PART" as const] : []),
       ...(is.unbilled.has(r.id) ? ["UNBILLED" as const] : []),
+      ...(r.src_type === "FREE_GOODS" ? ["FREE" as const] : []),
       ...(r.cod ? ["COD" as const] : []),
       ...(!r.inv_id ? [] : r.owed <= 0.005 ? ["PAID" as const] : r.payment_type === "CREDIT" ? ["CREDIT" as const] : []),
     ];

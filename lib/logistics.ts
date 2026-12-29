@@ -46,8 +46,8 @@ export async function tripsWithStops(co: string, where: ReturnType<typeof sql>):
     select s.id, s.trip_id, s.seq, s.status, s.arrived_at, s.delivered_at, s.failure_reason, s.place_name,
            s.document_id, doc.doc_no, doc.doc_type,
            exists (select 1 from location b where b.id = doc.to_location_id and b.is_transit) as cod,
-           p.id as partner_id, p.name as partner, p.phone,
-           concat_ws(', ', nullif(p.address, ''), nullif(p.township, ''), nullif(p.city, '')) as address,
+           p.id as partner_id, coalesce(doc.recipient, p.name) as partner, p.phone,
+           coalesce(doc.ship_to, concat_ws(', ', nullif(p.address, ''), nullif(p.township, ''), nullif(p.city, ''))) as address,
            coalesce(s.geo_lat, p.geo_lat) as lat, coalesce(s.geo_lng, p.geo_lng) as lng, p.geo_lat is not null as pinned
       from delivery_trip_stop s
       left join document doc on doc.id = s.document_id

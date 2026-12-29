@@ -31,11 +31,12 @@ export default async function DiscountsReceived({ searchParams }: { searchParams
           afterwards (debit notes marked Discount) are listed here, with where each one landed: stock still
           held, cost of sales for goods already sold, or price variance for goods not yet received.
           <br /><br />
-          Free units from a supplier share the price of the paid ones, so they carry a cost of their own.
+          Free units that came with paid ones share the price, so they carry a cost of their own. Goods that came
+          free on their own stand on the shelf at no cost, plus any carriage paid to bring them in.
         </HelpHint>
       </div>
-      {branches.length > 1 && <div className="pl-strip-bar" style={{ width: "fit-content" }}><BranchFilter branches={branches} value={branch} /></div>}
-      <DiscountReportView side="purchases" r={r} period={period} hrefFor={(k) => `?p=${k}${branch ? `&branch=${branch}` : ""}`} seeCost={can(user, "cost.view")} months={months} />
+      <DiscountReportView side="purchases" r={r} period={period} hrefFor={(k) => `?p=${k}${branch ? `&branch=${branch}` : ""}`} seeCost={can(user, "cost.view")} months={months}
+        branch={<BranchFilter branches={branches} value={branch} />} />
     </>
   );
 }

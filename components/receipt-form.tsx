@@ -27,6 +27,7 @@ import { unitParts } from "@/lib/pack-split";
 import { Flagged } from "./cell-flag";
 import { useNotice } from "@/components/toast";
 import { useTranslations } from "next-intl";
+import { MoneyInput } from "./money-input";
 
 type Item = PickerItem;
 type Node = { id: string; code: string; segment: string; name: string; parent_id: string | null };
@@ -73,6 +74,8 @@ type Line = {
   reject?: Bad;
   /** What the purchase order still owes on this line, when receiving one. */
   ordered?: number;
+  /** Units the supplier sent free, on top of those paid for, in the line's unit. */
+  hasFree?: boolean; focQty?: string;
 };
 type MatchLine = {
   lineId: string; itemId: string; itemCode: string; itemName: string;
@@ -116,7 +119,7 @@ export function ReceiptForm({
   initialInvoiceId,
   fx,
   saveDraft,
-  draft,
+  draft, supplierFocId = null,
   order,
   paidFrom,
 }: {
@@ -128,6 +131,8 @@ export function ReceiptForm({
   order?: OrderToReceive | null;
   /** Keeps a half-scanned receipt; nothing moves until it posts. */
   saveDraft?: (prev: unknown, fd: FormData) => Promise<ActionResult>;
+  /** The reason goods are recorded as free from a supplier; without it the form does not offer it. */
+  supplierFocId?: string | null;
   /** A receipt draft being resumed. */
   draft?: { id: string; state: string } | null;
   /** Currencies and their latest rates, for goods bought abroad. */
@@ -360,6 +365,9 @@ export function ReceiptForm({
   // Per entered unit: five cartons at 12,000 is sixty thousand, whatever a
   // carton holds. The pieces are the engine's business, not this total's.
   const amount = (l: Line) => (Number(l.qty) || 0) * (Number(l.unitCost) || 0);
+  /** Matched to a bill, the bill already says what came free. */
+  const freeOf = (l: Line) => (supplierFocId && !matchedPi && l.hasFree ? Math.max(0, Number(l.focQty) || 0) : 0);
+  const arriving = (l: Line) => (Number(l.qty) || 0) + freeOf(l);
   const total = lines.reduce((s, l) => s + amount(l), 0);
 
   // A line with goods on it and nothing in the cost column. It posts — a
@@ -404,7 +412,7 @@ export function ReceiptForm({
       ...x, key: i === 0 ? x.key : Math.max(0, ...ls.map((y) => y.key)) + i,
       qty: String(u.qty), uomId: u.uomId ?? undefined, unitCost: l.unitCost ? String(u.unitCost) : "", reject: undefined,
       serials: x.serials?.filter((r) => !gone.has(r.serial.trim())),
-      ...(i > 0 ? { ordered: undefined } : {}),
+      ...(i > 0 ? { ordered: undefined, hasFree: false, focQty: "" } : {}),
     }))));
     const note = document.getElementById("memo") as HTMLInputElement | null;
     if (note) note.value = [note.value.trim(), tb("memo", {
@@ -412,11 +420,14 @@ export function ReceiptForm({
   }
   const payload = JSON.stringify(
     lines
-      .filter((l) => l.itemId && Number(l.qty) > 0)
+      .filter((l) => l.itemId && arriving(l) > 0)
       .flatMap((l) => {
-        const units = (named(l) ? l.serials ?? [] : []).filter((x) => x.serial.trim());
+        const all = (named(l) ? l.serials ?? [] : []).filter((x) => x.serial.trim());
         const refused = new Set(l.reject && named(l) ? l.reject.serials : []);
         const rej = rejectedQty(l);
+        // The free ones are the last named that are not refused.
+        const good = all.filter((x) => !refused.has(x.serial.trim())), freeRows = freeOf(l) > 0 ? good.slice(-freeOf(l)) : [];
+        const units = all.filter((x) => !freeRows.includes(x));
         const common = {
           itemId: l.itemId, unitCost: Number(l.unitCost) || 0,
           uomId: l.uomId || null,
@@ -431,13 +442,16 @@ export function ReceiptForm({
             .map((x) => ({ serial: x.serial.trim(), imei2: x.imei2?.trim() || null, deviceSerial: x.deviceSerial?.trim() || null })),
           ...(rejected ? { rejected: { reason: rejected.reason.trim(), outcome: rejected.outcome } } : {}),
         });
+        const free = freeOf(l) > 0 ? [{ ...part({ qty: freeOf(l), unitCost: 0 }, freeRows, null), focReasonId: supplierFocId, sourceLineId: null }] : [];
+        if (!(Number(l.qty) > 0)) return free;
         // Nine to the shelf and one to quarantine: two lines answering the
         // same order or bill line, so the order still counts ten arrived.
         // Counted in whole units: 3 boxes with a bad packet is 2 boxes and 4 packets, and 1 packet.
-        if (!l.reject || rej === 0) return [part({ qty: Number(l.qty) }, units, null)];
+        if (!l.reject || rej === 0) return [part({ qty: Number(l.qty) }, units, null), ...free];
         return [
           ...inUnits(l, pieces(l) - rej).map((u) => part(u, units.filter((x) => !refused.has(x.serial.trim())), null)),
           ...inUnits(l, rej).map((u) => part(u, units.filter((x) => refused.has(x.serial.trim())), l.reject!)),
+          ...free,
         ];
       })
   );
@@ -459,9 +473,9 @@ export function ReceiptForm({
     const t = setTimeout(() => { serialsOnFile(serialKey.split(",")).then(setOnFile).catch(() => {}); }, 300);
     return () => clearTimeout(t);
   }, [serialKey]);
-  const serialShort = lines.filter((l) => named(l) && Number(l.qty) > 0
-    && (entered(l) !== Number(l.qty) || rowsProblem(l.serials ?? [], modeOf(l), onFile)));
-  const tracked = lines.filter((l) => named(l) && Number(l.qty) > 0);
+  const serialShort = lines.filter((l) => named(l) && arriving(l) > 0
+    && (entered(l) !== arriving(l) || rowsProblem(l.serials ?? [], modeOf(l), onFile)));
+  const tracked = lines.filter((l) => named(l) && arriving(l) > 0);
   // A refusal says how many, what is wrong and what the supplier is to do.
   const rejectIncomplete = lines.filter((l) => l.reject && l.itemId && (
     rejectedQty(l) === 0 || rejectedQty(l) > pieces(l) || !l.reject.reason.trim() || !l.reject.outcome));
@@ -469,7 +483,7 @@ export function ReceiptForm({
   const [carriageBlock, setCarriageBlock] = useState<string | null>(null);
   const imeiLine = tracked.find((l) => l.key === imeiKey) ?? tracked[0] ?? null;
   const supplier = suppliers.find((s) => s.id === partnerId) ?? null;
-  const units = lines.reduce((s, l) => s + (l.itemId ? Number(l.qty) || 0 : 0), 0);
+  const units = lines.reduce((s, l) => s + (l.itemId ? arriving(l) : 0), 0);
   const baseTotal = foreign && !matchedPi && Number(rate) > 0 ? total * Number(rate) : total;
   /** Only when something on the receipt has a number of its own: a carton of soap has no IMEI. */
   const numbered = lines.some((l) => { const i = byId(l.itemId); return !!i?.tracks_serial || i?.identity === "OPTIONAL"; });
@@ -730,7 +744,7 @@ export function ReceiptForm({
                 const qtyMismatch = matchedPi && billedLine && Math.abs(Number(l.qty) * (packsOf(item).find((p) => p.uomId === l.uomId)?.factor ?? 1) - billedLine.qty) > 0.0001;
                 const picking = !l.itemId;
                 const n = entered(l);
-                const q = Number(l.qty) || 0;
+                const q = arriving(l);
                 return (
                   <Fragment key={l.key}>
                     <tr className={imeiLine?.key === l.key ? "gr-current" : undefined}>
@@ -803,7 +817,7 @@ export function ReceiptForm({
                             typed over here. Quantity stays the receiver's to
                             state: what arrived is what arrived. */}
                         <Flagged note={freeLines.includes(l) && !billedLine && tx("needsCost")}>
-                          <input type="number" min="0" step="any" value={l.unitCost}
+                          <MoneyInput min="0" value={l.unitCost}
                             onChange={(e) => setLine(l.key, { unitCost: e.target.value })}
                             aria-label={tx("unitCost")} placeholder={tx("costPh")}
                             readOnly={!!billedLine}
@@ -838,12 +852,34 @@ export function ReceiptForm({
                       </td>
                       <td className="tight vc-act">
                         <div className="line-acts">
-                          {(item?.packs ?? []).length > 0 && <button type="button" className="vicon line-edit" aria-label={tx("editLineN", { n: idx + 1 })} title={tx("editLine")}
+                          {item && ((item.packs ?? []).length > 0 || (supplierFocId && !matchedPi)) && <button type="button" className="vicon line-edit" aria-label={tx("editLineN", { n: idx + 1 })} title={tx("editLine")}
                             onClick={() => setEditKey(l.key)}><Pencil size={15} /></button>}
                           <LineRemove onClick={() => removeLine(l.key)} />
                         </div>
                       </td>
                     </tr>
+                    {/* Free units, as the purchase invoice shows them: on top of those paid for. */}
+                    {freeOf(l) > 0 && item && (
+                      <tr className="vline-free">
+                        <td className="vc-no" />
+                        <td colSpan={order ? 2 : 1}>
+                          <span className="vfree">
+                            <span className="vfree-elbow" aria-hidden="true" />
+                            <span className="vfree-chip">{tx("freeItem")}</span>
+                            <span>
+                              <span className="vname">{item.name}</span>
+                              <span className="vcode">{tx("freeFromSupplier", { code: item.code })}</span>
+                            </span>
+                          </span>
+                        </td>
+                        <td className="r">{fmt(freeOf(l))}</td>
+                        <td><span className="subline">{(item.packs ?? []).find((p) => p.uomId === l.uomId)?.code ?? item.uom_code}</span></td>
+                        <td className="r">0</td>
+                        {numbered && <td />}
+                        <td className="r">0</td>
+                        <td />
+                      </tr>
+                    )}
                     {/* The units under their line, where the sales invoice puts
                         the IMEIs it sells: open until every one is named. */}
                     {named(l) && (
@@ -957,6 +993,29 @@ export function ReceiptForm({
                       <PackLadder base={item!.uom_code} packs={packsOf(item).map((p) => ({ code: p.code, factor: p.factor }))} />
                     </div>
                   )}
+                  {supplierFocId && !matchedPi && (
+                    <section className="le-sec">
+                      <label className="le-check">
+                        <input type="checkbox" checked={!!l.hasFree}
+                          onChange={(e) => setLine(l.key, e.target.checked ? { hasFree: true } : { hasFree: false, focQty: "" })} />
+                        <span><strong>{tx("freeUnits")}</strong><small>{tx("freeUnitsHint")}</small></span>
+                      </label>
+                      {l.hasFree && (
+                        <div className="le-sub">
+                          <label className="le-field le-narrow">{tx("freeQty")}
+                            <input type="number" min="0" step="any" value={l.focQty ?? ""} placeholder="0" autoFocus
+                              onChange={(e) => setLine(l.key, { focQty: e.target.value })} />
+                          </label>
+                          {freeOf(l) > 0 && amount(l) > 0 && (
+                            <p className="le-note">{tx("freeEach", { units: fmt(arriving(l)), amount: fmt(amount(l)), each: fmt(Math.round((amount(l) / arriving(l)) * 100) / 100) })}</p>
+                          )}
+                          {freeOf(l) > 0 && named(l) && (
+                            <p className="le-note">{tx("freeNumbers", { n: fmt(arriving(l)), paid: fmt(Number(l.qty) || 0), free: fmt(freeOf(l)) })}</p>
+                          )}
+                        </div>
+                      )}
+                    </section>
+                  )}
                 </div>
                 <footer className="le-foot">
                   <button type="button" className="btn ghost danger" onClick={() => { removeLine(l.key); close(); }}>{tx("removeLine")}</button>
@@ -970,7 +1029,7 @@ export function ReceiptForm({
 
       {carriage && (
         <CarriageSection couriers={suppliers} base={base} paidFrom={paidFrom ?? []}
-          goods={lines.filter((l) => l.itemId && pieces(l) > 0).map((l) => ({ itemId: l.itemId, qty: pieces(l),
+          goods={lines.filter((l) => l.itemId && arriving(l) > 0).map((l) => ({ itemId: l.itemId, qty: arriving(l) * factorOf(packsOf(byId(l.itemId)), l.uomId),
             base: byId(l.itemId)?.uom_code, packs: packsOf(byId(l.itemId)) }))}
           onBlocked={setCarriageBlock} />
       )}
@@ -1043,7 +1102,7 @@ export function ReceiptForm({
               : carriageBlock}
           </span>
         )}
-        <button type="submit" ref={postRef} disabled={pending || total === 0 || serialShort.length > 0 || !!carriageBlock || rejectIncomplete.length > 0}
+        <button type="submit" ref={postRef} disabled={pending || (total === 0 && !lines.some((l) => freeOf(l) > 0)) || serialShort.length > 0 || !!carriageBlock || rejectIncomplete.length > 0}
           onClick={(e) => {
             if (offOrder.length > 0 && !offOrderOk.current) { e.preventDefault(); setAskOffOrder(true); }
           }}>

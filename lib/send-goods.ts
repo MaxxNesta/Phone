@@ -30,7 +30,7 @@ export async function sendGoods(tx: TransactionSql, input: {
 }) {
   const [inv] = await tx`
     select id, doc_no, partner_id, location_id, status, ar_on_handover, to_deliver from document
-     where id = ${input.invoiceId} and company_id = ${input.companyId} and doc_type = 'SALES_INVOICE' for update`;
+     where id = ${input.invoiceId} and company_id = ${input.companyId} and doc_type in ('SALES_INVOICE', 'FREE_GOODS') for update`;
   if (!inv || inv.status !== "POSTED") throw new Error("Only a posted invoice can be sent. It may have been voided: refresh the page.");
   if (inv.ar_on_handover) {
     if (input.by.pickup) throw new Error(`${inv.doc_no} is cash on delivery: choose the driver or courier who carries it and collects the money.`);

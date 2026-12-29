@@ -8563,12 +8563,23 @@ export async function createVolumeDiscount(_prev: unknown, fd: FormData): Promis
       return { error: "Scope a band to an item or a category, not both" };
     }
 
+    // Typed in cartons, kept in pieces, which is what a line is read against.
+    // "To 19 cartons" runs up to the piece before the twentieth.
+    const uomId = itemId ? str(fd, "band_uom") : "";
+    let per = 1;
+    if (uomId) {
+      const [pack] = await sql`select x.factor::float as factor from item_uom x join item i on i.id = x.item_id
+         where i.company_id = ${co} and x.item_id = ${itemId} and x.uom_id = ${uomId}`;
+      if (!pack) return { error: "That product is not sold in that unit" };
+      per = pack.factor;
+    }
+
     await sql`
       insert into volume_discount
         (company_id, code, name, basis, item_id, item_group_id,
          min_value, max_value, discount_pct, valid_from, valid_to)
       values (${co}, ${code}, ${name}, ${basis}, ${itemId}, ${groupId},
-              ${minValue}, ${maxValue}, ${pct},
+              ${minValue * per}, ${maxValue === null ? null : maxValue * per + per - 1}, ${pct},
               ${str(fd, "valid_from") || todayLocal()},
               ${str(fd, "valid_to") || null})`;
   } catch (e) {

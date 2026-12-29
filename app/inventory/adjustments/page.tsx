@@ -1,93 +1,73 @@
 import Link from "next/link";
-import { Plus } from "lucide-react";
-import { money, qty, shortDate, sql } from "@/lib/db";
-import { requirePermission, can } from "@/lib/auth";
-import { seenLocations } from "@/lib/branch-scope";
+import { getLocale, getTranslations } from "next-intl/server";
 import { DataTable, type DataRow } from "@/components/data-table";
-import { HelpHint } from "@/components/help-hint";
-import { BranchScope } from "@/components/branch-scope";
-import { getTranslations } from "next-intl/server";
+import { ReasonAccounts, TakeOutForm } from "@/components/give-out";
+import { GiveOutHead, GiveOutTabs } from "@/components/give-out-head";
+import { can, requirePermission } from "@/lib/auth";
+import { seenLocations } from "@/lib/branch-scope";
+import { money, shortDate, sql } from "@/lib/db";
+import { todayLocal } from "@/lib/format";
+import { nextNo, outPlaces, outReasons, takenOut } from "@/lib/give-out";
+import { GIVE_WHY, OUT_WHY } from "@/lib/give-out-why";
+import { packProducts } from "@/lib/item-packs";
+
+export const metadata = { title: "Stock adjustment" };
 
 /**
- * Stock adjustments, the list first (2026-11-27): the menu used to open a
- * blank form, so finding last month's write-off meant the documents screen.
- * The form is one button away, top right, as Record carriage inward is.
+ * Goods the shop takes out for itself: office use, staff, a donation handed
+ * over, damage. A count that differs, found stock and opening corrections are
+ * the form at /inventory/adjustments/new; both are listed under History.
  */
-export default async function StockAdjustments() {
+export default async function StockAdjustments({ searchParams }: { searchParams: Promise<{ view?: string; tab?: string }> }) {
   const user = await requirePermission("inventory.manage");
-  const t = await getTranslations("inventory");
-  const n = await getTranslations("nav");
-  const tx = await getTranslations("inventoryAdjustments");
-  const seeCost = can(user, "cost.view");
-  const locs = await seenLocations();
-  const rows = await sql`
-    select d.id, d.doc_no, to_char(d.doc_date, 'YYYY-MM-DD') as doc_date, d.status, d.memo, d.reference,
-           l.name as warehouse,
-           coalesce(sum(m.qty) filter (where m.qty > 0), 0)::float as found,
-           coalesce(-sum(m.qty) filter (where m.qty < 0), 0)::float as lost,
-           coalesce(sum(m.total_cost), 0)::float as value
-      from document d
-      left join location l on l.id = d.location_id
-      left join stock_movement m on m.document_id = d.id
-     where d.company_id = ${user.companyId} and d.doc_type = 'STOCK_ADJUSTMENT' and d.reverses_document_id is null
-       ${locs ? sql`and d.location_id = any(${locs})` : sql``}
-     group by d.id, l.name
-     order by d.doc_date desc, d.doc_no desc` as unknown as {
-       id: string; doc_no: string; doc_date: string; status: string; memo: string | null; reference: string | null;
-       warehouse: string | null; found: number; lost: number; value: number }[];
+  const sp = await searchParams;
+  const t = await getTranslations("giveOut");
+  const seeCost = can(user, "cost.view"), setup = can(user, "settings.manage");
+  const view = sp.view === "history" || (sp.view === "setup" && setup) ? sp.view : "";
+  const head = <GiveOutHead title={t("outTitle")} views={[["", t("new")], ["history", t("history")], ...(setup ? [["setup", t("setup")]] : [])]
+    .map(([v, label]) => ({ href: `/inventory/adjustments${v ? `?view=${v}` : ""}`, label, on: v === view }))} />;
+  if (view === "history") return <div className="gv">{head}<TakenOut tab={sp.tab} companyId={user.companyId} seeCost={seeCost} /></div>;
+  if (view === "setup") {
+    const give: string[] = Object.values(GIVE_WHY).flat(), out: readonly string[] = OUT_WHY;
+    const [reasons, accounts] = await Promise.all([outReasons(user.companyId),
+      sql`select id, code, name from account where company_id = ${user.companyId} and is_postable and is_active and account_type in ('EXPENSE', 'COGS') order by code`]);
+    return <div className="gv">{head}<ReasonAccounts accounts={accounts as unknown as { id: string; code: string; name: string }[]}
+      reasons={[...new Set([...give, ...out])].flatMap((code) => reasons.filter((r) => r.code === code)
+        .map((r) => ({ ...r, used: [give.includes(code) && t("usedGive"), out.includes(code) && t("usedOut")].filter(Boolean).join(" · ") })))} /></div>;
+  }
+  const places = await outPlaces(user);
+  const [products, no] = await Promise.all([packProducts(user.companyId, places.map((p) => p.id), true), nextNo(user.companyId, "STOCK_ADJUSTMENT")]);
+  return <div className="gv">{head}<TakeOutForm products={products} places={places} no={no} seeCost={seeCost} /></div>;
+}
 
-  const data: DataRow[] = rows.map((r) => ({
-    key: r.id,
-    searchText: [r.doc_no, r.memo, r.reference, r.warehouse].filter(Boolean).join(" "),
-    facet: { warehouse: r.warehouse ?? "", status: r.status },
-    sort: { doc_no: r.doc_no, date: Date.parse(r.doc_date), found: r.found, lost: r.lost, value: r.value },
-    node: (
-      <tr className="link">
-        <td><Link href={`/documents/${r.id}`} className="m">{r.doc_no}</Link></td>
-        <td>{shortDate(r.doc_date)}</td>
-        <td>{r.warehouse ?? "—"}</td>
-        <td className="wrap">{r.memo || "—"}{r.reference && <div className="m" style={{ color: "var(--muted)" }}>{r.reference}</div>}</td>
-        <td className="r">{r.found ? `+${qty(r.found)}` : "—"}</td>
-        <td className="r">{r.lost ? `−${qty(r.lost)}` : "—"}</td>
-        {seeCost && <td className="r">{money(r.value)}</td>}
-        <td><span className={`pill ${r.status === "POSTED" ? "posted" : "reversed"}`}>{r.status === "POSTED" ? "Posted" : "Voided"}</span></td>
-      </tr>
-    ),
+async function TakenOut({ tab, companyId, seeCost }: { tab?: string; companyId: string; seeCost: boolean }) {
+  const t = await getTranslations("giveOut");
+  const rows = await takenOut(companyId, await seenLocations());
+  const today = todayLocal(), month = new Date(`${today}T00:00:00Z`).toLocaleDateString((await getLocale()) === "my" ? "my-MM" : "en-GB", { month: "long", timeZone: "UTC" });
+  const kinds = [...OUT_WHY, "COUNT"].filter((w) => w !== "COUNT" || rows.some((r) => r.why === "COUNT"));
+  const on = kinds.includes(tab ?? "") ? tab : "";
+  const spent = (w: string) => rows.filter((r) => r.why === w && !r.void && r.date.slice(0, 7) === today.slice(0, 7)).reduce((s, r) => s + r.cost, 0);
+  const data: DataRow[] = rows.filter((r) => !on || r.why === on).map((r) => ({
+    key: r.id, searchText: [r.no, t(`why.${r.why}`), r.detail, r.what, r.place].filter(Boolean).join(" "),
+    facet: { place: r.place }, sort: { date: Date.parse(r.date), cost: r.cost },
+    csv: { no: r.no, date: r.date, why: [t(`why.${r.why}`), r.detail].filter(Boolean).join(", "), what: r.what, from: r.place, ...(seeCost ? { cost: r.cost } : {}), now: t(r.void ? "voided" : "takenOut") },
+    node: <tr className="link">
+      <td>{shortDate(r.date)}<small><Link href={`/documents/${r.id}`}>{r.no}</Link></small></td>
+      <td className="wrap"><b>{t(`why.${r.why}`)}</b><small>{r.detail}</small></td>
+      <td className="wrap">{r.what}</td>
+      <td>{r.place}</td>
+      {seeCost && <td className="r">{money(r.cost)}</td>}
+      <td>{t(r.void ? "voided" : r.why === "COUNT" ? "corrected" : "takenOut")}</td>
+    </tr>,
   }));
-  const warehouses = [...new Set(rows.map((r) => r.warehouse).filter(Boolean) as string[])].sort();
-
-  return (
-    <>
-      <div className="page-head">
-        <h1>{n("stockCount")}</h1>
-        <BranchScope />
-        <HelpHint>{t("adj.help")}</HelpHint>
-        <span className="actions">
-          <Link href="/inventory/adjustments/new" className="btn"><Plus size={16} aria-hidden="true" /> {t("adj.title")}</Link>
-        </span>
-      </div>
-      <div className="card">
-        <DataTable
-          rows={data}
-          emptyLabel={tx("empty")}
-          searchPlaceholder="Search number, description, reference…"
-          defaultSort={{ key: "date", dir: "desc" }}
-          filters={[
-            { key: "warehouse", allLabel: "Any warehouse", options: warehouses.map((w) => ({ value: w, label: w })) },
-            { key: "status", allLabel: "Any status", options: [{ value: "POSTED", label: "Posted" }, { value: "REVERSED", label: "Voided" }] },
-          ]}
-          columns={[
-            { key: "doc_no", label: "Number", sortable: true },
-            { key: "date", label: "Date", sortable: true },
-            { key: "warehouse", label: "Warehouse" },
-            { key: "memo", label: "Description" },
-            { key: "found", label: "Found", sortable: true, align: "r" },
-            { key: "lost", label: "Lost / written off", sortable: true, align: "r" },
-            ...(seeCost ? [{ key: "value", label: "Value", sortable: true, align: "r" as const }] : []),
-            { key: "status", label: "Status" },
-          ]}
-        />
-      </div>
-    </>
-  );
+  const places = [...new Set(rows.map((r) => r.place).filter(Boolean))].sort();
+  const href = (k: string) => `/inventory/adjustments?view=history${k ? `&tab=${k}` : ""}`;
+  return <section className="gv-card">
+    {seeCost && <div className="gv-stats">{OUT_WHY.map((w) => <div key={w}><small>{t("in", { why: t(`why.${w}`), month })}</small><b>{money(spent(w))}<span>MMK</span></b></div>)}</div>}
+    <GiveOutTabs label={t("history")} tabs={[{ href: href(""), label: t("all"), n: rows.length, on: !on }, ...kinds.map((k) => ({ href: href(k), label: t(`why.${k}`), n: rows.filter((r) => r.why === k).length, on: on === k }))]} />
+    <DataTable key={on} rows={data} emptyLabel={t("emptyOut")} searchPlaceholder={t("searchOut")} defaultSort={{ key: "date", dir: "desc" }} tableClassName="gv-table" csvFilename="stock-adjustments"
+      csvExtra={[{ key: "no", label: t("number") }]} filters={[{ key: "place", allLabel: t("anyPlace"), options: places.map((p) => ({ value: p, label: p })) }]}
+      columns={[{ key: "date", label: t("date"), sortable: true }, { key: "why", label: t("whyHead") }, { key: "what", label: t("what") }, { key: "from", label: t("from") },
+        ...(seeCost ? [{ key: "cost", label: t("cost"), sortable: true, align: "r" as const }] : []), { key: "now", label: t("now") }]} />
+  </section>;
 }

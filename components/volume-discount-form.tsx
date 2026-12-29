@@ -6,7 +6,8 @@ import type { ActionResult } from "@/lib/actions";
 import { useNotice } from "@/components/toast";
 
 import { SearchSelect } from "@/components/search-select";
-type Item = { id: string; code: string; name: string };
+import { MoneyInput } from "./money-input";
+type Item = { id: string; code: string; name: string; base: string; packs: { id: string; code: string; factor: number }[] };
 type Group = { id: string; name: string };
 
 export function VolumeDiscountForm({
@@ -21,6 +22,7 @@ export function VolumeDiscountForm({
   );
   useNotice(state);
   const [open, setOpen] = useState(false);
+  const [itemId, setItemId] = useState("");
   const [basis, setBasis] = useState<"QUANTITY" | "INVOICE_TOTAL">("QUANTITY");
 
   if (!open) {
@@ -32,6 +34,7 @@ export function VolumeDiscountForm({
   }
 
   const byQty = basis === "QUANTITY";
+  const item = byQty ? items.find((i) => i.id === itemId) : undefined;
 
   return (
     <div className="card">
@@ -55,7 +58,7 @@ export function VolumeDiscountForm({
               </select>
               <span className="hint">
                 {byQty
-                  ? "Read against what one line buys."
+                  ? item ? "Read against what one line buys." : "Read against what one line buys, in each product's base unit. Pick one product to use its boxes or cartons."
                   : "Read against the whole bill, after any line discounts."}
               </span>
             </div>
@@ -74,15 +77,25 @@ export function VolumeDiscountForm({
           <div className="row">
             <div className="field">
               <label htmlFor="min_value">{byQty ? "From quantity" : "From amount"}</label>
-              <input id="min_value" name="min_value" type="number" min="0" step="any" required
+              <MoneyInput id="min_value" name="min_value" min="0" required
                      placeholder={byQty ? "100" : "10000000"} />
             </div>
             <div className="field">
               <label htmlFor="max_value">{byQty ? "To quantity" : "To amount"}</label>
-              <input id="max_value" name="max_value" type="number" min="0" step="any"
+              <MoneyInput id="max_value" name="max_value" min="0"
                      placeholder="leave blank for no upper limit" />
               <span className="hint">Blank means &ldquo;and above&rdquo;.</span>
             </div>
+            {item && item.packs.length > 0 && (
+              <div className="field">
+                <label htmlFor="band_uom">Counted in</label>
+                <select id="band_uom" name="band_uom" key={item.id} defaultValue="">
+                  <option value="">{item.base}</option>
+                  {item.packs.map((x) => <option key={x.id} value={x.id}>{x.code} ({x.factor.toLocaleString("en-US")} {item.base})</option>)}
+                </select>
+                <span className="hint">{item.name} sold in any unit counts towards it.</span>
+              </div>
+            )}
             <div className="field">
               <label htmlFor="discount_pct">Discount %</label>
               <input id="discount_pct" name="discount_pct" type="number" min="0" max="100"
@@ -97,7 +110,7 @@ export function VolumeDiscountForm({
             <div className="row">
               <div className="field">
                 <label htmlFor="item_id">Only this item</label>
-                <select id="item_id" name="item_id" defaultValue="">
+                <select id="item_id" name="item_id" value={itemId} onChange={(e) => setItemId(e.target.value)}>
                   <option value="">any item</option>
                   {items.map((i) => (
                     <option key={i.id} value={i.id}>{i.code} · {i.name}</option>

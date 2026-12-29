@@ -33,6 +33,7 @@ const SUPPLIER_SIDE = new Set([
 const SIGNATURES: Record<string, string[]> = {
   GOODS_RECEIPT: ["receivedBy", "checkedBy", "approvedBy"],
   DELIVERY: ["deliveredBy", "receivedBy", "approvedBy"],
+  FREE_GOODS: ["deliveredBy", "receivedBy", "approvedBy"],
   STOCK_TRANSFER: ["sentBy", "receivedBy", "approvedBy"],
   STOCK_ADJUSTMENT: ["countedBy", "approvedBy"],
   CUSTOMER_RECEIPT: ["receivedBy", "approvedBy"],

@@ -11,6 +11,7 @@ import { useNotice } from "@/components/toast";
 import Link from "next/link";
 import { CalendarDays, Hash, MapPin, StickyNote, User } from "lucide-react";
 import { DocHeading } from "./doc-heading";
+import { MoneyInput } from "./money-input";
 
 type Partner = { id: string; code: string; name: string; currency?: string | null };
 /** A till or bank; foreign cash carries its currency and what it holds (0249). */
@@ -40,24 +41,19 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
 const val = (v: string | undefined) => Number(v) || 0;
 
 /**
- * A money box wide enough for a nine-digit kyat figure, with thousands
- * separators while it is not being typed in. Stores the plain number.
+ * A money box wide enough for a nine-digit kyat figure. Stores the plain number.
  */
 function Amount({ value, onChange, label, invalid, placeholder, id, prefix }: {
   value: string; onChange: (v: string) => void; label: string; invalid?: boolean; placeholder?: string; id?: string;
   /** The currency sign, for an amount not in kyat: ¥10,000 (0249). Typing strips it. */
   prefix?: string;
 }) {
-  const [focus, setFocus] = useState(false);
-  const shown = focus || value === "" || isNaN(Number(value)) ? value
-    : `${prefix ?? ""}${Number(value).toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
   return (
-    <input
-      id={id} type="text" inputMode="decimal" className={`stl-amt${invalid ? " bad" : ""}`} aria-label={label}
-      aria-invalid={invalid || undefined} placeholder={placeholder ?? "0"} value={shown}
-      onFocus={(e) => { setFocus(true); requestAnimationFrame(() => e.target.select()); }}
-      onBlur={() => setFocus(false)}
-      onChange={(e) => onChange(e.target.value.replace(/[^0-9.]/g, ""))}
+    <MoneyInput
+      id={id} min={0} prefix={prefix} className={`stl-amt${invalid ? " bad" : ""}`} aria-label={label}
+      aria-invalid={invalid || undefined} placeholder={placeholder ?? "0"} value={value}
+      onFocus={(e) => { const box = e.target; requestAnimationFrame(() => box.select()); }}
+      onChange={(e) => onChange(e.target.value)}
     />
   );
 }

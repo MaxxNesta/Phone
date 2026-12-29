@@ -178,7 +178,8 @@ export async function planVoidIn(db: Db, documentId: string,
     }
   }
 
-  if (doc.status === "POSTED" && !doc.ar_on_handover) {
+  // Goods given free (0299) post on their delivery, never themselves.
+  if (doc.status === "POSTED" && !doc.ar_on_handover && doc.doc_type !== "FREE_GOODS") {
     const [entry] = await db`
       select count(*)::int as n from journal_line
        where journal_entry_id = ${doc.journal_entry_id}`;

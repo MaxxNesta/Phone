@@ -11,7 +11,7 @@ import { MarkChips, StageChips } from "./filter-chips";
 import { Paper, plainName } from "./delivery-ui";
 
 const STAGES = ["DELIVERED", "ROAD", "VOID"] as const;
-const MARKS: HistoryMark[] = ["PART", "UNBILLED", "COD", "CREDIT", "PAID"];
+const MARKS: HistoryMark[] = ["PART", "UNBILLED", "FREE", "COD", "CREDIT", "PAID"];
 const fmt = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 0 });
 
 /** Delivery history in the Sales invoices table; the row chosen is laid out beside it as its slip. */
@@ -48,7 +48,7 @@ export function DeliveryHistory({ rows, currency, sub, mark }: { rows: HistoryRo
         <td className="r"><b>{r.value === null ? "—" : fmt(r.value)}</b></td>
         <td className="wrap"><span className="dv-pills">
           {r.stage !== "DELIVERED" && <span className={`pill ${r.stage === "ROAD" ? "info" : "draft"}`}>{t(`stage.${r.stage}`)}</span>}
-          {r.stage !== "VOID" && <span className={`pill ${r.marks.includes("UNBILLED") ? "warn" : "ok"}`}>{r.marks.includes("UNBILLED") ? t("mark.UNBILLED") : t("invoiced")}</span>}
+          {r.stage !== "VOID" && <span className={`pill ${r.marks.includes("UNBILLED") ? "warn" : r.marks.includes("FREE") ? "draft" : "ok"}`}>{r.marks.includes("UNBILLED") ? t("mark.UNBILLED") : r.marks.includes("FREE") ? t("mark.FREE") : t("invoiced")}</span>}
           {r.marks.includes("PART") && <span className="pill warn">{t("mark.PART")}</span>}
         </span></td>
       </tr>

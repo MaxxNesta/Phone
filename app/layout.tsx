@@ -18,6 +18,8 @@ import "./branches.css";
 import "./stock-count.css";
 import "./consignment.css";
 import "./unit-space.css";
+import "./give-out.css";
+import "./stock-ledger.css";
 import Link from "next/link";
 import { getCompany } from "@/lib/queries";
 import { hasModule } from "@/lib/plans";

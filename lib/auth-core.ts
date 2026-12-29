@@ -380,7 +380,7 @@ const DOCUMENT_PERMISSIONS: Record<string, Permission> = {
   PURCHASE_ORDER: "purchase.view", GOODS_RECEIPT: "purchase.view", PURCHASE_INVOICE: "purchase.view",
   PURCHASE_RETURN: "purchase.view", SUPPLIER_PAYMENT: "purchase.view", DEBIT_NOTE: "purchase.view",
   CONSIGNMENT_RECEIPT: "purchase.view", LANDED_COST: "cost.view",
-  DELIVERY: "inventory.view", STOCK_TRANSFER: "inventory.view", STOCK_ADJUSTMENT: "inventory.view",
+  DELIVERY: "inventory.view", FREE_GOODS: "inventory.view", STOCK_TRANSFER: "inventory.view", STOCK_ADJUSTMENT: "inventory.view",
 };
 
 export function permissionForDocument(docType: string): Permission {

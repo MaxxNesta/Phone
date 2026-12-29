@@ -126,6 +126,7 @@ const CHAINS: Record<string, string[]> = {
   DELIVERY:         ["SALES_ORDER", "DELIVERY", "SALES_INVOICE", "CUSTOMER_RECEIPT"],
   SALES_INVOICE:    ["SALES_ORDER", "DELIVERY", "SALES_INVOICE", "CUSTOMER_RECEIPT"],
   CUSTOMER_RECEIPT: ["SALES_ORDER", "DELIVERY", "SALES_INVOICE", "CUSTOMER_RECEIPT"],
+  FREE_GOODS:       ["FREE_GOODS", "DELIVERY"],
 };
 
 const label = (t: string) => t.replace(/_/g, " ").toLowerCase();
@@ -153,6 +154,8 @@ export default async function DocumentPage({
   // another site is an open redirect wearing a breadcrumb.
   const tx = await getTranslations("documentsId");
   // Document type names, and their lists' names, in the reader's language.
+  const gv = await getTranslations("giveOut");
+  const whyOf = (code: string) => gv.has(`why.${code}`) ? gv(`why.${code}`) : code;
   const typeName = (x: string) => tx.has(`docType.${x}`) ? tx(`docType.${x}`) : label(x).replace(/\b\w/g, (c) => c.toUpperCase());
   const pluralName = (x: string) => tx.has(`plural.${x}`) ? tx(`plural.${x}`) : label(x);
   const { back } = await searchParams;
@@ -253,7 +256,9 @@ export default async function DocumentPage({
   // An opening receivable or payable is money owed at the start date, not a
   // sale or a purchase: it has no order or goods behind it, so no flow.
   const opening = Boolean(doc.opening_batch_id);
-  const chain = opening ? [] : (CHAINS[doc.doc_type] ?? [doc.doc_type]).filter((s) => !(retail && !ordersAndDeliveriesOn(company) && s === "DELIVERY"));
+  // Given free (0299): nothing to invoice and nothing to pay, before or after the goods leave.
+  const givenFree = doc.doc_type === "FREE_GOODS" || doc.source_doc_type === "FREE_GOODS";
+  const chain = opening ? [] : (givenFree ? CHAINS.FREE_GOODS : CHAINS[doc.doc_type] ?? [doc.doc_type]).filter((s) => !(retail && !ordersAndDeliveriesOn(company) && s === "DELIVERY"));
   const totalDebit = journal.reduce((s: number, l: any) => s + Number(l.debit), 0);
   const totalCredit = journal.reduce((s: number, l: any) => s + Number(l.credit), 0);
 
@@ -323,7 +328,7 @@ export default async function DocumentPage({
   // The sales mirror: a delivery moves the goods and a sales invoice bills
   // them, exactly as a receipt and a purchase invoice do. Same two questions,
   // so the same panel answers them in the sales vocabulary.
-  const isDel = doc.doc_type === "DELIVERY" && doc.status === "POSTED";
+  const isDel = doc.doc_type === "DELIVERY" && doc.status === "POSTED" && !givenFree;
   const isSi = doc.doc_type === "SALES_INVOICE" && doc.status === "POSTED";
   // Cash or credit is a question only an invoice answers. A receipt, a
   // payment or a voucher moved real money, so it says where: the cash or
@@ -489,7 +494,7 @@ export default async function DocumentPage({
       from business_partner where id = ${doc.partner_id}`) as unknown as {
         phone: string | null; email: string | null; address: string | null; township: string | null;
         contact_person: string | null; terms: number | null; credit_limit: number | null }[]) : [];
-  const SALES_SIDE = new Set(["SALES_ORDER", "DELIVERY", "SALES_INVOICE", "CUSTOMER_RECEIPT", "SALES_RETURN", "CREDIT_NOTE", "CUSTOMER_REFUND"]);
+  const SALES_SIDE = new Set(["SALES_ORDER", "FREE_GOODS", "DELIVERY", "SALES_INVOICE", "CUSTOMER_RECEIPT", "SALES_RETURN", "CREDIT_NOTE", "CUSTOMER_REFUND"]);
   const BUY_SIDE = new Set(["PURCHASE_ORDER", "GOODS_RECEIPT", "PURCHASE_INVOICE", "SUPPLIER_PAYMENT", "PURCHASE_RETURN", "DEBIT_NOTE", "SUPPLIER_REFUND"]);
   const partyWord = SALES_SIDE.has(doc.doc_type) ? tx("party.customer") : BUY_SIDE.has(doc.doc_type) ? tx("party.supplier") : tx("party.partner");
   /**
@@ -499,7 +504,7 @@ export default async function DocumentPage({
    */
   const adjFacts = doc.doc_type === "STOCK_ADJUSTMENT" ? (await sql`
     select (select a.code || ' ' || a.name from journal_line jl join account a on a.id = jl.account_id
-             where jl.journal_entry_id = ${doc.journal_entry_id ?? null}
+             where jl.journal_entry_id = ${doc.journal_entry_id ?? null} and ${doc.foc_reason_id ?? null}::uuid is null
                and a.id in (select account_id from system_account
                              where company_id = ${doc.company_id} and role in ('INVENTORY_DAMAGE', 'STOCK_ADJUSTMENT'))
              limit 1) as charged_to,
@@ -545,7 +550,7 @@ export default async function DocumentPage({
     // An invoice raised "deliver later" still owes the goods. The pending
     // list is where that delivery is posted, and without this the chain runs
     // forwards everywhere except the one place it is actually waiting.
-    if (from === "SALES_INVOICE" && stageType === "DELIVERY" && doc.to_deliver)
+    if ((from === "SALES_INVOICE" || from === "FREE_GOODS") && stageType === "DELIVERY" && doc.to_deliver)
       return "/sales/deliver";
     return null;
   };
@@ -672,7 +677,7 @@ export default async function DocumentPage({
   };
   const refusedHeld = refused.reduce((t, r) => t + defectSplit(r).held, 0);
 
-    const needsSalesInvoice = doc.doc_type === "DELIVERY" && doc.status === "POSTED" && !stageDoc["SALES_INVOICE"];
+    const needsSalesInvoice = isDel && !stageDoc["SALES_INVOICE"];
 
   /**
    * What the invoice this button opens would actually come to.
@@ -1936,8 +1941,8 @@ export default async function DocumentPage({
           <div className="dl-details-cols">
             {adjFacts ? (
             <dl className="dl-kv">
-              <div><dt>{tx("reason")}</dt><dd>{adjFacts.write_off ? tx("writeOffReason") : tx("countDifference")}</dd></div>
-              {adjFacts.charged_to && <div><dt>{tx("chargedTo")}</dt><dd className="m">{adjFacts.charged_to}</dd></div>}
+              <div><dt>{tx("reason")}</dt><dd>{doc.why_code ? [whyOf(doc.why_code), doc.recipient].filter(Boolean).join(" · ") : adjFacts.write_off ? tx("writeOffReason") : tx("countDifference")}</dd></div>
+              {(adjFacts.charged_to ?? doc.why_account) && <div><dt>{tx("chargedTo")}</dt><dd className="m">{adjFacts.charged_to ?? doc.why_account}</dd></div>}
               {adjFacts.sources.length > 0 && (
                 <div><dt>{tx("source")}</dt><dd>{adjFacts.sources.map((x, i) => (
                   <span key={x.id}>{i > 0 && ", "}<Link href={`/documents/${x.id}`} className="m dl-link">{x.no}</Link></span>
@@ -1950,18 +1955,20 @@ export default async function DocumentPage({
               <div><dt>{partyWord}</dt><dd>
                 {doc.partner_id
                   ? <Link href={`/partners/${doc.partner_id}`} className="dl-link">{doc.partner_name}</Link>
-                  : "—"}
+                  : doc.partner_name ?? "—"}
                 {doc.partner_code && <span className="dl-code"> {doc.partner_code}</span>}
               </dd></div>
+              {givenFree && <div><dt>{tx("reason")}</dt><dd>{whyOf(doc.why_code)}</dd></div>}
+              {givenFree && can(user, "cost.view") && <div><dt>{tx("chargedTo")}</dt><dd className="m">{doc.why_account}</dd></div>}
               {partnerInfo?.contact_person && <div><dt>{tx("contact")}</dt><dd>{partnerInfo.contact_person}</dd></div>}
-              <div><dt>{tx("phone")}</dt><dd>{partnerInfo?.phone
-                ? <a href={`tel:${partnerInfo.phone.replace(/[^\d+]/g, "")}`} className="dl-link">{partnerInfo.phone}</a> : "—"}</dd></div>
-              <div><dt>{tx("email")}</dt><dd>{partnerInfo?.email
-                ? <a href={`mailto:${partnerInfo.email}`} className="dl-link">{partnerInfo.email}</a> : "—"}</dd></div>
-              {(partnerInfo?.address || partnerInfo?.township) && (
-                <div><dt>{tx("address")}</dt><dd className="wrap">{[partnerInfo.address, partnerInfo.township].filter(Boolean).join(", ")}</dd></div>
+              {(!givenFree || doc.partner_id) && <div><dt>{tx("phone")}</dt><dd>{partnerInfo?.phone
+                ? <a href={`tel:${partnerInfo.phone.replace(/[^\d+]/g, "")}`} className="dl-link">{partnerInfo.phone}</a> : "—"}</dd></div>}
+              {!givenFree && <div><dt>{tx("email")}</dt><dd>{partnerInfo?.email
+                ? <a href={`mailto:${partnerInfo.email}`} className="dl-link">{partnerInfo.email}</a> : "—"}</dd></div>}
+              {(doc.ship_to || partnerInfo?.address || partnerInfo?.township) && (
+                <div><dt>{tx("address")}</dt><dd className="wrap">{doc.ship_to ?? [partnerInfo?.address, partnerInfo?.township].filter(Boolean).join(", ")}</dd></div>
               )}
-              {doc.partner_id && (
+              {doc.partner_id && !givenFree && (
                 <div><dt>{tx("credit")}</dt><dd>
                   {partnerInfo?.terms ? tx("nDays", { n: partnerInfo.terms }) : tx("cashNoCredit")}
                   {partnerInfo?.credit_limit ? tx("limit", { amount: money(partnerInfo.credit_limit) }) : ""}

@@ -166,7 +166,8 @@ try {
     join document d on d.id = dl.document_id where d.doc_no = ${r[0].invoiceNo ?? ""} and dl.line_no = 2`;
   check("the bill line is free, under the supplier reason", focLine?.p === 0 && focLine.n === 0 && focLine.foc_reason_id === supFoc.id, JSON.stringify(focLine));
   const [focLot] = await sql`select sl.unit_cost::float as c from stock_serial s join stock_lot sl on sl.id = s.stock_lot_id where s.serial_no = ${focImei}`;
-  check("the free unit is in stock at zero cost", focLot?.c === 0, JSON.stringify(focLot));
+  // Three phones for the price of two, as on a bill typed by hand (allocateFreeUnits).
+  check("the free unit takes its share of what the paid ones cost", focLot?.c === 600_000, JSON.stringify(focLot));
   check("the supplier is owed only for what was charged", await owing(r[0].invoiceNo) === 1_800_000);
   const [inv] = await sql`select coalesce(sum(jl.base_amount), 0)::float as v from journal_line jl join account ac on ac.id = jl.account_id
     where ac.code = '1310' and jl.journal_entry_id in (select journal_entry_id from document where source_ref = 't-foc')`;
