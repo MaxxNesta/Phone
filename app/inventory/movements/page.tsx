@@ -12,7 +12,8 @@ import { AutoApply } from "@/components/auto-apply";
 import { requireUser, can } from "@/lib/auth";
 import { todayLocal } from "@/lib/format";
 import { getTranslations } from "next-intl/server";
-import { KINDS, bucketFor, movementFlow, movementList, movementMonths, type MoveKind, type MoveFilter } from "@/lib/movements";
+import { KINDS, bucketFor, costEach, movementFlow, movementList, movementMonths, oddCost, stockLedger, type MoveKind, type MoveFilter } from "@/lib/movements";
+import { StockLedger } from "@/components/stock-ledger";
 
 import { unitPacksOn } from "@/lib/features";
 import { soldAs } from "@/lib/pack-split";
@@ -22,28 +23,39 @@ import { SearchSelect } from "@/components/search-select";
  * out, by day; the kind of movement as cards that filter; the list grouped by
  * day. One item turns the list into its stock card, with the running balance.
  * Everything is read in SQL a page at a time (lib/movements.ts).
+ *
+ * ?view=item is the second view (2026-12-29): each item from opening to
+ * closing, in components/stock-ledger.tsx. This one stays the default.
  */
 
 type Search = {
   item?: string; category?: string; from?: string; to?: string; kind?: string; day?: string;
-  q?: string; cond?: string; page?: string; period?: string; branch?: string;
+  q?: string; cond?: string; page?: string; period?: string; branch?: string; view?: string;
 };
 const asDate = (v: string | undefined) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
 const PAGE = 100;
-const KCLASS: Record<MoveKind, string> = { received: "k-in", sold: "k-out", returned: "k-ret", transfer: "k-tr", counted: "k-adj", cost: "k-cost" };
+const KCLASS: Record<MoveKind, string> = { received: "k-in", sold: "k-out", returned: "k-ret", transfer: "k-tr", free: "k-adj", counted: "k-adj", cost: "k-cost" };
 const monthName = (ym: string) => new Date(`${ym}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
 const dayName = (d: string, year = true) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "long", ...(year ? { year: "numeric" } : {}), timeZone: "UTC" });
 const lastDay = (ym: string) => new Date(Date.UTC(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)), 0)).toISOString().slice(0, 10);
 const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 const units = (n: number) => Math.round(n).toLocaleString("en-US").replace("-", "−");
 
+/** Pieces only, for someone who may not see cost: the values never leave the server. */
+function hideCost<T extends Record<"open" | "buy" | "sold" | "adjust" | "move" | "close", { q: number; v: number }>>(r: T) {
+  const bare = Object.fromEntries((["open", "buy", "sold", "adjust", "move", "close"] as const).map((k) => [k, { q: r[k].q, v: 0 }]));
+  return { ...r, ...bare, price: null, each: null, odd: null };
+}
+
 export default async function StockMovements({ searchParams }: { searchParams: Promise<Search> }) {
   const sp = await searchParams;
   const t = await getTranslations("inventory");
   const c = await getTranslations("common");
   const tx = await getTranslations("inventoryMovements");
+  const tl = await getTranslations("stockLedger");
+  const byItem = sp.view === "item";
   const KIND_LABEL: Record<MoveKind, string> = {
-    received: tx("kindReceived"), sold: tx("kindSold"), returned: tx("kindReturned"), transfer: tx("kindTransfer"), counted: tx("kindCounted"), cost: tx("kindCost"),
+    received: tx("kindReceived"), sold: tx("kindSold"), returned: tx("kindReturned"), transfer: tx("kindTransfer"), free: tx("kindFree"), counted: tx("kindCounted"), cost: tx("kindCost"),
   };
   const company = await getCompany();
   const seeCost = can(await requireUser(), "cost.view");
@@ -53,7 +65,7 @@ export default async function StockMovements({ searchParams }: { searchParams: P
   const [locs, branches] = await Promise.all([branchLocations(branchId), reportBranches()]);
 
   const [allItems, categories, months] = await Promise.all([
-    getItems(company.id) as unknown as Promise<Array<{ id: string; code: string; name: string; is_stocked: boolean; variant_count: number }>>,
+    (byItem ? Promise.resolve([]) : getItems(company.id)) as unknown as Promise<Array<{ id: string; code: string; name: string; is_stocked: boolean; variant_count: number }>>,
     sql`select id, name from item_group where company_id = ${company.id} and is_active order by name` as unknown as Promise<{ id: string; name: string }[]>,
     movementMonths(company.id, locs),
   ]);
@@ -80,11 +92,64 @@ export default async function StockMovements({ searchParams }: { searchParams: P
 
   const href = (over: Partial<Record<keyof Search, string | null>>) => {
     const p = new URLSearchParams();
-    const cur: Record<string, string | null | undefined> = { branch: branchId, item: selected?.id, category: category?.id, from: sp.from, to: sp.to, period: sp.period, kind, day, q, cond };
+    const cur: Record<string, string | null | undefined> = { view: byItem ? "item" : null, branch: branchId, item: selected?.id, category: category?.id, from: sp.from, to: sp.to, period: sp.period, kind, day, q, cond };
     for (const [k, v] of Object.entries({ ...cur, ...over })) if (v) p.set(k, v);
     const s = p.toString();
     return `/inventory/movements${s ? `?${s}` : ""}`;
   };
+
+  const head = (
+    <header className="mv-head">
+      <div>
+        <div className="mv-title">
+          <h1>{tx("title")}</h1>
+          <nav className="mv-chips" aria-label={tl("views")}>
+            <Link href={href({ view: "item", kind: null, day: null, q: null, cond: null, page: null, item: null })} className={byItem ? "on" : ""} aria-current={byItem ? "page" : undefined}>{tl("byItem")}</Link>
+            <Link href={href({ view: null })} className={byItem ? "" : "on"} aria-current={byItem ? undefined : "page"}>{tl("byDate")}</Link>
+          </nav>
+        </div>
+        <p>{byItem ? tl("sub") : tx("sub")}</p>
+      </div>
+      <div className="mv-headr">
+        <BranchScope />
+        {byItem && <BranchFilter branches={branches} value={branchId} className="mv-branch" />}
+        <details className="mv-when">
+          <summary><small>{tx("when")}</small>{periodLabel}</summary>
+          <div className="mv-whenpop">
+            <Link href={href({ period: "all", from: null, to: null, day: null, page: null })} className={allTime && !sp.from ? "on" : ""}>{tx("allTime")}</Link>
+            {months.slice(0, 12).map((m) => (
+              <Link key={m.m} href={href({ from: `${m.m}-01`, to: lastDay(m.m), period: null, day: null, page: null })}
+                className={wholeMonth && from.startsWith(m.m) ? "on" : ""}>{monthName(m.m)}</Link>
+            ))}
+            <form method="get" action="/inventory/movements" className="mv-range">
+              {byItem && <input type="hidden" name="view" value="item" />}
+              {branchId && <input type="hidden" name="branch" value={branchId} />}
+              {selected && <input type="hidden" name="item" value={selected.id} />}
+              {category && <input type="hidden" name="category" value={category.id} />}
+              <label><span>{tx("from")}</span><input type="date" name="from" defaultValue={from} /></label>
+              <label><span>{tx("to")}</span><input type="date" name="to" defaultValue={to} /></label>
+              <button type="submit" className="btn">{tx("show")}</button>
+            </form>
+          </div>
+        </details>
+        <HelpHint>{t("mov.help")}</HelpHint>
+      </div>
+    </header>
+  );
+
+  if (byItem) {
+    const list = await stockLedger(company.id, { from, to, locs, categoryId: category?.id ?? null });
+    return (
+      <div className="mv">
+        <DetailsCloser selector="details.mv-when" />
+        {head}
+        <StockLedger from={from} to={to} until={today} branch={branchId} category={category?.id ?? null} categories={categories}
+          seeCost={seeCost} currency={company.base_currency} company={company.name} period={periodLabel}
+          place={branches.find((b) => b.id === branchId)?.name ?? (branches.length === 1 ? branches[0].name : tl("allPlaces"))}
+          rows={list.map(({ category: _c, brand: _b, ...r }) => (seeCost ? { ...r, each: costEach(r), odd: oddCost(r) } : hideCost(r)))} />
+      </div>
+    );
+  }
 
   const f: MoveFilter = { itemId: selected?.id ?? null, categoryId: category?.id ?? null, locs, from, to, cond, q };
   const bucket = bucketFor(from, to);
@@ -117,6 +182,7 @@ export default async function StockMovements({ searchParams }: { searchParams: P
     { k: "sold", n: byKind.sold.out - byKind.sold.inn, note: byKind.sold.inn ? tx("noteOutVoided", { n: units(byKind.sold.inn) }) : tx("noteOut") },
     { k: "returned", n: byKind.returned.inn + byKind.returned.out, note: tx("noteReturned", { back: units(byKind.returned.inn), out: units(byKind.returned.out) }) },
     { k: "transfer", n: byKind.transfer.inn, note: tx("noteTransfer") },
+    { k: "free", n: byKind.free.inn - byKind.free.out, note: tx("noteFree") },
     { k: "counted", n: byKind.counted.inn - byKind.counted.out, note: tx("noteCounted") },
   ];
   const tick = (b: string, i: number) => bucket === "day" ? (Number(b.slice(8)) % 7 === 1 ? String(Number(b.slice(8))) : "")
@@ -135,34 +201,7 @@ export default async function StockMovements({ searchParams }: { searchParams: P
   return (
     <div className="mv">
       <DetailsCloser selector="details.mv-when" />
-      <header className="mv-head">
-        <div>
-          <h1>{tx("title")}</h1>
-          <p>{tx("sub")}</p>
-        </div>
-        <div className="mv-headr">
-          <BranchScope />
-          <details className="mv-when">
-            <summary><small>{tx("when")}</small>{periodLabel}</summary>
-            <div className="mv-whenpop">
-              <Link href={href({ period: "all", from: null, to: null, day: null, page: null })} className={allTime && !sp.from ? "on" : ""}>{tx("allTime")}</Link>
-              {months.slice(0, 12).map((m) => (
-                <Link key={m.m} href={href({ from: `${m.m}-01`, to: lastDay(m.m), period: null, day: null, page: null })}
-                  className={wholeMonth && from.startsWith(m.m) ? "on" : ""}>{monthName(m.m)}</Link>
-              ))}
-              <form method="get" action="/inventory/movements" className="mv-range">
-                {branchId && <input type="hidden" name="branch" value={branchId} />}
-                {selected && <input type="hidden" name="item" value={selected.id} />}
-                {category && <input type="hidden" name="category" value={category.id} />}
-                <label><span>{tx("from")}</span><input type="date" name="from" defaultValue={from} /></label>
-                <label><span>{tx("to")}</span><input type="date" name="to" defaultValue={to} /></label>
-                <button type="submit" className="btn">{tx("show")}</button>
-              </form>
-            </div>
-          </details>
-          <HelpHint>{t("mov.help")}</HelpHint>
-        </div>
-      </header>
+      {head}
 
       <section className="mv-top">
         <div className="mv-flow">

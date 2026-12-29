@@ -2,7 +2,8 @@
 
 import { requirePermission, can } from "./auth";
 import { sql } from "./db";
-import { seenLocations } from "./branch-scope";
+import { branchLocations, seenLocations } from "./branch-scope";
+import { stockLedgerEvents, stockLedgerMoney, type LedgerEvent } from "./movements";
 
 /**
  * What the Stock page loads when one of a row's tabs is opened: the units on
@@ -145,4 +146,22 @@ export async function reorderChoices(): Promise<ReorderChoice[]> {
        and (i.is_stocked or exists (select 1 from item k where k.parent_item_id = i.id))
      order by i.name`;
   return rows as unknown as ReorderChoice[];
+}
+
+export type LedgerDetail = {
+  opening: number; events: LedgerEvent[];
+  /** Only for someone who may see cost. */
+  money: { revenue: number; cost: number; billed: number; waiting: number } | null;
+};
+
+/** What a stock ledger row opens to: the item's line, what happened, and what it earned, for the page's own dates and branch. */
+export async function stockLedgerDetail(itemId: string, from: string, to: string, branch: string | null): Promise<LedgerDetail> {
+  const { co, seeCost } = await scope(itemId);
+  const day = /^\d{4}-\d{2}-\d{2}$/;
+  if (!day.test(from) || !day.test(to)) throw new Error("Choose the dates again.");
+  const w = { from, to, locs: await branchLocations(branch) };
+  const [{ opening, events }, money] = await Promise.all([
+    stockLedgerEvents(co, itemId, w), seeCost ? stockLedgerMoney(co, itemId, w) : null,
+  ]);
+  return { opening, events: seeCost ? events : events.filter((e) => e.qty !== 0).map((e) => ({ ...e, value: 0 })), money };
 }

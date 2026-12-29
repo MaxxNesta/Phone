@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { TrendPlot } from "@/components/trend-plot";
 
 /**
  * Stock value over time, as clean trend lines (owner, 2026-12-04): Total and
@@ -59,29 +60,10 @@ export function StockTrend({ months: allMonths, categories, flow: allFlow }: Sto
 
   if (n < 2) return <div className="empty">Not enough months of stock yet to draw a trend.</div>;
 
-  const W = 1000, H = 280, top2 = 40, bot = 34, left = 56, right = 110;
-  const max = Math.max(1, ...shown.flatMap((l) => l.v)) * 1.15;
-  const x = (i: number) => left + (i * (W - left - right)) / (n - 1);
-  const y = (v: number) => top2 + (1 - v / max) * (H - top2 - bot);
-  const smooth = (pts: [number, number][]) => pts.map(([px, py], i) => {
-    if (!i) return `M${px} ${py}`;
-    const [qx, qy] = pts[i - 1]; const c = (px - qx) / 2;
-    return `C${qx + c} ${qy} ${px - c} ${py} ${px} ${py}`;
-  }).join(" ");
-  const ticks = [0, 1, 2, 3, 4].map((k) => (max * k) / 4);
   const hi = hover ?? n - 1;
   const first = cur[0], now = cur[n - 1];
   const fmax = Math.max(1, ...flow.map((f) => Math.max(f.received, f.cogs)));
-  const pct = (v: number, d: number) => `${(v / d) * 100}%`;
   const strong = sel.name === "Total" ? "var(--ink)" : "var(--st-accent)";
-  // Line-end labels, lowest first, each nudged up clear of the one below.
-  const ends = shown.map((l) => ({ name: l.name, y: y(l.v[n - 1]) })).sort((a, b) => b.y - a.y);
-  for (let i = 1; i < ends.length; i++) if (ends[i - 1].y - ends[i].y < 16) ends[i].y = ends[i - 1].y - 16;
-  const onMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    const r = e.currentTarget.getBoundingClientRect();
-    const px = ((e.clientX - r.left) / r.width) * W;
-    setHover(Math.max(0, Math.min(n - 1, Math.round(((px - left) / (W - left - right)) * (n - 1)))));
-  };
   const hm = label(months[hi]);
 
   return (
@@ -109,25 +91,8 @@ export function StockTrend({ months: allMonths, categories, flow: allFlow }: Sto
         </div>
       </div>
 
-      <div className="st-plot" onPointerMove={onMove} onPointerLeave={() => setHover(null)}>
-        <svg viewBox={`0 0 ${W} ${H}`} width="100%" height={H} preserveAspectRatio="none" role="img"
-          aria-label={`${sel.name} stock value, ${short(first)} to ${short(now)} over ${n} months`}>
-          {ticks.map((t) => <line key={t} x1={left} x2={W - right} y1={y(t)} y2={y(t)} className="st-grid" vectorEffect="non-scaling-stroke" />)}
-          {shown.filter((l) => l !== sel).map((l) => (
-            <path key={l.name} d={smooth(l.v.map((v, i) => [x(i), y(v)]))} fill="none" stroke={l.c} strokeWidth="1.4" strokeOpacity={0.85} vectorEffect="non-scaling-stroke" />
-          ))}
-          <path d={smooth(cur.map((v, i) => [x(i), y(v)]))} fill="none" stroke={strong} strokeWidth="2" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
-          <line x1={x(hi)} x2={x(hi)} y1={y(cur[hi]) + 30} y2={H - bot + 4} className="st-drop" vectorEffect="non-scaling-stroke" />
-        </svg>
-        {ticks.map((t) => <span key={t} className="st-yl" style={{ top: pct(y(t), H) }}>{short(t)}</span>)}
-        {ends.filter((e) => !(e.name === sel.name && hi === n - 1)).map((e) => (
-          <span key={e.name} className={`st-end${e.name === sel.name ? " on" : ""}`} style={{ top: pct(e.y, H), left: pct(x(n - 1) + 12, W) }}>{e.name}</span>
-        ))}
-        {cur.map((v, i) => i !== hi && <span key={i} className="st-pt" style={{ left: pct(x(i), W), top: pct(y(v), H), background: strong }} />)}
-        <span className="st-bub" style={{ left: pct(x(hi), W), top: pct(y(cur[hi]), H) }}>{short(cur[hi])}</span>
-        <span className="st-tri" style={{ left: pct(x(hi), W), top: pct(H - bot + 4, H) }} />
-        <span className="st-ml" style={{ left: pct(x(hi), W) }}>{hm.m} {hm.y}</span>
-      </div>
+      <TrendPlot lines={shown} sel={sel} strong={strong} labels={months.map((m) => { const l = label(m); return `${l.m} ${l.y}`; })} fmt={short}
+        hover={hover} setHover={setHover} aria={`${sel.name} stock value, ${short(first)} to ${short(now)} over ${n} months`} />
 
       <div className="st-legend">
         {lines.map((l) => (

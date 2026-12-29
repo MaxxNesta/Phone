@@ -155,6 +155,17 @@ export async function stockWorkbook(o: {
   return (await wb.xlsx.writeBuffer()) as ArrayBuffer;
 }
 
+/** The stock ledger (Stock movements, By item) in the same look: opening to closing, pieces and cost. */
+export async function ledgerWorkbook<R>(o: { company: string; sub: string; cols: SheetCol<R>[]; rows: R[] }): Promise<ArrayBuffer> {
+  const ExcelJS = (await import("exceljs")).default;
+  const wb = new ExcelJS.Workbook();
+  reportSheet(wb.addWorksheet("Stock ledger"), {
+    company: o.company, title: "Stock ledger", cols: [{ h: "No", w: 6, v: () => null }, ...o.cols], rows: o.rows, freeze: 3,
+    sub: `${o.sub} · exported ${fmtDate(todayLocal())}`,
+  });
+  return (await wb.xlsx.writeBuffer()) as ArrayBuffer;
+}
+
 /** All products in the same look; which columns, and in what order, is the page's Export choice. */
 export async function productsWorkbook<R>(o: { company: string; sub: string; cols: SheetCol<R>[]; rows: R[] }): Promise<ArrayBuffer> {
   const ExcelJS = (await import("exceljs")).default;
