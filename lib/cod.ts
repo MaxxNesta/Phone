@@ -273,8 +273,6 @@ export async function codDispatch(tx: TransactionSql, input: {
   driverId?: string | null; courierId?: string | null;
   lines?: { lineId: string; qty: number; serials?: string[]; batches?: TransferLine["batches"] }[];
   open?: ToSend[];
-  /** Somebody confirmed the goods are there though the books say fewer. */
-  allowNegativeStock?: boolean; negativeStockReason?: string | null;
 }) {
   const [inv] = await tx`
     select id, doc_no, partner_id, location_id, status, ar_on_handover, to_deliver, doc_type
@@ -298,7 +296,7 @@ export async function codDispatch(tx: TransactionSql, input: {
     companyId: input.companyId, fromLocationId: inv.location_id, toLocationId: bin.id, docDate: input.docDate,
     memo: `Dispatched for ${inv.doc_no}: ${inv.ar_on_handover ? "cash on delivery" : inv.doc_type === "FREE_GOODS" ? "free goods" : "on its way to the customer"}`, reference: inv.doc_no,
     sourceDocumentId: inv.id, partnerId: inv.partner_id, driverId: input.driverId ?? null, courierId: input.courierId ?? null,
-    allowNegativeStock: input.allowNegativeStock, negativeStockReason: input.negativeStockReason, lines,
+    lines,
   }, tx);
 }
 

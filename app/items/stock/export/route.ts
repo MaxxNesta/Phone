@@ -27,7 +27,7 @@ export async function GET(req: Request) {
     category: i.parent_group_name ?? i.group_name, subcategory: i.parent_group_name ? i.group_name : "",
     brand: i.brand_name ?? "", unit: i.uom_code,
     warehouses: warehousesOf(i.id).map((w) => `${w.code} ${w.onHand}`).join("; "),
-    onHand: i.onHand, consigned: i.consignedQty, reserved: i.reservedQty, available: i.available, incoming: i.incomingQty, wayIn: i.wayIn, wayOut: i.wayOut,
+    onHand: i.onHand, consigned: i.consignedQty, reserved: i.reservedQty, available: Math.max(0, i.available), short: Math.max(0, -i.available), incoming: i.incomingQty, wayIn: i.wayIn, wayOut: i.wayOut,
     avgCost: seeCost && i.onHand > 0 ? Math.round(i.valueOnHand / i.onHand) : null,
     // The last supplier bill; goods with none yet, such as opening stock, at their average cost.
     lastPurchase: !seeCost ? null : i.last_purchase_price != null ? Math.round(Number(i.last_purchase_price))

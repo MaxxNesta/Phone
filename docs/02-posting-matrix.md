@@ -97,9 +97,9 @@ Dr  Promotion / Sample Expense     cost     by FOC reason code
 |---|---|
 | Stock Adjustment (increase) | Dr Inventory / Cr Stock Adjustment |
 | Stock Adjustment (decrease) | Dr Stock Adjustment / Cr Inventory |
-| Stock Transfer, inside one branch or to/from quarantine | Dr Inventory (to) / Cr Inventory (from), at cost: the same account, a different place |
-| Stock Transfer to another branch, sent (0300) | Dr Goods on the Way between Branches (1320) / Cr Inventory (from), at cost. In a bin nobody can sell from |
-| … counted in by the other branch, all or part | Dr Inventory (to) / Cr Goods on the Way (1320) |
+| Stock Transfer to/from quarantine | Dr Inventory (to) / Cr Inventory (from), at cost: the same account, a different place |
+| Stock Transfer to another warehouse, any branch, sent (0300) | Dr Goods on the Way between Warehouses (1320) / Cr Inventory (from), at cost. In a bin nobody can sell from |
+| … counted in at the other warehouse, all or part | Dr Inventory (to) / Cr Goods on the Way (1320) |
 | … came back | Dr Inventory (from) / Cr Goods on the Way (1320) |
 | … lost on the way | Dr Inventory Damage (5920) / Cr Goods on the Way (1320), at the branch that sent it |
 | Journal Entry | Manual, free-form, must balance |

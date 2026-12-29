@@ -4,7 +4,6 @@ import { todayLocal } from "@/lib/format";
 import Link from "next/link";
 import { MaybeSamePurchase, BillAwaitsTheseGoods, type WaitingBill } from "./same-purchase";
 import type { GrirCollisionLine } from "@/lib/queries";
-import { NegativeStockConfirm, type Shortfall } from "./negative-stock-confirm";
 import { Fragment, useActionState, useEffect, useState } from "react";
 import type { ActionResult } from "@/lib/actions";
 import { SerialEntry, type ScannedSerial } from "./serial-entry";
@@ -96,8 +95,6 @@ export function FulfillOrderForm({
   // is what decides whether the cost is a sale or an expense.
   const [free, setFree] = useState<Record<string, string>>({});
   const [freeReason, setFreeReason] = useState<Record<string, string>>({});
-  const [negativeConfirmed, setNegativeConfirmed] = useState(false);
-  const [askNegative, setAskNegative] = useState(false);
   // A resumed draft puts back what was typed and scanned.
   const saved = (() => {
     try { return draft?.state ? JSON.parse(draft.state) : null; } catch { return null; }
@@ -140,24 +137,6 @@ export function FulfillOrderForm({
     ? lines.filter((l) => issuing(l.lineId) > onHandHere(l.itemId))
     : [];
   const shortEverywhere = shortages.filter((l) => issuing(l.lineId) > onHandAnywhere(l.itemId));
-
-  // Short at this warehouse is what drives the balance here negative, whether
-  // or not another warehouse has some — delivering from an empty shelf makes
-  // this shelf negative either way. The advice to transfer stock in stays
-  // below, because that is usually the better answer; this is for when the
-  // goods are genuinely here and the paperwork is not.
-  const shortfalls: Shortfall[] = shortages.map((l) => ({
-    itemCode: l.itemCode,
-    itemName: l.itemName,
-    uomCode: l.uomCode ?? "",
-    enteredUom: l.enteredUom ?? null,
-    conversionFactor: l.conversionFactor ?? 1,
-    required: issuing(l.lineId),
-    recorded: onHandHere(l.itemId),
-  }));
-  const shortfallKey = shortfalls
-    .map((s) => `${s.itemCode}:${s.required}:${s.recorded}`).join("|");
-  useEffect(() => { setNegativeConfirmed(false); }, [shortfallKey]);
 
   const payload = JSON.stringify(
     lines
@@ -373,14 +352,7 @@ export function FulfillOrderForm({
                 })}
               </div>
             )}
-            {shortages.length > 0 && negativeConfirmed && (
-              <div className="alert">
-                {t.rich("negConfirmed", { b: (c) => <strong>{c}</strong> })}{" "}
-                <button type="button" className="ghost tiny"
-                        onClick={() => setNegativeConfirmed(false)}>{t("undo")}</button>
-              </div>
-            )}
-            {shortages.length > shortEverywhere.length && !negativeConfirmed && (
+            {shortages.length > shortEverywhere.length && (
               <div className="alert">
                 {t.rich("shortHere", {
                   codes: shortages.filter((l) => !shortEverywhere.includes(l)).map((l) => l.itemCode).join(", "),
@@ -388,17 +360,6 @@ export function FulfillOrderForm({
                 })}
               </div>
             )}
-
-            {negativeConfirmed && (
-              <input type="hidden" name="allow_negative_stock" value="true" />
-            )}
-
-            <NegativeStockConfirm
-              open={askNegative}
-              shortfalls={shortfalls}
-              onCancel={() => setAskNegative(false)}
-              onConfirm={() => { setNegativeConfirmed(true); setAskNegative(false); }}
-            />
 
             {draftResult && "error" in draftResult && <div className="alert">{draftResult.error}</div>}
             <div className="actions" style={{ marginTop: "0.5rem" }}>
@@ -409,13 +370,8 @@ export function FulfillOrderForm({
                 </span>
               )}
               <button
-                type={shortages.length > 0 && !negativeConfirmed ? "button" : "submit"}
-                onClick={
-                  shortages.length > 0 && !negativeConfirmed
-                    ? () => setAskNegative(true)
-                    : undefined
-                }
-                disabled={pending || serialShort.length > 0}>
+                type="submit"
+                disabled={pending || serialShort.length > 0 || shortages.length > 0}>
                 {pending ? t("posting") : kind === "sales" ? t("postDelivery") : t("postReceipt")}
               </button>
               {saveDraft && (

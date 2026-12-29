@@ -36,7 +36,7 @@ export default async function StockTransfers({ searchParams }: { searchParams: P
   const open = await transfersOnWay(list.rows.filter((r) => r.state === "WAY" || r.state === "SHORT").map((r) => r.id));
   const mayCount = (toId: string) => !mine || mine.has(toId);
 
-  // What every shelf holds, and what is between branches: value where cost may be seen, pieces where it may not.
+  // What every shelf holds, and what is on the way: value where cost may be seen, pieces where it may not.
   const held = new Map<string, number>();
   for (const s of stock) held.set(s.location_id, (held.get(s.location_id) ?? 0) + Number(seeCost ? s.value_on_hand : s.qty_on_hand));
   const inScope = places.filter((p) => !seen || seen.includes(p.id));

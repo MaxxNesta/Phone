@@ -1,4 +1,4 @@
-// Stock sent to another branch waits on the way until that branch counts it in (0300).
+// Stock sent to another warehouse waits on the way until it is counted in there (0300).
 //
 //   A  sent: off the shelf, on nobody's shelf, cost in Goods on the Way
 //   B  counted in short, then the rest
@@ -6,7 +6,7 @@
 //   D  two transfers on the way at once keep their own cost and batch
 //   E  phones by IMEI
 //   F  what is refused
-//   G  inside one branch, and to quarantine, it lands at once
+//   G  inside one branch it waits too; to quarantine it lands at once; what an order holds stays
 //
 // One transaction, always rolled back: safe on a database with real data.
 //
@@ -122,8 +122,10 @@ try {
     check("another company's transfer is not found", /not waiting/.test(alien), alien);
 
     console.log("\n  G  inside one branch");
-    const g = await send([{ itemId: goods.id, qty: 3 }], { toLocationId: back.id });
-    check("lands at once, nothing to confirm", !g.waits && (await shelf(goods, back)) === 3 && (await way(g)) === null, g);
+    const g = await send([{ itemId: goods.id, qty: 3 }], { toLocationId: back.id }), north0 = await book("stock");
+    check("it waits to be confirmed there too", g.waits && (await state(g)) === "WAY" && (await shelf(goods, back)) === 0, g);
+    await receive(g, [{ lineId: (await way(g)).open[0].lineId, qty: 3 }])(tx);
+    check("confirmed: on the other shelf, its cost in the same branch's Inventory", (await state(g)) === "ARRIVED" && (await shelf(goods, back)) === 3 && (await book("stock")) === north0 + 300, [await shelf(goods, back), await book("stock"), north0]);
     const quarantine = await place("SQRT", to.id, { is_quarantine: true });
     const q = await send([{ itemId: goods.id, qty: 1 }], { toLocationId: quarantine.id, memo: "Cracked" });
     check("and so does quarantine", !q.waits && (await shelf(goods, quarantine)) === 1, q);
@@ -132,6 +134,15 @@ try {
     check("but not into another branch's, for somebody who works only here", /another branch/.test(pushed), pushed);
     const asked = await attempt((s) => T.sendTransfer(s, { mine: northOnly, companyId, fromLocationId: from.id, toLocationId: to.id, docDate: SENT, lines: [{ itemId: goods.id, qty: 1 }] }));
     check("they may still send to its warehouse, which confirms", asked === "posted", asked);
+
+    const left = await shelf(goods, from);
+    const tooMany = await attempt((s) => T.sendTransfer(s, { mine: null, companyId, fromLocationId: from.id, toLocationId: back.id, docDate: SENT, lines: [{ itemId: goods.id, qty: left + 1 }] }));
+    check("more than is there is refused", /Not enough/.test(tooMany), tooMany);
+    const order = await P.postSalesOrder({ companyId, partnerId: supplier.id, locationId: from.id, docDate: SENT, lines: [{ itemId: goods.id, qty: left, unitPrice: 200 }] }, tx);
+    const kept = await attempt((s) => T.sendTransfer(s, { mine: null, companyId, fromLocationId: from.id, toLocationId: back.id, docDate: SENT, lines: [{ itemId: goods.id, qty: 1 }] }));
+    check("nor what an order holds, and it says which order", kept.includes(order.docNo), kept);
+    const aside = await place("NQRT", from.id, { is_quarantine: true });
+    check("a broken one still goes to quarantine", (await attempt((s) => T.sendTransfer(s, { mine: null, companyId, fromLocationId: from.id, toLocationId: aside.id, docDate: SENT, memo: "Cracked", lines: [{ itemId: goods.id, qty: 1 }] }))) === "posted", 0);
 
     const [bad] = await tx`select gl_balance::float as gl, stock_value::float as st from v_check_inventory_reconciliation where company_id = ${companyId}`;
     check("stock and ledger agree at the end", !bad, bad);

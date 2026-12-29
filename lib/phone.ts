@@ -800,7 +800,7 @@ export async function inventorySummary(companyId: string, f: {
       -- Defective units in a quarantine bin (0218): stock, not available.
       select item_id, sum(qty) as qty, sum(value) as value,
              coalesce(sum(qty) filter (where is_quarantine), 0) as quarantine,
-             -- On the way to another branch (0300): stock, on nobody's shelf.
+             -- On the way to another warehouse (0300): stock, on nobody's shelf.
              coalesce(sum(qty) filter (where on_way), 0)::float as on_way,
              jsonb_object_agg(location_id, qty) as by_loc
         from qty group by item_id
@@ -851,7 +851,8 @@ export async function inventorySummary(companyId: string, f: {
      dashboard and Replenishment use — read once per request (lowStockToday). */
   const { byCode } = await lowStockToday(companyId);
   const withStatus = merged.map((r: any) => {
-    const available = Number(r.qty) - Number(r.reserved) - Number(r.quarantine ?? 0) - Number(r.on_way ?? 0);
+    // Orders may ask for more than is there: nothing is free then, never less than nothing.
+    const available = Math.max(0, Number(r.qty) - Number(r.reserved) - Number(r.quarantine ?? 0) - Number(r.on_way ?? 0));
     const flagged = (r.codes as string[]).filter((c) => byCode.has(c));
     const reorderAt = flagged.length ? flagged.reduce((t, c) => t + (byCode.get(c) ?? 0), 0) : null;
     return { ...r, available, reorder_at: reorderAt,

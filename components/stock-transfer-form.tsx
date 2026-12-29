@@ -5,7 +5,7 @@ import { WarehouseSelect } from "@/components/warehouse-select";
 import { Fragment, useActionState, useEffect, useMemo, useState } from "react";
 import { TrackMode } from "./track-mode";
 import { SerialEntry, type ScannedSerial } from "./serial-entry";
-import { NegativeStockConfirm, type Shortfall } from "./negative-stock-confirm";
+import { availableAt, type ReservedRow } from "@/lib/available";
 import type { ActionResult, PickerItem } from "@/lib/actions";
 import { ItemPicker } from "./item-picker";
 import { AddItemsBar, type Pick } from "./add-items-bar";
@@ -19,7 +19,7 @@ import { Warehouse as WarehouseIcon, ArrowRightLeft, CalendarDays, Clock, Hash }
 
 type Item = PickerItem;
 type Node = { id: string; code: string; segment: string; name: string; parent_id: string | null };
-type Location = { id: string; code: string; name: string; is_quarantine?: boolean; branch_id?: string };
+type Location = { id: string; code: string; name: string; is_quarantine?: boolean };
 type StockRow = { item_id: string; location_id: string; qty_on_hand: string };
 /** What stands on a shelf at cost, first out first: [pieces, cost of one]. */
 export type ShelfCost = { item_id: string; location_id: string; lots: [number, number][] };
@@ -40,6 +40,7 @@ export function StockTransferForm({
   locations,
   toLocations,
   stockByLocation,
+  reserved,
   shelfSerials = [],
   shelfCosts,
   today,
@@ -52,6 +53,8 @@ export function StockTransferForm({
   /** Where stock may go: any branch. `locations` is where it may come from. */
   toLocations?: Location[];
   stockByLocation: StockRow[];
+  /** What orders and invoices waiting to go out hold: not free to send away. */
+  reserved: ReservedRow[];
   /** Handsets on each shelf, so a phone line offers the IMEIs that can move. */
   shelfSerials?: { item_id: string; location_id: string; imei: string; cost?: number }[];
   /** Only for somebody who may see cost: absent, no cost is drawn. */
@@ -93,12 +96,10 @@ export function StockTransferForm({
   /** Names every unit: always for IMEI and SERIAL items, by choice for OPTIONAL ones. */
   const named = (l: Line): boolean => !!byId(l.itemId)?.tracks_serial || (byId(l.itemId)?.identity === "OPTIONAL" && !!l.withSerials);
 
-  const onHandAtFrom = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const r of stockByLocation) if (r.location_id === fromLocationId) m.set(r.item_id, Number(r.qty_on_hand));
-    return m;
-  }, [stockByLocation, fromLocationId]);
-  const availableHere = (itemId: string) => onHandAtFrom.get(itemId) ?? 0;
+  // Faulty goods go into quarantine whoever they were kept for.
+  const holding = !!destinations.find((l) => l.id === toLocationId)?.is_quarantine;
+  const freeAtFrom = useMemo(() => availableAt(stockByLocation, holding ? [] : reserved, fromLocationId), [stockByLocation, reserved, holding, fromLocationId]);
+  const availableHere = (itemId: string) => Math.max(0, freeAtFrom.get(itemId) ?? 0);
 
   const lotsAt = useMemo(() => new Map((shelfCosts ?? []).filter((r) => r.location_id === fromLocationId).map((r) => [r.item_id, r.lots])), [shelfCosts, fromLocationId]);
   /** One piece at the cost it will leave with: the chosen IMEIs, else the oldest stock here first. Null when nothing here has a cost. */
@@ -154,17 +155,9 @@ export function StockTransferForm({
   // Quarantine at either end is a statement — released after a check, or
   // held because something is wrong — so the description becomes its reason.
   const releasing = !!locations.find((l) => l.id === fromLocationId)?.is_quarantine;
-  const holding = !!destinations.find((l) => l.id === toLocationId)?.is_quarantine;
-  // To another branch the goods wait on the way until that branch counts them in (lib/transfers.ts sendTransfer).
+  // To another warehouse the goods wait on the way until somebody there counts them in (lib/transfers.ts sendTransfer).
   const source = locations.find((l) => l.id === fromLocationId), target = destinations.find((l) => l.id === toLocationId);
-  const waits = !!source && !!target && !releasing && !holding && source.branch_id !== target.branch_id;
-
-  const [negativeConfirmed, setNegativeConfirmed] = useState(false);
-  // The engine requires a reason alongside the confirmation. Confirming
-  // without one used to post; now it is refused, and a form that offered the
-  // confirmation and not the reason could not complete the move at all.
-  const [negativeReason, setNegativeReason] = useState("");
-  const [askNegative, setAskNegative] = useState(false);
+  const waits = !!source && !!target && !sameLocation && !releasing && !holding;
 
   const shortages = lines.filter((l) => {
     if (!l.itemId) return false;
@@ -311,53 +304,12 @@ export function StockTransferForm({
         </div>
       </div>
 
-      {shortages.length > 0 && !negativeConfirmed && (
+      {shortages.length > 0 && (
         <div className="alert">
           <strong>{t("tr.insufficient")}</strong>{" "}
           {t("tr.insufficientBody", { codes: shortages.map((l) => byId(l.itemId)?.code).join(", ") })}
         </div>
       )}
-
-      {shortages.length > 0 && negativeConfirmed && (
-        <div className="alert">
-          <strong>{t("tr.confirmed")}</strong> {t("tr.confirmedBody")}{" "}
-          <button type="button" className="ghost tiny"
-                  onClick={() => setNegativeConfirmed(false)}>{t("undo")}</button>
-          {/* Required by the engine, so it is asked here rather than refused
-              after the fact. A confirmation without a reason records that
-              somebody clicked, not what they knew. */}
-          <div className="field" style={{ marginTop: "0.5rem" }}>
-            <label htmlFor="neg_reason">{t("tr.whyShort")}</label>
-            <input id="neg_reason" type="text" required
-                   placeholder={t("tr.whyShortPlaceholder")}
-                   value={negativeReason}
-                   onChange={(e) => setNegativeReason(e.target.value)} />
-          </div>
-        </div>
-      )}
-
-      {negativeConfirmed && (
-        <input type="hidden" name="negative_stock_reason" value={negativeReason} />
-      )}
-      {negativeConfirmed && (
-        <input type="hidden" name="allow_negative_stock" value="true" />
-      )}
-
-      <NegativeStockConfirm
-        open={askNegative}
-        shortfalls={shortages.map((l): Shortfall => {
-          const item = byId(l.itemId);
-          return {
-            itemCode: item?.code ?? "",
-            itemName: item?.name ?? "",
-            uomCode: item?.uom_code ?? "",
-            required: pieces(l),
-            recorded: availableHere(l.itemId),
-          };
-        })}
-        onCancel={() => setAskNegative(false)}
-        onConfirm={() => { setNegativeConfirmed(true); setAskNegative(false); }}
-      />
 
       <div className="card">
         <div className="card-head"><h2><label htmlFor="memo">{c("note")}</label></h2></div>
@@ -381,14 +333,9 @@ export function StockTransferForm({
         </dl>
         {serialShort && <span className="low" role="status">{t("tr.oneImeiPerHandset")}</span>}
         <button className="rtn-post"
-          type={shortages.length > 0 && !negativeConfirmed ? "button" : "submit"}
-          onClick={
-            shortages.length > 0 && !negativeConfirmed
-              ? () => setAskNegative(true)
-              : undefined
-          }
+          type="submit"
           disabled={
-            (shortages.length > 0 && negativeConfirmed && !negativeReason.trim()) ||
+            shortages.length > 0 ||
             pending || Boolean(sameLocation) || serialShort ||
             lines.every((l) => !l.itemId || Number(l.qty) <= 0)
           }

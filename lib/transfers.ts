@@ -1,11 +1,11 @@
 /**
  * Stock transfers that wait for their receiver (0300).
  *
- * Goods sent to another branch leave the shelf at once and wait in a bin on
- * the way, where nobody can sell them, until the other branch counts them in.
+ * Goods sent to another warehouse, of any branch, leave the shelf at once and wait in a bin on
+ * the way, where nobody can sell them, until somebody there counts them in.
  * The transfer names its final place; its goods sit in transit_location_id.
  *
- *   sendTransfer      Dr Goods on the Way between Branches / Cr Inventory, at cost
+ *   sendTransfer      Dr Goods on the Way between Warehouses / Cr Inventory, at cost
  *   receiveTransfer   counted in, all or part: Dr Inventory there / Cr on the way
  *   transferCameBack  what is left goes back on the sender's shelf
  *   transferLost      what is left is written off, borne by the sender
@@ -15,13 +15,14 @@
  * never kept: sent, less every line that answers it. A short count simply
  * stays on the way until it is received, brought back or written off.
  *
- * Moves inside one branch, and in or out of quarantine, land at once as before.
+ * Moves in or out of quarantine land at once as before.
  */
 
 import { sql } from "./db";
 import type { TransactionSql } from "postgres";
 import { soldAs } from "./pack-split";
 import { onePerLine } from "./cod";
+import { reservedProblem } from "./reserved-guard";
 import { postStockAdjustment, postStockTransfer, round4, type TransferInput } from "./posting";
 
 type Db = typeof sql | TransactionSql;
@@ -89,7 +90,7 @@ export async function transfersOnWay(ids: string[], db: Db = sql): Promise<Map<s
   }));
 }
 
-/** What is on the way between branches now, by product and the two ends: one read of the bins, which hold only that. */
+/** What is on the way between warehouses now, by product and the two ends: one read of the bins, which hold only that. */
 export const waysBetween = (companyId: string, db: Db = sql) => db<{ item_id: string; from_id: string; to_id: string; qty: number }[]>`
   select m.item_id, t.location_id as from_id, t.to_location_id as to_id, sum(m.qty)::float as qty
     from location bin join stock_movement m on m.location_id = bin.id
@@ -158,7 +159,7 @@ export async function transferPage(companyId: string, f: {
   return { counts: r.counts as Record<string, number>, total: r.total as number, toCount: r.toCount as number, waiting: r.waiting as { qty: number; value: number }, rows: r.rows as TransferRow[] };
 }
 
-/** Sends stock to another warehouse. To another branch it waits for them to confirm it; inside one it lands at once. */
+/** Sends stock to another warehouse, where it waits to be confirmed. In or out of quarantine it lands at once. */
 export async function sendTransfer(tx: TransactionSql, input: TransferInput & {
   /** The warehouses this person works at, or null for every one. */
   mine: Set<string> | null }) {
@@ -168,10 +169,13 @@ export async function sendTransfer(tx: TransactionSql, input: TransferInput & {
   const from = ends.find((l) => l.id === input.fromLocationId), to = ends.find((l) => l.id === input.toLocationId);
   if (!from || !to) throw new Error("Choose two of your own warehouses.");
   if (from.is_transit || to.is_transit) throw new Error("Goods on the way are counted in, or brought back, on the transfer or invoice that sent them.");
-  const waits = from.branch !== to.branch && !from.is_quarantine && !to.is_quarantine;
+  const waits = !from.is_quarantine && !to.is_quarantine;
   // Quarantine lands at once, with nobody at the other end to count it in: so not into a branch that is not theirs.
   if (from.branch !== to.branch && !waits && input.mine && !input.mine.has(to.id))
     throw new Error(`${to.name} belongs to another branch, and nobody there would be asked to confirm it. ${from.is_quarantine ? "Release it to a shelf at your own branch first, then" : "Instead,"} send it to that branch's own warehouse; they confirm it and put it in quarantine themselves.`);
+  // What an order holds here is not sent away from it. Faulty goods are moved aside whoever they were kept for.
+  const held = waits ? await reservedProblem(tx, input.companyId, from.id, input.lines, { move: true }) : null;
+  if (held) throw new Error(held);
   const [bin] = waits ? await tx`select fn_transit_bin(${from.id}, 'BRANCH') as id` : [];
   return { ...await postStockTransfer({ ...input, transitLocationId: (bin?.id as string | undefined) ?? null }, tx), waits, to: to.name as string };
 }

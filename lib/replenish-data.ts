@@ -33,7 +33,7 @@ export async function loadPlan(companyId: string, o: {
     seen(getOpenPurchaseLines(companyId)),
     waysBetween(companyId), seenLocations(),
   ]);
-  // Coming in from another branch (0300) is not bought a second time. The whole company already counts it as stock.
+  // Coming in from outside what is planned (0300) is not bought a second time. The whole company already counts it as stock.
   const inside = (loc: string) => (o.location ? loc === o.location : !mine || mine.includes(loc));
   const coming = ways.filter((w) => inside(w.to_id) && !inside(w.from_id)).map((w) => ({ item_id: w.item_id, location_id: w.to_id, incoming_qty: w.qty }));
   const here = (loc: string) => !o.location || loc === o.location;

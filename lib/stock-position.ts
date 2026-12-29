@@ -187,18 +187,19 @@ export async function loadStockPosition(company: Company, sp: Record<string, str
     return q;
   };
   /*
-   * On the way between branches (0300). It left the sending shelf and is not
+   * On the way between warehouses (0300). It left the sending shelf and is not
    * on the receiving one, so for one warehouse it stands beside on hand. All
    * warehouses count the bins themselves: inside on hand, never for sale, as
    * is a customer's parcel no invoice holds back.
    */
   const inScope = (loc: string) => (allLocations ? !mine || mine.includes(loc) : loc === selectedLocationId);
-  const wayOf = (end: "from_id" | "to_id") => {
+  const wayOf = (counts: (w: (typeof ways)[number]) => boolean) => {
     const m = new Map<string, number>();
-    for (const w of ways) if (inScope(w[end])) m.set(w.item_id, (m.get(w.item_id) ?? 0) + w.qty);
+    for (const w of ways) if (counts(w)) m.set(w.item_id, (m.get(w.item_id) ?? 0) + w.qty);
     return m;
   };
-  const goingOut = wayOf("from_id"), comingIn = wayOf("to_id");
+  // Between two warehouses both in view it is one figure, sent: coming in is only what enters from outside.
+  const goingOut = wayOf((w) => inScope(w.from_id)), landing = wayOf((w) => inScope(w.to_id)), comingIn = wayOf((w) => inScope(w.to_id) && !inScope(w.from_id));
   const bins = new Set((locations as unknown as { id: string; is_transit: boolean }[]).filter((l) => l.is_transit).map((l) => l.id));
   const transitOf = (itemId: string) => {
     let q = 0;
@@ -247,7 +248,7 @@ export async function loadStockPosition(company: Company, sp: Record<string, str
     const wayIn = comingIn.get(i.id) ?? 0, wayOut = goingOut.get(i.id) ?? 0;
     return { ...i, onHand, valueOnHand, reservedQty, incomingQty, consignedQty, available, quarantineQty,
              quarantineInOnHand: allLocations, wayIn, wayOut,
-             projected: available + incomingQty + wayIn,
+             projected: available + incomingQty + (landing.get(i.id) ?? 0),
              model: (i.parent_item_id && byId.get(i.parent_item_id)?.name) || i.name,
              status: (onHand <= 0 ? "OUT" : lowIds.has(i.id) ? "LOW" : "IN") as StockRowItem["status"] };
   });
@@ -353,8 +354,7 @@ export async function loadStockPosition(company: Company, sp: Record<string, str
   });
   // The whole company sees one figure: every parcel leaves one branch and enters another.
   const wholeCompany = allLocations && !mine;
-  // Worth a figure, even a zero, once goods can go to another branch.
-  const showWay = !!mine || new Set((reorderableLocations as unknown as { id: string; parent_id: string | null; is_transit: boolean; is_quarantine: boolean }[])
-    .filter((l) => !l.is_transit && !l.is_quarantine).map((l) => l.parent_id ?? l.id)).size > 1;
+  // Worth a figure, even a zero, once goods can go to another warehouse.
+  const showWay = !!mine || (reorderableLocations as unknown as { is_transit: boolean; is_quarantine: boolean }[]).filter((l) => !l.is_transit && !l.is_quarantine).length > 1;
   return { wholeCompany, showWay, incoming, reserved, alerts, lowStock, points, setByHand, reorderPoints, reorderableLocations, selectedLocationId, allLocations, visible, totalValue, totalOnHand, warehousesOf, photoSrcOf, batchesByItem, anyConsigned, multiBrand, stocked, matched, chosen, sortKey, sortDir, hasVariants, views, mode, variantStock, expiryBands, shelfLife, anyExpiry, expiringSoon };
 }

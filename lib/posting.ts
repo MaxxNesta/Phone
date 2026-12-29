@@ -3516,16 +3516,15 @@ async function _postDelivery(tx: TransactionSql, input: FulfillmentInput) {
     if (onHand < baseQty && input.allowNegativeStock !== true) {
       throw new Error(
         `Not enough ${item.code} (${item.name}) at this location — ` +
-          `${onHand} on hand, ${baseQty} requested`
+          `${onHand} on hand, ${baseQty} requested. Receive the goods first, or lower the quantity.`
       );
     }
 
     // FIFO: drawn from the oldest open lots at this location, frozen onto
     // the movement. Recomputing it later would silently restate closed
     // periods.
-    // allowNegativeStock is set only when someone confirmed the goods
-    // physically exist. Without it this still refuses, so no route reaches
-    // negative stock without a person having said so.
+    // allowNegativeStock is set only by a sale made offline at the POS, whose
+    // goods have left already, and by correcting such a sale (owner, 2026-12-30).
     const units = issuing.get(line);
     const plan = await planFifoConsumption(
       tx, companyId, line.itemId, locationId, baseQty,
@@ -4385,7 +4384,7 @@ async function issueStockLine(tx: TransactionSql, a: {
     }
     if (onHand < a.qty && !a.allowNegative) {
       throw new Error(
-        `Not enough ${item.code} (${item.name}) at this location — ${onHand} on hand, ${a.qty} requested`);
+        `Not enough ${item.code} (${item.name}) at this location — ${onHand} on hand, ${a.qty} requested. Receive the goods first, or lower the quantity.`);
     }
     if (onHand < a.qty && !a.negativeStockReason?.trim()) {
       throw new Error(
@@ -7822,7 +7821,7 @@ export async function postStockTransfer(input: TransferInput, outer?: Transactio
     if (onHand < line.qty && input.allowNegativeStock !== true) {
         throw new Error(
           `Not enough ${item.code} (${item.name}) at the source location — ` +
-            `${onHand} on hand, ${line.qty} requested`
+            `${onHand} on hand, ${line.qty} requested. Receive the goods first, or lower the quantity.`
         );
       }
 

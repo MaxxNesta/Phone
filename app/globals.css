@@ -17186,7 +17186,8 @@ table.stocktable tbody tr.stockrow.has-shelf[data-open] > td, table.stocktable t
 .sg-item .sg-all { color: var(--ok); font-weight: 600; }
 .sg-left { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0; font-size: 13px; color: var(--muted); }
 .stk-way { white-space: nowrap; font-weight: 400; }
-/* Stock by place, and what is on the way between branches. */
+.free-short { color: var(--bad); font-weight: 500; }
+/* Stock by place, and what is on the way between warehouses. */
 .tw-bar { display: flex; gap: 3px; height: 40px; margin-top: auto; }
 .tw-bar i { min-width: 4px; flex-basis: 0; border-radius: 8px; }
 .tw-bar i, .tw-legend i { background: color-mix(in srgb, var(--ink) 14%, var(--surface)); }

@@ -1,5 +1,5 @@
 import { todayLocal } from "@/lib/format";
-import { getCompany } from "@/lib/queries";
+import { getCompany, getReservedQty } from "@/lib/queries";
 import Link from "next/link";
 import { getFormData, createStockTransfer } from "@/lib/actions";
 import { allCategories } from "@/lib/tree";
@@ -71,6 +71,7 @@ export default async function NewStockTransfer() {
         locations={[...d.locations, ...d.quarantineLocations] as never}
         toLocations={[...d.allLocations, ...d.quarantineLocations] as never}
         stockByLocation={d.stockByLocation as never}
+        reserved={await seenRows(await getReservedQty(co.id) as never) as never}
         shelfSerials={await seenRows((await sql`
           select item_id, location_id, imei ${seeCost ? sql`, unit_cost::float as cost` : sql``} from v_stock_serial
            where company_id = ${co.id} and status = 'IN_STOCK' order by imei`) as never) as never}

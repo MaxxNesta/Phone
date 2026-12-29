@@ -12,6 +12,7 @@ import { ShareDonut, RankedBarChart } from "./charts";
 import { ItemThumb } from "./item-thumb";
 import { ExportCsvButton } from "./export-csv";
 import { HelpHint } from "./help-hint";
+import { FreeQty } from "./free-qty";
 
 import { SearchSelect } from "@/components/search-select";
 export type PlanRowLite = {
@@ -305,7 +306,7 @@ export function PlanWorkbench({
                   <td><ClassBadge r={r} /></td>
                   <td><Spark weeks={r.weeks} /></td>
                   {tab === "order" && <>
-                    <td className="r">{fmt(r.available)}</td>
+                    <td className="r"><FreeQty n={r.available} show={fmt} say={fmt} /></td>
                     <td className="r">{r.incoming > 0 ? fmt(r.incoming) : "—"}</td>
                     <td className="r">{fmt(r.perDay)}</td>
                     <td><Runway r={r} /></td>
@@ -330,7 +331,7 @@ export function PlanWorkbench({
                     <td>{r.supplier ?? "—"}</td>
                   </>}
                   {tab === "all" && <>
-                    <td>{t(`method.${r.method}`)}</td><td className="r">{fmt(r.available)}</td><td className="r">{fmt(r.perDay)}</td>
+                    <td>{t(`method.${r.method}`)}</td><td className="r"><FreeQty n={r.available} show={fmt} say={fmt} /></td><td className="r">{fmt(r.perDay)}</td>
                     <td className="r">{fmt(r.safety)}</td><td className="r">{fmt(r.rop)}</td><td className="r">{fmt(r.target)}</td>
                     <td><span className="rp-status"><i style={{ background: STATUS_TONE[r.status] }} />{t(`status.${r.status}`)}</span></td>
                   </>}

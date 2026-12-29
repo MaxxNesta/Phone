@@ -9,6 +9,8 @@ import type { PackSize } from "@/lib/pack-split";
 import { ExpiryBar } from "@/components/expiry-pill";
 import { UnitStock, UnitQty, UnitCost } from "@/components/unit-stock";
 import { StockShelf } from "@/components/stock-shelf";
+import { FreeQty } from "@/components/free-qty";
+import { packSplit } from "@/lib/pack-split";
 
 /**
  * One sellable item's stock position — a variant, or an item that has none —
@@ -50,7 +52,7 @@ export type StockRowItem = {
   incomingQty: number; projected: number; valueOnHand: number;
   /** Defective, held in a quarantine bin (0218): stock, never available. */
   quarantineQty?: number;
-  /** On the way between branches (0300): coming to what is in view, and sent out from it. */
+  /** On the way between warehouses (0300): coming to what is in view, and sent out from it. */
   wayIn: number; wayOut: number;
   /** Every branch is in view, so in and out are the same goods. */
   wholeCompany: boolean;
@@ -99,7 +101,7 @@ export function StockRow({ item, columnCount, unitColumns, showExpiry, showConsi
   const way = [
     item.wayOut > 0 && `${item.quarantineInOnHand ? "incl. " : ""}${qty(item.wayOut)} ${item.wholeCompany ? "on the way" : "sent out"}`,
     !item.wholeCompany && item.wayIn > 0 && `+ ${qty(item.wayIn)} coming in`,
-  ].filter(Boolean).map((text) => <div key={text as string} className="subline stk-way" title="On the way between branches. Nobody can sell it until it is counted in.">{text}</div>);
+  ].filter(Boolean).map((text) => <div key={text as string} className="subline stk-way" title="On the way between warehouses. Nobody can sell it until it is counted in.">{text}</div>);
   const nextExpiry = item.shelfLife.length > 0 && <ExpiryBar shares={item.shelfLife} />;
   const inUnit = (n: number) => <UnitQty qty={n} packs={item.packs} base={item.uomCode} />;
   const [open, setOpen] = useState(false);
@@ -152,7 +154,7 @@ export function StockRow({ item, columnCount, unitColumns, showExpiry, showConsi
         <td className={unitColumns.length > 0 ? "r stk-qtycol" : "r"} style={{ color: item.reservedQty > 0 ? "var(--warn)" : undefined }}>
           {item.reservedQty > 0 ? inUnit(item.reservedQty) : DASH}
         </td>
-        <td className={unitColumns.length > 0 ? "r stk-qtycol" : "r"} style={{ fontWeight: 600 }}>{inUnit(item.available)}</td>
+        <td className={unitColumns.length > 0 ? "r stk-qtycol" : "r"} style={{ fontWeight: 600 }}><FreeQty n={item.available} show={inUnit} say={(n) => packSplit(n, item.packs, item.uomCode) ?? `${qty(n)} ${item.uomCode}`} /></td>
         {item.showCost && <td className="r">{avg === null ? DASH : <UnitCost cost={avg} packs={item.packs} base={item.uomCode} />}</td>}
         {item.showCost && <td className="r">{money(item.valueOnHand)}</td>}
         {showExpiry && <td>{!nextExpiry ? DASH : item.expiryHref ? <Link href={item.expiryHref} className="stk-explink">{nextExpiry}</Link> : nextExpiry}</td>}
@@ -309,13 +311,13 @@ function Warehouses({ item, wide = false }: { item: StockRowItem; wide?: boolean
             <td>{w.name || w.code}</td><td className="r">{qty(w.onHand)}</td>
             {anyConsigned && <td className="r">{w.consigned > 0 ? qty(w.consigned) : DASH}</td>}
             <td className="r">{w.reserved > 0 ? qty(w.reserved) : DASH}</td>
-            <td className="r">{w.sellable ? qty(w.onHand - w.reserved) : DASH}</td>
+            <td className="r">{w.sellable ? <FreeQty n={w.onHand - w.reserved} /> : DASH}</td>
           </tr>
         ))}
       </tbody>
       <tfoot>
         <tr><td>Total</td><td className="r">{qty(item.onHand)}</td>{anyConsigned && <td className="r">{qty(item.consignedQty)}</td>}
-          <td className="r">{item.reservedQty > 0 ? qty(item.reservedQty) : DASH}</td><td className="r">{qty(item.available)}</td></tr>
+          <td className="r">{item.reservedQty > 0 ? qty(item.reservedQty) : DASH}</td><td className="r"><FreeQty n={item.available} /></td></tr>
       </tfoot>
     </table>
   );

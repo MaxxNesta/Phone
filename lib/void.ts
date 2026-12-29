@@ -480,7 +480,7 @@ export async function planVoidIn(db: Db, documentId: string,
         : doc.doc_type === "STOCK_TRANSFER" ? "a transfer back"
         : "a correcting stock document";
       blockers.push(doc.transit_location_id ? {
-        reason: "These goods were sent to another branch. Press Came back on this transfer to put what has not arrived on the shelf again; "
+        reason: "These goods were sent to another warehouse. Press Came back on this transfer to put what has not arrived on the shelf again; "
               + "what has arrived comes back with a transfer from there.",
       } : {
         reason: `This document received stock. Taking received stock back off the shelf is `

@@ -1,11 +1,10 @@
 "use client";
 import { WarehouseSelect } from "@/components/warehouse-select";
 
-import { useActionState, useEffect, useState } from "react";
+import { useActionState, useState } from "react";
 import type { ActionResult, PickerItem } from "@/lib/actions";
 import { ItemPicker } from "./item-picker";
 import { AddItemsBar, type Pick } from "./add-items-bar";
-import { NegativeStockConfirm, type Shortfall } from "./negative-stock-confirm";
 import { StockSourceDialog, poolsFor, type OwnershipSplit } from "./stock-source";
 import { PartnerPicker } from "./partner-picker";
 import { LineRemove } from "./line-remove";
@@ -101,12 +100,6 @@ export function DeliveryForm({
   const [lines, setLines] = useState<Line[]>([
     { key: 1, itemId: "", qty: "", focQty: "", focReasonId: "", source: "OWNED" },
   ]);
-  const [negativeConfirmed, setNegativeConfirmed] = useState(false);
-  // The engine requires a reason alongside the confirmation. Confirming
-  // without one used to post; now it is refused, and a form that offered the
-  // confirmation and not the reason could not complete the move at all.
-  const [negativeReason, setNegativeReason] = useState("");
-  const [askNegative, setAskNegative] = useState(false);
 
   const byId = (id: string) => items.find((i) => i.id === id);
   const setLine = (key: number, patch: Partial<Line>) =>
@@ -192,10 +185,7 @@ export function DeliveryForm({
   /** In the item's own unit, as the shelf is counted. */
   const issuing = (l: Line) => ((Number(l.qty) || 0) + (Number(l.focQty) || 0)) * factorOf(l);
 
-  // Only owned stock can be issued short. Consigned stock is somebody else's
-  // and the negative-stock confirmation does not apply to it: you cannot
-  // decide on their behalf that goods they own are on the shelf, so the
-  // engine refuses it outright and the form says so before it is tried.
+  // Nothing leaves that is not here: the shop's own goods, or a consignor's.
   const shortages = lines.filter((l) => {
     if (!l.itemId || l.source !== "OWNED") return false;
     return byId(l.itemId)?.is_stocked && issuing(l) > onHandHere(l.itemId);
@@ -206,15 +196,6 @@ export function DeliveryForm({
       .find((c) => c.consignorId === l.source)?.qty ?? 0;
     return issuing(l) > have;
   });
-  const shortfalls: Shortfall[] = shortages.map((l) => {
-    const item = byId(l.itemId);
-    return {
-      itemCode: item?.code ?? "", itemName: item?.name ?? "", uomCode: item?.uom_code ?? "",
-      required: issuing(l), recorded: onHandHere(l.itemId),
-    };
-  });
-  const shortfallKey = shortfalls.map((s) => `${s.itemCode}:${s.required}:${s.recorded}`).join("|");
-  useEffect(() => { setNegativeConfirmed(false); }, [shortfallKey]);
 
   /* No default reason, deliberately.
      This used to fill in focReasons[0] the moment a free quantity was
@@ -283,10 +264,6 @@ export function DeliveryForm({
 
       <input type="hidden" name="lines" value={payload} />
       <input type="hidden" name="source_document_id" value={orderId} />
-      {negativeConfirmed && <input type="hidden" name="allow_negative_stock" value="true" />}
-      {negativeConfirmed && (
-        <input type="hidden" name="negative_stock_reason" value={negativeReason} />
-      )}
 
       {state && "error" in state && <div className="alert">{state.error}</div>}
 
@@ -479,26 +456,9 @@ export function DeliveryForm({
         </div>
       </div>
 
-      {shortages.length > 0 && !negativeConfirmed && (
+      {shortages.length > 0 && (
         <div className="alert">
           {t.rich("insufficient", { codes: shortages.map((l) => byId(l.itemId)?.code).join(", "), b: (c) => <strong>{c}</strong> })}
-        </div>
-      )}
-      {shortages.length > 0 && negativeConfirmed && (
-        <div className="alert">
-          {t.rich("confirmed", { b: (c) => <strong>{c}</strong> })}{" "}
-          <button type="button" className="ghost tiny"
-                  onClick={() => setNegativeConfirmed(false)}>{t("undo")}</button>
-          {/* Required by the engine, so it is asked here rather than refused
-              after the fact. A confirmation without a reason records that
-              somebody clicked, not what they knew. */}
-          <div className="field" style={{ marginTop: "0.5rem" }}>
-            <label htmlFor="neg_reason">{t("whyShort")}</label>
-            <input id="neg_reason" type="text" required
-                   placeholder={t("whyPlaceholder")}
-                   value={negativeReason}
-                   onChange={(e) => setNegativeReason(e.target.value)} />
-          </div>
         </div>
       )}
 
@@ -517,12 +477,6 @@ export function DeliveryForm({
         );
       })()}
 
-      <NegativeStockConfirm
-        open={askNegative} shortfalls={shortfalls}
-        onCancel={() => setAskNegative(false)}
-        onConfirm={() => { setNegativeConfirmed(true); setAskNegative(false); }}
-      />
-
 
       {unexplainedFree.length > 0 && (
         <div className="alert">
@@ -538,12 +492,9 @@ export function DeliveryForm({
 
       <div className="actions form-commit">
         <button
-          type={shortages.length > 0 && !negativeConfirmed ? "button" : "submit"}
-          onClick={shortages.length > 0 && !negativeConfirmed
-            ? () => setAskNegative(true) : undefined}
+          type="submit"
           disabled={pending || !partnerId || nothingToPost || batchPlans.short.length > 0 || overConsigned.length > 0
-            || unexplainedFree.length > 0
-            || (shortages.length > 0 && negativeConfirmed && !negativeReason.trim())}>
+            || unexplainedFree.length > 0 || shortages.length > 0}>
           {pending ? t("posting") : t("post")}
         </button>
         <span className="page-sub">

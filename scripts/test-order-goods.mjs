@@ -7,6 +7,7 @@
 //   E  packs; F  the POS offers only what is free; G  a purchase order already billed
 //   H  a delivery takes what its own invoice or order holds, and no more
 //   I  two people selling the last free pieces at once: one of them
+//   J  nothing is sold that is not here, billed now or to go later
 //
 //   ALLOW_DESTRUCTIVE_TESTS=1 npx tsx scripts/test-order-goods.mjs
 
@@ -142,6 +143,19 @@ try {
   const both = await Promise.allSettled([sell(), sell()]);
   check("two free, two people wanting two: one is told they are reserved", both.filter((r) => r.status === "fulfilled").length === 1
     && both.some((r) => /is reserved/.test(r.reason?.message)), both.map((r) => r.reason?.message ?? "kept"));
+
+  console.log("\n  J  no more than is here");
+  const few = await item("OGF");
+  check("none here: refused, with a sales order offered", /Not enough OGF.*sales order/.test(await why({ itemId: few, qty: 1 })), await why({ itemId: few, qty: 1 }));
+  await P.postGoodsReceipt({ ...base, partnerId: supplier, lines: [{ itemId: few, qty: 10, unitCost: 100 }] });
+  check("10 here: 10 yes, 11 no", (await why({ itemId: few, qty: 10 })) === null && /11 PCS needed, 10 on hand/.test(await why({ itemId: few, qty: 11 })), await why({ itemId: few, qty: 11 }));
+  check("nor 11 over two lines", (await why({ itemId: few, qty: 6 }, { itemId: few, qty: 5 })) !== null, 0);
+  const big = await order(mine, few, 25, 500);
+  check("an order may ask for 25, and bill the 10 that came", (await why({ itemId: few, qty: 10, sourceLineId: big.line })) === null && (await why({ itemId: few, qty: 25, sourceLineId: big.line })) !== null,
+    await why({ itemId: few, qty: 10, sourceLineId: big.line }));
+  const sold = await P.postSalesInvoice({ ...base, partnerId: other, dueDate: day, toDeliver: true, allowOverCreditLimit: true, creditOverrideReason: "test", lines: [{ itemId: few, qty: 7, unitPrice: 500 }] });
+  const rest = await why({ itemId: few, qty: 4, sourceLineId: big.line });
+  check("7 billed to somebody else are not there for it: 3 yes, 4 no, and it says whose", (await why({ itemId: few, qty: 3, sourceLineId: big.line })) === null && rest?.includes(sold.docNo), rest);
 
   const [tb] = await sql`select coalesce(sum(balance), 0)::float as v from v_trial_balance where company_id = ${co.id}`;
   check("the trial balance nets to zero", Math.abs(tb.v) < 0.01, tb.v);

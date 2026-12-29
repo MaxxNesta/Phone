@@ -23,9 +23,9 @@ export function StockShelf({ item, canConvert }: { item: StockRowItem; canConver
   const base = item.uomCode;
   const units = [...item.packs].sort((a, b) => b.factor - a.factor);
   const now = item.units ?? { [base]: item.onHand };
-  // Everything on hand that cannot be sold: reserved, defective in quarantine, or on the way to a branch.
+  // Everything on hand that cannot be sold: reserved, defective in quarantine, or on the way to another warehouse.
   const quarantined = item.quarantineInOnHand ? item.quarantineQty ?? 0 : 0;
-  const held = heldUnits(item.onHand - item.available, now, item.packs, base);
+  const held = heldUnits(item.onHand - Math.max(0, item.available), now, item.packs, base);
   const cost = item.onHand > 0 ? item.valueOnHand / item.onHand : null;
   const lines = [...units, { code: base, factor: 1 }];
 
@@ -50,6 +50,7 @@ export function StockShelf({ item, canConvert }: { item: StockRowItem; canConver
               </div>
             );
           })}
+          {item.available < 0 && <p><b className="free-short">{t("short", { n: packSplit(-item.available, item.packs, base) ?? `${n(-item.available)} ${base}` })}.</b> {t("shortHint")}</p>}
         </section>
 
         <section>

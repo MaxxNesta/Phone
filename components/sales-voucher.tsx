@@ -7,7 +7,7 @@ import { flushSync } from "react-dom";
 import { AdvanceDialog } from "./advance-dialog";
 import { atCostPricesAction, type ActionResult, type PickerItem } from "@/lib/actions";
 import type { Channel } from "@/lib/payment-channels";
-import { NegativeStockConfirm, type Shortfall } from "./negative-stock-confirm";
+import { ReservedDialog, type Shortfall } from "./reserved-dialog";
 import { availableAt, takesReserved, type ReservedRow } from "@/lib/available";
 import { StockSourceDialog, poolsFor, type OwnershipSplit } from "./stock-source";
 import { priceLines, type VolumeBand } from "@/lib/discount";
@@ -311,11 +311,8 @@ export function SalesVoucher({
   // Set only by answering the dialog. It rides along as a hidden field, so
   // the posting engine is told a person confirmed rather than inferring it
   // from the fact that stock happened to be short.
-  const [negativeConfirmed, setNegativeConfirmed] = useState(false);
   /** Said when goods held for somebody else are on the invoice. */
   const [askPromised, setAskPromised] = useState(false);
-  const [negativeReason, setNegativeReason] = useState("");
-  const [askNegative, setAskNegative] = useState(false);
   const [docDate, setDocDate] = useState(restored?.docDate ?? today);
   const [dueDate, setDueDate] = useState(restored?.dueDate ?? "");
   const [paymentType, setPaymentType] = useState<"CASH" | "CREDIT" | "COD">(
@@ -1120,10 +1117,9 @@ export function SalesVoucher({
   );
 
   // Availability must cover the free units too — they leave the warehouse.
-  // Only matters when goods leave now; a deferred delivery doesn't touch
-  // stock at invoice time, and a matched delivery already moved it, so
-  // neither has anything left to check against.
-  const leaving = toDeliver || matchedDeliveryId ? [] : lines.filter((l) => l.itemId && byId(l.itemId)?.is_stocked);
+  // Billed to go later counts too: what is sold has to be here (owner,
+  // 2026-12-30). A matched delivery already moved it.
+  const leaving = matchedDeliveryId ? [] : lines.filter((l) => l.itemId && byId(l.itemId)?.is_stocked);
   /* There, but held for an order or an invoice waiting to go out: not this
      sale's to take (owner, 2026-12-27). Posting refuses it as well. */
   const promised: Shortfall[] = takesReserved(leaving.map((l) => ({ itemId: l.itemId, need: takesOf(l), orderLineId: l.orderLineId })), heldByOrder,
@@ -1137,30 +1133,7 @@ export function SalesVoucher({
   const takenOf = (itemId: string) => leaving.reduce((s, l) => (l.itemId === itemId ? s + takesOf(l) : s), 0);
   const shortages = leaving.filter((l, i) => leaving.findIndex((x) => x.itemId === l.itemId) === i && takenOf(l.itemId) > onHandHere(l.itemId));
 
-  /** What the dialog states, per item, in the words someone can actually
-   *  confirm: this many needed, this many recorded, this many after. */
-  const shortfalls: Shortfall[] = shortages.map((l) => {
-    const item = byId(l.itemId);
-    return {
-      itemCode: item?.code ?? "",
-      itemName: item?.name ?? "",
-      uomCode: item?.uom_code ?? "",
-      required: takenOf(l.itemId),
-      recorded: onHandHere(l.itemId),
-    };
-  });
-
-  // Answering yes and then editing the lines must not carry the old answer
-  // forward — the figures it was given no longer describe what is about to
-  // post. Cleared whenever the shortage picture changes.
-  const askFirst = promised.length > 0 ? () => setAskPromised(true)
-    : shortages.length > 0 && !negativeConfirmed ? () => setAskNegative(true) : null;
-
-  const shortfallKey = shortfalls
-    .map((s) => `${s.itemCode}:${s.required}:${s.recorded}`).join("|");
-  useEffect(() => {
-    setNegativeConfirmed(false);
-  }, [shortfallKey]);
+  const askFirst = promised.length > 0 ? () => setAskPromised(true) : null;
 
   const customerInvoices = useMemo(
     () => openInvoices.filter((i) => i.partner_id === customerId),
@@ -2350,32 +2323,13 @@ export function SalesVoucher({
           so they have to be in stock first: lower the quantity, or receive them.
         </div>
       )}
-      {shortages.length > 0 && !atCost && !negativeConfirmed && (
+      {shortages.length > 0 && !atCost && (
         <div className="alert">
-          <strong>Recorded stock is insufficient</strong> for{" "}
-          {shortages.map((l) => byId(l.itemId)?.code).join(", ")}. Reduce the
-          quantity, receive the stock first, or confirm the goods physically
-          exist &mdash; posting will ask before recording negative stock.
-        </div>
-      )}
-
-      {shortages.length > 0 && negativeConfirmed && (
-        <div className="alert">
-          <strong>Confirmed:</strong> the goods physically exist though none are
-          recorded. This will post negative stock, listed under Inventory
-          &rarr; Negative stock until a receipt covers it.{" "}
-          <button type="button" className="ghost tiny"
-                  onClick={() => setNegativeConfirmed(false)}>
-            Undo
-          </button>
-          {/* The engine refuses a confirmation without a reason, as on a delivery. */}
-          <div className="field" style={{ marginTop: "0.5rem" }}>
-            <label htmlFor="neg_reason">Why the books are short</label>
-            <input id="neg_reason" type="text" required
-                   placeholder="e.g. supplier delivery not yet entered"
-                   value={negativeReason}
-                   onChange={(e) => setNegativeReason(e.target.value)} />
-          </div>
+          <strong>Not enough stock</strong> of{" "}
+          {shortages.map((l) => `${byId(l.itemId)?.code} (${fmt(takenOf(l.itemId))} needed, ${fmt(Math.max(0, onHandHere(l.itemId)))} here)`).join(", ")}.
+          Lower the quantity, <Link href="/purchases/receive">receive the goods</Link>, or{" "}
+          <Link href="/inventory/transfer/new">transfer them here</Link> first.
+          {fulfilment && <> To promise goods that have not come yet, make a <Link href="/sales/orders/new">sales order</Link>.</>}
         </div>
       )}
 
@@ -2445,14 +2399,6 @@ export function SalesVoucher({
       )}
 
 
-      {/* Carried to the engine, which refuses negative stock without it. The
-          flag comes from answering the dialog, never from the shortage
-          merely existing. */}
-      {negativeConfirmed && (<>
-        <input type="hidden" name="allow_negative_stock" value="true" />
-        <input type="hidden" name="negative_stock_reason" value={negativeReason} />
-      </>)}
-
       {sourceFor !== null && (() => {
         const line = lines.find((x) => x.key === sourceFor);
         const item = line ? byId(line.itemId) : null;
@@ -2485,14 +2431,7 @@ export function SalesVoucher({
         onCancel={() => setAskAdvance(false)}
       />
 
-      <NegativeStockConfirm
-        open={askNegative}
-        shortfalls={shortfalls}
-        onCancel={() => setAskNegative(false)}
-        onConfirm={() => { setNegativeConfirmed(true); setAskNegative(false); }}
-      />
-      <NegativeStockConfirm
-        promised
+      <ReservedDialog
         open={askPromised}
         shortfalls={promised}
         onCancel={() => setAskPromised(false)}
@@ -2524,7 +2463,7 @@ export function SalesVoucher({
               : undefined
           }
           disabled={pending || total === 0 || cashTooMuch || imeiShort.length > 0 || batchPlans.short.length > 0
-            || costWaiting || !!costError || (atCost && shortages.length > 0)}>
+            || costWaiting || !!costError || shortages.length > 0}>
           {pending ? "Posting…" : costWaiting ? "Reading purchase prices…" : "Post invoice"}
         </button>
         {saveDraft && (

@@ -2644,11 +2644,6 @@ export async function createSalesInvoice(_prev: unknown, fd: FormData): Promise<
       // The voucher discount on the whole bill, typed as an amount or a rate.
       voucherDiscountAmount: str(fd, "voucher_discount_kind") === "pct" ? null : (num(fd, "voucher_discount") || null),
       voucherDiscountPct: str(fd, "voucher_discount_kind") === "pct" ? (num(fd, "voucher_discount") || null) : null,
-      // Present only when the confirmation dialog was answered. The engine
-      // refuses to issue stock it has no record of without it, so a form
-      // that never asked cannot post negative stock by omission.
-      allowNegativeStock: fd.get("allow_negative_stock") !== null,
-      negativeStockReason: str(fd, "negative_stock_reason") || null,
       // Selling past what a customer may owe: a decision somebody makes and
       // signs, never a default. The engine requires the reason whenever the
       // limit is actually breached.
@@ -2706,11 +2701,10 @@ export async function createSalesInvoice(_prev: unknown, fd: FormData): Promise<
     }
     const byUs = fulfil === "send" && !cod && !atCost && !deliveryId && !toDeliver && Boolean(driverId || courierId)
       && !lines.some((l) => l.source === "CONSIGNMENT");
-    // Leaving now: only what nobody else holds, and the order's own goods on the order's own line.
-    const leaves = !deliveryId && (cod ? fulfil === "send" : !toDeliver);
     const userId = (await requireUser()).id;
     const result = await postOnce(co, attemptKey(fd), async (tx) => {
-      const held = leaves ? await reservedProblem(tx, co, input.locationId, lines) : null;
+      // Leaving now or billed to go later: only what is here and nobody else holds, and the order's own goods on the order's own line.
+      const held = deliveryId ? null : await reservedProblem(tx, co, input.locationId, lines);
       if (held) throw new Error(held);
       const sendOut = async (inv: { id: string }) => {
         const invLines = await tx`
@@ -2719,8 +2713,7 @@ export async function createSalesInvoice(_prev: unknown, fd: FormData): Promise<
         // Dispatch counts pieces: 2 packets of 30 go out as 60, not as 2.
         const going = lines.map((l, i) => ({ lineId: invLines[i]?.id as string, qty: invLines[i]?.qty as number, stocked: !!invLines[i]?.is_stocked, serials: l.serials ?? [], batches: l.batches }))
           .filter((l) => l.lineId && l.stocked);
-        if (going.length) await codDispatch(tx, { companyId: co, invoiceId: inv.id, docDate: input.docDate, driverId, courierId, lines: going,
-                                                  allowNegativeStock: input.allowNegativeStock, negativeStockReason: input.negativeStockReason });
+        if (going.length) await codDispatch(tx, { companyId: co, invoiceId: inv.id, docDate: input.docDate, driverId, courierId, lines: going });
       };
       if (cod) {
         const inv = await postSalesInvoice({ ...input, toDeliver: true, codOnHandover: true, cashIn: 0, cashAccountId: null }, tx);
@@ -3428,11 +3421,6 @@ export async function createDelivery(_prev: unknown, fd: FormData): Promise<Acti
         sourceDocumentId: sourceId,
         // Recorded here, billed by the invoice that follows this delivery.
         deliveryFee: num(fd, "delivery_fee"),
-        // Present only when the confirmation dialog was answered — the same
-        // rule the sales voucher follows, so the two routes to moving stock
-        // cannot disagree about whether someone had to be asked.
-        allowNegativeStock: fd.get("allow_negative_stock") !== null,
-        negativeStockReason: str(fd, "negative_stock_reason") || null,
         // Selling past what a customer may owe: a decision somebody makes and
         // signs, never a default. The engine requires the reason whenever the
         // limit is actually breached.
@@ -4536,6 +4524,16 @@ async function correctInvoiceInner(
       // Read as `id`: a duplicate is answered from the recorded attempt and
       // carries no replacementId of its own.
       const posted = await postOnce(co, attemptKey(fd), async (tx) => {
+        // Billed to go later, a correction may raise what is billed: the extra has to be here and free like any other sale.
+        const more = !invoice.toDeliver ? [] : await tx`
+          select l.item_id as "itemId", (sum(l.qty * coalesce(p.factor, 1))
+                 - coalesce((select sum(o.base_qty) from document_line o where o.document_id = ${documentId} and o.item_id = l.item_id), 0))::float as qty
+            from jsonb_to_recordset(${tx.json(invoice.lines.map((l) => ({ item_id: l.itemId, qty: l.qty, uom_id: l.uomId ?? null })) as never)}) as l(item_id uuid, qty numeric, uom_id uuid)
+            left join v_item_pack p on p.item_id = l.item_id and p.uom_id = l.uom_id
+           group by l.item_id having sum(l.qty * coalesce(p.factor, 1))
+                 > coalesce((select sum(o.base_qty) from document_line o where o.document_id = ${documentId} and o.item_id = l.item_id), 0) + 0.0001`;
+        const held = more.length ? await reservedProblem(tx, co, invoice.locationId, more as unknown as { itemId: string; qty: number }[]) : null;
+        if (held) throw new Error(held);
         const done = await amendInvoice(
           { companyId: co, documentId, reason, invoice: invoice as never }, tx);
         // The void took the original's points back; the corrected version earns its own (0271).
@@ -7953,9 +7951,6 @@ export async function createStockTransfer(_prev: unknown, fd: FormData): Promise
       receivedAt: dateTime(fd, "doc_date", "received_time"),
       memo: str(fd, "memo") || null,
       reference: str(fd, "reference") || null,
-      // Same rule as a delivery: present only when the dialog was answered.
-      allowNegativeStock: fd.get("allow_negative_stock") !== null,
-      negativeStockReason: str(fd, "negative_stock_reason") || null,
       lines,
       });
       if (sent.waits) waitsFor = sent.to;

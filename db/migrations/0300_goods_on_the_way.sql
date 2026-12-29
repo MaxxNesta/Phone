@@ -59,8 +59,8 @@ begin
     end loop;
     insert into location (company_id, parent_id, code, name, name_my, is_stock_location, is_transit, transit_for)
     values (w.company_id, w.id, code_,
-            w.name || case p_for when 'BRANCH' then ' / On the way to a branch' else ' / Out for delivery' end,
-            case when w.name_my is not null then w.name_my || case p_for when 'BRANCH' then ' / ဆိုင်ခွဲသို့ လမ်းခရီးတွင်' else ' / ပို့ဆောင်ဆဲ' end end,
+            w.name || case p_for when 'BRANCH' then ' / On the way' else ' / Out for delivery' end,
+            case when w.name_my is not null then w.name_my || case p_for when 'BRANCH' then ' / လမ်းခရီးတွင်' else ' / ပို့ဆောင်ဆဲ' end end,
             true, true, p_for)
     on conflict (company_id, parent_id, transit_for) where is_transit do nothing
     returning id into t;
@@ -130,7 +130,7 @@ begin
                 n := n + 1; code_ := n::text;
             end loop;
             insert into account (company_id, code, name, account_type, is_postable, parent_id, cash_flow_class, indirect_role)
-            values (p_company, code_, case r.role when 'GOODS_TO_CUSTOMERS' then r.name else 'Goods on the Way between Branches' end,
+            values (p_company, code_, case r.role when 'GOODS_TO_CUSTOMERS' then r.name else 'Goods on the Way between Warehouses' end,
                     'ASSET', true, v_like.parent_id, v_like.cash_flow_class, v_like.indirect_role)
             returning id into v_acc;
         end if;

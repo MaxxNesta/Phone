@@ -198,7 +198,7 @@ export async function postTillSale(sale: TillSale, tr: Tr): Promise<{ id: string
         locationId: sale.locationId, base: doc.total - pointsPaid,
       });
     }
-    const flags = [...(short ? ["short"] : []), ...(held ? ["reserved"] : [])];
+    const flags = [...(short ? ["short"] : held ? ["reserved"] : [])];
     await sale.afterPost?.(tx as never, { id: posted.id as string, flags });
     return { id: posted.id as string, docNo: posted.docNo as string, flags };
   });
