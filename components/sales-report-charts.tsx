@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useTranslations } from "next-intl";
+import { csvCell } from "@/lib/csv";
 import { marginTop } from "@/lib/margin-scale";
 
 /**
@@ -212,9 +213,8 @@ export function PeriodList({ rows, prevLabel, file }: {
   rows: [string, number | null, number | null, boolean, boolean, string][]; prevLabel: string; file: string;
 }) {
   const csv = () => {
-    const q = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-    const text = [["Metric", "This period", "Previous period", "Change %", "What it means"].map(q).join(","),
-      ...rows.map(([l, a, b, points, , note]) => [l, a ?? "", b ?? "", a !== null && b !== null ? (points ? (a - b).toFixed(2) + " pp" : (change(a, b) ?? "") === "" ? "" : change(a, b)?.toFixed(2)) : "", note].map(q).join(","))].join("\n");
+    const text = [["Metric", "This period", "Previous period", "Change %", "What it means"].map(csvCell).join(","),
+      ...rows.map(([l, a, b, points, , note]) => [l, a ?? "", b ?? "", a !== null && b !== null ? (points ? (a - b).toFixed(2) + " pp" : (change(a, b) ?? "") === "" ? "" : change(a, b)?.toFixed(2)) : "", note].map(csvCell).join(","))].join("\n");
     const url = URL.createObjectURL(new Blob(["﻿" + text], { type: "text/csv;charset=utf-8" }));
     const a = document.createElement("a"); a.href = url; a.download = `${file}.csv`; a.click(); URL.revokeObjectURL(url);
   };
