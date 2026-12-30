@@ -101,6 +101,8 @@ export const waysBetween = (companyId: string, db: Db = sql) => db<{ item_id: st
 export type TransferRow = {
   id: string; no: string; date: string; from: string; to: string; toId: string; memo: string | null; reference: string | null;
   state: WayState | "VOIDED"; units: number; items: number; value: number;
+  /** The first line, to name what is in it. */
+  first: { itemId: string; name: string; qty: number };
   /** Pieces and cost still on the way, and how many days it has waited. */
   left: number; leftValue: number; days: number;
 };
@@ -152,7 +154,9 @@ export async function transferPage(companyId: string, f: {
                      net_total::float as value, coalesce(left_qty, 0)::float as left, case when state in ('WAY', 'SHORT') then left_value else 0 end::float as "leftValue",
                      (fn_shop_today() - doc_date)::int as days,
                      (select sum(l.base_qty) from document_line l where l.document_id = picked.id)::float as units,
-                     (select count(*) from document_line l where l.document_id = picked.id)::int as items
+                     (select count(*) from document_line l where l.document_id = picked.id)::int as items,
+                     (select json_build_object('itemId', i.id, 'name', i.name, 'qty', l.base_qty::float) from document_line l join item i on i.id = l.item_id
+                       where l.document_id = picked.id order by l.line_no limit 1) as first
                 from picked
                order by ${f.sort ? sql`${TRANSFER_SORTS[f.sort]} ${dir},` : sql`state in ('WAY', 'SHORT') desc,`} doc_date desc, created_at desc, id
                limit ${f.size} offset ${(f.page - 1) * f.size}) p) as rows`;

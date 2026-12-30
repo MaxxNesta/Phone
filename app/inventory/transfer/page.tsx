@@ -13,8 +13,10 @@ import { DataTable, type DataRow } from "@/components/data-table";
 import { HelpHint } from "@/components/help-hint";
 import { BranchScope } from "@/components/branch-scope";
 import { ConfirmArrival } from "@/components/confirm-arrival";
+import { packsOfItems } from "@/lib/item-packs";
+import { packSplit } from "@/lib/pack-split";
 
-const TONE = { WAY: "warn", SHORT: "overdue", ARRIVED: "posted", BACK: "draft", LOST: "overdue", VOIDED: "reversed" } as const;
+const TONE = { SHORT: "overdue", ARRIVED: "posted", BACK: "draft", LOST: "overdue", VOIDED: "reversed" } as const;
 const CHIPS = ["", "OPEN", "SHORT", "ARRIVED", "BACK", "LOST"] as const;
 
 /** Stock transfers: what is on the way and who has to count it in, then the history, in the Receivables style (2026-12-30). */
@@ -33,7 +35,10 @@ export default async function StockTransfers({ searchParams }: { searchParams: P
       Promise<{ id: string; name: string; is_transit: boolean; is_quarantine: boolean; transit_for: string | null }[]>,
     getStockByLocation(user.companyId) as unknown as Promise<{ location_id: string; qty_on_hand: string; value_on_hand: string }[]>,
   ]);
-  const open = await transfersOnWay(list.rows.filter((r) => r.state === "WAY" || r.state === "SHORT").map((r) => r.id));
+  const [open, packs] = await Promise.all([
+    transfersOnWay(list.rows.filter((r) => r.state === "WAY" || r.state === "SHORT").map((r) => r.id)),
+    packsOfItems([...new Set(list.rows.flatMap((r) => r.first?.itemId ?? []))]),
+  ]);
   const mayCount = (toId: string) => !mine || mine.has(toId);
 
   // What every shelf holds, and what is on the way: value where cost may be seen, pieces where it may not.
@@ -53,7 +58,7 @@ export default async function StockTransfers({ searchParams }: { searchParams: P
   const chipCount = (s: string) => s === "" ? Object.values(list.counts).reduce((a, b) => a + b, 0) : s === "OPEN" ? waiting : list.counts[s] ?? 0;
 
   const rows: DataRow[] = list.rows.map((r) => {
-    const w = open.get(r.id);
+    const w = open.get(r.id), p = packs.get(r.first?.itemId);
     return {
       key: r.id, searchText: "",
       node: (
@@ -62,11 +67,12 @@ export default async function StockTransfers({ searchParams }: { searchParams: P
           <td>{shortDate(r.date)}</td>
           <td>{r.from}</td>
           <td>{r.to}</td>
-          <td className="r">{qty(r.units)}<div className="subline">{t("items", { n: r.items })}</div></td>
+          <td>{r.first?.name ?? "—"}{r.first && <div className="subline">
+            {packSplit(r.first.qty, p?.packs ?? [], p?.base ?? "") ?? `${qty(r.first.qty)} ${p?.base ?? ""}`}{r.items > 1 && ` · ${t("moreItems", { n: r.items - 1 })}`}</div>}</td>
           {seeCost && <td className="r">{money(r.value)}</td>}
-          <td><span className={`pill ${TONE[r.state]}`}>{t(r.state)}</span>
+          <td><span className={r.state === "WAY" ? "dl-pill warn" : `pill ${TONE[r.state]}`}>{t(r.state)}</span>
             {w && <div className="subline">{r.state === "SHORT" ? t("leftOf", { left: qty(r.left), n: qty(r.units) }) : t("waited", { n: r.days })}</div>}</td>
-          <td className="tight">{w && mayCount(r.toId) && <ConfirmArrival w={w} today={today} className="btn tiny" />}</td>
+          <td className="tight">{w && (mayCount(r.toId) ? <ConfirmArrival w={w} today={today} className="btn tiny" /> : <span className="subline">{t("waitingFor", { to: r.to })}</span>)}</td>
         </tr>
       ),
     };
@@ -126,7 +132,7 @@ export default async function StockTransfers({ searchParams }: { searchParams: P
           columns={[
             { key: "no", label: t("colNo"), sortable: true }, { key: "date", label: t("colDate"), sortable: true },
             { key: "from", label: t("colFrom"), sortable: true }, { key: "to", label: t("colTo"), sortable: true },
-            { key: "units", label: t("colUnits"), align: "r" }, ...(seeCost ? [{ key: "value", label: t("colValue"), sortable: true, align: "r" as const }] : []),
+            { key: "goods", label: t("colItems") }, ...(seeCost ? [{ key: "value", label: t("colValue"), sortable: true, align: "r" as const }] : []),
             { key: "state", label: t("colState") }, { key: "actions", label: "" },
           ]} />
       </section>

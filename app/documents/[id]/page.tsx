@@ -793,6 +793,13 @@ export default async function DocumentPage({
   const onWay = doc.status === "POSTED" && !isCod && (doc.doc_type === "SALES_INVOICE" || doc.doc_type === "FREE_GOODS")
     ? (await invoiceParcels(doc.id)).filter((p) => p.state === "OUT" || p.state === "NOT_HOME" || p.state === "REFUSED") : [];
   const wayWord = onWay.length === 0 ? null : onWay.every((p) => p.state === "REFUSED") ? "codShort.returnTransit" : "outForDelivery";
+  // Between two of the shop's own warehouses: there is no partner to show.
+  const ownMove = doc.doc_type === "STOCK_TRANSFER" && !doc.partner_id;
+  const ends = <>
+    <div><dt>{ownMove ? tway("fromLabel") : tx("warehouse")}</dt><dd>{doc.location_code ? `${doc.location_name}` : "—"}
+      {doc.location_code && <span className="dl-code"> {doc.location_code}</span>}</dd></div>
+    {doc.to_location_name && <div><dt>{tway("toLabel")}</dt><dd>{doc.to_location_name}</dd></div>}
+  </>;
   const transfer = doc.doc_type === "STOCK_TRANSFER" && doc.status === "POSTED" ? await transferOnWay(doc.id) : null;
   const may = transfer?.open.length && can(user, "inventory.manage") ? await myLocations() : undefined;
   const codState = cod
@@ -1985,18 +1992,19 @@ export default async function DocumentPage({
             </dl>
             ) : (
             <dl className="dl-kv">
-              <div><dt>{partyWord}</dt><dd>
+              {ownMove && ends}
+              {!ownMove && <div><dt>{partyWord}</dt><dd>
                 {doc.partner_id
                   ? <Link href={`/partners/${doc.partner_id}`} className="dl-link">{doc.partner_name}</Link>
                   : doc.partner_name ?? "—"}
                 {doc.partner_code && <span className="dl-code"> {doc.partner_code}</span>}
-              </dd></div>
+              </dd></div>}
               {givenFree && <div><dt>{tx("reason")}</dt><dd>{whyOf(doc.why_code)}</dd></div>}
               {givenFree && can(user, "cost.view") && <div><dt>{tx("chargedTo")}</dt><dd className="m">{doc.why_account}</dd></div>}
               {partnerInfo?.contact_person && <div><dt>{tx("contact")}</dt><dd>{partnerInfo.contact_person}</dd></div>}
-              {(!givenFree || doc.partner_id) && <div><dt>{tx("phone")}</dt><dd>{partnerInfo?.phone
+              {((!givenFree && !ownMove) || doc.partner_id) && <div><dt>{tx("phone")}</dt><dd>{partnerInfo?.phone
                 ? <a href={`tel:${partnerInfo.phone.replace(/[^\d+]/g, "")}`} className="dl-link">{partnerInfo.phone}</a> : "—"}</dd></div>}
-              {!givenFree && <div><dt>{tx("email")}</dt><dd>{partnerInfo?.email
+              {!givenFree && !ownMove && <div><dt>{tx("email")}</dt><dd>{partnerInfo?.email
                 ? <a href={`mailto:${partnerInfo.email}`} className="dl-link">{partnerInfo.email}</a> : "—"}</dd></div>}
               {(doc.ship_to || partnerInfo?.address || partnerInfo?.township) && (
                 <div><dt>{tx("address")}</dt><dd className="wrap">{doc.ship_to ?? [partnerInfo?.address, partnerInfo?.township].filter(Boolean).join(", ")}</dd></div>
@@ -2019,16 +2027,15 @@ export default async function DocumentPage({
               {doc.reference && (
                 <div><dt>{tx("reference")}</dt><dd className="m">{doc.reference}</dd></div>
               )}
-              <div><dt>{tx("warehouse")}</dt><dd>{doc.location_code ? `${doc.location_name}` : "—"}
-                {doc.location_code && <span className="dl-code"> {doc.location_code}</span>}</dd></div>
-              {doc.to_location_name && <div><dt>{tway("toLabel")}</dt><dd>{doc.to_location_name}</dd></div>}
+              {!ownMove && ends}
               {transfer && transfer.steps.length > 0 && (
                 <div><dt>{tway("since")}</dt><dd>{transfer.steps.map((s) => (
                   <div key={s.id}><Link href={`/documents/${s.id}`} className="m dl-link">{s.no}</Link> {tway(s.kind)} · {qty(s.qty)} · {shortDate(s.date)}{s.by ? ` · ${s.by}` : ""}</div>
                 ))}</dd></div>
               )}
               {transfer && transfer.open.length > 0 && (
-                <div><dt>{tway("onWay")}</dt><dd>{transfer.open.map((l) => <div key={l.lineId}>{l.item} · {soldAs(l.qty, l)}</div>)}</dd></div>
+                <div><dt>{tway("onWay")}</dt><dd>{transfer.open.map((l) => <div key={l.lineId}>{l.item} · {soldAs(l.qty, l)}</div>)}
+                  {may && !may.has(transfer.toId) && <div className="dl-code">{tway("waitingFor", { to: transfer.to })}</div>}</dd></div>
               )}
               {isInvoiceDoc && doc.payment_type ? (
                 <div><dt>{tx("payment")}</dt><dd><span className="pill">{doc.payment_channel_name ?? (doc.payment_type === "CASH" ? tx("cash") : doc.payment_type === "COD" ? tx("cashOnDelivery") : tx("creditPay"))}</span>
