@@ -206,6 +206,7 @@ export const HOWTO: GuideSection[] = [
     "3. Who pays for it? The company: the amount goes to the expense account Cash Loss (6324) and the driver no longer holds it. The driver: no expense, the driver goes on owing it and hands it in later on Driver cash.",
     "4. A courier normally still owes the money, so do nothing unless the company accepts the loss.",
     "5. Write a short note, with a report number if there is one. Saved by mistake: open its voucher and void it, and the cash is back under the driver.",
+    "Forgot to receive cash? A number beside Driver cash in the menu counts drivers with cash from before today, and beside Courier cash couriers with cash from 7 days ago or earlier. The dashboard shows the same. It clears by itself once the cash is received.",
     "Cash stolen from the shop itself is an ordinary cash voucher: debit Cash Loss, credit the cash account. Money insurance or the police return later goes back to Cash Loss.",
   ]),
 ];

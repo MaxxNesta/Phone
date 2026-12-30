@@ -20,7 +20,7 @@ import { Menu, X } from "lucide-react";
  * the scrim are the only new elements, and both are display:none above the
  * breakpoint.
  */
-export function MobileNav({ title, subtitle }: { title: string; subtitle: string }) {
+export function MobileNav({ title, subtitle, waiting }: { title: string; subtitle: string; waiting?: string }) {
   const [open, setOpen] = useState(false);
   const n = useTranslations("nav");
   const pathname = usePathname();
@@ -52,12 +52,13 @@ export function MobileNav({ title, subtitle }: { title: string; subtitle: string
         <button
           type="button"
           className="navbar-toggle"
-          aria-label={open ? n("closeMenu") : n("openMenu")}
+          aria-label={open ? n("closeMenu") : [n("openMenu"), waiting].filter(Boolean).join(", ")}
           aria-expanded={open}
           aria-controls="sidebar"
           onClick={() => setOpen(!open)}
         >
           {open ? <X size={18} aria-hidden="true" /> : <Menu size={18} aria-hidden="true" />}
+          {waiting && !open && <span className="navbar-dot" title={waiting} />}
         </button>
         <span className="navbar-title">
           <span className="navbar-name">{title}</span>

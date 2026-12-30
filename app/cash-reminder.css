@@ -1,0 +1,61 @@
+/* The late-cash reminder (2026-12-30): the menu badge, the dashboard line, the date on the cash pages, and digits that roll. */
+.roll { position: relative; display: inline-block; white-space: nowrap; }
+.roll-face { font-variant-numeric: tabular-nums; }
+.roll i { font-style: normal; display: inline-block; }
+.roll-d { position: relative; overflow: clip; }
+.roll-d::after { content: "0"; visibility: hidden; }
+.roll-d::before { content: "0\A 1\A 2\A 3\A 4\A 5\A 6\A 7\A 8\A 9"; white-space: pre; position: absolute; inset: 0 0 auto; text-align: center;
+  transform: translateY(calc(var(--d) * -10%)); transition: transform 700ms cubic-bezier(.2, .9, .25, 1.04); }
+.roll-d:nth-last-child(2)::before { transition-delay: 40ms; } .roll-d:nth-last-child(3)::before { transition-delay: 80ms; }
+.roll-d:nth-last-child(n+4)::before { transition-delay: 120ms; }
+.roll-s::before { content: attr(data-c); }
+
+.sidebar .navbadge { position: relative; flex: none; margin-left: auto; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 99px; display: inline-grid; place-items: center;
+  background: var(--blue); color: #fff; font-size: 11.5px; font-weight: 600; line-height: 1.3; transition: background 200ms; }
+.sidebar .navbadge[data-done] { background: var(--ok); padding: 0; width: 20px; }
+.sidebar .navbadge svg { width: 14px; height: 14px; opacity: 1; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 14; }
+.sidebar .navitems > .navlink:has(.navbadge) { display: flex; align-items: center; gap: 8px; }
+.sidebar .navhead .navbadge { margin-right: 8px; }
+.navbar-toggle { position: relative; }
+.navbar-dot { position: absolute; top: 5px; right: 5px; width: 9px; height: 9px; border-radius: 50%; background: var(--blue); box-shadow: 0 0 0 2px var(--surface); }
+@media (min-width: 821px) {
+  body[data-nav-collapsed="true"] .sidebar .navhead { position: relative; }
+  body[data-nav-collapsed="true"] .sidebar .navhead .navbadge { position: absolute; top: 2px; right: 5px; margin: 0; min-width: 17px; height: 17px; padding: 0 4px; font-size: 10.5px; box-shadow: 0 0 0 2px var(--rail, var(--surface)); }
+  body[data-nav-collapsed="true"] .sidebar .navhead .navbadge[data-done] { width: 17px; padding: 0; }
+  body[data-nav-collapsed="true"] .sidebar .navhead .navbadge svg { width: 12px; height: 12px; }
+}
+
+.cashrem { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: 14px; }
+.cashrem-row { min-width: 0; display: flex; align-items: center; gap: 12px; padding: 12px 18px; border-radius: 18px; background: var(--surface); border: 1px solid var(--line-soft); color: var(--ink); text-decoration: none;
+  transition: transform 260ms cubic-bezier(.2, .9, .25, 1.2), box-shadow 260ms, border-color 200ms; }
+.cashrem-faces { display: flex; } .cashrem-faces .dv-face { box-shadow: 0 0 0 2px var(--surface); transition: margin 260ms cubic-bezier(.2, .9, .25, 1.2); }
+.cashrem-faces .dv-face + .dv-face { margin-left: -4px; }
+.cashrem-text { flex: 1; min-width: 0; } .cashrem-text b { display: block; font-size: 14px; font-weight: 500; } .cashrem-text small { display: block; font-size: 12.5px; color: var(--muted); }
+.cashrem-row strong { font-size: 18px; font-weight: 500; letter-spacing: -.01em; }
+.cashrem-row > svg { flex: none; color: var(--muted); transition: transform 260ms cubic-bezier(.2, .9, .25, 1.2), color 200ms; }
+.cashrem-row:hover { transform: translateY(-2px); box-shadow: 0 8px 22px -14px color-mix(in srgb, var(--ink) 45%, transparent); border-color: var(--line); }
+.cashrem-row:hover .dv-face + .dv-face { margin-left: 3px; }
+.cashrem-row:hover > svg { transform: translateX(4px); color: var(--ink); }
+.cashrem-row:active { transform: scale(.99); }
+.cashrem-row:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+.dv-since { display: inline-block; margin-top: 4px; padding: 1px 8px; border-radius: 99px; font-style: normal; font-size: 12px; font-weight: 500; color: var(--blue-ink); background: color-mix(in srgb, var(--blue) 10%, var(--surface)); }
+.dv-people a { transition: background 160ms, transform 220ms cubic-bezier(.2, .9, .25, 1.2); } .dv-people a:active { transform: scale(.985); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .sidebar .navbadge, .navbar-dot { animation: nb-pop 420ms cubic-bezier(.2, .9, .25, 1.5) backwards 160ms; }
+  .sidebar .navbadge:not([data-done])::after { content: ""; position: absolute; inset: 0; border-radius: inherit; border: 1.5px solid var(--blue); animation: nb-ring 1100ms ease-out 2 420ms backwards; opacity: 0; pointer-events: none; }
+  .sidebar .navbadge[data-done] { animation: nb-out 340ms ease-in 1500ms forwards; }
+  .sidebar .navbadge[data-done] path { stroke-dasharray: 14; animation: nb-draw 380ms ease-out backwards 120ms; }
+  .cashrem-row { animation: nb-rise 460ms cubic-bezier(.2, .9, .25, 1) backwards; } .cashrem-row + .cashrem-row { animation-delay: 80ms; }
+  .dv-people a { animation: nb-rise 380ms cubic-bezier(.2, .9, .25, 1) backwards; }
+  .dv-people a:nth-child(2) { animation-delay: 45ms; } .dv-people a:nth-child(3) { animation-delay: 90ms; } .dv-people a:nth-child(n+4) { animation-delay: 135ms; }
+  .dv-since { animation: nb-pop 380ms cubic-bezier(.2, .9, .25, 1.4) backwards 260ms; }
+}
+@media (prefers-reduced-motion: reduce) { .roll-d::before, .cashrem-row, .cashrem-row > svg, .cashrem-faces .dv-face, .dv-people a { transition: none; } }
+@media print { .cashrem, .navbadge { display: none; } }
+@keyframes nb-pop { from { opacity: 0; transform: scale(.3); } }
+@keyframes nb-ring { from { opacity: .7; transform: scale(1); } to { opacity: 0; transform: scale(1.7); } }
+@keyframes nb-out { to { opacity: 0; transform: scale(.3); } }
+@keyframes nb-draw { from { stroke-dashoffset: 14; } }
+@keyframes nb-rise { from { opacity: 0; transform: translateY(8px); } }

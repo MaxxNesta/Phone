@@ -20,10 +20,15 @@ import "./consignment.css";
 import "./unit-space.css";
 import "./give-out.css";
 import "./stock-ledger.css";
+import "./cash-reminder.css";
 import Link from "next/link";
 import { getCompany } from "@/lib/queries";
 import { hasModule } from "@/lib/plans";
 import { SideNav } from "@/components/side-nav";
+import { NewDayRefresh } from "@/components/nav-badge";
+import { cashWaiting } from "@/lib/cash-waiting";
+import { ordersAndDeliveriesOn } from "@/lib/features";
+import { can } from "@/lib/auth-core";
 import { TopCrumb } from "@/components/top-crumb";
 import { CommandBox } from "@/components/command-box";
 import { buildNav } from "@/lib/nav-tree";
@@ -117,7 +122,11 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   else dbError = companyResult.reason instanceof Error ? companyResult.reason.message : String(companyResult.reason);
   const user = bare || dbError || userResult.status === "rejected" ? null : userResult.value;
   // My leave shows for a login linked to an active employee; My attendance if they also clock in (one indexed lookup).
-  const linked = user && hasModule(company, "hr") ? await linkedEmployee(user.id) : null;
+  // Late cash on delivery, for whoever can receive it.
+  const [linked, late] = await Promise.all([
+    user && hasModule(company, "hr") ? linkedEmployee(user.id) : null,
+    user && company && ordersAndDeliveriesOn(company) && hasModule(company, "sales") && can(user, "sales.post") ? cashWaiting(user.companyId) : null,
+  ]);
   const clocksIn = Boolean(linked && linked.clock_in !== "NONE");
   // The interface language: English, or Myanmar laid over it (i18n/request.ts).
   const locale = await getLocale();
@@ -128,6 +137,11 @@ export default async function RootLayout({ children }: { children: React.ReactNo
 
   // The menu, once: the sidebar, the breadcrumb and Ctrl K read it (lib/nav-tree.ts).
   const nav = buildNav({ company, user, linked: Boolean(linked), t: (k) => n(k as never), en: (k) => nEn(k as never) });
+
+  const waiting = late ? {
+    "/receivables/drivers": { n: late.drivers.length, label: n("lateDrivers", { n: late.drivers.length }) },
+    "/receivables/couriers": { n: late.couriers.length, label: n("lateCouriers", { n: late.couriers.length }) },
+  } : undefined;
 
   if (bare) {
     return (
@@ -162,6 +176,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           <MobileNav
             title={company?.name ?? sh("appName")}
             subtitle={company?.base_currency ?? sh("notSetUp")}
+            waiting={Object.values(waiting ?? {}).filter((w) => w.n).map((w) => w.label).join(", ") || undefined}
           />
           <nav className="sidebar" id="sidebar">
             <div className="brand">
@@ -174,7 +189,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
 
             <SidebarCollapse />
 
-            <SideNav sections={nav.sections} />
+            <SideNav sections={nav.sections} waiting={waiting} />
+            {waiting && <NewDayRefresh />}
 
           </nav>
 

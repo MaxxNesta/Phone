@@ -348,6 +348,24 @@ try {
     await K.remitCourier({ companyId: co.id, courierId: courier.id, docDate: day, locationId: wh.id, moneyAccountId: "", received: 8000, fee: 0, collectParcelIds: [], lostReason: "courier robbed" }, tx);
     check("a courier's loss the company accepts: 8,000 to Cash Loss, off the courier", near(await bal(LOSS) - loss0, 8000) && near(cod0 - await bal(CODR, courier.id), 8000), [await bal(LOSS) - loss0]);
 
+    console.log("\n  L  the reminder: cash that should have arrived");
+    const { lateCash } = await import("../lib/cash-waiting.ts");
+    const inDays = (n) => new Date(Date.parse(day) + n * 86400000).toISOString().slice(0, 10);
+    const lateOf = async (kind, id, n, seen = null) => (await lateCash(co.id, seen, inDays(n), tx))[kind].find((l) => l.id === id);
+    check("collected today is not late", !(await lateOf("drivers", driver.id, 0)), 0);
+    const mine2 = await mineNow(), openSum = mine2.collections.reduce((s, c) => s + c.amount, 0), l1 = await lateOf("drivers", driver.id, 1);
+    check("the next day it is, for the collections still open, from their day", l1 && near(l1.amount, Math.min(openSum, mine2.held)) && l1.since === day, [l1, openSum]);
+    check("another branch is not reminded", !(await lateOf("drivers", driver.id, 1, ["00000000-0000-0000-0000-000000000000"])), 0);
+    await gone({ counted: Math.min(openSum, mine2.held), tillAccountId: till.id, receiptIds: mine2.collections.map((c) => c.id) });
+    check("received: the reminder goes", !(await lateOf("drivers", driver.id, 1)), await lateOf("drivers", driver.id, 1));
+    await collect(5, "DRIVER");
+    const again = (await mineNow()).collections;
+    await gone({ counted: 10000, receiptIds: again.map((c) => c.id), lost: { reason: "bag lost", bearer: "CARRIER" } });
+    check("cash the driver is paying back does not keep it lit", (await mineNow()).held > 0 && !(await lateOf("drivers", driver.id, 1)), await lateOf("drivers", driver.id, 1));
+    await collect(7, "COURIER");
+    const cBal = await bal(CODR, courier.id), c7 = await lateOf("couriers", courier.id, 7);
+    check("a courier is late after 7 days, not 6", !(await lateOf("couriers", courier.id, 6)) && c7 && near(c7.amount, cBal) && c7.since === day, [c7, cBal]);
+
     const tb = await one(tx`select coalesce(sum(balance), 0)::float as v from v_trial_balance where company_id = ${co.id}`);
     check("the trial balance nets to zero", near(tb.v, 0), tb);
     throw new Rollback();

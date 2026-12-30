@@ -178,6 +178,8 @@
     "pickingLists": "Picking lists",
     "parcelsOut": "Today's deliveries",
     "delivery": "Delivery",
+    "lateDrivers": "{n, plural, one {# driver} other {# drivers}} with cash from before today",
+    "lateCouriers": "{n, plural, one {# courier} other {# couriers}} with cash from over a week ago",
     "driverCash": "Driver cash",
     "codCouriers": "Courier cash",
     "hundiAgents": "Hundi agents",
@@ -7456,6 +7458,12 @@
     "onlyThese": "Only these",
     "anyWarehouse": "Every warehouse"
   },
+  "cashReminder": {
+    "title": "Cash to receive",
+    "drivers": "{n, plural, one {# driver has} other {# drivers have}} cash to hand in",
+    "couriers": "{n, plural, one {# courier has} other {# couriers have}} cash to pay in",
+    "since": "Since {date}"
+  },
   "cashLost": {
     "button": "Cash stolen or lost",
     "title": "{name}: cash stolen or lost",
@@ -7487,7 +7495,8 @@
     "help": "Cash collected at the door sits under its driver (Cash with Drivers) until it is handed in. It is not in your cash account yet, and the sale is not counted again when it arrives. Tick what is handed in and enter what you counted: it moves to your cash. Counted short, the difference stays against the driver.",
     "manage": "Manage drivers",
     "parcelsOut": "Today's deliveries",
-    "withDrivers": "{amount} with drivers",
+    "withDrivers": "<n></n> with drivers",
+    "since": "since {date}",
     "pick": "Not in your cash yet. Choose who is handing in",
     "nCollections": "{n, plural, =0 {shortage only} one {# collection} other {# collections}}",
     "stillOut": "{n, plural, one {# delivery on the way} other {# deliveries on the way}}, {amount} to collect",
@@ -7545,7 +7554,8 @@
     "help": "Cash on delivery carried by courier companies: what each is carrying, what it has collected, and what you have received from it. Until you receive it, the money counts as owed by the courier (COD Receivable), not as your cash. Its fee is kept back from the cash or billed later, as the courier is set up.",
     "add": "Add courier",
     "payIn": "Receive cash",
-    "held": "{amount} with couriers",
+    "held": "<n></n> with couriers",
+    "since": "since {date}",
     "heldSub": "Collected, not in your cash yet",
     "nOut": "{n, plural, =0 {nothing on the way} one {# delivery on the way} other {# deliveries on the way}}",
     "noCourier": "No courier yet. Add one, then choose it when you send goods.",

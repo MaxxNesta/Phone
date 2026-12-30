@@ -6,8 +6,10 @@ import { redirect } from "next/navigation";
 import { currentUser, can, seesMainDashboard, homeFor } from "@/lib/auth";
 import { fxRevaluationDue } from "@/lib/fx-actions";
 import { StatusBanner } from "@/components/status-banner";
+import { CashReminder } from "@/components/cash-reminder";
+import { cashWaiting } from "@/lib/cash-waiting";
 import { getCompany, getDocuments, getHealth, salesLast30 } from "@/lib/queries";
-import { serialTrackingOn } from "@/lib/features";
+import { ordersAndDeliveriesOn, serialTrackingOn } from "@/lib/features";
 import { planIncludes } from "@/lib/plans";
 import { retailDashboard } from "@/lib/phone";
 import { money } from "@/lib/format";
@@ -156,6 +158,8 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         <StatusBanner tone="warn" title={t("fxDue", { d: shortDate(fxDue.periodEnd) })}
           actions={<Link href={`/finance/fx-revaluation?period=${fxDue.periodEnd}`} className="btn tiny">{t("fxDueLink")}</Link>} />
       )}
+
+      {company && ordersAndDeliveriesOn(company) && can(user, "sales.post") && <CashReminder waiting={await cashWaiting(co)} />}
 
       <section className="db-row1">
         <article className="db-card db-dark">

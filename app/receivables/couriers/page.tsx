@@ -7,6 +7,8 @@ import { codCouriers } from "@/lib/cod-couriers";
 import { deliveryBoard, whenOf } from "@/lib/delivery-board";
 import { boardTools } from "@/lib/delivery-tools";
 import { money, shortDate } from "@/lib/db";
+import { RollNumber } from "@/components/roll-number";
+import { cashWaiting } from "@/lib/cash-waiting";
 import { CashLost } from "@/components/cash-lost";
 import { HelpHint } from "@/components/help-hint";
 import { Face, Paper, plainName } from "@/components/delivery-ui";
@@ -23,11 +25,12 @@ export default async function CodCouriers({ searchParams }: { searchParams: Prom
   const user = await requirePermission("sales.view");
   const [t, b, { courier }, seen, tools] = await Promise.all([getTranslations("courierBoard"), getTranslations("deliveryBoard"), searchParams, seenLocations(), boardTools(user)]);
   const monthAgo = new Date(Date.parse(tools.today) - 30 * 86400000).toISOString().slice(0, 10);
-  const [couriers, rows, branches] = await Promise.all([codCouriers(user.companyId, seen), deliveryBoard(user.companyId, seen, { since: monthAgo, couriersOnly: true }),
-    getBranches(user.companyId).then((x) => onlyMyLocations(x as unknown as { id: string; code: string; name: string }[]))]);
+  const [couriers, rows, branches, late] = await Promise.all([codCouriers(user.companyId, seen), deliveryBoard(user.companyId, seen, { since: monthAgo, couriersOnly: true }),
+    getBranches(user.companyId).then((x) => onlyMyLocations(x as unknown as { id: string; code: string; name: string }[])), cashWaiting(user.companyId)]);
   const chosen = couriers.find((c) => c.id === courier) ?? couriers[0];
   const held = couriers.reduce((s, c) => s + c.held, 0), out = couriers.reduce((s, c) => s + c.outCount, 0);
   const plain = (c: { name: string }) => plainName(c.name);
+  const since = (id: string) => late.couriers.find((l) => l.id === id)?.since;
   return (
     <div className="dv">
       <div className="pl-top">
@@ -43,14 +46,15 @@ export default async function CodCouriers({ searchParams }: { searchParams: Prom
       {!chosen ? <section className="dv-card dv-none"><p>{t("noCourier")}</p></section> : (
         <div className="dv-top">
           <section className="dv-card">
-            <h2>{t("held", { amount: money(held) })}</h2>
+            <h2>{t.rich("held", { n: () => <RollNumber value={money(held)} /> })}</h2>
             <p>{t("heldSub")}</p>
             <nav className="dv-people" aria-label={t("title")}>
               {couriers.map((c) => (
                 <Link key={c.id} href={`/receivables/couriers?courier=${c.id}`} scroll={false} className={c === chosen ? "on" : ""} aria-current={c === chosen ? "true" : undefined}>
                   <Face name={c.name} courier />
-                  <span><b>{plain(c)}</b><small>{t("nOut", { n: c.outCount })}</small></span>
-                  <strong>{money(c.held)}</strong>
+                  <span><b>{plain(c)}</b><small>{t("nOut", { n: c.outCount })}</small>
+                    {since(c.id) && <em className="dv-since">{t("since", { date: shortDate(since(c.id)) })}</em>}</span>
+                  <strong><RollNumber value={money(c.held)} /></strong>
                 </Link>
               ))}
             </nav>
