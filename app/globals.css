@@ -8006,6 +8006,7 @@ a.kpi:hover { border-color: var(--ink-soft); }
 .crumbs [aria-current] { color: var(--ink); }
 
 .ie-title h1 { margin: 0; font-size: 1.6rem; font-weight: 700; letter-spacing: -0.02em; }
+.ie-title:not(:has(p)) h1 { margin-bottom: var(--s3); }
 .ie-title p { margin: 2px 0 var(--s3); color: var(--muted); font-size: var(--t-sm); }
 .ie-title a:not(.btn) { color: var(--link); text-decoration: none; }
 .ie-title a:not(.btn):hover { text-decoration: underline; }
@@ -17274,7 +17275,11 @@ input.dv-count, .dv-paper input.dv-count { text-align: left; box-shadow: none; w
 .dv-paper input.dv-count:focus { outline: none; border-bottom-color: var(--blue); box-shadow: 0 1px 0 var(--blue); }
 .dv-line { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 3px 0; font-size: 13.5px; font-weight: 400; color: var(--ink); }
 .dv-line > :last-child { width: 62%; min-height: 32px; height: 32px; padding: 0 8px; font-size: 13.5px; }
+.dv-line > select:last-child { padding-right: 26px; text-overflow: ellipsis; }
 .dv-paper .alert { margin: 4px 0; }
+/* The amount is what the cashier counts against: on a phone the goods and numbers give way to it. */
+@media (max-width: 640px) { .dv-took :is(th, td):is(:nth-child(3), :nth-child(4)) { display: none; } }
+.dv-table td a.dv-go { color: var(--brand-fg); text-decoration: none; }
 .dv-who { display: inline-flex; align-items: center; gap: 9px; }
 .dv-table td.dv-bad { color: var(--bad); font-weight: 500; }
 @media (max-width: 1280px) { .dv-hand { grid-template-columns: minmax(0, 1fr); } }

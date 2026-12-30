@@ -25,7 +25,7 @@ export function RoadCard({ rows, today, nowMin, t }: { rows: BoardRow[]; today: 
   return (
     <section className="dv-card dv-road">
       <h2>{t("roadN", { n: road.length })}</h2>
-      <p>{oldest ? t("longestOut", { name: oldest.customer, took: tookWords(t, Math.max(1, outFor)) }) : t("allLeft")}</p>
+      {oldest && <p>{t("longestOut", { name: oldest.customer, took: tookWords(t, Math.max(1, outFor)) })}</p>}
       {!names.length ? <p className="dv-empty">{t("roadEmpty")}</p> : (
         <>
           <div className="dv-lanes">

@@ -51,7 +51,7 @@ export function DriverHandinForm({ action, driver, goods, branches, tills, today
           <p className="dv-empty">{driver.held > 0.005 ? t("shortOnly", { name, amount: fmt(driver.held) }) : t("nothingYet", { name })}</p>
         ) : (
           <div className="tablewrap">
-            <table className="pl-table dv-table">
+            <table className="pl-table dv-table dv-took">
               <thead><tr><th className="tight" /><th>{t("colCustomer")}</th><th>{t("colReceipt")}</th><th>{t("colGoods")}</th><th className="r">{t("colAmount")}</th></tr></thead>
               <tbody>
                 {driver.collections.map((c) => (
