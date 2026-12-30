@@ -2,6 +2,7 @@ import { DISPLAY_TZ } from "@/lib/format";
 import Link from "next/link";
 import { getCompany, getImportBatches } from "@/lib/queries";
 import { runItemImport } from "@/lib/actions";
+import { serialTrackingOn } from "@/lib/features";
 import { ItemImport } from "@/components/item-import";
 import { ImportDone } from "@/components/import-result";
 import { HelpHint } from "@/components/help-hint";
@@ -32,7 +33,7 @@ export default async function ImportItems({ searchParams }: { searchParams: Prom
       </div>
 
       {sp.imported && <ImportDone reference={sp.imported.slice(0, 40)} created={Number(sp.created) || 0} existed={Number(sp.existed) || 0} />}
-      <ItemImport action={runItemImport} />
+      <ItemImport action={runItemImport} serials={serialTrackingOn(company)} />
 
       {batches.length > 0 && (
         <section>

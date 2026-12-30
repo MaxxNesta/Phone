@@ -110,6 +110,18 @@ try {
     check("with serial numbers off a category stays counted", identity === "NONE", identity);
     throw new Back();
   }).catch((e) => { if (!(e instanceof Back)) throw e; });
+
+  // The same for a category the import adds itself: "Notebook" at a wholesaler is stationery, not a laptop.
+  const [{ features }] = await sql`select features from company where id = ${co.id}`;
+  await sql`update company set features = coalesce(features, '{}'::jsonb) || '{"serial_tracking": false}'::jsonb where id = ${co.id}`;
+  try {
+    const cat3 = `Notebook ${s}`;
+    const off = await planWithNewGroups(co.id, [head, [`N${s}1`, "Exercise book 80 pages", cat3, "", "", "900"]], await master(), { [cat3]: "SERIAL" });
+    check("with serial numbers off a new category is counted", off.newGroups.find((g) => g.kind === "category")?.identity === "NONE", off.newGroups);
+    await addMasterData(co.id, [{ kind: "category", name: cat3, identity: "SERIAL" }]);
+    const [g] = await sql`select identity from item_group where company_id = ${co.id} and name = ${cat3}`;
+    check("and is saved as counted, whatever the screen sent", g?.identity === "NONE", g);
+  } finally { await sql`update company set features = ${features === null ? null : sql.json(features)} where id = ${co.id}`; }
 } catch (e) { console.error(e); failed++; }
 await sql.end();
 console.log(failed ? `\n${failed} FAILED` : "\nAll passed.");

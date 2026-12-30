@@ -85,7 +85,8 @@ const preview: typeof previewItemImport = (...a) => previewItemImport(...a).catc
   return previewItemImport(...a);
 });
 
-export function ItemImport({ action }: {
+export function ItemImport({ action, serials }: {
+  /** Off: nothing here is tracked by IMEI or serial number, so nothing is asked. */ serials: boolean;
   action: (prev: unknown, fd: FormData) => Promise<ActionResult>;
 }) {
   const t = useTranslations("itemImport");
@@ -521,7 +522,7 @@ export function ItemImport({ action }: {
                               <div className="pimp-panel-side">
                                 {/* The case worth stopping on: a name a keystroke away from one already here is usually the same thing. */}
                                 {m.similarTo && <span className="pimp-similar">{t("looksLike", { name: m.similarTo })}</span>}
-                                {m.kind === "category" && (
+                                {serials && m.kind === "category" && (
                                   <label className="pimp-track">
                                     {t("trackedBy")}
                                     <select value={trackOf(m)} disabled={addingBrands || checking}
@@ -574,7 +575,7 @@ export function ItemImport({ action }: {
                               <span className="pimp-panel-name">{name}</span>
                             )}
                           </div>
-                          {e.group && (
+                          {serials && e.group && (
                             <div className="pimp-panel-side">
                               <label className="pimp-track">
                                 {t("trackedBy")}

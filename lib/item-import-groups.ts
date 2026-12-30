@@ -60,7 +60,8 @@ export async function planWithNewGroups(co: string, rows: string[][], master: Ma
      where i.company_id = ${co} and i.identity = 'NONE' and ${stockMoved(sql`i.id`)}`).map((r) => r.id as string));
   // Serial numbers switched off (0200): every category stays as it is, nothing to choose.
   const [shop] = await sql`select features from company where id = ${co}`;
-  const used = serialTrackingOn(shop as never) ? usedCategories(rows, master.categories.filter((c) => !c.parent_id), tracking, counted) : [];
+  const serials = serialTrackingOn(shop as never);
+  const used = serials ? usedCategories(rows, master.categories.filter((c) => !c.parent_id), tracking, counted) : [];
   master = { ...master, categories: master.categories.map((c) => ({ ...c, identity: used.find((u) => u.id === c.id)?.identity ?? c.identity })) };
   const first = planImport(rows, master);
   const roots = master.categories.filter((c) => !c.parent_id);
@@ -77,7 +78,7 @@ export async function planWithNewGroups(co: string, rows: string[][], master: Ma
   const added: MasterData["categories"] = [];
   const newGroups: NewGroup[] = [];
   cats.forEach((m, i) => {
-    const identity = tracking[m.name] ?? guessCategoryTracking(m.name, rows);
+    const identity = serials ? tracking[m.name] ?? guessCategoryTracking(m.name, rows) : "NONE";
     added.push({ id: `new:c${i}`, code: freeCode(m.name, "CAT", taken), name: m.name, parent_id: null, identity });
     newGroups.push({ kind: "category", name: m.name, identity });
   });
@@ -120,9 +121,10 @@ export function freeCode(name: string, fallback: string, taken: Set<string>) {
 
 /** Names from an import added, categories before their sub categories; the caller checks permission. */
 export async function addMasterData(co: string, entries: MissingEntry[]): Promise<number> {
-    const [brandCodes, segments] = await Promise.all([
+    const [brandCodes, segments, [shop]] = await Promise.all([
       sql`select code from brand where company_id = ${co}`,
       sql`select segment from item_group where company_id = ${co}`,
+      sql`select features from company where id = ${co}`,
     ]);
     const taken = {
       brand: new Set(brandCodes.map((r) => r.code as string)),
@@ -205,7 +207,7 @@ export async function addMasterData(co: string, entries: MissingEntry[]): Promis
         await tx`
           insert into item_group (company_id, parent_id, segment, code, name, identity)
           values (${co}, ${parentId}, ${segment}, ${composed.code}, ${e.name},
-                  ${e.kind === "category" && ["IMEI", "SERIAL", "OPTIONAL"].includes(e.identity ?? "") ? e.identity! : "NONE"})`;
+                  ${serialTrackingOn(shop as never) && e.kind === "category" && ["IMEI", "SERIAL", "OPTIONAL"].includes(e.identity ?? "") ? e.identity! : "NONE"})`;
         created++;
       }
     });
