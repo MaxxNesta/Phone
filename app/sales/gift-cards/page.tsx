@@ -3,7 +3,7 @@ import { getTranslations } from "next-intl/server";
 import { sql } from "@/lib/db";
 import { requirePermission, can } from "@/lib/auth";
 import { onlyMyLocations } from "@/lib/branch-scope";
-import { channelsAt } from "@/lib/payment-channels";
+import { channelsFor } from "@/lib/payment-channels";
 import { giftCards, expireGiftCards } from "@/lib/gift-cards";
 import { GiftCardSell } from "@/components/gift-card-sell";
 import { Ring, Dial, Arc, Bars, TONES, money, short } from "@/components/space-bits";
@@ -38,7 +38,7 @@ export default async function GiftCardsPage({ searchParams }: { searchParams: Pr
     sql`select id, name from business_partner where company_id = ${co} and is_customer and is_active and code <> 'WALKIN' order by name limit 2000`,
   ]);
   const mine = (await onlyMyLocations(locs as unknown as { id: string }[])) as unknown as { id: string; name: string }[];
-  const channels = Object.fromEntries(await Promise.all(mine.map(async (l) => [l.id, await channelsAt(co, l.id)])));
+  const channels = Object.fromEntries(await channelsFor(co, mine.map((l) => l.id)));
   const live = cards.filter((c) => c.status === "ACTIVE");
   const owed = live.reduce((s, c) => s + c.balance, 0);
   const soldAll = cards.filter((c) => c.status !== "VOID").reduce((s, c) => s + c.value, 0);

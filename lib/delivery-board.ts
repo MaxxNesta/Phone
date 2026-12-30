@@ -84,15 +84,19 @@ type InvoiceMoney = { terms: "COD" | "CASH" | "CREDIT"; total: number; received:
 /** What each invoice comes to and what has come in for it, deposits included. */
 export async function invoiceMoney(ids: string[]): Promise<Map<string, InvoiceMoney>> {
   if (!ids.length) return new Map();
+  // Deposits and what is owed, each once for the whole list: asked per invoice, the views add up the whole shop each time.
   const rows = await sql`
+    with dep as materialized (
+      select a.source_document_id as id, sum(v.available) as v from v_partner_advance v join document a on a.id = v.payment_id
+       where a.source_document_id = any(${ids}::uuid[]) and a.doc_type = 'CUSTOMER_RECEIPT' and a.status = 'POSTED' group by 1),
+    owe as materialized (select document_id as id, outstanding from v_open_item where document_id = any(${ids}::uuid[]))
     select i.id, i.payment_type, i.ar_on_handover as cod, i.gross_total::float as gross, coalesce(o.outstanding, 0)::float as owed,
            (select coalesce(sum(il.gross_amount), 0) + coalesce(i.delivery_fee, 0) from document_line il
              where il.document_id = i.id and il.foc_reason_id is null)::float as whole,
-           coalesce((select sum(v.available) from v_partner_advance v join document a on a.id = v.payment_id
-                      where a.source_document_id = i.id and a.doc_type = 'CUSTOMER_RECEIPT' and a.status = 'POSTED'), 0)::float as deposit,
+           coalesce(dep.v, 0)::float as deposit,
            coalesce((select sum(h.amount) from sales_billed_on_handover h join document hd on hd.id = h.document_id and hd.status = 'POSTED'
                       where h.invoice_id = i.id), 0)::float as billed
-      from document i left join v_open_item o on o.document_id = i.id
+      from document i left join owe o on o.id = i.id left join dep on dep.id = i.id
      where i.id = any(${ids}::uuid[])`;
   return new Map(rows.map((r) => [r.id as string, {
     terms: r.cod ? "COD" as const : r.payment_type === "CREDIT" ? "CREDIT" as const : "CASH" as const,

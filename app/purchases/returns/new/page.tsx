@@ -186,7 +186,7 @@ export default async function NewPurchaseReturn({
         title="New supplier return" status="New">
         <HelpHint>
           Goods go back and what&rsquo;s owed drops: one document for both.{" "}
-          <Link href="/documents?type=PURCHASE_RETURN" style={{ color: "var(--link)" }}>Past returns</Link>
+          <Link href="/documents?f_type=PURCHASE_RETURN" style={{ color: "var(--link)" }}>Past returns</Link>
         </HelpHint>
       </DocHeading>
 

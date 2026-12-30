@@ -5,7 +5,7 @@ import { getOpenDeliveries, getOwnershipMap, getOpenOrdersAwaitingGoods, getDocu
 import { allCategories } from "@/lib/tree";
 import { sql } from "@/lib/db";
 import { SalesVoucher } from "@/components/sales-voucher";
-import { channelsAt } from "@/lib/payment-channels";
+import { channelsFor } from "@/lib/payment-channels";
 import { getCompany } from "@/lib/queries";
 import { ErpCrumbs } from "@/components/erp-worklist";
 import { HelpHint } from "@/components/help-hint";
@@ -24,8 +24,7 @@ export default async function NewSalesInvoice({
   const d = await getFormData();
   const company = await getCompany();
   // How money taken now is paid, as each location's branch maps it.
-  const channels = company ? Object.fromEntries(await Promise.all(
-    (d.locations as unknown as { id: string }[]).map(async (l) => [l.id, await channelsAt(company.id, l.id)]))) : {};
+  const channels = company ? Object.fromEntries(await channelsFor(company.id, (d.locations as unknown as { id: string }[]).map((l) => l.id))) : {};
   const [co] = await sql`select id, base_currency, retail_mode, features from company order by created_at limit 1`;
   const categories = await allCategories(co.id);
   const deliveries = await seenRows(await getOpenDeliveries(co.id) as unknown as Record<string, unknown>[]);

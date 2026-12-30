@@ -5,7 +5,7 @@ import { getLocale, getTranslations } from "next-intl/server";
 import { requirePermission } from "@/lib/auth";
 import { seenLocations, seenRows } from "@/lib/branch-scope";
 import { money, shortDate, sql } from "@/lib/db";
-import { getCompany, getOpenSalesOrders, getStockByLocation, getOpenDeliveries } from "@/lib/queries";
+import { getCompany, getOpenSalesOrders, getStockByLocation } from "@/lib/queries";
 import { createDelivery } from "@/lib/actions";
 import { deliveryBoard } from "@/lib/delivery-board";
 import { deliveredWeek, deliveryHistory, HISTORY_LIMIT } from "@/lib/delivery-history";
@@ -132,19 +132,15 @@ export default async function Deliver({
     );
   }
 
-  const [board, stillToBill, tools] = await Promise.all([
+  const [board, tools] = await Promise.all([
     deliveryBoard(company.id, seen),
-    // What each delivery still has to bill, read off the same function the
-    // invoice form offers from — and which counts an invoice naming the
-    // delivery as well as a delivery line naming the invoice. Either bills it.
-    getOpenDeliveries(company.id, null) as unknown as Promise<{ id: string }[]>,
     boardTools(user),
   ]);
   const waiting = board.filter((r) => r.stage === "WAITING");
   const road = new Set(board.flatMap((r) => (r.kind === "DELIVERY" && (r.stage === "ROAD" || r.stage === "RETRY") ? [r.id!] : [])));
   const [week, history] = await Promise.all([
     deliveredWeek(company.id, seen, [...road]),
-    deliveryHistory(company.id, seen, { road, unbilled: new Set(stillToBill.map((d) => d.id)), part: new Set([...waiting.map((r) => r.invoiceId!), ...orders.keys()]) }),
+    deliveryHistory(company.id, seen, { road, part: new Set([...waiting.map((r) => r.invoiceId!), ...orders.keys()]) }),
   ]);
   const unbilled = history.filter((d) => d.marks.includes("UNBILLED")).length;
   const currency = String(company.base_currency);

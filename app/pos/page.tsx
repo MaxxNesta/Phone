@@ -2,7 +2,7 @@ import { onlyMyLocations } from "@/lib/branch-scope";
 import { sql } from "@/lib/db";
 import { requirePermission, can, DISCOUNT_CEILING_PCT } from "@/lib/auth";
 import { PosTill } from "@/components/pos-till";
-import { channelsAt } from "@/lib/payment-channels";
+import { channelsFor } from "@/lib/payment-channels";
 import { getTranslations } from "next-intl/server";
 import { offersOn } from "@/lib/offers";
 import { reviewTiers } from "@/lib/members";
@@ -46,7 +46,7 @@ export default async function PosPage() {
   const offers = await offersOn(sql, co, (await sql`select to_char(fn_shop_today(), 'YYYY-MM-DD') as d`)[0].d as string);
   const mine = (await onlyMyLocations(locations as unknown as { id: string }[])) as { id: string }[];
   // Each location's branch may pay into its own accounts.
-  const channels = Object.fromEntries(await Promise.all(mine.map(async (l) => [l.id, await channelsAt(co, l.id)])));
+  const channels = Object.fromEntries(await channelsFor(co, mine.map((l) => l.id)));
 
   return (
     <>

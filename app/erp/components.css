@@ -59,23 +59,6 @@
   background: var(--erp-brand); color: var(--erp-brand-fg); border-color: var(--erp-brand);
 }
 
-/* Underline, not a bordered box — the single change that most makes a
-   toolbar read as ERP rather than as a web form. */
-.erp-search {
-  height: 32px; padding: 4px 8px; border: 0;
-  border-bottom: 1px solid var(--erp-brand);
-  background: transparent; color: var(--erp-fg);
-  font-family: inherit; font-size: var(--erp-text); outline: none;
-}
-.erp-search::placeholder { color: var(--erp-fg-muted); }
-
-.erp-facet {
-  display: inline-flex; align-items: center; gap: 0.25rem;
-  height: 22px; padding: 0 0.25rem 0 0.5rem;
-  font-size: var(--erp-text-xs); border-radius: 3px;
-  background: var(--erp-brand-weak); color: var(--erp-brand);
-}
-.erp-facet button { border: 0; background: none; cursor: pointer; color: inherit; padding: 0 2px; }
 
 .erp-total {
   background: var(--erp-surface-sunken); font-weight: 700;
@@ -88,24 +71,6 @@
 }
 .erp-scroll { overflow-x: auto; }
 .erp-table { width: 100%; border-collapse: collapse; font-size: var(--erp-text); }
-
-/* The type switcher. Sits under the control panel rather than inside it:
-   twelve types will not fit a toolbar, and which one is showing is the
-   primary question this screen answers. Scrolls horizontally on a phone
-   instead of wrapping into four ragged lines. */
-.erp-typebar {
-  display: flex; gap: 0.25rem; overflow-x: auto;
-  padding: 0.5rem 1rem; background: var(--erp-surface);
-  border-bottom: 1px solid var(--erp-border);
-  scrollbar-width: thin;
-}
-.erp-type {
-  flex: none; padding: 0.2rem 0.55rem; border-radius: var(--erp-radius);
-  font-size: var(--erp-text-sm); color: var(--erp-fg-muted);
-  text-decoration: none; white-space: nowrap;
-}
-.erp-type:hover { background: var(--erp-surface-sunken); color: var(--erp-fg); }
-.erp-type.here { background: var(--erp-brand-weak); color: var(--erp-brand); font-weight: var(--erp-weight-med); }
 
 /* ---------------------------------------------------- transaction form --- */
 
@@ -277,7 +242,7 @@
    stays because "which stage is this" is exactly what a printed copy is
    asked to prove. */
 @media print {
-  .sidebar, .erp-tools, .erp-copyno, .erp-typebar, .erp-panel { display: none !important; }
+  .sidebar, .erp-tools, .erp-copyno, .erp-panel { display: none !important; }
   .erp-form { margin: 0; background: #fff; }
   .erp-sheet-page { border: 0; margin: 0; max-width: none; padding: 0; }
   .erp-actionbar { border: 0; padding-left: 0; }

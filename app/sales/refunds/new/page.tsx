@@ -3,7 +3,7 @@ import { requirePermission } from "@/lib/auth";
 import { seenLocations } from "@/lib/branch-scope";
 import { getRefundableReturns } from "@/lib/queries";
 import { createCustomerRefund } from "@/lib/actions";
-import { channelsAt } from "@/lib/payment-channels";
+import { channelsFor } from "@/lib/payment-channels";
 import { RefundForm } from "@/components/refund-form";
 import { ErpCrumbs } from "@/components/erp-worklist";
 import { HelpHint } from "@/components/help-hint";
@@ -21,7 +21,7 @@ export default async function NewRefund({ searchParams }: { searchParams: Promis
   const rows = (await getRefundableReturns(user.companyId, await seenLocations()))
     .filter((r) => Number(r.refundable) > 0.5 || r.id === returnId);
   const locations = [...new Set(rows.map((r) => r.location_id as string).filter(Boolean))];
-  const channels = Object.fromEntries(await Promise.all(locations.map(async (l) => [l, await channelsAt(user.companyId, l)])));
+  const channels = Object.fromEntries(await channelsFor(user.companyId, locations));
   const today = todayLocal();
 
   return (

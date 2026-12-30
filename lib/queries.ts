@@ -190,7 +190,7 @@ export async function getInvoiceList(companyId: string, docType: "SALES_INVOICE"
            coalesce(q.item_qty, 0)::float as item_qty,
            d.source_ref, d.at_cost,
            coalesce(a.adv, 0)::float as adv_applied,
-           fn_location_branch(d.location_id) as branch_id
+           br.branch_id
       -- Joined once each, not looked up per row: a busy till makes this list
       -- thousands of invoices long, and four lookups a row added up.
       from v_invoice_status v
@@ -200,6 +200,7 @@ export async function getInvoiceList(companyId: string, docType: "SALES_INVOICE"
                   where x.company_id = ${companyId} and x.doc_type = ${docType} and dl.item_id is not null
                   group by dl.document_id) q on q.document_id = v.document_id
       left join ${advAppliedByInvoice(companyId)} a on a.invoice_id = v.document_id
+      left join ${branchOfLocations(companyId)} br on br.id = d.location_id
      where v.company_id = ${companyId} and v.doc_type = ${docType}
        ${locs ? sql`and d.location_id = any(${locs})` : sql``}
 
@@ -482,8 +483,52 @@ export async function getNotes(companyId: string, kind: "CREDIT_NOTE" | "DEBIT_N
      order by d.posting_date desc, d.created_at desc`;
 }
 
+/**
+ * All documents, a page at a time: search, dates, types and order are worked
+ * out here, so a shop with a hundred thousand of them sends the browser twenty.
+ * `types` counts what matches by type, which is also the page's total.
+ */
+export type DocumentFilter = {
+  locs: string[] | null; q: string;
+  /** Types whose name matches the search, whatever language the screen is in. */
+  named: string[];
+  from: string | null; until: string | null;
+};
+const documentsWhere = (companyId: string, f: DocumentFilter) => sql`
+      from document d
+      left join business_partner p on p.id = d.partner_id
+      left join document       src on src.id = d.source_document_id
+     where d.company_id = ${companyId}
+       -- Neither half of a void, nor a discarded draft: see getDocuments.
+       and d.status not in ('REVERSED', 'CANCELLED') and d.reverses_document_id is null
+       ${f.locs ? sql`and d.location_id = any(${f.locs})` : sql``}
+       ${f.from ? sql`and d.posting_date >= ${f.from}::date` : sql``}
+       ${f.until ? sql`and d.posting_date < ${f.until}::date` : sql``}
+       ${f.q ? sql`and (position(${f.q.toLowerCase()} in lower(concat_ws(' ', d.doc_no, p.name, src.doc_no))) > 0 or d.doc_type = any(${f.named}))` : sql``}`;
+/** Made by the system for an invoice, not by a person (see getDocuments). */
+const COMPOSED = sql`(d.lifecycle_owner_id is not null and d.doc_type in ('DELIVERY', 'GOODS_RECEIPT'))`;
+
+export async function getDocumentTypes(companyId: string, f: DocumentFilter) {
+  return (await sql`
+    select d.doc_type as type, ${COMPOSED} as composed, count(*)::int as n, coalesce(sum(d.gross_total), 0)::float as total
+    ${documentsWhere(companyId, f)} group by 1, 2`) as unknown as { type: string; composed: boolean; n: number; total: number }[];
+}
+
+const DOCUMENT_ORDER = { doc_no: sql`d.doc_no`, posting_date: sql`d.posting_date`, doc_type: sql`d.doc_type`, partner_name: sql`p.name`, gross_total: sql`d.gross_total` };
+export type DocumentSort = keyof typeof DOCUMENT_ORDER;
+export const isDocumentSort = (k: string | undefined): k is DocumentSort => !!k && Object.hasOwn(DOCUMENT_ORDER, k);
+
+export async function getDocumentPage(companyId: string, f: DocumentFilter & { types: string[]; hideComposed: boolean; sort: DocumentSort; desc: boolean; limit: number; offset: number }) {
+  return sql`
+    select d.id, d.doc_type, d.doc_no, d.posting_date, d.status, d.gross_total,
+           p.id as partner_id, p.code as partner_code, p.name as partner_name, src.id as source_id, src.doc_no as source_doc_no
+    ${documentsWhere(companyId, f)} and d.doc_type = any(${f.types}) ${f.hideComposed ? sql`and not ${COMPOSED}` : sql``}
+     order by ${DOCUMENT_ORDER[f.sort]} ${f.desc ? sql`desc` : sql`asc`} nulls last, d.posting_date desc, d.created_at desc, d.doc_no desc, d.id
+     limit ${f.limit} offset ${f.offset}`;
+}
+
 /** `limit` only when a caller wants the newest few — the dashboard's five. */
-export async function getDocuments(companyId: string, docType?: string, openGrirOnly?: boolean, limit?: number,
+export async function getDocuments(companyId: string, docType?: string, limit?: number,
                                    locs: string[] | null = null,
                                    /** Leave out the deliveries and goods receipts an invoice composed (see below). */
                                    hideComposed = false) {
@@ -505,7 +550,6 @@ export async function getDocuments(companyId: string, docType?: string, openGrir
       left join journal_entry   je  on je.id = d.journal_entry_id
      where d.company_id = ${companyId}
        ${docType ? sql`and d.doc_type = ${docType}` : sql``}
-       ${openGrirOnly ? sql`and exists (select 1 from v_grir_balance g where g.document_id = d.id)` : sql``}
        ${locs ? sql`and d.location_id = any(${locs})` : sql``}
        -- Neither half of a void. The document that was undone is not a
        -- transaction any more, and the mirror that undid it is not one
@@ -647,6 +691,13 @@ export async function isGrirOutstanding(documentId: string): Promise<boolean> {
   return !!row;
 }
 
+/** Rows by the document they belong to, so a list of documents finds its own without reading every row again. */
+function byDoc(rows: any, key: string): Map<string, any[]> {
+  const m = new Map<string, any[]>();
+  for (const r of rows) (m.get(r[key]) ?? m.set(r[key], []).get(r[key])!).push(r);
+  return m;
+}
+
 /**
  * How much of its source each answering document actually took.
  *
@@ -684,10 +735,10 @@ async function sharedSourceLines(
        and d.source_document_id = any(${ids})
      order by d.posting_date, d.doc_no, dl.line_no`;
 
+  const linesOf = byDoc(srcLines, "document_id"), answersOf = byDoc(answers, "src_id");
   for (const srcId of ids) {
-    const draw = grirMatcher(
-      srcLines.filter((l: any) => l.document_id === srcId) as unknown as MatchableLine[]);
-    for (const a of answers.filter((x: any) => x.src_id === srcId)) {
+    const draw = grirMatcher((linesOf.get(srcId) ?? []) as unknown as MatchableLine[]);
+    for (const a of answersOf.get(srcId) ?? []) {
       const got = draw(a.item_id, Number(a.qty), a.source_line_id)
         .taken.reduce((t: number, x: any) => t + x.qty, 0);
       if (got > 0) {
@@ -884,14 +935,15 @@ export async function getOpenGoodsReceipts(companyId: string, limit: number | nu
   // the invoice never mentioned, and those are still waiting to be billed.
   const share = await sharedSourceLines(
     companyId, "GOODS_RECEIPT", docs.map((d: any) => d.billed_by_id));
+  const linesOf = byDoc(lines, "document_id"), invoicedOf = byDoc(invoiced, "receipt_id"), returnedOf = byDoc(returned, "receipt_id");
 
   return docs
     .map((d: any) => {
-      const own = lines.filter((l: any) => l.document_id === d.id);
+      const own = linesOf.get(d.id) ?? [];
       const draw = grirMatcher(own as unknown as MatchableLine[]);
       const billed = new Map<string, number>();
 
-      for (const inv of invoiced.filter((i: any) => i.receipt_id === d.id)) {
+      for (const inv of invoicedOf.get(d.id) ?? []) {
         for (const t of draw(inv.item_id, Number(inv.qty), inv.source_line_id).taken) {
           billed.set(t.lineId, (billed.get(t.lineId) ?? 0) + t.qty);
         }
@@ -899,7 +951,7 @@ export async function getOpenGoodsReceipts(companyId: string, limit: number | nu
 
       // Returned units draw the receipt down alongside billed ones: both are
       // reasons a line has nothing left to invoice.
-      for (const ret of returned.filter((r: any) => r.receipt_id === d.id)) {
+      for (const ret of returnedOf.get(d.id) ?? []) {
         for (const t of draw(ret.item_id, Number(ret.qty), ret.source_line_id).taken) {
           billed.set(t.lineId, (billed.get(t.lineId) ?? 0) + t.qty);
         }
@@ -1109,13 +1161,14 @@ export async function getOpenPurchaseInvoices(companyId: string, limit: number |
        and d.source_document_id = any(${ids})
      order by d.posting_date, d.doc_no, dl.line_no`;
 
+  const linesOf = byDoc(lines, "document_id"), receivedOf = byDoc(received, "invoice_id");
   return docs
     .map((d: any) => {
-      const own = lines.filter((l: any) => l.document_id === d.id);
+      const own = linesOf.get(d.id) ?? [];
       const draw = grirMatcher(own as unknown as MatchableLine[]);
       const arrived = new Map<string, number>();
 
-      for (const r of received.filter((x: any) => x.invoice_id === d.id)) {
+      for (const r of receivedOf.get(d.id) ?? []) {
         for (const t of draw(r.item_id, Number(r.qty), r.source_line_id).taken) {
           arrived.set(t.lineId, (arrived.get(t.lineId) ?? 0) + t.qty);
         }
@@ -1179,18 +1232,10 @@ export async function getBillsRaisedFromOrders(companyId: string) {
  * source_document_id point at the invoice instead — checking only one
  * direction would wrongly offer to re-invoice an already-billed delivery.
  */
-export async function getOpenDeliveries(companyId: string, limit: number | null = 200) {
-  const docs = limit === null
-    ? await sql`
-      select d.id, d.doc_no, d.doc_date, d.partner_id, d.location_id,
-             src.doc_no as source_no,
-             case when src.doc_type = 'SALES_INVOICE' then src.id end as billed_by_id
-        from document d
-        left join document src on src.id = d.source_document_id
-       where d.company_id = ${companyId} and d.doc_type = 'DELIVERY' and d.status = 'POSTED'
-         and src.doc_type is distinct from 'FREE_GOODS'
-       order by d.doc_date desc, d.doc_no desc`
-    : await sql`
+export async function getOpenDeliveries(companyId: string,
+                                        /** These deliveries; left out, the newest 200. */
+                                        only: string[] | null = null) {
+  const docs = await sql`
       select d.id, d.doc_no, d.doc_date, d.partner_id, d.location_id,
              -- The order this delivery was raised from, so an invoice made
              -- from it can show which of our orders it belongs to rather
@@ -1201,8 +1246,9 @@ export async function getOpenDeliveries(companyId: string, limit: number | null 
         left join document src on src.id = d.source_document_id
        where d.company_id = ${companyId} and d.doc_type = 'DELIVERY' and d.status = 'POSTED'
          and src.doc_type is distinct from 'FREE_GOODS'
+         ${only ? sql`and d.id = any(${only}::uuid[])` : sql``}
        order by d.doc_date desc, d.doc_no desc
-       limit ${limit}`;
+       ${only ? sql`` : sql`limit 200`}`;
   if (docs.length === 0) return [];
 
   const ids = docs.map((d: any) => d.id);
@@ -1270,13 +1316,14 @@ export async function getOpenDeliveries(companyId: string, limit: number | null 
      where v.company_id = ${companyId} and v.document_id = any(${ids})
      order by si.created_at, s.serial_no`;
 
+  const linesOf = byDoc(lines, "document_id"), billedOf = byDoc(billed, "delivery_id"), unitsOf = byDoc(unbilledUnits, "line_id");
   return docs
     .map((d: any) => {
-      const own = lines.filter((l: any) => l.document_id === d.id);
+      const own = linesOf.get(d.id) ?? [];
       const draw = grirMatcher(own as unknown as MatchableLine[]);
       const gone = new Map<string, number>();
 
-      for (const b of billed.filter((x: any) => x.delivery_id === d.id)) {
+      for (const b of billedOf.get(d.id) ?? []) {
         for (const t of draw(b.item_id, Number(b.qty), b.source_line_id).taken) {
           gone.set(t.lineId, (gone.get(t.lineId) ?? 0) + t.qty);
         }
@@ -1306,7 +1353,7 @@ export async function getOpenDeliveries(companyId: string, limit: number | null 
           focReasonId: (l.foc_reason_id ?? null) as string | null,
           orderId: (l.order_id as string) ?? null,
           orderNo: (l.order_no as string) ?? null,
-          serials: unbilledUnits.filter((u: any) => u.line_id === l.id).map((u: any) => u.serial_no as string),
+          serials: (unitsOf.get(l.id) ?? []).map((u: any) => u.serial_no as string),
         }))
         .filter((l) => l.qty > 0);
 
@@ -1734,9 +1781,21 @@ export async function getDownstream(documentId: string) {
 }
 
 /** What's still unpaid on an invoice — 0 for anything that isn't one. */
-export async function getDocumentOutstanding(documentId: string): Promise<number> {
+// Once per page, however many parts of it ask.
+export const getDocumentOutstanding = cache(async (documentId: string): Promise<number> => {
   const [row] = await sql`select outstanding from v_open_item where document_id = ${documentId}`;
   return row ? Number(row.outstanding) : 0;
+});
+
+/**
+ * What each of these invoices still owes, in one read; one that owes nothing
+ * is left out. Never join v_open_item to a list row by row: it adds up every
+ * payment in the shop again for each row.
+ */
+export async function owedOn(ids: string[]): Promise<Map<string, number>> {
+  if (!ids.length) return new Map();
+  const rows = await sql`select document_id, outstanding::float as owed from v_open_item where document_id = any(${ids}::uuid[])`;
+  return new Map(rows.map((r) => [r.document_id as string, r.owed as number]));
 }
 
 /**
@@ -2288,17 +2347,17 @@ export async function getItems(companyId: string) {
       --
       -- Never stored. A purchase price kept on the item master is a second
       -- source of truth that goes stale the next time the supplier changes it.
-      left join lateral (
-            select dl.unit_price / coalesce(nullif(dl.conversion_factor, 0), 1) as unit_price, d.id, d.doc_no, d.doc_date
-              from document_line dl
-              join document d on d.id = dl.document_id
-             where dl.item_id = i.id
-               and d.company_id = i.company_id
-               and d.doc_type = 'PURCHASE_INVOICE'
-               and d.status = 'POSTED'
-             order by d.doc_date desc, d.created_at desc, dl.line_no desc
-             limit 1
-      ) lp on true
+      --
+      -- Read off the bills once for every item. Asked item by item it went
+      -- through every line the item was ever on, the sales too.
+      left join (
+            select distinct on (dl.item_id) dl.item_id,
+                   dl.unit_price / coalesce(nullif(dl.conversion_factor, 0), 1) as unit_price, d.id, d.doc_no, d.doc_date
+              from document d
+              join document_line dl on dl.document_id = d.id
+             where d.company_id = ${companyId} and d.doc_type = 'PURCHASE_INVOICE' and d.status = 'POSTED'
+             order by dl.item_id, d.doc_date desc, d.created_at desc, dl.line_no desc
+      ) lp on lp.item_id = i.id
 
      where i.company_id = ${companyId}
      order by i.code`;
@@ -2574,7 +2633,9 @@ async function ordersStillAwaited(
   db: Sql = sql
 ) {
   const rows = await db`
-    with touched as (
+    with outs as materialized (
+        select * from v_order_outstanding where company_id = ${companyId} and doc_type = ${docType}
+    ), touched as materialized (
         -- Anything posted that names the order, resolved to the version
         -- standing now, then one hop further for whatever names that.
         -- Today only a receipt or a delivery names an order — an invoice
@@ -2582,18 +2643,17 @@ async function ordersStillAwaited(
         -- paths that exist. Deliberately: the list prints the sentence
         -- "nothing has been received, invoiced or paid against these", and
         -- that has to stay true the day something bills an order directly.
-        select fn_current_document(c.source_document_id) as order_id
-          from document c
-         where c.company_id = ${companyId}
-           and c.status = 'POSTED'
-           and c.source_document_id is not null
-        union
-        select fn_current_document(s.source_document_id) as order_id
-          from document c
-          join document s on s.id = c.source_document_id
-         where c.company_id = ${companyId}
-           and c.status = 'POSTED'
-           and s.source_document_id is not null
+        -- Only what names an order is followed: a corrected order is an order still.
+        select fn_current_document(n.id) as order_id
+          from (select c.source_document_id as id
+                  from document c
+                 where c.company_id = ${companyId} and c.status = 'POSTED'
+                union
+                select s.source_document_id
+                  from document c
+                  join document s on s.id = c.source_document_id
+                 where c.company_id = ${companyId} and c.status = 'POSTED') n
+          join document o on o.id = n.id and o.doc_type = ${docType}
     )
     select v.order_id, o.doc_no, o.partner_id, o.location_id,
            to_char(o.posting_date, 'YYYY-MM-DD') as posting_date,
@@ -2603,7 +2663,7 @@ async function ordersStillAwaited(
            (v.outstanding - coalesce(oi.qty, 0))::float as outstanding,
            ol.id as order_line_id,
            ol.unit_price::float as order_price, ol.uom_id as order_uom_id, ol.uom_code as order_uom_code, ol.factor::float as order_factor
-      from v_order_outstanding v
+      from outs v
       join document o on o.id = v.order_id
       join item i on i.id = v.item_id
       join uom u on u.id = i.base_uom_id
@@ -2628,14 +2688,12 @@ async function ordersStillAwaited(
               from (${orderInvoiced(companyId, docType === "SALES_ORDER" ? "SALES_INVOICE" : "PURCHASE_INVOICE")}) i
               join document_line l on l.id = i.order_line_id group by 1, 2
       ) oi on oi.document_id = v.order_id and oi.item_id = v.item_id
-     where v.company_id = ${companyId}
-       and v.doc_type = ${docType}
-       and v.outstanding - coalesce(oi.qty, 0) > 0
+     where v.outstanding - coalesce(oi.qty, 0) > 0
        and not v.is_closed
        ${onlyUntouched
       ? db`-- Nothing arrived against any line of it, named or linked after.
             and not exists (
-                  select 1 from v_order_outstanding f
+                  select 1 from outs f
                    where f.order_id = v.order_id and f.fulfilled > 0)
             and v.order_id not in (
                   select order_id from touched where order_id is not null)`
@@ -3140,7 +3198,8 @@ export async function getPaymentSchedules(companyId: string, partnerId: string |
  * function, because they are one shape — and a customer invoice that is paid
  * in full with nothing delivered is exactly as wrong as the purchase case.
  */
-export async function getInvoiceProgress(companyId: string, documentId: string) {
+// Once per page, however many parts of it ask.
+export const getInvoiceProgress = cache(async (companyId: string, documentId: string) => {
   const [doc] = await sql`
     select d.id, d.doc_type, d.due_date, d.gross_total, d.partner_id
       from document d where d.id = ${documentId} and d.company_id = ${companyId}`;
@@ -3215,7 +3274,7 @@ export async function getInvoiceProgress(companyId: string, documentId: string) 
       ...(forAspect("PAYMENT") ?? {}),
     },
   };
-}
+});
 
 /**
  * Sales invoices marked "to deliver" with goods still to go, line by line.
@@ -3270,11 +3329,6 @@ export async function getPendingDeliveryLines(companyId: string, invoiceId: stri
      where invoice_id = any(${ids}) group by invoice_id, item_id, source_line_id having sum(qty) > 0
      order by source_line_id nulls last`;
 
-  const byDoc = (rows: any, key: string) => {
-    const m = new Map<string, any[]>();
-    for (const r of rows) (m.get(r[key]) ?? m.set(r[key], []).get(r[key])!).push(r);
-    return m;
-  };
   const linesOf = byDoc(lines, "document_id"), sentOf = byDoc(delivered, "invoice_id");
 
   return docs
@@ -3476,16 +3530,16 @@ export async function getItemSupply(companyId: string) {
            si.lead_time_days as item_days,
            si.moq, si.order_multiple
       from item i
-      left join lateral (
-            select d.partner_id
-              from document_line dl
-              join document d on d.id = dl.document_id
-             where dl.item_id = i.id and d.company_id = i.company_id
+      -- Read off the purchases once for every item, not item by item.
+      left join (
+            select distinct on (dl.item_id) dl.item_id, d.partner_id
+              from document d
+              join document_line dl on dl.document_id = d.id
+             where d.company_id = ${companyId}
                and d.doc_type in ('PURCHASE_INVOICE', 'GOODS_RECEIPT', 'PURCHASE_ORDER')
                and d.status = 'POSTED' and d.partner_id is not null
-             order by d.doc_date desc, d.created_at desc
-             limit 1
-      ) lp on true
+             order by dl.item_id, d.doc_date desc, d.created_at desc
+      ) lp on lp.item_id = i.id
       left join business_partner bp on bp.id = lp.partner_id
       -- The exception, where somebody recorded one for this pairing.
       left join supplier_item si
@@ -5206,7 +5260,8 @@ export type MatchStatus = {
  * layer first. Displaying them any other way would put the screen and the
  * accounts into disagreement over the same receipt.
  */
-export async function getMatchStatus(documentId: string): Promise<MatchStatus | null> {
+// Once per page, however many parts of it ask.
+export const getMatchStatus = cache(async (documentId: string): Promise<MatchStatus | null> => {
   const [doc] = await sql`
     select id, company_id, doc_type, status, source_document_id
       from document where id = ${documentId}`;
@@ -5351,7 +5406,7 @@ export async function getMatchStatus(documentId: string): Promise<MatchStatus | 
     state: totalSettled === 0 ? "NONE" : totalRemaining === 0 ? "FULL" : "PARTIAL",
     lines: out,
   };
-}
+});
 
 /**
  * An order's lines with how much of each has actually been fulfilled.
@@ -8231,12 +8286,14 @@ export async function getRefundableReturns(companyId: string, locs: string[] | n
          and d.reversed_by_document_id is null and d.reverses_document_id is null
          ${locs ? sql`and d.location_id = any(${locs})` : sql``}
          ${onlyId ? sql`and d.id = ${onlyId}` : sql``}
-    )
+    ),
+    -- Once for the list: see owedOn.
+    owe as materialized (select document_id, outstanding from v_open_item where document_id in (select invoice_id from r))
     select r.id, r.doc_no, to_char(r.posting_date, 'YYYY-MM-DD') as date, r.partner_id, p.name as customer,
            r.location_id, r.total, r.refunded, i.doc_no as invoice_no,
            greatest(0, least(r.total - r.refunded,
              case when r.invoice_id is not null
-                  then greatest(0, -coalesce((select o.outstanding from v_open_item o where o.document_id = r.invoice_id), 0))
+                  then greatest(0, -coalesce(o.outstanding, 0))
                   else greatest(0, -coalesce((select sum(jl.base_amount) from journal_line jl
                           where jl.company_id = ${companyId} and jl.partner_id = r.partner_id
                             and jl.account_id = fn_system_account(${companyId}, 'CUSTOMER_ADVANCE')), 0))
@@ -8244,6 +8301,7 @@ export async function getRefundableReturns(companyId: string, locs: string[] | n
       from r
       join business_partner p on p.id = r.partner_id
       left join document i on i.id = r.invoice_id
+      left join owe o on o.document_id = r.invoice_id
      order by r.posting_date desc, r.doc_no desc`;
 }
 

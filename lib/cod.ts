@@ -74,6 +74,10 @@ export type Parcel = {
 };
 
 const PARCELS = (db: Db, where: ReturnType<typeof sql>) => db`
+  -- Read once for the list: asked per parcel, the view adds up every advance in the shop each time.
+  with dep as materialized (
+    select a.source_document_id as id, sum(v.available)::float as v from v_partner_advance v join document a on a.id = v.payment_id
+     where a.source_document_id is not null and a.doc_type = 'CUSTOMER_RECEIPT' and a.status = 'POSTED' group by 1)
   select t.id, t.doc_no as no, t.doc_date::text as date, t.source_document_id as "invoiceId", i.doc_no as "invoiceNo",
          i.partner_id as "customerId", coalesce(i.recipient, bp.name) as customer, i.ar_on_handover as cod, i.doc_type = 'FREE_GOODS' as free, i.payment_type = 'CASH' as cash,
          case when i.ar_on_handover then 0 else (select o.outstanding from v_open_item o where o.document_id = i.id) end::float as owed,
@@ -109,8 +113,7 @@ const PARCELS = (db: Db, where: ReturnType<typeof sql>) => db`
             from document_line dl join document_line il on il.id = dl.source_line_id
            where dl.document_id = t.id and il.foc_reason_id is null) as goods,
          -- Deposits taken for the invoice and not yet applied.
-         (select coalesce(sum(v.available), 0)::float from v_partner_advance v join document a on a.id = v.payment_id
-           where a.source_document_id = i.id and a.doc_type = 'CUSTOMER_RECEIPT' and a.status = 'POSTED') as deposit,
+         coalesce(dep.v, 0) as deposit,
          -- The goods on the invoice's other parcels still out.
          (select coalesce(sum(il.gross_amount / nullif(il.base_qty, 0) * sl.base_qty), 0)::float
             from document s join location sb on sb.id = s.to_location_id and sb.is_transit
@@ -140,6 +143,7 @@ const PARCELS = (db: Db, where: ReturnType<typeof sql>) => db`
          (select max(e.created_at) from dispatch_event e where e.parcel_id = t.id and e.kind = 'SENT') as sent_again_at
     from document t
     join document i on i.id = t.source_document_id
+    left join dep on dep.id = i.id
     join location b on b.id = t.to_location_id and b.transit_for = 'CUSTOMER'
     left join business_partner bp on bp.id = i.partner_id
     left join driver dr on dr.id = t.driver_id

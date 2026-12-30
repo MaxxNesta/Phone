@@ -76,7 +76,7 @@ export default async function SalesHome() {
     ...(!company?.retail_mode ? [{ icon: <Truck size={16} />, label: t("deliveries"), sub: t("thisMonth"), figure: c("DELIVERY").month.toLocaleString("en-US"), href: "/sales/deliver" }] : []),
     { icon: <Undo2 size={16} />, label: t("returns"), sub: t("thisMonth"), figure: c("SALES_RETURN").month.toLocaleString("en-US"), href: "/sales/returns" },
     { icon: <Tag size={16} />, label: t("creditNotes"), sub: t("thisMonth"), figure: c("CREDIT_NOTE").month.toLocaleString("en-US"), href: "/sales/credit-notes" },
-    { icon: <RotateCcw size={16} />, label: t("refunds"), sub: t("thisMonth"), figure: c("CUSTOMER_REFUND").month.toLocaleString("en-US"), href: "/sales/refunds" },
+    { icon: <RotateCcw size={16} />, label: t("refunds"), sub: t("thisMonth"), figure: c("CUSTOMER_REFUND").month.toLocaleString("en-US"), href: "/documents?f_type=CUSTOMER_REFUND" },
     { icon: <Boxes size={16} />, label: t("consignment"), sub: t("consignmentSub"), href: "/sales/consignment" },
     { icon: <BadgePercent size={16} />, label: t("discountsGiven"), sub: t("discountsSub"), href: "/sales/discounts-given" },
     { icon: <BarChart3 size={16} />, label: t("salesReports"), sub: t("reportsSub"), href: "/sales/reports" },

@@ -3430,9 +3430,22 @@
     "byNote": "<b>By</b> is blank because this system has no login yet. The column is here so that when it does, the entries made from that day carry a name and these keep their honest blank — rather than being attributed later to whoever happens to be added first."
   },
   "documents": {
-    "all": "All",
-    "awaitingMatch": "Awaiting a matching document",
-    "documents": "Documents"
+    "title": "All documents",
+    "count": "{n, plural, one {# document} other {# documents}}",
+    "hidden": "{n, plural, one {# delivery or goods receipt an invoice made by itself is hidden} other {# deliveries and goods receipts that invoices made by themselves are hidden}}. Search or choose a type to see them.",
+    "search": "Search number, partner or type…",
+    "none": "No documents yet",
+    "noMatch": "Nothing matches",
+    "allTypes": "All types",
+    "draft": "Draft",
+    "totalOf": "Total, {type}",
+    "colNumber": "Number",
+    "colDate": "Date",
+    "colType": "Type",
+    "colPartner": "Partner",
+    "colFrom": "From",
+    "colStatus": "Status",
+    "colAmount": "Amount"
   },
   "salesCreditNotesNew": {
     "salesInvoices": "Sales invoices",

@@ -85,7 +85,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const locs = await seenLocations();
   const [d, recentDocs, health, perf, weeks, pace, coll, late, waiting] = await Promise.all([
     retailDashboard(co, locs, serials),
-    getDocuments(co, undefined, undefined, 6, locs, true),
+    getDocuments(co, undefined, 6, locs, true),
     advanced ? getHealth(co) : null,
     salesLast30(co, locs),
     phonesByWeek(co, locs, serials),

@@ -24,11 +24,17 @@ export type Channel = {
 
 /** Active channels as the till or a receipt form at one location sees them. */
 export async function channelsAt(companyId: string, locationId: string | null, db: Sql = sql): Promise<Channel[]> {
+  return (await channelsFor(companyId, [locationId], db)).get(locationId)!;
+}
+
+/** The same for several locations, in one read however many there are. */
+export async function channelsFor<L extends string | null>(companyId: string, locationIds: L[], db: Sql = sql): Promise<Map<L, Channel[]>> {
   const rows = await db`
-    select c.id, c.code, c.name, c.kind, c.requires_reference, c.merchant_name, c.merchant_number,
+    select loc.id as location_id, c.id, c.code, c.name, c.kind, c.requires_reference, c.merchant_name, c.merchant_number,
            a.id as account_id, a.name as account_name, a.code as account_code
-      from payment_channel c
-      left join account a on a.id = fn_payment_channel_account(c.id, ${locationId}::uuid) and a.is_active
+      from unnest(${[...new Set(locationIds)] as (string | null)[]}::uuid[]) loc(id)
+      cross join payment_channel c
+      left join account a on a.id = fn_payment_channel_account(c.id, loc.id) and a.is_active
      where c.company_id = ${companyId} and c.is_active
      order by c.sort_order, c.name`;
   const banks = rows.some((r) => r.kind === "BANK")
@@ -36,12 +42,14 @@ export async function channelsAt(companyId: string, locationId: string | null, d
                  where company_id = ${companyId} and is_bank_account and is_active order by code`)
         .map((a) => ({ id: a.id as string, code: a.code as string, name: a.name as string }))
     : [];
-  return rows.map((r) => ({
+  const out = new Map(locationIds.map((id): [L, Channel[]] => [id, []]));
+  for (const r of rows) out.get(r.location_id as L)!.push({
     id: r.id, code: r.code, name: r.name, kind: r.kind,
     requiresReference: r.requires_reference, merchantName: r.merchant_name, merchantNumber: r.merchant_number,
     accountId: r.account_id ?? null, accountName: r.account_name ?? null, accountCode: r.account_code ?? null,
     ...(r.kind === "BANK" ? { accounts: banks } : {}),
-  }));
+  });
+  return out;
 }
 
 export type TenderIn = { channelId: string; amount: number; reference?: string | null;

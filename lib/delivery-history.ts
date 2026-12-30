@@ -7,6 +7,7 @@
 import { sql } from "./db";
 import { goodsChips, type BoardGoods } from "./delivery-board";
 import { TRIP_DRIVER } from "./delivery-slip";
+import { getOpenDeliveries, owedOn } from "./queries";
 
 export const HISTORY_LIMIT = 300;
 export type HistoryMark = "PART" | "UNBILLED" | "FREE" | "COD" | "CREDIT" | "PAID";
@@ -41,12 +42,12 @@ export const VALUE = sql`
  * invoice bills yet: each from the page's own loaders, so its cards and this
  * list say the same.
  */
-export async function deliveryHistory(companyId: string, seen: string[] | null, is: { road: Set<string>; part: Set<string>; unbilled: Set<string> }): Promise<HistoryRow[]> {
+export async function deliveryHistory(companyId: string, seen: string[] | null, is: { road: Set<string>; part: Set<string> }): Promise<HistoryRow[]> {
   const rows = await sql`
     select d.id, d.doc_no, d.doc_date::text as date, d.status, bp.id as customer_id, coalesce(d.recipient, bp.name) as customer,
            case when l.is_transit then pl.name else l.name end as from_name, src.id as src_id, src.doc_no as src_no, src.doc_type as src_type, v.value,
            coalesce(dr.name, cr.name, ${TRIP_DRIVER(sql`coalesce(ev.parcel_id, d.id)`)}) as carrier, ev.parcel_id,
-           inv.ar_on_handover as cod, inv.payment_type, inv.id as inv_id, inv.doc_no as inv_no, coalesce(o.outstanding, 0)::float as owed
+           inv.ar_on_handover as cod, inv.payment_type, inv.id as inv_id, inv.doc_no as inv_no
       from (select * from document where company_id = ${companyId} and doc_type = 'DELIVERY' and reverses_document_id is null
                ${seen ? sql`and location_id = any(${seen})` : sql``}
              order by doc_date desc, created_at desc limit ${HISTORY_LIMIT}) d
@@ -55,21 +56,28 @@ export async function deliveryHistory(companyId: string, seen: string[] | null, 
       left join document src on src.id = d.source_document_id
       left join lateral (select i.* from document i where i.doc_type = 'SALES_INVOICE' and i.status = 'POSTED' and i.reverses_document_id is null
                             and (i.id = d.source_document_id or i.source_document_id = d.id) order by i.doc_date, i.doc_no limit 1) inv on true
-      left join v_open_item o on o.document_id = inv.id
       left join lateral (select e.parcel_id from dispatch_event e where e.document_id = d.id and e.kind in ('HANDED_OVER', 'PART_RECEIVED') limit 1) ev on true
       left join document t on t.id = ev.parcel_id
       left join driver dr on dr.id = coalesce(d.driver_id, t.driver_id) left join business_partner cr on cr.id = coalesce(d.courier_id, t.courier_id)
       ${VALUE}
      order by d.doc_date desc, d.created_at desc`;
-  const goods = await goodsChips(rows.map((r) => r.id as string));
+  const ids = rows.map((r) => r.id as string);
+  const [goods, owed, stillToBill] = await Promise.all([
+    goodsChips(ids), owedOn(rows.flatMap((r) => (r.inv_id ? [r.inv_id as string] : []))),
+    // What each delivery still has to bill, read off the same function the
+    // invoice form offers from — and which counts an invoice naming the
+    // delivery as well as a delivery line naming the invoice. Either bills it.
+    getOpenDeliveries(companyId, ids) as unknown as Promise<{ id: string }[]>,
+  ]);
+  const unbilled = new Set(stillToBill.map((d) => d.id));
   return rows.map((r) => {
     const stage = r.status !== "POSTED" ? "VOID" as const : is.road.has(r.id) ? "ROAD" as const : "DELIVERED" as const;
     const marks: HistoryMark[] = stage === "VOID" ? [] : [
       ...(is.part.has(r.src_id) || is.part.has(r.inv_id) ? ["PART" as const] : []),
-      ...(is.unbilled.has(r.id) ? ["UNBILLED" as const] : []),
+      ...(unbilled.has(r.id) ? ["UNBILLED" as const] : []),
       ...(r.src_type === "FREE_GOODS" ? ["FREE" as const] : []),
       ...(r.cod ? ["COD" as const] : []),
-      ...(!r.inv_id ? [] : r.owed <= 0.005 ? ["PAID" as const] : r.payment_type === "CREDIT" ? ["CREDIT" as const] : []),
+      ...(!r.inv_id ? [] : (owed.get(r.inv_id) ?? 0) <= 0.005 ? ["PAID" as const] : r.payment_type === "CREDIT" ? ["CREDIT" as const] : []),
     ];
     return { id: r.id, no: r.doc_no, date: r.date, stage, marks, customerId: r.customer_id ?? r.id, customer: r.customer ?? "—", from: r.from_name,
       sourceId: r.src_id ?? r.inv_id ?? null, sourceNo: r.src_no ?? r.inv_no ?? null, value: r.value, goods: goods.get(r.id) ?? [], carrier: r.carrier, slipId: r.parcel_id ?? r.id };

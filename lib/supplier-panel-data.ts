@@ -93,21 +93,23 @@ export async function supplierPurchases(s: Scope, partnerId: string, offset = 0)
 
 export async function supplierBills(s: Scope, partnerId: string, offset = 0) {
   const { co, at } = await scope(s, partnerId);
+  // Read once for the partner: see owedOn.
+  const owe = sql`with oi as materialized (select document_id, outstanding from v_open_item where company_id = ${co} and partner_id = ${partnerId})`;
   const base = sql`
       from document d
-      left join v_open_item oi on oi.document_id = d.id
+      left join oi on oi.document_id = d.id
      where d.company_id = ${co} and d.partner_id = ${partnerId}
        and d.doc_type = 'PURCHASE_INVOICE' and d.status = 'POSTED'
        and d.reverses_document_id is null and d.reversed_by_document_id is null
        ${at("d.location_id") as never}`;
   const [rows, [sum]] = await Promise.all([
-    sql`
+    sql`${owe}
       select d.id, d.doc_no, d.posting_date, d.due_date, d.gross_total, d.currency,
              coalesce(oi.outstanding, 0) as outstanding
         ${base}
        order by d.posting_date desc, d.created_at desc
        limit ${PAGE + 1} offset ${offset}`,
-    sql`
+    sql`${owe}
       select coalesce(sum(d.gross_total), 0) as billed,
              coalesce(sum(oi.outstanding), 0) as owed,
              coalesce(sum(oi.outstanding) filter (where d.due_date < fn_shop_today()), 0) as overdue,

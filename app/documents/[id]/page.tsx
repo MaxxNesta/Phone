@@ -704,7 +704,7 @@ export default async function DocumentPage({
    */
   let salesInvoiceValue: number | null = null;
   if (needsSalesInvoice) {
-    const open = (await getOpenDeliveries(doc.company_id, null)) as unknown as {
+    const open = (await getOpenDeliveries(doc.company_id, [doc.id])) as unknown as {
       id: string; lines: { qty: number; orderPrice: number | null }[];
     }[];
     const mine = open.find((d) => d.id === doc.id);

@@ -6,7 +6,7 @@ import { getReturnableSales, getCompany } from "@/lib/queries";
 import { allCategories } from "@/lib/tree";
 import { sql } from "@/lib/db";
 import { ReturnForm } from "@/components/return-form";
-import { channelsAt } from "@/lib/payment-channels";
+import { channelsFor } from "@/lib/payment-channels";
 import { ErpCrumbs } from "@/components/erp-worklist";
 import { HelpHint } from "@/components/help-hint";
 import { DocHeading } from "@/components/doc-heading";
@@ -78,8 +78,7 @@ export default async function NewSalesReturn({
     };
   })() : null);
   // How money can be paid back, as each location's branch maps it.
-  const channels = Object.fromEntries(await Promise.all(
-    (d.locations as unknown as { id: string }[]).map(async (l) => [l.id, await channelsAt(co.id, l.id)])));
+  const channels = Object.fromEntries(await channelsFor(co.id, (d.locations as unknown as { id: string }[]).map((l) => l.id)));
 
   if (d.customers.length === 0 || categories.length === 0 || d.locations.length === 0) {
     return (
@@ -107,7 +106,7 @@ export default async function NewSalesReturn({
         title={t("newReturn")} status={t("statusNew")}>
         <HelpHint>
           {t("help")}{" "}
-          <Link href="/documents?type=SALES_RETURN" style={{ color: "var(--link)" }}>{t("pastReturns")}</Link>
+          <Link href="/documents?f_type=SALES_RETURN" style={{ color: "var(--link)" }}>{t("pastReturns")}</Link>
         </HelpHint>
       </DocHeading>
 

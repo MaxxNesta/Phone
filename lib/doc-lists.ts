@@ -14,4 +14,4 @@ const LIST: Record<string, string> = {
   CASH_TRANSFER: "/finance/transfer", OPENING_BALANCE: "/finance/opening", LANDED_COST: "/purchases/landed-costs",
 };
 
-export const listHrefFor = (docType: string) => LIST[docType] ?? `/documents?type=${docType}`;
+export const listHrefFor = (docType: string) => LIST[docType] ?? `/documents?f_type=${docType}`;

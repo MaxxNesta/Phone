@@ -9,6 +9,7 @@
  */
 
 import { sql } from "./db";
+import { owedOn } from "./queries";
 import { invoiceParcels, parcel as codParcel, collectText, type Parcel } from "./cod";
 
 export type Carried = {
@@ -63,7 +64,7 @@ async function deliveries(companyId: string, ids: string[] | null, since: string
            coalesce(d.recipient, bp.name) as customer, bp.phone,
            coalesce(d.ship_to, concat_ws(', ', nullif(bp.address, ''), nullif(bp.township, ''), nullif(bp.region, ''))) as address,
            inv.doc_type = 'FREE_GOODS' as free, coalesce(dr.name, cr.name, ${TRIP_DRIVER(sql`d.id`)}, idr.name, icr.name) as carrier,
-           inv.id as invoice_id, inv.doc_no as invoice_no, inv.payment_type, coalesce(o.outstanding, 0)::float as outstanding,
+           inv.id as invoice_id, inv.doc_no as invoice_no, inv.payment_type,
            exists (select 1 from dispatch_event e where e.parcel_id = d.id and e.kind in ('DELIVERED', 'HANDED_OVER'))
              or exists (select 1 from delivery_trip_stop ts where ts.document_id = d.id and ts.status = 'DELIVERED') as arrived,
            -- Not home: the last thing said about it, or a trip stop that failed since it was last sent out (0296).
@@ -87,7 +88,6 @@ async function deliveries(companyId: string, ids: string[] | null, since: string
                           order by i.doc_date, i.doc_no limit 1) inv on true
       left join driver idr on idr.id = inv.driver_id
       left join business_partner icr on icr.id = inv.courier_id
-      left join v_open_item o on o.document_id = inv.id
       left join lateral (select e.kind, e.created_at, e.reason, e.retry_on from dispatch_event e where e.parcel_id = d.id
                           order by e.created_at desc, e.id desc limit 1) ev on true
       left join lateral (select max(e.created_at) as at from dispatch_event e where e.parcel_id = d.id and e.kind = 'SENT') sent on true
@@ -100,8 +100,9 @@ async function deliveries(companyId: string, ids: string[] | null, since: string
        and not exists (select 1 from dispatch_event e where e.parcel_id = d.id and e.kind in ('DELIVERED', 'HANDED_OVER'))
        and not exists (select 1 from delivery_trip_stop ts where ts.document_id = d.id and ts.status = 'DELIVERED')`}
      order by d.doc_date, d.doc_no`;
+  const owedBy = await owedOn(rows.flatMap((r) => (r.invoice_id ? [r.invoice_id as string] : [])));
   return rows.map((r) => {
-    const instruction = carryText({ arrived: !!r.arrived, free: !!r.free, invoiced: !!r.invoice_id, cash: r.payment_type === "CASH", owed: Number(r.outstanding) });
+    const instruction = carryText({ arrived: !!r.arrived, free: !!r.free, invoiced: !!r.invoice_id, cash: r.payment_type === "CASH", owed: owedBy.get(r.invoice_id) ?? 0 });
     return {
       id: r.id as string, no: r.doc_no as string, date: r.date as string, kind: "DELIVERY" as const,
       invoiceId: (r.invoice_id as string) ?? null, invoiceNo: (r.invoice_no as string) ?? null,

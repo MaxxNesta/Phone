@@ -268,7 +268,7 @@ export async function phoneStock(companyId: string, f: PhoneStockFilter & { page
                   then '/items/' || p.id || '/photo?v=' || to_char(p.photo_updated_at, 'YYYYMMDDHH24MISSMS')
            end as photo,
            v.brand_name, ${optionMatching(STORAGE_RE)} as storage, ${optionMatching(COLOUR_RE)} as colour,
-           v.location_id, v.location_name, br.name as branch_name,
+           v.location_id, v.location_name, br.branch_name,
            v.unit_cost::float as unit_cost, ${RETAIL_PRICE}::float as price,
            -- In stock but in a quarantine bin (0218): defective, held apart, not for sale.
            case when v.status = 'IN_STOCK' and loc.is_quarantine then 'QUARANTINE' when v.status = 'IN_STOCK' and loc.is_transit then case loc.transit_for when 'BRANCH' then 'ON_THE_WAY' else 'OUT_FOR_DELIVERY' end else v.status end as status, v.received_date, (fn_shop_today() - v.received_date) as age_days,
@@ -278,7 +278,7 @@ export async function phoneStock(companyId: string, f: PhoneStockFilter & { page
       join item i on i.id = v.item_id
       left join item p on p.id = i.parent_item_id
       left join location loc on loc.id = v.location_id
-      left join location br on br.id = fn_location_branch(v.location_id)
+      left join ${branchOfLocations(companyId)} br on br.id = v.location_id
      where ${phoneStockWhere(companyId, f, like)}
      order by case when v.status = 'IN_STOCK' and loc.is_quarantine then 'QUARANTINE' when v.status = 'IN_STOCK' and loc.is_transit then case loc.transit_for when 'BRANCH' then 'ON_THE_WAY' else 'OUT_FOR_DELIVERY' end else v.status end = 'IN_STOCK' desc, v.model_name, v.item_name, v.received_date, v.imei
      limit ${size > 0 ? size : 500} offset ${offset}`;

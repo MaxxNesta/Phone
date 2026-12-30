@@ -80,16 +80,22 @@ export async function getPartnerLedger(companyId: string, side: Side, f: {
   // Entries that sum to nothing for the partner (an advance applied) drop out.
   const rows = await sql`
     with adv as (select fn_system_account(${companyId}, ${r0.advance}) as id),
+    -- Each partner's control account found once, not again for every line posted to them.
+    who as materialized (
+      select p.id, ${other ? sql`fn_system_account(${companyId}, ${r0.control})` : sql`fn_resolve_control_account(${companyId}, ${r0.control}, p.id)`} as ctrl
+        from business_partner p
+       where ${side === "SUPPLIER" ? sql`p.is_supplier` : side === "CUSTOMER" ? sql`p.is_customer` : sql`p.is_non_trade`}
+         ${f.partnerIds?.length ? sql`and p.id = any(${f.partnerIds}::uuid[])` : sql``}
+         ${f.township ? (f.township === "-" ? sql`and coalesce(p.city, p.township) is null` : sql`and coalesce(p.city, p.township) = ${f.township}`) : sql``}
+         and exists (select 1 from journal_line x where x.company_id = ${companyId} and x.partner_id = p.id)
+    ),
     lines as (
       select je.id as entry_id, je.entry_no, je.entry_date, je.source_type, je.source_id, jl.partner_id,
              jl.base_amount, (jl.account_id = (select id from adv)) as on_adv
         from journal_line jl
         join journal_entry je on je.id = jl.journal_entry_id
-        join business_partner p on p.id = jl.partner_id
-             and ${side === "SUPPLIER" ? sql`p.is_supplier` : side === "CUSTOMER" ? sql`p.is_customer` : sql`p.is_non_trade`}
+        join who on who.id = jl.partner_id
        where jl.company_id = ${companyId}
-         ${f.partnerIds?.length ? sql`and jl.partner_id = any(${f.partnerIds}::uuid[])` : sql``}
-         ${f.township ? (f.township === "-" ? sql`and coalesce(p.city, p.township) is null` : sql`and coalesce(p.city, p.township) = ${f.township}`) : sql``}
          ${f.to ? sql`and je.entry_date <= ${f.to}::date` : sql``}
          ${branchFilterOn(sql`jl`, f.branchId)}
          ${f.showVoided ? sql`` : sql`and not exists (
@@ -98,24 +104,27 @@ export async function getPartnerLedger(companyId: string, side: Side, f: {
              or exists (select 1 from document v join journal_entry ve on ve.id = v.journal_entry_id
                          where v.id = vd.reversed_by_document_id and v.reverses_document_id = vd.id
                            ${f.to ? sql`and ve.entry_date <= ${f.to}::date` : sql``})))`}
-         and (jl.account_id = (select id from adv)
-              or jl.account_id = ${other ? sql`fn_system_account(${companyId}, ${r0.control})`
-                                         : sql`fn_resolve_control_account(${companyId}, ${r0.control}, jl.partner_id)`})
+         and jl.account_id in ((select id from adv), who.ctrl)
     ),
     entries as (
       select entry_id, entry_no, entry_date, source_type, source_id, partner_id,
              sum(base_amount)::float as amt, bool_or(on_adv) as on_adv, bool_or(not on_adv) as on_ctrl
         from lines group by entry_id, entry_no, entry_date, source_type, source_id, partner_id
       having round(sum(base_amount), 2) <> 0
+    ),
+    -- The money's other side, for a payment or receipt: the bank or cash it moved through.
+    paid as (
+      select x.journal_entry_id as id, string_agg(distinct a.name, ', ') as paid_from
+        from journal_line x join account a on a.id = x.account_id and (a.is_cash_account or a.is_bank_account)
+       where x.journal_entry_id in (select entry_id from entries) group by 1
     )
     select e.entry_id, e.entry_no, e.entry_date::text as date, e.source_type, e.partner_id, e.amt, e.on_adv, e.on_ctrl,
            p.code, p.name,
            -- Grouped as the old report did: a city of several townships is one heading (0239).
            coalesce(p.city, p.township) as township, d.id as doc_id, d.doc_type, d.doc_no, d.memo, d.reference, d.source_ref,
-           -- The money's other side, for a payment or receipt: the bank or cash it moved through.
-           (select string_agg(distinct a.name, ', ') from journal_line x join account a on a.id = x.account_id
-             where x.journal_entry_id = e.entry_id and (a.is_cash_account or a.is_bank_account)) as paid_from
+           paid.paid_from
       from entries e
+      left join paid on paid.id = e.entry_id
       join business_partner p on p.id = e.partner_id
       left join document d on d.id = e.source_id
      order by coalesce(p.city, p.township) nulls last, p.code, e.entry_date, e.entry_no`;

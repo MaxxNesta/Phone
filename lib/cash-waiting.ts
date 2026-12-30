@@ -18,6 +18,9 @@ export type CashWaiting = { drivers: CashLate[]; couriers: CashLate[] };
  * paid in first.
  */
 export async function lateCash(companyId: string, seen: string[] | null, today: string, db: typeof sql = sql): Promise<CashWaiting> {
+  // On every page, so the two accounts are looked up first: given the account itself, the database goes straight to its few lines.
+  const roles = await db`select role, account_id from system_account where company_id = ${companyId} and role in ('CASH_WITH_DRIVERS', 'COD_RECEIVABLE')`;
+  const account = (role: string) => (roles.find((r) => r.role === role)?.account_id as string | undefined) ?? null;
   const [drivers, couriers] = await Promise.all([db`
     select dr.id, dr.name, least(x.held, x.late)::float as amount, x.since::text as since
       from (select d.driver_id, sum(jl.base_amount) as held, sum(jl.base_amount) filter (where w.late) as late, min(d.doc_date) filter (where w.late) as since
@@ -25,7 +28,7 @@ export async function lateCash(companyId: string, seen: string[] | null, today: 
               cross join lateral (select d.doc_type = 'CUSTOMER_RECEIPT' and d.status = 'POSTED' and d.reverses_document_id is null and jl.base_amount > 0 and d.doc_date < ${today}::date
                      and not exists (select 1 from driver_handin_item h join document hd on hd.id = h.handin_id and hd.status = 'POSTED' where h.receipt_id = d.id) as late) w
              where jl.company_id = ${companyId} and d.driver_id is not null
-               and jl.account_id = (select account_id from system_account where company_id = ${companyId} and role = 'CASH_WITH_DRIVERS')
+               and jl.account_id = ${account("CASH_WITH_DRIVERS")}
                ${seen ? db`and coalesce(jl.location_id, d.location_id) = any(${seen})` : db``}
              group by d.driver_id) x
       join driver dr on dr.id = x.driver_id
@@ -35,7 +38,7 @@ export async function lateCash(companyId: string, seen: string[] | null, today: 
       select jl.partner_id, je.entry_date as day, coalesce(sum(jl.base_amount) filter (where jl.base_amount > 0), 0) as came, sum(jl.base_amount) as net
         from journal_line jl join journal_entry je on je.id = jl.journal_entry_id join document d on d.id = je.source_id
        where jl.company_id = ${companyId} and jl.partner_id is not null and d.status = 'POSTED' and d.reverses_document_id is null
-         and jl.account_id = (select account_id from system_account where company_id = ${companyId} and role = 'COD_RECEIVABLE')
+         and jl.account_id = ${account("COD_RECEIVABLE")}
          ${seen ? db`and jl.location_id = any(${seen})` : db``}
        group by jl.partner_id, je.entry_date),
     run as (select partner_id, day, came, sum(came) over (partition by partner_id order by day) as so_far,

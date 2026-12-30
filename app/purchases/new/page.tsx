@@ -6,7 +6,7 @@ import { seenLocations, seenRows } from "@/lib/branch-scope";
 import { allCategories } from "@/lib/tree";
 import { sql } from "@/lib/db";
 import { InvoiceForm } from "@/components/invoice-form";
-import { channelsAt } from "@/lib/payment-channels";
+import { channelsFor } from "@/lib/payment-channels";
 import { moneyAccounts } from "@/lib/courier-payables";
 import { ErpCrumbs } from "@/components/erp-worklist";
 import { DocHeading } from "@/components/doc-heading";
@@ -34,8 +34,7 @@ export default async function NewPurchaseInvoice({
     : null;
   const categories = await allCategories(co.id);
   // How a bill paid now leaves the shop, as each location's branch maps it.
-  const channels = Object.fromEntries(await Promise.all(
-    (locations as unknown as { id: string }[]).map(async (l) => [l.id, await channelsAt(co.id, l.id)])));
+  const channels = Object.fromEntries(await channelsFor(co.id, (locations as unknown as { id: string }[]).map((l) => l.id)));
   const goodsReceipts = await getOpenGoodsReceipts(co.id, 200, await seenLocations());
   // The reason a free line from the supplier posts under (FOC Received). None: no FOC choice on the form.
   const [foc] = await sql`select id from foc_reason where company_id = ${co.id} and applies_to = 'PURCHASE' order by code limit 1`;
