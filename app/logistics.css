@@ -83,6 +83,9 @@ body:has(.hrx-shell.lgx) { background: #ECEEEB; }
 .lgx-form { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .lgx-form label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--hx-sub); }
 .lgx-form select, .lgx-form input { min-height: 40px !important; font-size: 14px; }
+.lgx-start { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; color: var(--hx-sub); }
+.lgx-start.need { padding: 10px 12px; border-radius: 14px; background: color-mix(in srgb, var(--hx-forest) 7%, transparent); color: inherit; }
+.lgx-acts .lgx-pin { height: 28px; min-height: 28px; padding: 0 10px; font-size: 12px; }
 .lgx-note { font-size: 12.5px; color: var(--hx-sub); margin: 0; }
 .lgx-err { font-size: 13px; color: var(--hx-salmon-ink, #B4532F); background: var(--hx-salmon-soft, #FBE6DD); border-radius: 14px; padding: 8px 12px; }
 .lgx-live-list { display: flex; flex-direction: column; }

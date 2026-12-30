@@ -2,7 +2,7 @@ import { sql } from "./db";
 import { todayLocal } from "./format";
 import { near } from "./route-math";
 import { carriedMany } from "./delivery-slip";
-import { confirmHandover, confirmReceived, notHome, refused, driversCash } from "./cod";
+import { boardParcels, confirmHandover, confirmReceived, notHome, refused, driversCash } from "./cod";
 import { postOnce } from "./idempotency";
 import type { DriverPhone } from "./driver-api";
 
@@ -25,20 +25,20 @@ export type TripStop = {
 };
 export type Trip = {
   id: string; no: string; date: string; status: "PLANNED" | "DISPATCHED" | "CLOSED" | "CANCELLED";
-  driverId: string | null; driver: string | null; vehicle: string | null;
+  driverId: string | null; driver: string | null; vehicleId: string | null; vehicle: string | null; locationId: string | null;
   start: { name: string; lat: number; lng: number } | null; departedAt: string | null; stops: TripStop[];
 };
 
 /** Trips with their stops, where each stop is, and what the driver is told there. */
 export async function tripsWithStops(co: string, where: ReturnType<typeof sql>): Promise<Trip[]> {
   const trips = await sql`
-    select t.id, t.trip_no, t.trip_date::text as date, t.status, t.driver_id, t.departed_at,
+    select t.id, t.trip_no, t.trip_date::text as date, t.status, t.driver_id, t.vehicle_id, t.location_id, t.departed_at,
            d.name as driver, coalesce(v.plate_no, v.code) as vehicle,
-           l.name as start_name, l.geo_lat as start_lat, l.geo_lng as start_lng
+           l.name as start_name, l.truck_lat as start_lat, l.truck_lng as start_lng
       from delivery_trip t
       left join driver d on d.id = t.driver_id
       left join vehicle v on v.id = t.vehicle_id
-      left join location l on l.id = coalesce(t.location_id, (select id from location where company_id = ${co} and geo_lat is not null order by code limit 1))
+      left join location l on l.id = coalesce(t.location_id, (select id from location where company_id = ${co} and truck_lat is not null order by code limit 1))
      where t.company_id = ${co} and ${where}
      order by t.status = 'DISPATCHED' desc, t.trip_date, t.trip_no`;
   if (!trips.length) return [];
@@ -56,7 +56,7 @@ export async function tripsWithStops(co: string, where: ReturnType<typeof sql>):
      order by s.seq`;
   const told = await carriedMany(co, stops.flatMap((s) => (s.document_id ? [String(s.document_id)] : [])));
   return trips.map((t) => ({
-    id: t.id, no: t.trip_no, date: t.date, status: t.status, driverId: t.driver_id, driver: t.driver, vehicle: t.vehicle,
+    id: t.id, no: t.trip_no, date: t.date, status: t.status, driverId: t.driver_id, driver: t.driver, vehicleId: t.vehicle_id, vehicle: t.vehicle, locationId: t.location_id,
     departedAt: t.departed_at ? new Date(t.departed_at).toISOString() : null,
     start: t.start_lat != null ? { name: t.start_name, lat: Number(t.start_lat), lng: Number(t.start_lng) } : null,
     stops: stops.filter((s) => s.trip_id === t.id).map((s) => {
@@ -226,15 +226,25 @@ export async function liveBoard(co: string) {
 
 /** What the route planner needs: open trips, customers with or without pins, drivers, vans, shops. */
 export async function plannerData(co: string) {
-  const [trips, customers, drivers, vehicles, shops] = await Promise.all([
+  const today = todayLocal();
+  const [trips, customers, drivers, vehicles, shops, board] = await Promise.all([
     tripsWithStops(co, sql`t.status in ('PLANNED', 'DISPATCHED')`),
     sql`select id, code, name, township, city, address, phone, geo_lat::float as lat, geo_lng::float as lng
           from business_partner where company_id = ${co} and is_customer and is_active and not is_courier order by name`,
     sql`select id, code, name from driver where company_id = ${co} and is_active order by name`,
     sql`select id, code, plate_no from vehicle where company_id = ${co} and is_active order by code`,
-    sql`select id, code, name, geo_lat::float as lat, geo_lng::float as lng from location
-         where company_id = ${co} and is_active and parent_id is null and not is_transit order by geo_lat is null, code`,
+    // A truck leaves from a branch or a warehouse, never from a bin that only holds goods on their way or set aside.
+    sql`select id, code, name, truck_lat::float as lat, truck_lng::float as lng from location
+         where company_id = ${co} and is_active and not is_transit and not is_quarantine order by truck_lat is null, code`,
+    boardParcels(co, today),
   ]);
-  return { trips, customers: customers as unknown as PlannerCustomer[], drivers, vehicles, shops, today: todayLocal() };
+  // Delivery decides who carries what; the planner only puts it in order. Not a courier's, and not on another open trip.
+  const planned = new Set(trips.flatMap((t) => t.stops.flatMap((s) => (s.docId ? [s.docId] : []))));
+  const deliveries: PlannerDelivery[] = board
+    .filter((p) => (p.state === "OUT" || p.state === "NOT_HOME") && p.collector?.kind !== "COURIER" && !planned.has(p.id))
+    .map((p) => ({ id: p.id, no: p.no, date: p.date, driverId: p.collector?.id ?? null, customerId: p.customerId, customer: p.customer,
+      goods: p.lines.map((l) => `${l.counted} ${l.name}`).join(", "), collect: p.cod ? p.collectNow : 0 }));
+  return { trips, customers: customers as unknown as PlannerCustomer[], drivers, vehicles, shops, deliveries, today };
 }
+export type PlannerDelivery = { id: string; no: string; date: string; driverId: string | null; customerId: string; customer: string; goods: string; collect: number };
 export type PlannerCustomer = { id: string; code: string; name: string; township: string | null; city: string | null; address: string | null; phone: string | null; lat: number | null; lng: number | null };

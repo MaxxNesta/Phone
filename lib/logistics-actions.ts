@@ -48,6 +48,18 @@ export async function revokeDriverPhone(deviceId: string): Promise<ActionResult>
   return { ok: true };
 }
 
+/** Where a truck sets off from: a branch or warehouse's own pin for trips, apart from the one staff clock in at. */
+export async function setStartPin(locationId: string, lat: number, lng: number): Promise<ActionResult> {
+  const user = await requirePermission("settings.manage");
+  try {
+    const g = geo(lat, lng);
+    const [l] = await sql`update location set truck_lat = ${g.lat}, truck_lng = ${g.lng}
+                           where id = ${locationId} and company_id = ${user.companyId} and not is_transit and not is_quarantine returning id`;
+    if (!l) return { error: "That branch or warehouse no longer exists." };
+    return { ok: true };
+  } catch (e) { return { error: e instanceof Error ? e.message : String(e) }; }
+}
+
 /** Where a customer is, set from the office map. null clears it. */
 export async function setCustomerPin(partnerId: string, lat: number | null, lng: number | null): Promise<ActionResult> {
   const user = await requirePermission("settings.manage");
@@ -82,6 +94,10 @@ export async function saveTripPlan(input: {
     if (!input.items.length) return { error: "Add at least one stop." };
     const out = await sql.begin(async (tx) => {
       let id = input.tripId, no = "";
+      if (input.locationId) {
+        const [l] = await tx`select id from location where id = ${input.locationId} and company_id = ${co}`;
+        if (!l) throw new Error("Choose where the truck starts.");
+      }
       if (id) {
         const [t] = await tx`select trip_no, status from delivery_trip where id = ${id} and company_id = ${co} for update`;
         if (!t) throw new Error("That trip no longer exists.");
@@ -121,6 +137,11 @@ export async function saveTripPlan(input: {
           await tx`insert into delivery_trip_stop (trip_id, seq, place_name, geo_lat, geo_lng) values (${id}, ${seq}, ${name}, ${g.lat}, ${g.lng})`;
         }
       }
+      // The cash goes to the driver the delivery was sent with, so the trip must be that driver's.
+      const [other] = await tx`
+        select d.doc_no, dr.name from delivery_trip_stop s join document d on d.id = s.document_id join driver dr on dr.id = d.driver_id
+         where s.trip_id = ${id} and s.status = 'PENDING' and d.driver_id is distinct from ${input.driverId}::uuid limit 1`;
+      if (other) throw new Error(`${other.doc_no} was sent with ${other.name}. Choose ${other.name} for this trip, or take it off.`);
       return { id: id!, no };
     });
     revalidatePath("/logistics/trips");

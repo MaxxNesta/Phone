@@ -42,7 +42,7 @@ export default async function ParcelsOut({ searchParams }: { searchParams: Promi
           <Link href="/sales/deliver/picking" className="pl-ghost ci-btn">{s("pickingLists")}</Link>
           <Link href="/sales/deliver" className="pl-ghost ci-btn">{s("deliveries")}</Link>
           <Link href="/receivables/drivers" className="pl-ghost ci-btn">{d("title")}</Link>
-          {trips && <Link href="/logistics/trips/new" className="pl-export">{s("planTrip")}</Link>}
+          {trips && <Link href="/logistics/plan" className="pl-export">{s("planTrip")}</Link>}
         </span>
       </div>
       <ParcelsBoard rows={rows} cash={cash} tools={tools} nowMin={whenOf(new Date()).min} first={tab ? TAB[tab] ?? null : null} />

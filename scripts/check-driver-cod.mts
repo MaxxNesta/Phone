@@ -38,11 +38,25 @@ const parcelFor = async (sn: string) => sql.begin(async (tx) => {
 });
 const a = await parcelFor(imei[0]), b = await parcelFor(imei[1]);
 
+// The route planner only orders what Delivery already sent, and a truck's pin is its own (0302).
+const mine = async () => (await L.plannerData(co.id)).deliveries.filter((d) => d.driverId === drv.id);
+assert.deepEqual((await mine()).map((d) => [d.id, d.collect]).sort(), [[a.id, 1005000], [b.id, 1005000]].sort(), "both sent deliveries wait for a trip, with the cash to collect");
+const van = await one<{ id: string }>(sql`insert into vehicle (company_id, code, plate_no, name) values (${co.id}, ${"DV" + tag}, ${"DV" + tag}, 'Test van') returning id`);
+await sql`update location set truck_lat = 16.8, truck_lng = 96.1 where id = ${wh.id}`;
+await sql`update location set geo_lat = 21.9, geo_lng = 96.0 where id = ${wh.id}`;
+const start = (await L.plannerData(co.id)).shops.find((s) => s.id === wh.id);
+assert.deepEqual([start?.lat, start?.lng], [16.8, 96.1], "moving the clock-in pin leaves the truck's pin alone, and a warehouse can be a start");
+console.log("  PASS  planner lists the sent deliveries; the truck's pin is apart from HR's");
+
 const [{ n }] = await sql`select fn_next_document_no(${co.id}, 'DELIVERY_TRIP', ${day}::date) as n`;
-const [trip] = await sql`insert into delivery_trip (company_id, trip_no, trip_date, driver_id, status, departed_at)
-                         values (${co.id}, ${n}, ${day}::date, ${drv.id}, 'DISPATCHED', now()) returning id`;
+const [trip] = await sql`insert into delivery_trip (company_id, trip_no, trip_date, driver_id, vehicle_id, location_id, status, departed_at)
+                         values (${co.id}, ${n}, ${day}::date, ${drv.id}, ${van.id}, ${wh.id}, 'DISPATCHED', now()) returning id`;
 const [sa] = await sql`insert into delivery_trip_stop (trip_id, seq, document_id) values (${trip.id}, 1, ${a.id}) returning id`;
 const [sb] = await sql`insert into delivery_trip_stop (trip_id, seq, document_id) values (${trip.id}, 2, ${b.id}) returning id`;
+assert.deepEqual(await mine(), [], "on a trip, so no longer waiting for one");
+const opened = (await L.plannerData(co.id)).trips.find((x) => x.id === trip.id)!;
+assert.deepEqual([opened.vehicleId, opened.locationId, opened.start?.lat], [van.id, wh.id, 16.8], "an opened trip keeps its van and its start");
+console.log("  PASS  a trip takes its deliveries off the list and keeps its van and start");
 const phone = { deviceId: "", co: co.id, companyName: co.name, driver: { id: drv.id, code: drv.code, name: drv.name, phone: null } };
 
 const day1 = await L.driverDay(phone);
