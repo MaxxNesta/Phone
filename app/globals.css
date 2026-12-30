@@ -12316,6 +12316,12 @@ button.pos3-card.nophoto { grid-template-rows: auto; }
 .cod-collect .field { margin: 0; }
 .cod-collect .field:last-child { grid-column: 1 / -1; }
 .cod-collect .cod-wide { grid-column: 1 / -1; }
+.cl-ticks { border: 0; margin: 0; padding: 0; min-width: 0; max-height: 210px; overflow: auto; }
+.cl-ticks legend { font-size: 13px; font-weight: 500; padding: 0 0 4px; }
+.cl-ticks label { display: flex; align-items: center; gap: 10px; min-height: 36px; margin: 0; border-top: 1px solid var(--line-soft); font-size: 14px; font-weight: 400; color: var(--ink); }
+.cl-ticks small { color: var(--muted); margin-left: 4px; }
+.cl-ticks b { margin-left: auto; font-weight: 500; font-variant-numeric: tabular-nums; }
+.cl-then { margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--dv-soft, var(--line-soft)); font-size: 13.5px; }
 .cod-collect textarea { width: 100%; font-family: var(--mono, ui-monospace, monospace); font-size: 13px; }
 .cod-line { display: grid; grid-template-columns: 90px 1fr; gap: 10px; align-items: start; }
 .cod-line input:is([type="number"], .money-in) { width: 100%; }
@@ -17275,6 +17281,8 @@ input.dv-count, .dv-paper input.dv-count { text-align: left; box-shadow: none; w
 .dv-paper input.dv-count:focus { outline: none; border-bottom-color: var(--blue); box-shadow: 0 1px 0 var(--blue); }
 .dv-line { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 3px 0; font-size: 13.5px; font-weight: 400; color: var(--ink); }
 .dv-line > :last-child { width: 62%; min-height: 32px; height: 32px; padding: 0 8px; font-size: 13.5px; }
+.dv-lost { margin-top: auto; padding-top: 14px; }
+.dv-list td.dv-for { min-width: 230px; } .dv-list .bal2-chips > * { white-space: nowrap; flex: none; }
 .dv-line > select:last-child { padding-right: 26px; text-overflow: ellipsis; }
 .dv-paper .alert { margin: 4px 0; }
 /* The amount is what the cashier counts against: on a phone the goods and numbers give way to it. */

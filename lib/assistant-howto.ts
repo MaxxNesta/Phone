@@ -200,4 +200,12 @@ export const HOWTO: GuideSection[] = [
     "4. No stock moves here. Send the goods from Delivery > Today's deliveries; the list shows how many of its invoices have been sent.",
     "5. Printed by mistake: open the list and Cancel list; its invoices that have not gone out come back to To pick. An invoice voided after printing is named in red: its goods are off the list, so print it again.",
   ]),
+  sec("h28", "Cash stolen or lost with a driver or courier", "A driver or courier was robbed, or lost the cash collected at the door: stolen cash, robbery, missing COD money, who pays, Cash Loss", [
+    "1. Delivery > Driver cash, choose the driver, then Cash stolen or lost. For a courier the same button is on Courier cash. Managers and admins only.",
+    "2. Tick which collections are gone, or type less if only part was taken. The sale stays, because the customer has already paid.",
+    "3. Who pays for it? The company: the amount goes to the expense account Cash Loss (6324) and the driver no longer holds it. The driver: no expense, the driver goes on owing it and hands it in later on Driver cash.",
+    "4. A courier normally still owes the money, so do nothing unless the company accepts the loss.",
+    "5. Write a short note, with a report number if there is one. Saved by mistake: open its voucher and void it, and the cash is back under the driver.",
+    "Cash stolen from the shop itself is an ordinary cash voucher: debit Cash Loss, credit the cash account. Money insurance or the police return later goes back to Cash Loss.",
+  ]),
 ];

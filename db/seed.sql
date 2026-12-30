@@ -101,7 +101,7 @@ end loop;
 
 -- -------------------------------------------------------------- accounts --
 -- The MTK chart, generated from db/chart.mjs by scripts/gen-seed-chart.mjs.
--- The same 216 accounts lib/setup.ts scaffolds and scripts/load-coa.mjs
+-- The same 217 accounts lib/setup.ts scaffolds and scripts/load-coa.mjs
 -- loads: the demo and a real company are the same shape, so a report that
 -- reads right here reads right there. Regenerate after changing the chart.
 
@@ -319,6 +319,7 @@ from (values
     ('63', '6321', 'Cash Excess/ Deficit',                'EXPENSE'::account_type,  false,  false,  false),
     ('63', '6322', 'Service Charges',                     'EXPENSE'::account_type,  false,  false,  false),
     ('63', '6323', 'Other Materials',                     'EXPENSE'::account_type,  false,  false,  false),
+    ('63', '6324', 'Cash Loss',                           'EXPENSE'::account_type,  false,  false,  false),
     ('63', '6330', 'Inventory Loss',                      'EXPENSE'::account_type,  false,  false,  false),
     ('63', '6331', 'Office Use',                          'EXPENSE'::account_type,  false,  false,  false),
     ('63', '6332', 'Donations',                           'EXPENSE'::account_type,  false,  false,  false),
@@ -393,7 +394,8 @@ from (values
     ('GIFT_CARD_BREAKAGE',          '4210'),
     ('LOYALTY_POINTS_OUTSTANDING',  '2270'),
     ('LOYALTY_POINTS_DEFERRED',     '4192'),
-    ('CASH_OVER_SHORT',             '6321')
+    ('CASH_OVER_SHORT',             '6321'),
+    ('CASH_LOSS',                   '6324')
 ) as r(role, code)
 join account a on a.company_id = co and a.code = r.code;
 

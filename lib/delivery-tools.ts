@@ -18,6 +18,6 @@ export const boardTools = cache(async (user: Awaited<ReturnType<typeof requirePe
   return {
     drivers: drivers.map((d) => ({ id: d.id as string, name: d.name as string })), couriers: couriers.map((c) => ({ id: c.id as string, name: c.name as string })),
     banks: accounts.filter((a) => a.is_bank_account).map(label), tills: [...accounts.filter((a) => !a.is_bank_account), ...accounts.filter((a) => a.is_bank_account)].map(label),
-    today: todayLocal(), currency: (co?.base_currency as string) ?? "MMK", canPost: can(user, "sales.post"), canAdjust: can(user, "inventory.manage"),
+    today: todayLocal(), currency: (co?.base_currency as string) ?? "MMK", canPost: can(user, "sales.post"), canAdjust: can(user, "inventory.manage"), canWriteOff: can(user, "documents.void"),
   };
 });

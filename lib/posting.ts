@@ -11223,7 +11223,7 @@ async function voidDocumentIn(
       select id, company_id, doc_type, doc_no, partner_id, location_id, currency,
              exchange_rate, net_total, tax_total, gross_total, journal_entry_id,
              status, reversed_by_document_id, fiscal_year_id, voucher_direction,
-             lifecycle_owner_id, ar_on_handover,
+             lifecycle_owner_id, ar_on_handover, driver_id,
              to_char(doc_date, 'YYYY-MM-DD') as doc_date,
              to_char(posting_date, 'YYYY-MM-DD') as posting_date
         from document where id = ${documentId} for update`;
@@ -11309,7 +11309,7 @@ async function voidDocumentIn(
       -- reading them would imply a fidelity the reversal does not have.
       -- base_amount, not amount: on a line kept in yuan, amount is the yuan.
       select account_id, base_amount as amount, location_id, partner_id,
-             currency, amount as fc_amount
+             currency, amount as fc_amount, memo
         from journal_line where journal_entry_id = ${doc.journal_entry_id}
        order by line_no`;
     if (lines.length === 0 && !doc.ar_on_handover && doc.doc_type !== "FREE_GOODS") {
@@ -11338,7 +11338,7 @@ async function voidDocumentIn(
         (company_id, doc_type, doc_no, fiscal_year_id, doc_date, posting_date,
          partner_id, location_id, currency, exchange_rate, status,
          net_total, tax_total, gross_total, memo, reverses_document_id,
-         voucher_direction, posted_at, ar_on_handover)
+         voucher_direction, posted_at, ar_on_handover, driver_id)
       values
         (${doc.company_id}, ${doc.doc_type}, ${reversalNo},
          fn_fiscal_year_for(${doc.company_id}, ${plan.reversalDate}::date),
@@ -11347,7 +11347,7 @@ async function voidDocumentIn(
          'POSTED',
          ${-Number(doc.net_total)}, ${-Number(doc.tax_total)}, ${-Number(doc.gross_total)},
          ${`Void of ${doc.doc_no}${input.reason ? ` — ${input.reason}` : ""}`},
-         ${doc.id}, ${doc.voucher_direction ?? null}, now(), ${!!doc.ar_on_handover})
+         ${doc.id}, ${doc.voucher_direction ?? null}, now(), ${!!doc.ar_on_handover}, ${doc.driver_id})
       returning id`;
 
     // Negated one for one rather than recomputed. A reversal derived by
@@ -11360,12 +11360,13 @@ async function voidDocumentIn(
       (lines as unknown as {
         account_id: string; amount: string;
         location_id: string | null; partner_id: string | null;
-        currency: string; fc_amount: string;
+        currency: string; fc_amount: string; memo: string | null;
       }[]).map((l) => ({
         accountId: l.account_id,
         amount: -Number(l.amount),
         locationId: l.location_id,
         partnerId: l.partner_id,
+        memo: l.memo,
         // A yuan line reverses in yuan, at the rate it was posted at.
         currency: l.currency,
         fcAmount: -Number(l.fc_amount),

@@ -7456,7 +7456,31 @@
     "onlyThese": "Only these",
     "anyWarehouse": "Every warehouse"
   },
+  "cashLost": {
+    "button": "Cash stolen or lost",
+    "title": "{name}: cash stolen or lost",
+    "detail": "{name} holds {held}. The sale stays, because the customer already paid. Only the cash is gone.",
+    "courierDetail": "{name} holds {held}. Use this only when the company accepts the loss. If the courier will pay, do nothing: it still owes you this.",
+    "which": "Which cash is gone?",
+    "amount": "Amount gone",
+    "branch": "Branch",
+    "chooseBranch": "Choose a branch",
+    "whoPays": "Who pays for it?",
+    "chooseWho": "Choose who pays",
+    "company": "The company",
+    "holder": "{name} pays it back",
+    "what": "Note",
+    "whatHint": "Short note, report number if any",
+    "thenPick": "Choose who pays to see what happens.",
+    "thenCompany": "{amount} goes to Cash Loss. {name} then holds {left}.",
+    "thenHolder": "No expense. {name} still owes {amount} and pays it in on Driver cash.",
+    "rest": "The other {amount} is still to be handed in.",
+    "save": "Save loss",
+    "saving": "Saving…"
+  },
   "driverCash": {
+    "lostCompany": "Cash Loss",
+    "lostDriver": "{name} pays it back",
     "title": "Driver cash",
     "lead": "{amount} with {n, plural, one {# driver} other {# drivers}} · {c} not handed in",
     "leadNone": "No driver is holding cash",
@@ -7469,7 +7493,7 @@
     "stillOut": "{n, plural, one {# delivery on the way} other {# deliveries on the way}}, {amount} to collect",
     "collected": "Collected by {name}",
     "tick": "Tick what is handed in",
-    "shortOnly": "No open collection. {name} still owes {amount}: a hand-in counted short, or a lost delivery charged to them.",
+    "shortOnly": "Nothing left to tick. {name} still owes {amount}: counted short, stolen or lost, or goods lost on the way.",
     "nobody": "No cash with a driver. Every collection is in the office.",
     "cashFrom": "Cash from {name}",
     "ticked": "Ticked, {n} of {all}",
@@ -7490,7 +7514,8 @@
       "ALL": "All",
       "FULL": "In full",
       "SHORT": "Short",
-      "LATER": "Shortage paid"
+      "LATER": "Shortage paid",
+      "LOST": "Stolen or lost"
     },
     "colDriver": "Driver",
     "colVoucher": "Voucher",
@@ -7511,7 +7536,7 @@
     "handIn": "Hand in {no}",
     "over": "Over, pays an earlier shortage",
     "holds": "{name} holds",
-    "forLater": "Earlier shortage",
+    "forLater": "Owed from before",
     "nReceipts": "{n, plural, one {# collection} other {# collections}}"
   },
   "courierBoard": {

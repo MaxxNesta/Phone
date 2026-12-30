@@ -16,8 +16,8 @@
 
 import { sql } from "./db";
 import type { TransactionSql } from "postgres";
-import { inTransaction, postBankVoucher, postCashVoucher, round4 } from "./posting";
-import { collectTotal, confirmHandover, openParcels, type Parcel } from "./cod";
+import { inTransaction, postBankVoucher, postCashVoucher, postJournalVoucher, round4 } from "./posting";
+import { cashLossAccount, collectTotal, confirmHandover, lossMemo, openParcels, type Parcel } from "./cod";
 
 export type CodCourier = {
   id: string; code: string; name: string; phone: string | null;
@@ -41,9 +41,10 @@ export async function codCouriers(companyId: string, seen: string[] | null = nul
   const [rows, parcels] = await Promise.all([sql`
     with held as (
       select jl.partner_id, sum(jl.base_amount) as held,
-             -sum(jl.base_amount) filter (where jl.base_amount < 0) as remitted,
-             max(je.entry_date) filter (where jl.base_amount < 0) as last_remitted
-        from journal_line jl join journal_entry je on je.id = jl.journal_entry_id
+             -- A journal voucher is a theft the company bears (0301), not money received.
+             -sum(jl.base_amount) filter (where jl.base_amount < 0 and d.doc_type <> 'JOURNAL_VOUCHER') as remitted,
+             max(je.entry_date) filter (where jl.base_amount < 0 and d.doc_type <> 'JOURNAL_VOUCHER') as last_remitted
+        from journal_line jl join journal_entry je on je.id = jl.journal_entry_id join document d on d.id = je.source_id
        where jl.company_id = ${companyId}
          and jl.account_id = (select account_id from system_account where company_id = ${companyId} and role = 'COD_RECEIVABLE')
          ${seen ? sql`and jl.location_id = any(${seen})` : sql``}
@@ -100,6 +101,8 @@ export type RemitInput = {
   /** Parcels collected with this payment and not confirmed before. */
   collectParcelIds: string[];
   reference?: string | null; memo?: string | null;
+  /** Stolen or lost and borne by the company (0301): `received` is what is gone, and no account takes it in. */
+  lostReason?: string | null;
   /** The locations the cashier may post at (null = all): no more is taken than was collected for them. */
   mine?: string[] | null;
 };
@@ -117,10 +120,12 @@ export async function remitCourier(input: RemitInput, outer?: TransactionSql) {
   if (input.feeMode === "BILLED" && fee > 0) {
     throw new Error("This courier bills its fee separately: record the full amount received now and the fee on its bill, so it is expensed once.");
   }
+  const lost = input.lostReason;
+  if (lost != null && !lost.trim()) throw new Error("Write a short note, with a report number if there is one.");
   const mine = input.mine ?? null;
   if (mine && !input.locationId) throw new Error("Choose the branch taking this money in.");
   return inTransaction(outer, async (tx) => {
-    const [money] = await tx`
+    const [money] = lost ? [{ id: await cashLossAccount(tx, input.companyId), is_cash_account: false }] : await tx`
       select id, is_cash_account from account
        where id = ${input.moneyAccountId} and company_id = ${input.companyId} and (is_cash_account or is_bank_account)`;
     if (!money) throw new Error("Choose the cash or bank account the money came into.");
@@ -144,13 +149,13 @@ export async function remitCourier(input: RemitInput, outer?: TransactionSql) {
     const [courier] = await tx`select name from business_partner where id = ${input.courierId}`;
     const voucher = {
       companyId: input.companyId, docDate: input.docDate, locationId: input.locationId, partnerId: input.courierId,
-      reference: input.reference ?? null, memo: input.memo || `Cash on delivery paid in by ${courier.name}`,
+      reference: input.reference ?? null, memo: lost ? lossMemo(lost, "the company") : input.memo || `Cash on delivery paid in by ${courier.name}`,
       lines: [
         ...(received > 0 ? [{ accountId: money.id as string, amount: received }] : []),
         ...(fee > 0 ? [{ accountId: carriage!, amount: fee }] : []),
         { accountId: cod, amount: -round4(received + fee), partnerId: input.courierId },
       ],
     };
-    return money.is_cash_account ? postCashVoucher(voucher, tx) : postBankVoucher(voucher, tx);
+    return lost ? postJournalVoucher(voucher, tx) : money.is_cash_account ? postCashVoucher(voucher, tx) : postBankVoucher(voucher, tx);
   });
 }

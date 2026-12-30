@@ -10,6 +10,7 @@ import { receiveFromDriverAction } from "@/lib/cod-actions";
 import { money } from "@/lib/db";
 import { HelpHint } from "@/components/help-hint";
 import { Face, plainName } from "@/components/delivery-ui";
+import { CashLost } from "@/components/cash-lost";
 import { DriverHandinForm } from "@/components/driver-handin-form";
 import { HandinHistory } from "@/components/handin-history";
 
@@ -64,6 +65,8 @@ export default async function DriverCashPage({ searchParams }: { searchParams: P
                 </Link>
               ))}
             </nav>
+            {tools.canWriteOff && chosen.held > 0.005 && <div className="dv-lost"><CashLost key={`${chosen.driverId}-${chosen.held}`} kind="DRIVER" id={chosen.driverId} name={chosen.driver} held={chosen.held} today={tools.today}
+              collections={chosen.collections} branches={branches.map((b) => ({ id: b.id, label: `${b.code} · ${b.name}` }))} /></div>}
           </section>
           <DriverHandinForm key={chosen.driverId} action={receiveFromDriverAction} driver={chosen} goods={goods}
             branches={branches.map((b) => ({ id: b.id, label: `${b.code} · ${b.name}` }))} tills={tools.tills} today={tools.today} />

@@ -34,7 +34,7 @@ import { lookupKeys } from "./imei";
 import { soldAs, type Goods } from "./pack-split";
 export { collectText, collectTotal } from "./cod-collect";
 import {
-  applyAdvance, assertInvoicedOrdersOpen, inTransaction, postBankVoucher, postCashVoucher, postCustomerReceipt, postDelivery, postStockAdjustment, postStockTransfer, round4, type TransferLine,
+  applyAdvance, assertInvoicedOrdersOpen, inTransaction, postBankVoucher, postCashVoucher, postCustomerReceipt, postDelivery, postJournalVoucher, postStockAdjustment, postStockTransfer, round4, type TransferLine,
 } from "./posting";
 
 type Db = typeof sql | TransactionSql;
@@ -595,27 +595,37 @@ export async function driversCash(companyId: string, db: Db = sql, seen: string[
 
 export type Handin = { id: string; no: string; date: string; driverId: string; driver: string; into: string; customers: string[]; receipts: number;
   /** What was ticked; null when it paid back an earlier shortage and no receipt was named. */
-  expected: number | null; counted: number };
+  expected: number | null; counted: number;
+  /** Stolen or lost: how much, and who bears it. Null for cash handed in. */
+  lost: { amount: number; by: "SHOP" | "CARRIER"; memo: string } | null };
 
 /** Cash drivers have handed in, newest first. */
 export async function driverHandins(companyId: string, seen: string[] | null, db: Db = sql): Promise<Handin[]> {
   const cwd = await role(db, companyId, "CASH_WITH_DRIVERS");
   if (!cwd) return [];
   const rows = await db`
-    select d.id, d.doc_no as no, d.doc_date::text as date, dr.id as "driverId", dr.name as driver, -cw.v as counted, ti.name as into,
+    select d.id, d.doc_no as no, d.doc_date::text as date, dr.id as "driverId", dr.name as driver, case when d.doc_type = 'JOURNAL_VOUCHER' then 0 else -cw.v end as counted, ti.name as into,
+           case when d.doc_type = 'JOURNAL_VOUCHER' then json_build_object('amount', d.gross_total::float, 'by', case when cw.v < 0 then 'SHOP' else 'CARRIER' end, 'memo', d.memo) end as lost,
            coalesce(r.n, 0)::int as receipts, r.expected, coalesce(r.customers, '{}') as customers
       from document d join driver dr on dr.id = d.driver_id
       join lateral (select sum(jl.base_amount)::float as v from journal_line jl join journal_entry je on je.id = jl.journal_entry_id
-                     where je.source_id = d.id and jl.account_id = ${cwd}) cw on cw.v < 0
+                     where je.source_id = d.id and jl.account_id = ${cwd}) cw on cw.v < 0 or (d.doc_type = 'JOURNAL_VOUCHER' and cw.v = 0)
       left join lateral (select a.name from journal_line jl join journal_entry je on je.id = jl.journal_entry_id join account a on a.id = jl.account_id
                           where je.source_id = d.id and jl.base_amount > 0 limit 1) ti on true
       left join lateral (select count(*) as n, sum(x.gross_total)::float as expected, array_agg(distinct bp.name) as customers
                            from driver_handin_item h join document x on x.id = h.receipt_id join business_partner bp on bp.id = x.partner_id
                           where h.handin_id = d.id) r on true
-     where d.company_id = ${companyId} and d.doc_type in ('CASH_VOUCHER', 'BANK_VOUCHER') and d.status = 'POSTED' and d.reverses_document_id is null
+     where d.company_id = ${companyId} and d.doc_type in ('CASH_VOUCHER', 'BANK_VOUCHER', 'JOURNAL_VOUCHER') and d.status = 'POSTED' and d.reverses_document_id is null
        ${seen ? db`and (d.location_id is null or d.location_id = any(${seen}))` : db``}
      order by d.doc_date desc, d.created_at desc limit 300`;
   return rows as unknown as Handin[];
+}
+
+export const lossMemo = (reason: string, who: string) => `Cash not received: ${reason.trim().replace(/\.$/, "")}. Covered by ${who}.`;
+export async function cashLossAccount(tx: Db, companyId: string) {
+  const a = await role(tx, companyId, "CASH_LOSS");
+  if (!a) throw new Error("No account is set for Cash Loss. Add an expense account for it first, under Accounting > Chart of accounts.");
+  return a;
 }
 
 /**
@@ -625,11 +635,14 @@ export async function driverHandins(companyId: string, seen: string[] | null, db
 export async function receiveFromDriver(input: {
   companyId: string; driverId: string; docDate: string; locationId: string | null; tillAccountId: string;
   counted: number; receiptIds: string[]; memo?: string | null;
+  /** Stolen or lost instead of handed in (0301): `counted` is what is gone, and no till takes it. */
+  lost?: { reason: string; bearer: "SHOP" | "CARRIER" };
   /** The locations the cashier may post at (null = all): no more is taken than was collected for them. */
   mine?: string[] | null;
 }, outer?: TransactionSql) {
   const counted = round4(input.counted);
-  if (!(counted > 0)) throw new Error("Enter the cash counted.");
+  if (!(counted > 0)) throw new Error(input.lost ? "Enter how much was stolen or lost." : "Enter the cash counted.");
+  if (input.lost && !input.lost.reason.trim()) throw new Error("Write a short note, with a report number if there is one.");
   const mine = input.mine ?? null;
   if (mine && !input.locationId) throw new Error("Choose the branch taking this cash in.");
   return inTransaction(outer, async (tx) => {
@@ -637,7 +650,7 @@ export async function receiveFromDriver(input: {
     const cwd = await role(tx, input.companyId, "CASH_WITH_DRIVERS");
     if (!cwd) throw new Error("No account is set for Cash with Drivers.");
     // A till for cash counted, or the company's bank or wallet for a driver who transfers it in.
-    const [till] = await tx`select id, is_bank_account from account
+    const [till] = input.lost ? [{ id: input.lost.bearer === "SHOP" ? await cashLossAccount(tx, input.companyId) : cwd, is_bank_account: false }] : await tx`select id, is_bank_account from account
        where id = ${input.tillAccountId} and company_id = ${input.companyId} and (is_cash_account or is_bank_account) and is_postable`;
     if (!till) throw new Error("Choose the till or account the money goes into.");
     const [h] = await tx`
@@ -656,10 +669,13 @@ export async function receiveFromDriver(input: {
          and not exists (select 1 from driver_handin_item h join document hd on hd.id = h.handin_id and hd.status = 'POSTED' where h.receipt_id = r.id)`;
     if (found.n !== receipts.length) throw new Error("One of those collections was already handed in or voided. Refresh the page and tick again.");
     const [dr] = await tx`select name from driver where id = ${input.driverId}`;
-    const v = await (till.is_bank_account ? postBankVoucher : postCashVoucher)({
+    // Borne by the driver, both lines are Cash with Drivers: it closes the collections and leaves the driver owing the amount.
+    // Their own notes keep the two lines from merging into an empty entry, which could not be voided.
+    const bears = input.lost?.bearer === "CARRIER";
+    const v = await (input.lost ? postJournalVoucher : till.is_bank_account ? postBankVoucher : postCashVoucher)({
       companyId: input.companyId, docDate: input.docDate, locationId: input.locationId, driverId: input.driverId,
-      memo: input.memo || `Cash on delivery handed in by ${dr.name}`,
-      lines: [{ accountId: till.id as string, amount: counted }, { accountId: cwd, amount: -counted }],
+      memo: input.lost ? lossMemo(input.lost.reason, input.lost.bearer === "SHOP" ? "the company" : dr.name) : input.memo || `Cash on delivery handed in by ${dr.name}`,
+      lines: [{ accountId: till.id as string, amount: counted, memo: bears ? `${dr.name} pays it back` : null }, { accountId: cwd, amount: -counted, memo: bears ? "Not received" : null }],
     }, tx);
     for (const r of receipts) {
       await tx`insert into driver_handin_item (company_id, handin_id, receipt_id) values (${input.companyId}, ${v.id}, ${r})`;

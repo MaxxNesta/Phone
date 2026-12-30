@@ -10,8 +10,8 @@ import { StageChips } from "./filter-chips";
 import { Face, plainName } from "./delivery-ui";
 
 const fmt = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 0 });
-const kindOf = (h: Handin) => (h.expected === null ? "LATER" : h.expected - h.counted > 0.005 ? "SHORT" : "FULL");
-const KINDS = ["FULL", "SHORT", "LATER"] as const;
+const kindOf = (h: Handin) => (h.lost ? "LOST" : h.expected === null ? "LATER" : h.expected - h.counted > 0.005 ? "SHORT" : "FULL");
+const KINDS = ["FULL", "SHORT", "LATER", "LOST"] as const;
 
 /** Every hand-in: what was expected, what was counted, and what stayed short. */
 export function HandinHistory({ rows }: { rows: Handin[] }) {
@@ -19,22 +19,23 @@ export function HandinHistory({ rows }: { rows: Handin[] }) {
   const [kind, setKind] = useState("");
   const drivers = [...new Set(rows.map((r) => r.driver))].sort();
   const table: DataRow[] = useMemo(() => rows.filter((r) => !kind || kindOf(r) === kind).map((r) => {
-    const short = r.expected === null ? 0 : Math.max(0, r.expected - r.counted);
-    const why = r.expected === null ? t("forLater") : r.customers.join(", ");
+    const short = r.lost ? r.lost.amount : r.expected === null ? 0 : Math.max(0, r.expected - r.counted);
+    const why = r.customers.join(", ") || t("forLater");
+    const into = r.lost ? t(r.lost.by === "SHOP" ? "lostCompany" : "lostDriver", { name: plainName(r.driver) }) : r.into;
     return {
-      key: r.id, searchText: [r.driver, r.no, r.into, why].join(" "), facet: { driver: r.driver },
+      key: r.id, searchText: [r.driver, r.no, into, why, r.lost?.memo].join(" "), facet: { driver: r.driver },
       sort: { driver: r.driver, no: r.no, date: `${r.date}${r.no}`, expected: r.expected ?? 0, counted: r.counted, short },
-      csv: { driver: plainName(r.driver), no: r.no, date: r.date, for: why, into: r.into, expected: r.expected, counted: r.counted, short },
+      csv: { driver: plainName(r.driver), no: r.no, date: r.date, for: r.lost ? `${why}. ${r.lost.memo}` : why, into, expected: r.expected, counted: r.counted, short },
       node: (
         <tr>
           <td><span className="dv-who"><Face name={r.driver} /><b>{plainName(r.driver)}</b></span></td>
           <td className="code"><Link href={`/documents/${r.id}`} className="dv-no">{r.no}</Link></td>
           <td>{shortDate(r.date)}</td>
-          <td className="wrap">{why}{r.receipts > 1 && <div className="subline">{t("nReceipts", { n: r.receipts })}</div>}</td>
-          <td className="wrap">{r.into}</td>
+          <td className="wrap dv-for">{why}{r.receipts > 1 && <div className="subline">{t("nReceipts", { n: r.receipts })}</div>}{r.lost && <div className="subline">{r.lost.memo}</div>}</td>
+          <td className="wrap">{into}</td>
           <td className="r">{r.expected === null ? "—" : fmt(r.expected)}</td>
-          <td className="r"><b>{fmt(r.counted)}</b></td>
-          <td className={`r${short > 0.005 ? " dv-bad" : ""}`}>{short > 0.005 ? fmt(short) : "—"}</td>
+          <td className="r"><b>{r.lost ? "—" : fmt(r.counted)}</b></td>
+          <td className={`r${short > 0.005 && !r.lost ? " dv-bad" : ""}`}>{short > 0.005 ? fmt(short) : "—"}</td>
         </tr>
       ),
     };

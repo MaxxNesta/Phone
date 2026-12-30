@@ -273,6 +273,7 @@ export const CHART = [
   ["6321", "Cash Excess/ Deficit",                     "EXPENSE",   true,  { from: "66121" }],
   ["6322", "Service Charges",                          "EXPENSE",   true,  { from: "66122" }],
   ["6323", "Other Materials",                          "EXPENSE",   true,  { from: "66123" }],
+  ["6324", "Cash Loss",                                "EXPENSE",   true,  { added: true }],
   ["6330", "Inventory Loss",                           "EXPENSE",   true,  { from: "61504" }],
   ["6331", "Office Use",                               "EXPENSE",   true,  { from: "61506" }],
   ["6332", "Donations",                                "EXPENSE",   true,  { added: true }],
@@ -369,6 +370,8 @@ export const SYSTEM = {
   GIFT_CARDS_OUTSTANDING: "2260", GIFT_CARD_BREAKAGE: "4210",
   LOYALTY_POINTS_OUTSTANDING: "2270", LOYALTY_POINTS_DEFERRED: "4192",
   CASH_OVER_SHORT: "6321",
+  // Cash stolen or lost that the company bears (0301).
+  CASH_LOSS: "6324",
 };
 
 // This app is perpetual FIFO: a goods receipt debits Inventory, and cost of

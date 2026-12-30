@@ -21,7 +21,7 @@ const MARKS: Mark[] = ["PART_SENT", "PART_PAID", "PAID_AHEAD", "WITH_DRIVER", "W
 const fmt = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 0 });
 type Account = { id: string; label: string };
 /** What the row's buttons need: who can carry, where money can go, and what the reader may do. */
-export type BoardTools = { drivers: Carrier[]; couriers: Carrier[]; banks: Account[]; tills: Account[]; today: string; currency: string; canPost: boolean; canAdjust: boolean };
+export type BoardTools = { drivers: Carrier[]; couriers: Carrier[]; banks: Account[]; tills: Account[]; today: string; currency: string; canPost: boolean; canAdjust: boolean; canWriteOff: boolean };
 
 /**
  * Parcels in the Sales invoices table: where each is, what it collects and the

@@ -17,6 +17,7 @@ import { postOnce } from "./idempotency";
 import {
   confirmHandover, confirmReceived, lostInTransit, parcel, receiveFromDriver, receiveReturn, recordDeposit, refused, type Payment,
 } from "./cod";
+import { remitCourier } from "./cod-couriers";
 import { markDelivered, sendGoods, tryAgain, tryFailed } from "./send-goods";
 
 type Result = { error?: string; ok?: string } | null;
@@ -234,6 +235,34 @@ export async function receiveFromDriverAction(_prev: Result, fd: FormData): Prom
     }, tx));
     refresh();
     return { ok: `Delivered · ${v.docNo}` };
+  } catch (e) { return fail(e); }
+}
+
+/**
+ * Cash stolen or lost with a driver or courier (0301). For managers and
+ * admins, whoever may void a posted document: a driver must not be able to
+ * write off the cash they hold.
+ */
+export async function cashLostAction(_prev: Result, fd: FormData): Promise<Result> {
+  const u = await requirePermission("documents.void");
+  try {
+    const locationId = str(fd, "location_id") || null;
+    await assertMyBranch(locationId);
+    const amount = Number(str(fd, "amount") || 0);
+    if (!Number.isFinite(amount)) return { error: "Enter how much was stolen or lost." };
+    const receiptIds = fd.getAll("receipt_id").map(String);
+    const at = await sql`select location_id from document where id = any(${receiptIds}::uuid[]) and company_id = ${u.companyId}`;
+    await assertMyBranch(...at.map((d) => d.location_id as string));
+    const locations = await myLocations(), reason = str(fd, "reason");
+    const base = { mine: locations && [...locations], companyId: u.companyId, docDate: str(fd, "doc_date") || todayLocal(), locationId };
+    const courierId = str(fd, "courier_id"), bearer = str(fd, "bearer");
+    if (!courierId && bearer !== "SHOP" && bearer !== "CARRIER") return { error: "Choose who pays for it: the company or the driver." };
+    const v = await postOnce(u.companyId, key(fd), (tx) => courierId
+      ? remitCourier({ ...base, courierId, moneyAccountId: "", received: amount, fee: 0, collectParcelIds: [], lostReason: reason }, tx)
+      : receiveFromDriver({ ...base, driverId: str(fd, "driver_id"), tillAccountId: "", counted: amount, receiptIds,
+          lost: { reason, bearer: bearer as "SHOP" | "CARRIER" } }, tx));
+    refresh();
+    return { ok: `Saved · ${v.docNo}` };
   } catch (e) { return fail(e); }
 }
 

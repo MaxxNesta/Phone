@@ -307,6 +307,47 @@ try {
       !(await C.openParcels(co.id, null, ["00000000-0000-0000-0000-000000000000"])).length
       && !(await C.driversCash(co.id, tx, ["00000000-0000-0000-0000-000000000000"])).some((d) => d.collections.length), 0);
 
+    console.log("\n  K  cash stolen or lost");
+    const LOSS = await role("CASH_LOSS");
+    const collect = async (qty, to) => {
+      const inv = await P.postSalesInvoice({ companyId: co.id, partnerId: cust.id, locationId: wh.id, docDate: day, dueDate: day,
+        paymentType: "COD", toDeliver: true, codOnHandover: true, lines: [{ itemId: noodle.id, qty, unitPrice: 2000 }] }, tx);
+      const pc = await C.codDispatch(tx, { companyId: co.id, invoiceId: inv.id, docDate: day, ...(to === "DRIVER" ? { driverId: driver.id } : { courierId: courier.id }) });
+      if (to === "DRIVER") await C.confirmHandover(tx, { companyId: co.id, parcelId: pc.id, docDate: day, payment: { to, amount: qty * 2000 } });
+      else await K.courierCollected(tx, { companyId: co.id, courierId: courier.id, docDate: day, parcelIds: [pc.id] });
+    };
+    const mineNow = async () => (await C.driversCash(co.id, tx)).find((d) => d.driverId === driver.id) ?? { held: 0, collections: [] };
+    const gone = (more, s = tx) => C.receiveFromDriver({ companyId: co.id, driverId: driver.id, docDate: day, locationId: wh.id, tillAccountId: "", receiptIds: [], ...more }, s);
+    await collect(5, "DRIVER"); await collect(6, "DRIVER");
+    const k0 = await mineNow(), sales0 = await bal(SALES), till0 = await bal(till.id), loss0 = await bal(LOSS);
+    const ten = k0.collections.find((c) => near(c.amount, 10000)), twelve = k0.collections.find((c) => near(c.amount, 12000));
+    check("no reason, no loss", (await attempt((s) => gone({ counted: 10000, receiptIds: [ten.id], lost: { reason: " ", bearer: "SHOP" } }, s))) !== "posted", 0);
+    check("more than the driver holds is refused", (await attempt((s) => gone({ counted: k0.held + 1, lost: { reason: "robbed", bearer: "SHOP" } }, s))) !== "posted", 0);
+    const shop = await gone({ counted: 10000, receiptIds: [ten.id], lost: { reason: "robbed, police 12", bearer: "SHOP" } });
+    let k1 = await mineNow();
+    check("the company bears it: 10,000 to Cash Loss, off the driver, that collection closed",
+      near(await bal(LOSS) - loss0, 10000) && near(k0.held - k1.held, 10000) && !k1.collections.some((c) => c.id === ten.id), [await bal(LOSS) - loss0, k0.held - k1.held]);
+    check("the sale and the till do not move", near(await bal(SALES), sales0) && near(await bal(till.id), till0), 0);
+    const said = (await C.driverHandins(co.id, null, tx)).find((x) => x.id === shop.id);
+    check("Driver cash lists it as lost, nothing counted", said?.lost?.by === "SHOP" && near(said.lost.amount, 10000) && said.counted === 0, said);
+    await P.voidDocument({ documentId: shop.id, reason: "entered by mistake" }, tx);
+    k1 = await mineNow();
+    check("voided: the driver holds it again and it can be handed in", near(k1.held, k0.held) && k1.collections.some((c) => c.id === ten.id) && near(await bal(LOSS), loss0), [k1.held, k0.held]);
+    const his = await gone({ counted: 12000, receiptIds: [twelve.id], lost: { reason: "left in a taxi", bearer: "CARRIER" } });
+    k1 = await mineNow();
+    check("the driver bears it: no expense, still owes the 12,000, collection closed", near(k1.held, k0.held) && near(await bal(LOSS), loss0) && !k1.collections.some((c) => c.id === twelve.id), [k1.held, k0.held]);
+    check("and it is listed as the driver's", (await C.driverHandins(co.id, null, tx)).find((x) => x.id === his.id)?.lost?.by === "CARRIER", 0);
+    await P.voidDocument({ documentId: his.id, reason: "entered by mistake" }, tx);
+    check("voided too: that collection opens again, the driver owes the same", (await mineNow()).collections.some((c) => c.id === twelve.id) && near((await mineNow()).held, k0.held), await mineNow());
+    const paid = await gone({ counted: 12000, tillAccountId: till.id });
+    check("paid back later: 12,000 into the till", near(await bal(till.id) - till0, 12000) && near((await mineNow()).held, k0.held - 12000), await bal(till.id) - till0);
+    await P.voidDocument({ documentId: paid.id, reason: "wrong day" }, tx);
+    check("a voided hand-in is back under the driver", near((await mineNow()).held, k0.held) && near(await bal(till.id), till0), [(await mineNow()).held, k0.held]);
+    await collect(4, "COURIER");
+    const cod0 = await bal(CODR, courier.id);
+    await K.remitCourier({ companyId: co.id, courierId: courier.id, docDate: day, locationId: wh.id, moneyAccountId: "", received: 8000, fee: 0, collectParcelIds: [], lostReason: "courier robbed" }, tx);
+    check("a courier's loss the company accepts: 8,000 to Cash Loss, off the courier", near(await bal(LOSS) - loss0, 8000) && near(cod0 - await bal(CODR, courier.id), 8000), [await bal(LOSS) - loss0]);
+
     const tb = await one(tx`select coalesce(sum(balance), 0)::float as v from v_trial_balance where company_id = ${co.id}`);
     check("the trial balance nets to zero", near(tb.v, 0), tb);
     throw new Rollback();

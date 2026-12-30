@@ -1,11 +1,13 @@
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import { requirePermission } from "@/lib/auth";
-import { seenLocations } from "@/lib/branch-scope";
+import { onlyMyLocations, seenLocations } from "@/lib/branch-scope";
+import { getBranches } from "@/lib/queries";
 import { codCouriers } from "@/lib/cod-couriers";
 import { deliveryBoard, whenOf } from "@/lib/delivery-board";
 import { boardTools } from "@/lib/delivery-tools";
 import { money, shortDate } from "@/lib/db";
+import { CashLost } from "@/components/cash-lost";
 import { HelpHint } from "@/components/help-hint";
 import { Face, Paper, plainName } from "@/components/delivery-ui";
 import { ParcelTable } from "@/components/parcel-table";
@@ -21,7 +23,8 @@ export default async function CodCouriers({ searchParams }: { searchParams: Prom
   const user = await requirePermission("sales.view");
   const [t, b, { courier }, seen, tools] = await Promise.all([getTranslations("courierBoard"), getTranslations("deliveryBoard"), searchParams, seenLocations(), boardTools(user)]);
   const monthAgo = new Date(Date.parse(tools.today) - 30 * 86400000).toISOString().slice(0, 10);
-  const [couriers, rows] = await Promise.all([codCouriers(user.companyId, seen), deliveryBoard(user.companyId, seen, { since: monthAgo, couriersOnly: true })]);
+  const [couriers, rows, branches] = await Promise.all([codCouriers(user.companyId, seen), deliveryBoard(user.companyId, seen, { since: monthAgo, couriersOnly: true }),
+    getBranches(user.companyId).then((x) => onlyMyLocations(x as unknown as { id: string; code: string; name: string }[]))]);
   const chosen = couriers.find((c) => c.id === courier) ?? couriers[0];
   const held = couriers.reduce((s, c) => s + c.held, 0), out = couriers.reduce((s, c) => s + c.outCount, 0);
   const plain = (c: { name: string }) => plainName(c.name);
@@ -51,6 +54,8 @@ export default async function CodCouriers({ searchParams }: { searchParams: Prom
                 </Link>
               ))}
             </nav>
+            {tools.canWriteOff && chosen.held > 0.005 && <div className="dv-lost"><CashLost key={`${chosen.id}-${chosen.held}`} kind="COURIER" id={chosen.id} name={chosen.name} held={chosen.held} today={tools.today}
+              branches={branches.map((b) => ({ id: b.id, label: `${b.code} · ${b.name}` }))} /></div>}
           </section>
           <RoadCard rows={rows} today={tools.today} nowMin={whenOf(new Date()).min} t={b} />
           <Paper label={plain(chosen)} foot={tools.canPost && (chosen.held > 0.005 || chosen.outCount > 0)
