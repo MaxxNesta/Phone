@@ -14658,6 +14658,10 @@ table.pl-table > tfoot > tr:nth-child(n) > td { border-bottom: 0; border-top: 1.
 .pl-seg > small { font-size: 11px; color: var(--muted); }
 .pl-seg select, .pl-seg input[type=date] { border: 0; background: none; box-shadow: none; padding: 0; height: 24px; min-height: 0; font: inherit; font-size: 14px; font-weight: 500; color: var(--ink); outline: none; cursor: pointer; width: auto; }
 .pl-seg select:focus-visible, .pl-seg input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
+/* The branch picker shows it can be opened, and opens wherever it is pressed (components/branch-filter.tsx). */
+.pl-seg.bf { position: relative; cursor: pointer; } .pl-seg.bf select { padding-right: 22px; }
+.pl-seg.bf::after, .mv-when summary::after, .ph-when::after { content: ""; flex: none; width: 7px; height: 7px; border: solid var(--ink); border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg); pointer-events: none; }
+.pl-seg.bf::after { position: absolute; right: 16px; top: calc(50% - 3px); }
 .pl-seg .dt-multi-btn { border: 0; background: none; box-shadow: none; padding: 0; min-height: 24px; height: 24px; font-weight: 500; }
 .pl-range span { display: flex; align-items: center; gap: 8px; }
 .pl-range em { font-style: normal; color: var(--muted); }
@@ -15989,7 +15993,7 @@ b.bad, .cd-owes b.bad { color: #A3202F; }
 .mv-headr { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .mv-when { position: relative; }
 .mv-when summary { list-style: none; cursor: pointer; display: inline-flex; gap: 8px; align-items: center; height: 36px; padding: 0 14px; border-radius: 99px; background: var(--surface); border: 1px solid var(--line); font-size: 13.5px; font-weight: 500; }
-.mv-when summary::-webkit-details-marker { display: none; } .mv-when summary::after { content: "▾"; font-size: 11px; color: var(--mv-sub); }
+.mv-when summary::-webkit-details-marker { display: none; }
 .mv-when summary small { color: var(--mv-sub); font-weight: 400; }
 .mv-whenpop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; width: 260px; background: var(--surface); border: 1px solid var(--line-soft); border-radius: 16px; box-shadow: 0 12px 32px rgba(20,20,40,.14); padding: 8px; display: flex; flex-direction: column; }
 .mv-whenpop > a { padding: 7px 10px; border-radius: 10px; font-size: 13.5px; color: var(--ink); text-decoration: none; } .mv-whenpop > a:hover { background: var(--line-soft); } .mv-whenpop > a.on { background: var(--ink); color: var(--surface); }
@@ -16136,8 +16140,8 @@ tr.ph-pick-row { cursor: pointer; } tr.ph-pick-row:hover td { background: color-
 .ph-when { display: inline-flex; gap: 8px; align-items: center; height: 36px; padding: 0 14px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); font-size: 13.5px; font-weight: 500; white-space: nowrap; }
 .ph-when small { color: var(--ph-sub); font-weight: 400; }
 /* Sales & margin: the branch picker in the When pill's shape (a select, so its own arrow). */
-.ph-when.ph-branch { flex-direction: row; min-width: 0; padding-right: 8px; } .ph-when.ph-branch::after { content: none; }
-.ph-when.ph-branch select { border: 0; background: transparent; font: inherit; color: inherit; padding: 0 4px; height: auto; box-shadow: none; } .ph-when::after, .ph-pill::after { content: "▾"; font-size: 10px; color: var(--ph-sub); }
+.ph-when.ph-branch { flex-direction: row; min-width: 0; }
+.ph-when.ph-branch select { border: 0; background: transparent; font: inherit; color: inherit; padding: 0 22px 0 4px; height: auto; box-shadow: none; } .ph-pill::after { content: "▾"; font-size: 10px; color: var(--ph-sub); }
 .ph-menu { position: absolute; top: calc(100% + 6px); left: 0; z-index: 35; min-width: 220px; max-height: 360px; overflow: auto; background: var(--surface); border: 1px solid var(--line-soft); border-radius: 14px; box-shadow: 0 14px 34px rgba(20,20,40,.14); padding: 6px; display: flex; flex-direction: column; }
 .ph-menu.right { left: auto; right: 0; } .ph-menu.wide { min-width: 280px; gap: 10px; padding: 12px; overflow: visible; max-height: none; }
 .ph-menu > a { padding: 8px 10px; border-radius: 9px; font-size: 13.5px; color: var(--ink); text-decoration: none; white-space: nowrap; }
@@ -17358,7 +17362,7 @@ label.pk-row.on { background: color-mix(in srgb, var(--blue) 13%, var(--surface)
 .wf { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 14px; align-items: start; }
 .wf-side { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .wf-page .mv-title { display: flex; align-items: center; gap: 10px 16px; flex-wrap: wrap; }
-.wf-page .mv-branch { flex-direction: row; align-items: center; gap: 8px; min-width: 0; height: 36px; padding: 0 14px; border: 1px solid var(--line); border-radius: 99px; background: var(--surface); }
+.wf-page .mv-branch { flex: none; flex-direction: row; align-items: center; gap: 8px; min-width: 0; height: 36px; padding: 0 14px; border: 1px solid var(--line); border-radius: 99px; background: var(--surface); }
 .wf-card { padding-bottom: 18px; } .wf-card .pl-head { margin-bottom: 14px; }
 .wf-pic { display: grid; grid-template-columns: 150px minmax(60px, 1fr) minmax(220px, 280px); align-items: center; }
 .wf-pic > svg { width: 100%; display: block; animation: wf-in .7s cubic-bezier(.2, .7, .2, 1); }

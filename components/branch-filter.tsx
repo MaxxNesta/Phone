@@ -23,7 +23,7 @@ export function BranchFilter({ branches, value, allLabel = "All branches", class
   };
   // The same "Branch" segment as the customer ledger and outstanding summary: goes inside a .pl-strip-bar.
   return (
-    <label className={`pl-seg${className ? ` ${className}` : ""}`}>
+    <label className={`pl-seg bf${className ? ` ${className}` : ""}`} onClick={(e) => { if (!(e.target instanceof HTMLSelectElement)) e.currentTarget.querySelector("select")?.showPicker?.(); }}>
       <small>Branch</small>
       <select value={value ?? ""} onChange={(e) => go(e.target.value)}>
         <option value="">{allLabel}</option>
