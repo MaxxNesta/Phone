@@ -493,16 +493,13 @@ try {
 
   // ---------------------------------------------------- sales profitability
   console.log("\n  the sales report takes cost from the invoice\n");
-  for (const bs of ["period", "profitability"]) {
-    const cuts = [];
-    for (const by of ["item", "customer", "category", "brand"]) {
-      const rows = await Q.getSalesBreakdown(co.id, YEAR[0], YEAR[1], by, null, bs);
-      cuts.push(r2(rows.reduce((t, r) => t + r.cost, 0)));
-    }
-    check(`  ${bs}: every cut shows the same cost`,
-      cuts.every((c) => c === cuts[0]), cuts.join(" / "));
+  const cuts = [];
+  for (const by of ["item", "customer", "category", "brand"]) {
+    const rows = await Q.getSalesBreakdown(co.id, YEAR[0], YEAR[1], by, null);
+    cuts.push(r2(rows.reduce((t, r) => t + r.cost, 0)));
   }
-  const period = await Q.getSalesBreakdown(co.id, YEAR[0], YEAR[1], "item", null, "period");
+  check("every cut shows the same cost", cuts.every((c) => c === cuts[0]), cuts.join(" / "));
+  const period = await Q.getSalesBreakdown(co.id, YEAR[0], YEAR[1], "item", null);
   const periodCost = r2(period.reduce((t, r) => t + r.cost, 0));
   check("and it equals cost of sales in the ledger",
     periodCost === r2(recon2.held.cogs_from_sales),

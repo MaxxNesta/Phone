@@ -277,7 +277,9 @@ export default async function SalesReports({ searchParams }: {
           </section>
 
           {rows.length > 0 && (
-            by === "item" ? <div className="sx-two wide"><RankBars rows={brows} title={tr("top10")} seeCost={seeCost} />{seeCost ? <Quadrant rows={brows} /> : null}</div>
+            // With no variants to split, the two model cards would be the same ranking twice.
+            by === "item" || (by === "model" && ![...variants.values()].some((v) => v.length > 1))
+              ? <div className="sx-two wide"><RankBars rows={brows} title={tr(by === "item" ? "top10" : "modelsRanked")} seeCost={seeCost} />{seeCost ? <Quadrant rows={brows} /> : null}</div>
             : by === "model" ? <div className="sx-two wide"><ModelStack rows={brows} variants={Object.fromEntries(variants as Map<string, { name: string; revenue: number }[]>)} seeCost={seeCost} /><RankBars rows={brows} title={tr("modelsRanked")} seeCost={seeCost} /></div>
             : by === "brand" ? <BrandView rows={brows} seeCost={seeCost} />
             : by === "category" ? <CategoryColumns rows={brows} seeCost={seeCost} />

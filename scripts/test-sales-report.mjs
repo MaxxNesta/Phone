@@ -240,6 +240,19 @@ try {
   check("July carries the revenue that was billed in July",
     r4(july.net) === 99000, `${r4(july.net)}`);
 
+  // ------------------------------------------ a shop that tracks no serials
+  console.log("\n  by product: every product where nothing has a serial number, only phones where they do\n");
+  const [{ features }] = await sql`select features from company where id = ${co.id}`;
+  const byModel = async (on) => {
+    await sql`update company set features = coalesce(features, '{}'::jsonb) || ${sql.json({ serial_tracking: on })} where id = ${co.id}`;
+    return r4((await getSalesBreakdown(co.id, YEAR[0], YEAR[1], "model")).reduce((t, r) => t + n(r.revenue), 0));
+  };
+  try {
+    const off = await byModel(false), on = await byModel(true);
+    check("without serials it adds up to all sales", off === year.revenue, `${off} vs ${year.revenue}`);
+    check("with serials, goods sold by quantity stay out", on < off, `${on} vs ${off}`);
+  } finally { await sql`update company set features = ${features === null ? null : sql.json(features)} where id = ${co.id}`; }
+
   console.log(`\n${failures === 0 ? "All checks passed." : `${failures} check(s) failed.`}\n`);
 } finally {
   await releaseTestLock(sql);
