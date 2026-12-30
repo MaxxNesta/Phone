@@ -67,7 +67,8 @@ try {
   const today = new Date().toISOString().slice(0, 10);
 
   const [cash] = await sql`
-    select id from account where company_id = ${co.id} and is_cash_account and is_active limit 1`;
+    select id from account where company_id = ${co.id} and is_cash_account and is_active
+       and currency is null order by code limit 1`;
   const [income] = await sql`
     select id from account where company_id = ${co.id} and account_type = 'REVENUE'
       and is_postable and is_active limit 1`;
@@ -191,14 +192,15 @@ try {
     grPlan.blockers.map((b) => b.reason).join(" | ").slice(0, 80));
 
   const [cashAcct] = await sql`
-    select id from account where company_id = ${co.id} and is_cash_account and is_active limit 1`;
+    select id from account where company_id = ${co.id} and is_cash_account and is_active
+       and currency is null order by code limit 1`;
   await postSupplierPayment({
     companyId: co.id, partnerId: supplier.id, docDate: today, cashAccountId: cashAcct.id,
     allocations: [{ invoiceId: pi.id, amount: 20000 }],
   });
   const piPlan = await planVoid(pi.id);
   check("an invoice that has been paid refuses to void",
-    piPlan.canVoid === false && piPlan.blockers.some((b) => /settled/.test(b.reason)),
+    piPlan.canVoid === false && piPlan.blockers.some((b) => / paid .* of this/.test(b.reason)),
     piPlan.blockers.map((b) => b.reason).join(" | ").slice(0, 80));
 
   // And the engine refuses it too, not only the screen.
