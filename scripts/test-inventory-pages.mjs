@@ -47,7 +47,7 @@ try {
   const cust = await party("INVP-C", { is_customer: true, payment_terms_days: 30 });
   const [grp] = await sql`select id from item_group where company_id = ${co.id} and parent_id is null order by code limit 1`;
   const [uom] = await sql`select id from uom where company_id = ${co.id} order by code limit 1`;
-  const DAY = (await sql`select to_char(current_date,'YYYY-MM-DD') as d`)[0].d;
+  const DAY = (await sql`select to_char(fn_shop_today(),'YYYY-MM-DD') as d`)[0].d;
   const stamp = String(Date.now()).slice(-6);
 
   // Two codes for one configuration: 42MM / Black and 42 / Black.
