@@ -5,6 +5,7 @@
  * stock paste's own columns, so it pastes straight into Opening.
  */
 import { todayLocal } from "./format";
+import { underBranch } from "./branch-sql";
 import { sql } from "./db";
 
 const DARK = "FF1D1D1F", SOFT = "FFF2F2F7", RULE = "FFD1D1D6", MUTED = "FF6E6E73";
@@ -196,14 +197,14 @@ export async function openingStockRows(companyId: string, ids: string[], at: str
     sql`select i.code, l.code as wh, v.qty_on_hand::float as qty, v.value_on_hand::float as val
           from v_stock_on_hand v join item i on i.id = v.item_id join location l on l.id = v.location_id
          where v.company_id = ${companyId} and v.item_id = any(${ids}) and not i.tracks_serial and v.qty_on_hand > 0
-           and (${at}::uuid is null or v.location_id = ${at} or l.parent_id = ${at})
+           ${at ? sql`and ${underBranch(sql`v.location_id`, at)}` : sql``}
            and (${mine}::uuid[] is null or v.location_id = any(${mine}))
          order by i.code, l.code`,
     sql`select i.code, l.code as wh, s.unit_cost::float as cost, s.imei, coalesce(s.imei2, '') as imei2,
                coalesce(s.device_serial, '') as device_serial, i.identity
           from v_stock_serial s join item i on i.id = s.item_id join location l on l.id = s.location_id
          where s.company_id = ${companyId} and s.item_id = any(${ids}) and s.status = 'IN_STOCK'
-           and (${at}::uuid is null or s.location_id = ${at} or l.parent_id = ${at})
+           ${at ? sql`and ${underBranch(sql`s.location_id`, at)}` : sql``}
            and (${mine}::uuid[] is null or s.location_id = any(${mine}))
          order by i.code, l.code, s.imei`,
   ]);

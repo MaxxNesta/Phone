@@ -1,4 +1,5 @@
 import { imeiFromImeisv, lookupKeys } from "./imei";
+import { underBranch } from "./branch-sql";
 import { lowStockToday } from "./replenish-data";
 import { cache } from "react";
 import { sql } from "./db";
@@ -206,8 +207,7 @@ function phoneStockWhere(companyId: string, f: PhoneStockFilter, like: string | 
   return sql`v.company_id = ${companyId}
        and (${like}::text is null or v.imei ilike ${like} or v.imei2 ilike ${like} or i.code ilike ${like}
             or v.device_serial ilike ${like} or v.item_name ilike ${like} or v.model_name ilike ${like})
-       and (${f.locationId ?? null}::uuid is null or v.location_id = ${f.locationId ?? null}
-            or loc.parent_id = ${f.locationId ?? null})
+       ${f.locationId ? sql`and ${underBranch(sql`v.location_id`, f.locationId)}` : sql``}
        ${f.locs ? sql`and v.location_id = any(${f.locs})` : sql``}
        and (${f.brand ?? null}::text is null or v.brand_name = ${f.brand ?? null})
        and (${f.model ?? null}::text is null or v.model_name = ${f.model ?? null})
@@ -276,7 +276,7 @@ export async function phoneStock(companyId: string, f: PhoneStockFilter & { page
       join item i on i.id = v.item_id
       left join item p on p.id = i.parent_item_id
       left join location loc on loc.id = v.location_id
-      left join location br on br.id = coalesce(loc.parent_id, loc.id)
+      left join location br on br.id = fn_location_branch(v.location_id)
      where ${phoneStockWhere(companyId, f, like)}
      order by case when v.status = 'IN_STOCK' and loc.is_quarantine then 'QUARANTINE' when v.status = 'IN_STOCK' and loc.is_transit then case loc.transit_for when 'BRANCH' then 'ON_THE_WAY' else 'OUT_FOR_DELIVERY' end else v.status end = 'IN_STOCK' desc, v.model_name, v.item_name, v.received_date, v.imei
      limit ${size > 0 ? size : 500} offset ${offset}`;

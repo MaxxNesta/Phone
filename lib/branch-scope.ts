@@ -1,4 +1,5 @@
 import { cache } from "react";
+import { underBranch } from "./branch-sql";
 import { requireUser, currentUser } from "./auth";
 import { locationsForUser, visibleLocationsForUser, visibleBranchForUser } from "./branch-rule";
 import { sql } from "./db";
@@ -125,7 +126,7 @@ export async function branchLocations(branch: string | null | undefined): Promis
   const user = await currentUser();
   if (!user) return seen;
   const rows = await sql`select id from location
-     where company_id = ${user.companyId} and (id = ${branch} or parent_id = ${branch})`;
+     where company_id = ${user.companyId} and ${underBranch(sql`id`, branch)}`;
   const ids = rows.map((r) => r.id as string);
   if (!seen) return ids;
   const mine = ids.filter((id) => seen.includes(id));

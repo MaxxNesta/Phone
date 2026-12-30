@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { branchOfLocations } from "@/lib/branch-sql";
 import { Settings, Smartphone, AlertTriangle, TrendingUp } from "lucide-react";
 import { BranchScope } from "@/components/branch-scope";
 import { seenLocations } from "@/lib/branch-scope";
@@ -33,8 +34,8 @@ export default async function InventoryAging({ searchParams }: { searchParams: P
   const [report, groups, branches] = await Promise.all([
     agingReport(co, locs, { groupId: sp.category || undefined, branchId: sp.branch || undefined }),
     sql`select id, name from item_group where company_id = ${co} and parent_id is null order by name`,
-    sql`select distinct coalesce(br.id, l.id) as id, coalesce(br.name, l.name) as name
-          from location l left join location br on br.id = l.parent_id
+    sql`select distinct br.branch_id as id, br.branch_name as name
+          from location l join ${branchOfLocations(co)} br on br.id = l.id
          where l.company_id = ${co} and l.is_stock_location and l.is_active
            ${locs ? sql`and l.id = any(${locs})` : sql``} order by 2`,
   ]);

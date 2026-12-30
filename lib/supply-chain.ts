@@ -1,4 +1,5 @@
 import { sql } from "./db";
+import { underBranch } from "./branch-sql";
 
 /**
  * Goods through the business by product category: who they came from
@@ -24,7 +25,7 @@ export async function getFlows(companyId: string, f: { from: string; to: string;
        and d.status = 'POSTED' and d.reverses_document_id is null
        and d.posting_date between ${f.from}::date and ${f.to}::date
        and dl.base_qty > 0 and i.item_group_id is not null
-       ${f.branchId ? sql`and coalesce(l.parent_id, l.id) = ${f.branchId}` : sql``}
+       ${f.branchId ? sql`and ${underBranch(sql`l.id`, f.branchId)}` : sql``}
      group by 1, 2, 3, 4`;
   return (rows as any[]).map((r) => ({ side: r.side, partnerId: r.partner_id, partner: r.partner, cat: r.cat, qty: Number(r.qty), value: Number(r.value) }));
 }

@@ -1,4 +1,5 @@
 import { sql } from "./db";
+import { branchOfLocations } from "./branch-sql";
 
 /**
  * The Executive dashboard's figures (Management Reports add-on).
@@ -32,14 +33,14 @@ export async function executiveData(co: string, from: string, to: string) {
   const [plRows, bal, stockRows, branchRows, expRows, hourRows, revRows] = await Promise.all([
     sql`
       select to_char(date_trunc('month', je.entry_date), 'YYYY-MM') as m,
-             coalesce(w.parent_id, w.id) as branch,
+             w.branch_id as branch,
              sum(case when a.account_type = 'REVENUE' then -jl.base_amount else 0 end)::float as rev,
              sum(case when a.account_type = 'COGS' then jl.base_amount else 0 end)::float as cogs,
              sum(case when a.account_type = 'EXPENSE' then jl.base_amount else 0 end)::float as exp
         from journal_line jl
         join journal_entry je on je.id = jl.journal_entry_id
         join account a on a.id = jl.account_id
-        left join location w on w.id = jl.location_id
+        left join ${branchOfLocations(co)} w on w.id = jl.location_id
        where jl.company_id = ${co}
          and a.account_type in ('REVENUE', 'COGS', 'EXPENSE')
          and je.entry_date >= ${trendFrom}::date and je.entry_date < ${to}::date
@@ -60,9 +61,9 @@ export async function executiveData(co: string, from: string, to: string) {
        where o.company_id = ${co} and o.doc_type in ('SALES_INVOICE', 'PURCHASE_INVOICE') and o.outstanding > 0`,
     // Stock by branch and the lines below zero, in one pass over the stock view.
     sql`
-      select coalesce(l.parent_id, l.id) as branch, sum(v.value_on_hand)::float as value,
+      select l.branch_id as branch, sum(v.value_on_hand)::float as value,
              (count(*) filter (where v.qty_on_hand < 0))::int as negative
-        from v_stock_on_hand v join location l on l.id = v.location_id
+        from v_stock_on_hand v join ${branchOfLocations(co)} l on l.id = v.location_id
        where v.company_id = ${co}
        group by 1`,
     sql`select id, code, name from location where company_id = ${co} and parent_id is null and is_active order by code`,

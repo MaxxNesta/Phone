@@ -1,4 +1,5 @@
 import { soldAs, type Goods } from "./pack-split";
+import { underBranch } from "./branch-sql";
 import { cache } from "react";
 import type { TransactionSql } from "postgres";
 import { sql } from "./db";
@@ -4433,10 +4434,9 @@ export async function getBranches(companyId: string) {
 
 /**
  * Restricts a ledger query to one branch, or to everything when no branch is
- * chosen. A journal line carries the warehouse it happened at, so rolling up
- * to a branch means walking one step up the tree — and a line posted against
- * the branch itself (an expense booked centrally, say) counts as its own
- * branch, which is what coalesce(parent_id, id) says.
+ * chosen. A journal line carries the place it happened at: a warehouse, one of
+ * its bins, or the branch itself (an expense booked centrally, say), and all
+ * of them are the branch's (lib/branch-sql.ts).
  */
 export const UNASSIGNED_BRANCH = "none";
 
@@ -4481,8 +4481,8 @@ function liveEntriesOnly(showVoided?: boolean) {
 
 /**
  * The same rule against whichever alias the caller is using. A branch is a
- * top-level location and its warehouses are its children, so a line stamped
- * with a warehouse belongs to the branch above it — comparing the line's
+ * top-level location with its warehouses and their bins under it, so a line
+ * stamped with one of those belongs to the branch above it — comparing the line's
  * location straight to a branch id matches nothing and reads as "this branch
  * has no activity", which is worse than an error.
  */
@@ -4494,10 +4494,7 @@ export function branchFilterOn(alias: ReturnType<typeof sql>, branchId?: string 
   // add up to the company total and there would be nothing on screen saying
   // why. This makes that remainder selectable instead of invisible.
   if (branchId === UNASSIGNED_BRANCH) return sql`and ${alias}.location_id is null`;
-  return sql`and exists (
-          select 1 from location w
-           where w.id = ${alias}.location_id
-             and coalesce(w.parent_id, w.id) = ${branchId})`;
+  return sql`and ${underBranch(sql`${alias}.location_id`, branchId)}`;
 }
 
 /**
@@ -8128,8 +8125,12 @@ export async function getInventoryCogsReconciliation(
                -- the report names as such rather than as more of the same kind.
                bool_or(d.reverses_document_id is not null) as voided,
                sum(jl.base_amount) as net,
-               sum(case when jl.base_amount > 0 then jl.base_amount else 0 end) as into_stock,
-               sum(case when jl.base_amount < 0 then -jl.base_amount else 0 end) as out_of_stock
+               -- A transfer counts only for what crossed into or out of the places reported: goods sent
+               -- and counted in at the shop's own warehouses are not new stock, nor stock gone.
+               case when je.source_type = 'STOCK_TRANSFER' then greatest(sum(jl.base_amount), 0)
+                    else sum(case when jl.base_amount > 0 then jl.base_amount else 0 end) end as into_stock,
+               case when je.source_type = 'STOCK_TRANSFER' then greatest(-sum(jl.base_amount), 0)
+                    else sum(case when jl.base_amount < 0 then -jl.base_amount else 0 end) end as out_of_stock
           from journal_line jl
           join journal_entry je on je.id = jl.journal_entry_id
           left join document d on d.id = je.source_id
@@ -8192,7 +8193,7 @@ export async function getInventoryCogsReconciliation(
         join location l on l.id = o.location_id
        where o.company_id = ${companyId}
          and o.qty_remaining <> 0
-         ${branchId ? sql`and (l.id = ${branchId} or l.parent_id = ${branchId})` : sql``}`
+         ${branchId ? sql`and ${underBranch(sql`l.id`, branchId)}` : sql``}`
     ) as unknown as Array<{ value: string; lots: number }>;
 
     /* Goods issued that no layer covered. They carry a provisional cost until a
@@ -8207,7 +8208,7 @@ export async function getInventoryCogsReconciliation(
         from v_negative_stock n
         join location l on l.id = n.location_id
        where n.company_id = ${companyId}
-         ${branchId ? sql`and (l.id = ${branchId} or l.parent_id = ${branchId})` : sql``}`
+         ${branchId ? sql`and ${underBranch(sql`l.id`, branchId)}` : sql``}`
     ) as unknown as Array<{ value: string; qty: string }>;
 
     /* Cost of sales as the stock ledger recorded it, consumption by consumption.
@@ -8234,7 +8235,7 @@ export async function getInventoryCogsReconciliation(
         left join account a on a.id = c.expense_account_id
        where c.company_id = ${companyId}
          and sm.movement_date between ${from}::date and ${to}::date
-         ${branchId ? sql`and (l.id = ${branchId} or l.parent_id = ${branchId})` : sql``}
+         ${branchId ? sql`and ${underBranch(sql`l.id`, branchId)}` : sql``}
        group by a.id, a.code, a.name, d.doc_type, (d.status = 'REVERSED'), (dl.foc_reason_id is not null)
        having coalesce(sum(c.qty * c.unit_cost), 0) <> 0
        order by a.code`) as unknown as Array<{
@@ -8338,17 +8339,13 @@ export async function getInventoryCogsReconciliation(
                      and not (pd.doc_type = 'SALES_INVOICE'
                               and (ssm.document_id = pd.id or ssm.document_id is not distinct from pd.reverses_document_id))
                      and pd.posting_date between ${from}::date and ${to}::date
-                     ${branchId ? sql`and (pd.location_id = ${branchId} or exists (
-                 select 1 from location l where l.id = pd.location_id
-                  and l.parent_id = ${branchId}))` : sql``})
+                     ${branchId ? sql`and ${underBranch(sql`pd.location_id`, branchId)}` : sql``})
                + (select coalesce(sum(b.amount), 0)
                     from sales_cost_booked b
                     join document pd on pd.id = b.document_id
                    where b.company_id = ${companyId}
                      and pd.posting_date between ${from}::date and ${to}::date
-                     ${branchId ? sql`and (pd.location_id = ${branchId} or exists (
-                 select 1 from location l where l.id = pd.location_id
-                  and l.parent_id = ${branchId}))` : sql``}) as value`) as unknown as
+                     ${branchId ? sql`and ${underBranch(sql`pd.location_id`, branchId)}` : sql``}) as value`) as unknown as
           Array<{ value: string }>)
       : [{ value: "0" }];
 
@@ -8396,16 +8393,12 @@ export async function getInventoryCogsReconciliation(
                     from v_delivery_cost_unclaimed
                    where company_id = ${companyId}
                      and posting_date <= ${to}::date
-                     ${branchId ? sql`and (location_id = ${branchId} or exists (
-                 select 1 from location l where l.id = location_id
-                  and l.parent_id = ${branchId}))` : sql``})
+                     ${branchId ? sql`and ${underBranch(sql`location_id`, branchId)}` : sql``})
                - (select coalesce(sum(value_ahead), 0)
                     from v_invoice_cost_booked_ahead
                    where company_id = ${companyId}
                      and posting_date <= ${to}::date
-                     ${branchId ? sql`and (location_id = ${branchId} or exists (
-                 select 1 from location l where l.id = location_id
-                  and l.parent_id = ${branchId}))` : sql``}) as value`) as unknown as
+                     ${branchId ? sql`and ${underBranch(sql`location_id`, branchId)}` : sql``}) as value`) as unknown as
           Array<{ value: string }>)
       : [{ value: "0" }];
 
@@ -8585,11 +8578,10 @@ export async function getModelVariants(
   return out;
 }
 
-/** A document is in a branch if it is that branch or a warehouse under it. */
+/** A document is in a branch if it is at that branch or anywhere under it. */
 function salesBranch(col: ReturnType<typeof sql>, branchId?: string | null) {
   if (!branchId) return sql``;
-  return sql`and (${col} = ${branchId} or exists (
-    select 1 from location l where l.id = ${col} and l.parent_id = ${branchId}))`;
+  return sql`and ${underBranch(col, branchId)}`;
 }
 
 /** One invoice line's worth of sale, with however much of it has shipped. */
@@ -8764,8 +8756,7 @@ export async function getSalesBreakdown(
           added. The two rows net to nothing together, which is what a void
           means, and each falls in the period it was posted in. */
        and pd.posting_date between ${from}::date and ${to}::date
-       ${branchId ? sql`and (pd.location_id = ${branchId} or exists (
-             select 1 from location l where l.id = pd.location_id and l.parent_id = ${branchId}))` : sql``}
+       ${branchId ? sql`and ${underBranch(sql`pd.location_id`, branchId)}` : sql``}
        ${partnerId ? sql`and d.partner_id = ${partnerId}` : sql`and not d.at_cost`}
      group by 1, 2, 3`
 
@@ -9063,9 +9054,7 @@ export async function getShippedNotInvoiced(
   companyId: string, branchId?: string | null,
 ) {
   const branch = branchId
-    ? sql`and (v.location_id = ${branchId} or exists (
-        select 1 from location l where l.id = v.location_id
-         and l.parent_id = ${branchId}))`
+    ? sql`and ${underBranch(sql`v.location_id`, branchId)}`
     : sql``;
 
   /* One row per delivery and item, so a delivery can be opened up and read
@@ -9288,7 +9277,7 @@ export async function getPriceHistory(companyId: string, side: PriceSide, f: {
        and (${f.locationId ?? null}::uuid is null or coalesce(dl.location_id, d.location_id) = ${f.locationId ?? null})
        and (${f.categoryId ?? null}::uuid is null or i.item_group_id = ${f.categoryId ?? null})
        and (${f.brandId ?? null}::uuid is null or i.brand_id = ${f.brandId ?? null})
-       and (${f.branchId ?? null}::uuid is null or coalesce(l.parent_id, l.id) = ${f.branchId ?? null})
+       ${f.branchId ? sql`and ${underBranch(sql`l.id`, f.branchId)}` : sql``}
      order by d.posting_date desc, d.doc_no desc
      limit 5000`;
   return (rows as unknown as Omit<PriceRow, "unit_fc">[]).map((r) => ({

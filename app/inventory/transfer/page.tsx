@@ -59,6 +59,8 @@ export default async function StockTransfers({ searchParams }: { searchParams: P
 
   const rows: DataRow[] = list.rows.map((r) => {
     const w = open.get(r.id), p = packs.get(r.first?.itemId);
+    // One product reads in its packs; several together only add up in pieces.
+    const inUnits = (n: number) => packSplit(n, p?.packs ?? [], p?.base ?? "") ?? `${qty(n)} ${p?.base ?? ""}`, count = r.items > 1 ? qty : inUnits;
     return {
       key: r.id, searchText: "",
       node: (
@@ -68,10 +70,10 @@ export default async function StockTransfers({ searchParams }: { searchParams: P
           <td>{r.from}</td>
           <td>{r.to}</td>
           <td>{r.first?.name ?? "—"}{r.first && <div className="subline">
-            {packSplit(r.first.qty, p?.packs ?? [], p?.base ?? "") ?? `${qty(r.first.qty)} ${p?.base ?? ""}`}{r.items > 1 && ` · ${t("moreItems", { n: r.items - 1 })}`}</div>}</td>
+            {inUnits(r.first.qty)}{r.items > 1 && ` · ${t("moreItems", { n: r.items - 1 })}`}</div>}</td>
           {seeCost && <td className="r">{money(r.value)}</td>}
           <td><span className={r.state === "WAY" ? "dl-pill warn" : `pill ${TONE[r.state]}`}>{t(r.state)}</span>
-            {w && <div className="subline">{r.state === "SHORT" ? t("leftOf", { left: qty(r.left), n: qty(r.units) }) : t("waited", { n: r.days })}</div>}</td>
+            {w && <div className="subline">{r.state === "SHORT" ? t("leftOf", { left: count(r.left), n: count(r.units) }) : t("waited", { n: r.days })}</div>}</td>
           <td className="tight">{w && (mayCount(r.toId) ? <ConfirmArrival w={w} today={today} className="btn tiny" /> : <span className="subline">{t("waitingFor", { to: r.to })}</span>)}</td>
         </tr>
       ),

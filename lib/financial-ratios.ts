@@ -1,4 +1,5 @@
 import type { TransactionSql } from "postgres";
+import { underBranch } from "./branch-sql";
 import { sql } from "./db";
 
 /**
@@ -94,8 +95,8 @@ async function totalsAt(db: Sql, companyId: string, dates: string[], branchId: s
       select distinct journal_entry_id from document
        where company_id = ${companyId} and doc_type = 'YEAR_END_CLOSE' and journal_entry_id is not null
     ),
-    -- A branch is its own lines and its warehouses'.
-    here as (select id from location where company_id = ${companyId} and (id = ${branchId} or parent_id = ${branchId})),
+    -- A branch is its own lines, its warehouses' and their bins'.
+    here as (select id from location where company_id = ${companyId} and ${branchId ? underBranch(sql`id`, branchId) : sql`false`}),
     /* Each line straight into the gap between two of the dates it falls in
        (width_bucket: 0 before the first date, k from the k-th on), with its
        account's flags from a table of a few hundred rows: one pass, no sort,

@@ -76,7 +76,7 @@ export default async function InventorySummary({ searchParams }: { searchParams:
 
   // The warehouses this person may see, each with the branch it belongs to.
   const seen = await seenLocations();
-  // A warehouse's quarantine bin (0218) is part of the building, not a
+  // A warehouse's bins (quarantine 0218, on the way 0300) are part of it, not a
   // warehouse of its own: it is never offered here, and its stock counts in
   // the warehouse it sits in.
   const allLocs = (await seenRows((await sql`
@@ -84,7 +84,7 @@ export default async function InventorySummary({ searchParams }: { searchParams:
       from location w left join location b on b.id = w.parent_id
      where w.company_id = ${co} and w.is_stock_location and w.is_active and not w.is_quarantine and not w.is_transit
      order by b.code nulls first, w.code`) as unknown as Record<string, unknown>[], "id")) as any[];
-  const bins = await sql`select id, parent_id from location where company_id = ${co} and is_quarantine`;
+  const bins = await sql`select id, parent_id from location where company_id = ${co} and (is_quarantine or is_transit)`;
   const withBins = (ids: string[]) => [...ids, ...bins.filter((b) => ids.includes(b.parent_id as string)).map((b) => b.id as string)];
   const branchOpts = [...new Map(allLocs.filter((l) => l.branch_id)
     .map((l) => [l.branch_id, { id: l.branch_id as string, name: l.branch_name as string }])).values()];
@@ -124,8 +124,8 @@ export default async function InventorySummary({ searchParams }: { searchParams:
       with months as (
         select generate_series(date_trunc('month', fn_shop_today()) - interval '11 months',
                                date_trunc('month', fn_shop_today()), interval '1 month')::date as m),
-      agg as (
-        select date_trunc('month', je.entry_date)::date as mon,
+      entry as (
+        select date_trunc('month', je.entry_date)::date as mon, je.source_type,
                sum(jl.base_amount) filter (where a.subledger = 'INVENTORY') as inv_net,
                sum(jl.base_amount) filter (where a.subledger = 'INVENTORY' and jl.base_amount > 0) as inv_in,
                sum(jl.base_amount) filter (where a.account_type = 'COGS') as cogs
@@ -135,7 +135,11 @@ export default async function InventorySummary({ searchParams }: { searchParams:
          where jl.company_id = ${co} and (a.subledger = 'INVENTORY' or a.account_type = 'COGS')
            and je.entry_date < date_trunc('month', fn_shop_today()) + interval '1 month'
            ${at}
-         group by 1),
+         group by je.id),
+      -- Moved between the places shown is not stock coming in: a transfer adds only what crossed over.
+      agg as (
+        select mon, sum(inv_net) as inv_net, sum(case when source_type = 'STOCK_TRANSFER' then greatest(inv_net, 0) else inv_in end) as inv_in, sum(cogs) as cogs
+          from entry group by mon),
       base as (select coalesce(sum(inv_net), 0) as b from agg where mon < (select min(m) from months))
       select to_char(months.m, 'YYYY-MM') as month,
              (base.b + sum(coalesce(agg.inv_net, 0)) over (order by months.m))::float as value,
