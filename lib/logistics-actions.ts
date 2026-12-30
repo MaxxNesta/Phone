@@ -6,7 +6,7 @@ import { revalidatePath } from "next/cache";
 import { requirePermission } from "./auth";
 import { sql } from "./db";
 import { issueDriverCode } from "./driver-api";
-import { liveBoard } from "./logistics";
+import { checkTripGoods, liveBoard } from "./logistics";
 import type { PhoneCode } from "./hr-actions";
 import type { ActionResult } from "./actions";
 
@@ -137,11 +137,7 @@ export async function saveTripPlan(input: {
           await tx`insert into delivery_trip_stop (trip_id, seq, place_name, geo_lat, geo_lng) values (${id}, ${seq}, ${name}, ${g.lat}, ${g.lng})`;
         }
       }
-      // The cash goes to the driver the delivery was sent with, so the trip must be that driver's.
-      const [other] = await tx`
-        select d.doc_no, dr.name from delivery_trip_stop s join document d on d.id = s.document_id join driver dr on dr.id = d.driver_id
-         where s.trip_id = ${id} and s.status = 'PENDING' and d.driver_id is distinct from ${input.driverId}::uuid limit 1`;
-      if (other) throw new Error(`${other.doc_no} was sent with ${other.name}. Choose ${other.name} for this trip, or take it off.`);
+      await checkTripGoods(tx, id!);
       return { id: id!, no };
     });
     revalidatePath("/logistics/trips");

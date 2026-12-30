@@ -1,3 +1,4 @@
+import type { TransactionSql } from "postgres";
 import { sql } from "./db";
 import { todayLocal } from "./format";
 import { near } from "./route-math";
@@ -150,7 +151,7 @@ export async function recordPings(p: DriverPhone, tripId: string | null, points:
  */
 export async function answerStop(p: DriverPhone, input: { stopId: string; outcome: "DONE" | "NOT_HOME" | "REFUSED"; reason?: string; key?: string | null }) {
   const [s] = await sql`
-    select s.id, s.status, s.document_id, t.status as trip_status, d.doc_type, d.source_document_id,
+    select s.id, s.status, s.document_id, t.status as trip_status, d.doc_type, d.source_document_id, d.driver_id, d.courier_id,
            exists (select 1 from location b where b.id = d.to_location_id and b.transit_for = 'CUSTOMER') as parcel,
            coalesce((select i.ar_on_handover from document i where i.id = d.source_document_id), false) as cod
       from delivery_trip_stop s join delivery_trip t on t.id = s.trip_id left join document d on d.id = s.document_id
@@ -161,6 +162,7 @@ export async function answerStop(p: DriverPhone, input: { stopId: string; outcom
   const reason = (input.reason ?? "").trim() || (input.outcome === "NOT_HOME" ? "Nobody there" : input.outcome === "REFUSED" ? "Customer refused" : "");
 
   if (s.parcel) {
+    if (s.courier_id || (s.driver_id && s.driver_id !== p.driver.id)) throw new Error("These goods were sent with someone else. Ask the office.");
     if (input.outcome === "DONE") {
       await postOnce(p.co, input.key ? `drv:${input.key}` : null, async (tx) => {
         if (!s.cod) return confirmReceived(tx, { companyId: p.co, parcelId: s.document_id, docDate: todayLocal() });
@@ -181,6 +183,25 @@ export async function answerStop(p: DriverPhone, input: { stopId: string; outcom
                    failure_reason = ${failed ? (input.outcome === "REFUSED" ? `Refused: ${reason}` : reason) : null}
              where id = ${s.id}`;
   return { ok: true };
+}
+
+/**
+ * What waits on a trip must be this company's, and sent with the trip's own
+ * driver: the cash goes to whoever the goods were sent with. Every way of
+ * putting goods on a trip calls this before its transaction ends.
+ */
+export async function checkTripGoods(tx: TransactionSql, tripId: string) {
+  const [bad] = await tx`
+    select d.doc_no, d.company_id <> t.company_id as foreign, coalesce(dr.name, c.name) as name, d.courier_id is not null as courier
+      from delivery_trip t join delivery_trip_stop s on s.trip_id = t.id join document d on d.id = s.document_id
+      left join driver dr on dr.id = d.driver_id left join business_partner c on c.id = d.courier_id
+     where t.id = ${tripId} and s.status = 'PENDING'
+       and (d.company_id <> t.company_id or d.courier_id is not null or (d.driver_id is not null and d.driver_id is distinct from t.driver_id))
+     limit 1`;
+  if (!bad) return;
+  if (bad.foreign) throw new Error("That delivery no longer exists.");
+  throw new Error(bad.courier ? `${bad.doc_no} was sent with the courier ${bad.name}. Take it off this trip.`
+    : `${bad.doc_no} was sent with ${bad.name}. Choose ${bad.name} for this trip, or take it off.`);
 }
 
 /** The driver at the door pins a customer who has no pin yet. */

@@ -21,7 +21,8 @@ import { splitTsv } from "./import-purchase-invoices";
 import { xlsxToRows, type UploadFormat } from "./read-spreadsheet";
 import { planVoucherImport, voucherColumns, type VoucherMasterData, type VoucherKind }
   from "./import-vouchers";
-import { getImportMasterData, getVoucherImportMasterData, getPendingDeliveryLines, getBrandsInUse, advAppliedByInvoice, getCompany, getNotForSaleAccounts, settlementMoneySide } from "./queries";
+import { getImportMasterData, getVoucherImportMasterData, getPendingDeliveryLines, getBrandsInUse, advAppliedByInvoice, getCompany, getNotForSaleAccounts, settlementMoneySide, uncarried } from "./queries";
+import { checkTripGoods } from "./logistics";
 import { scaffoldCompany } from "./setup";
 import { limitFor, planSwitchable, planIncludes, type Plan, type Feature, MODULES, isCore, isPackageModule, addonAllowed, hasModule } from "./plans";
 import { requirePermission, requireUser, can, permissionForDocument, assertShopWritable } from "./auth";
@@ -7295,14 +7296,9 @@ export async function generateTripFromRoute(_prev: unknown, fd: FormData): Promi
         const waiting = await tx`
           select d.id from document d
            where d.company_id = ${co}
-             and d.doc_type = 'DELIVERY' and d.status = 'POSTED'
              and d.partner_id = ${rs.partner_id}
-             and d.reverses_document_id is null
-             and not exists (
-                   select 1 from delivery_trip_stop s2
-                     join delivery_trip t2 on t2.id = s2.trip_id
-                    where s2.document_id = d.id
-                      and t2.status in ('PLANNED','DISPATCHED'))
+             and (d.driver_id is null or d.driver_id = ${route.driver_id})
+             and ${uncarried()}
            order by d.doc_date, d.doc_no`;
 
         if (waiting.length === 0) {
@@ -7319,6 +7315,7 @@ export async function generateTripFromRoute(_prev: unknown, fd: FormData): Promi
           }
         }
       }
+      await checkTripGoods(tx, t.id);
       return t.id as string;
     });
   } catch (e) {
@@ -7537,6 +7534,7 @@ export async function createTrip(_prev: unknown, fd: FormData): Promise<ActionRe
           insert into delivery_trip_stop (trip_id, seq, document_id)
           values (${t.id}, ${i + 1}, ${docId})`;
       }
+      await checkTripGoods(tx, t.id);
       return t.id as string;
     });
   } catch (e) {
@@ -7573,6 +7571,7 @@ export async function addTripStops(_prev: unknown, fd: FormData): Promise<Action
           values (${tripId}, ${seq}, ${docId})
           on conflict (trip_id, document_id) do nothing`;
       }
+      await checkTripGoods(tx, tripId);
     });
     revalidatePath(`/logistics/trips/${tripId}`);
   } catch (e) {

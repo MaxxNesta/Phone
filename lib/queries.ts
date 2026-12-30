@@ -5845,14 +5845,9 @@ export async function getRoute(companyId: string, routeId: string) {
            -- beat can see which calls have a load behind them.
            (select count(*) from document d
              where d.company_id = ${companyId}
-               and d.doc_type = 'DELIVERY' and d.status = 'POSTED'
                and d.partner_id = p.id
-               and d.reverses_document_id is null
-               and not exists (
-                     select 1 from delivery_trip_stop s2
-                       join delivery_trip t2 on t2.id = s2.trip_id
-                      where s2.document_id = d.id
-                        and t2.status in ('PLANNED','DISPATCHED'))) as waiting
+               and (d.driver_id is null or d.driver_id = ${route.driver_id})
+               and ${uncarried()}) as waiting
       from route_stop rs
       join business_partner p on p.id = rs.partner_id
      where rs.route_id = ${routeId}
@@ -5921,6 +5916,21 @@ export async function getTrip(companyId: string, tripId: string) {
 }
 
 /**
+ * Goods (document d) sent from Today's deliveries with our own driver, not yet
+ * delivered, and on no open trip. A posted DELIVERY is not one: the customer
+ * has those goods. Everything that fills a trip reads this, so the lists cannot disagree.
+ */
+export const uncarried = (tripId?: string) => sql`d.status = 'POSTED' and d.reverses_document_id is null and d.courier_id is null
+       and d.doc_type = 'STOCK_TRANSFER' and exists (select 1 from location b where b.id = d.to_location_id and b.transit_for = 'CUSTOMER')
+       and not exists (select 1 from dispatch_event e join document ed on ed.id = e.document_id and ed.status = 'POSTED'
+                        where e.parcel_id = d.id and e.kind in ('HANDED_OVER', 'RETURNED', 'LOST'))
+       and coalesce((select e.kind from dispatch_event e where e.parcel_id = d.id order by e.created_at desc limit 1), '') <> 'REFUSED'
+       and not exists (
+             select 1 from delivery_trip_stop s2 join delivery_trip t2 on t2.id = s2.trip_id
+              where s2.document_id = d.id and t2.status in ('PLANNED','DISPATCHED')
+                ${tripId ? sql`and t2.id <> ${tripId}` : sql``})`;
+
+/**
  * Deliveries that could go on a trip: posted, and not already carried by one
  * that is still running.
  *
@@ -5937,23 +5947,7 @@ export async function getUncarriedDeliveries(companyId: string, tripId?: string)
       left join business_partner p on p.id = d.partner_id
       left join location l on l.id = d.location_id
      where d.company_id = ${companyId}
-       and d.status = 'POSTED'
-       and d.reverses_document_id is null
-       -- A delivery, or a parcel still out (0233). What was handed over from
-       -- the bin is already in the customer's hands.
-       and ((d.doc_type = 'DELIVERY'
-             and not exists (select 1 from location b where b.id = d.location_id and b.is_transit))
-            or (d.doc_type = 'STOCK_TRANSFER'
-                and exists (select 1 from location b where b.id = d.to_location_id and b.transit_for = 'CUSTOMER')
-                and not exists (select 1 from dispatch_event e join document ed on ed.id = e.document_id and ed.status = 'POSTED'
-                                 where e.parcel_id = d.id and e.kind in ('HANDED_OVER', 'RETURNED', 'LOST'))))
-       and not exists (
-             select 1
-               from delivery_trip_stop s
-               join delivery_trip t on t.id = s.trip_id
-              where s.document_id = d.id
-                and t.status in ('PLANNED','DISPATCHED')
-                ${tripId ? sql`and t.id <> ${tripId}` : sql``})
+       and ${uncarried(tripId)}
      order by d.doc_date desc, d.doc_no desc
      limit 200`;
 }

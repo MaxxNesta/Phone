@@ -59,6 +59,21 @@ assert.deepEqual([opened.vehicleId, opened.locationId, opened.start?.lat], [van.
 console.log("  PASS  a trip takes its deliveries off the list and keeps its van and start");
 const phone = { deviceId: "", co: co.id, companyName: co.name, driver: { id: drv.id, code: drv.code, name: drv.name, phone: null } };
 
+// Goods sent with one driver never ride another's trip, whichever form put them there.
+await sql.begin((tx) => L.checkTripGoods(tx, trip.id));
+const drv2 = await one<{ id: string }>(sql`insert into driver (company_id, code, name) values (${co.id}, ${"DU" + tag}, 'Ko Other') returning id`);
+await sql`update delivery_trip set driver_id = ${drv2.id} where id = ${trip.id}`;
+await assert.rejects(() => sql.begin((tx) => L.checkTripGoods(tx, trip.id)), /was sent with Ko Test/);
+await assert.rejects(() => L.answerStop({ ...phone, driver: { ...phone.driver, id: drv2.id } }, { stopId: sa.id, outcome: "DONE" }), /sent with someone else/);
+await sql`update delivery_trip set driver_id = ${drv.id} where id = ${trip.id}`;
+const Q = await import("../lib/queries.ts");
+const listed = async () => (await Q.getUncarriedDeliveries(co.id)).map((d) => d.id);
+assert.ok(!(await listed()).includes(a.id));
+await sql`update delivery_trip set status = 'CANCELLED' where id = ${trip.id}`;
+assert.ok((await listed()).includes(a.id), "off a cancelled trip, the goods wait for another");
+await sql`update delivery_trip set status = 'DISPATCHED' where id = ${trip.id}`;
+console.log("  PASS  goods stay with the driver they were sent with, on every form and phone");
+
 const day1 = await L.driverDay(phone);
 const t = day1.trips.find((x) => x.id === trip.id)!;
 assert.equal(t.stops[0].kind, "COD");
