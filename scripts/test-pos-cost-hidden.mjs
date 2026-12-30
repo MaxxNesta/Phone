@@ -39,6 +39,7 @@ const stockDocs = ["DELIVERY", "STOCK_TRANSFER", "STOCK_ADJUSTMENT", "BASKET_MAD
 check("a cashier is not shown the total of a stock document", stockDocs.every((t) => hidesTotal({ role: "CASHIER" }, t)));
 check("a manager is", stockDocs.every((t) => !hidesTotal({ role: "MANAGER" }, t)));
 check("a sale's total is the customer's, shown to a cashier", !hidesTotal({ role: "CASHIER" }, "SALES_INVOICE"));
+check("…and not to someone who may not open sales", ["INVENTORY", "PURCHASER"].every((role) => hidesTotal({ role }, "SALES_INVOICE")));
 
 section("What the server sends (stripCost, as pos-actions applies it)");
 const unit = { serial_id: "s1", imei: "353432479000018", imei2: null, item_id: "i1", item_name: "iPhone 16", status: "IN_STOCK",

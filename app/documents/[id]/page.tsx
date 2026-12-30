@@ -15,7 +15,7 @@ import { FaDocLinks } from "@/components/fa-doc-links";
 import { HrDocLinks } from "@/components/hr-doc-links";
 import { hidesPay } from "@/lib/hr";
 import { LcDocLinks } from "@/components/lc-doc-links";
-import { requireUser, can, hidesTotal, permissionForDocument } from "@/lib/auth";
+import { requireUser, can, canSeeDocument, hidesTotal, permissionForDocument } from "@/lib/auth";
 import { receiptLandedSummary } from "@/lib/landed-cost-queries";
 import { appliedCarriage, receiptsOfBill } from "@/lib/courier-payables";
 import { AppliedCarriage } from "@/components/applied-carriage";
@@ -189,7 +189,9 @@ export default async function DocumentPage({
   if (doc.doc_type === "LANDED_COST") redirect(`/purchases/landed-costs/${doc.id}`);
   // The posting carries cost of sales on every sale and the cost of stock on
   // every movement: only those who may see cost, or keep the books, see it.
-  const seeJournal = can(user, "cost.view") || can(user, "accounting.view");
+  // A delivery can carry the sale itself, so it also needs sales.view.
+  const seeJournal = can(user, "accounting.view")
+    || (can(user, "cost.view") && (doc.doc_type !== "DELIVERY" || can(user, "sales.view")));
 
   const [lines, docBatches, journal, downstream, chainDocuments, attachments, docSerials, brandsInUse] =
     await Promise.all([
@@ -705,7 +707,7 @@ export default async function DocumentPage({
    * be a different wrong answer rather than no answer.
    */
   let salesInvoiceValue: number | null = null;
-  if (needsSalesInvoice) {
+  if (needsSalesInvoice && can(user, "sales.view")) {
     const open = (await getOpenDeliveries(doc.company_id, [doc.id])) as unknown as {
       id: string; lines: { qty: number; orderPrice: number | null }[];
     }[];
@@ -1243,7 +1245,7 @@ export default async function DocumentPage({
   const linkedDocs = [...panelRelated.source, ...panelRelated.downstream].flatMap((g) => g.docs.map((d) => ({ g: g.label, d })))
     .filter(({ d }) => d.id !== doc.id)
     .map(({ g, d }) => ({ id: d.id, title: d.docNo, sub: `${g} · ${shortDate(d.docDate)}${d.status === "REVERSED" ? ` · ${tx("voided")}` : ""}`,
-      end: Number(d.amount) && !hidesTotal(user, d.docType) ? `${money(d.amount)} ${base}` : d.qty ? tx("nUnits", { n: qty(String(d.qty)) }) : null, href: `/documents/${d.id}` }));
+      end: Number(d.amount) && !hidesTotal(user, d.docType) ? `${money(d.amount)} ${base}` : d.qty ? tx("nUnits", { n: qty(String(d.qty)) }) : null, href: canSeeDocument(user, d.docType) ? `/documents/${d.id}` : null }));
   /** A date as YYYY-MM-DD, whatever the driver handed back. */
   const ymd = (v: unknown): string => {
     if (v instanceof Date) return `${v.getFullYear()}-${String(v.getMonth() + 1).padStart(2, "0")}-${String(v.getDate()).padStart(2, "0")}`;
@@ -1272,7 +1274,7 @@ export default async function DocumentPage({
   const loggedText = logged.map((e) => String(e.text)).join(" ");
   // Payments and returns are their own documents: on the timeline as what the partner did.
   const settledEvents = related.downstream.flatMap((g) => g.docs)
-    .filter((d) => (MONEY_DOCS_REL.has(d.docType) || /RETURN|CREDIT_NOTE|DEBIT_NOTE/.test(d.docType)) && !loggedText.includes(d.docNo))
+    .filter((d) => (MONEY_DOCS_REL.has(d.docType) || /RETURN|CREDIT_NOTE|DEBIT_NOTE/.test(d.docType)) && !hidesTotal(user, d.docType) && !loggedText.includes(d.docNo))
     .map((d) => ({
       at: ymd(d.docDate), when: shortDate(d.docDate), who: String(doc.partner_name ?? tx("party.partner")),
       icon: (MONEY_DOCS_REL.has(d.docType) ? "paid" : "returned") as DocEventIcon,

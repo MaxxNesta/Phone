@@ -392,10 +392,10 @@ export function canSeeDocument(user: Pick<SessionUser, "role"> | null | undefine
   return can(user, permissionForDocument(docType));
 }
 
-/** Stock documents carry what the goods cost as their total. Without cost.view it is not shown. */
+/** A total this person may not see: a document they may not open, or a stock document's, which is what the goods cost. */
 const TOTAL_IS_COST = new Set(["DELIVERY", "STOCK_TRANSFER", "STOCK_ADJUSTMENT", "BASKET_MADE", "BASKET_OPENED"]);
 export function hidesTotal(user: Pick<SessionUser, "role"> | null | undefined, docType: string) {
-  return TOTAL_IS_COST.has(docType) && !can(user, "cost.view");
+  return !canSeeDocument(user, docType) || (TOTAL_IS_COST.has(docType) && !can(user, "cost.view"));
 }
 
 export function permissionForPath(path: string): Permission | null {
