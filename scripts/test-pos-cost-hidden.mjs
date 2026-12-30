@@ -16,7 +16,7 @@ if (!process.env.DATABASE_URL && existsSync(join(root, ".env"))) {
     if (m) { process.env.DATABASE_URL = m[1].replace(/^["']|["']$/g, ""); break; }
   }
 }
-const { can } = await import("../lib/auth-core.ts");
+const { can, hidesTotal } = await import("../lib/auth-core.ts");
 const { stripCost } = await import("../lib/phone.ts");
 
 let good = 0, bad = 0;
@@ -33,6 +33,12 @@ const holders = roles.filter((r) => can({ role: r }, "cost.view"));
 check("a cashier does not hold cost.view", !can({ role: "CASHIER" }, "cost.view"));
 check("a salesperson does not hold cost.view", !can({ role: "SALESPERSON" }, "cost.view"));
 check("cost.view is held only by roles that work with cost", holders.every((r) => ["ADMIN", "MANAGER", "ACCOUNTANT", "INVENTORY"].includes(r)), holders.join(", "));
+
+section("Whose document total is what the goods cost");
+const stockDocs = ["DELIVERY", "STOCK_TRANSFER", "STOCK_ADJUSTMENT", "BASKET_MADE", "BASKET_OPENED"];
+check("a cashier is not shown the total of a stock document", stockDocs.every((t) => hidesTotal({ role: "CASHIER" }, t)));
+check("a manager is", stockDocs.every((t) => !hidesTotal({ role: "MANAGER" }, t)));
+check("a sale's total is the customer's, shown to a cashier", !hidesTotal({ role: "CASHIER" }, "SALES_INVOICE"));
 
 section("What the server sends (stripCost, as pos-actions applies it)");
 const unit = { serial_id: "s1", imei: "353432479000018", imei2: null, item_id: "i1", item_name: "iPhone 16", status: "IN_STOCK",

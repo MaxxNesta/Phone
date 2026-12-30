@@ -15,7 +15,7 @@ import { FaDocLinks } from "@/components/fa-doc-links";
 import { HrDocLinks } from "@/components/hr-doc-links";
 import { hidesPay } from "@/lib/hr";
 import { LcDocLinks } from "@/components/lc-doc-links";
-import { requireUser, can, permissionForDocument } from "@/lib/auth";
+import { requireUser, can, hidesTotal, permissionForDocument } from "@/lib/auth";
 import { receiptLandedSummary } from "@/lib/landed-cost-queries";
 import { appliedCarriage, receiptsOfBill } from "@/lib/courier-payables";
 import { AppliedCarriage } from "@/components/applied-carriage";
@@ -371,8 +371,10 @@ export default async function DocumentPage({
 
   // Every version of this number. One row for anything never corrected, which
   // is nearly everything — the trail renders nothing at all in that case.
-  const versions = (await getDocumentVersions(
-    doc.company_id, doc.doc_no)) as unknown as DocumentVersion[];
+  const hideValue = hidesTotal(user, doc.doc_type);
+  const versions = ((await getDocumentVersions(
+    doc.company_id, doc.doc_no)) as unknown as DocumentVersion[])
+    .map((v) => (hideValue ? { ...v, gross_total: 0 } : v));
   const versionTrail = <VersionTrail versions={versions} currentId={doc.id} />;
   // How much of a receipt has gone back to the supplier. Its posting status
   // cannot say this — it posted, and the goods did arrive — so a receipt whose
@@ -459,7 +461,7 @@ export default async function DocumentPage({
   // What voiding would do, and what stands in the way. The same analysis the
   // engine re-runs before it writes, so the screen cannot promise something
   // the action then refuses.
-  const voidPlan = doc.status === "POSTED" ? await planVoid(doc.id) : null;
+  const voidPlan = doc.status === "POSTED" ? await planVoid(doc.id, { hideValue }) : null;
 
   /**
    * What voiding this would put back on the shelf, and therefore whether the
@@ -722,9 +724,6 @@ export default async function DocumentPage({
   const basketWork = doc.doc_type === "BASKET_MADE" || doc.doc_type === "BASKET_OPENED";
   const valuedAtCost = doc.doc_type === "DELIVERY" || doc.doc_type === "STOCK_TRANSFER" || basketWork;
   const valueLabel = valuedAtCost ? tx("cost") : tx("price");
-  // An adjustment's lines are at cost too. Without cost.view those figures
-  // are left blank rather than sent.
-  const hideValue = (valuedAtCost || doc.doc_type === "STOCK_ADJUSTMENT") && !can(user, "cost.view");
 
   // On those documents the per-unit figure is derived from the line's value
   // rather than read from unit_price, because a free-of-charge line is
@@ -1244,7 +1243,7 @@ export default async function DocumentPage({
   const linkedDocs = [...panelRelated.source, ...panelRelated.downstream].flatMap((g) => g.docs.map((d) => ({ g: g.label, d })))
     .filter(({ d }) => d.id !== doc.id)
     .map(({ g, d }) => ({ id: d.id, title: d.docNo, sub: `${g} · ${shortDate(d.docDate)}${d.status === "REVERSED" ? ` · ${tx("voided")}` : ""}`,
-      end: Number(d.amount) ? `${money(d.amount)} ${base}` : d.qty ? tx("nUnits", { n: qty(String(d.qty)) }) : null, href: `/documents/${d.id}` }));
+      end: Number(d.amount) && !hidesTotal(user, d.docType) ? `${money(d.amount)} ${base}` : d.qty ? tx("nUnits", { n: qty(String(d.qty)) }) : null, href: `/documents/${d.id}` }));
   /** A date as YYYY-MM-DD, whatever the driver handed back. */
   const ymd = (v: unknown): string => {
     if (v instanceof Date) return `${v.getFullYear()}-${String(v.getMonth() + 1).padStart(2, "0")}-${String(v.getDate()).padStart(2, "0")}`;
@@ -1266,7 +1265,7 @@ export default async function DocumentPage({
     const icon = EV_KIND.find(([re]) => re.test(kind))?.[1] ?? "other";
     const text = e.note ? String(e.note).replace(/^\w/, (c) => c.toLowerCase())
       : icon === "created" ? tx("evCreated", { type: opening ? (doc.doc_type === "SALES_INVOICE" ? tx("openingReceivable") : tx("openingPayable")) : typeName(doc.doc_type), no: doc.doc_no ?? "" })
-      : icon === "posted" ? (Number(doc.gross_total) > 0 ? tx("evPostedFor", { amount: `${money(doc.gross_total)} ${base}` }) : tx("evPosted"))
+      : icon === "posted" ? (!hideValue && Number(doc.gross_total) > 0 ? tx("evPostedFor", { amount: `${money(doc.gross_total)} ${base}` }) : tx("evPosted"))
       : kind.toLowerCase().replace(/_/g, " ");
     return { at: String(e.happened_at ?? ""), when: stamp(e.happened_at), who: String(e.actor ?? tx("notRecorded")), icon, text: text as React.ReactNode };
   });
@@ -1763,7 +1762,7 @@ export default async function DocumentPage({
             ? { CUSTOMER_RECEIPT: tx("toCollect", { amount: money(collectTotal(cod.parcels.filter((p) => p.state === "OUT" || p.state === "NOT_HOME"))) }) } : {}) }} /></DocPanelSection>
       )}
       <DocPanelSection title={tx("history")}>
-        <DocPanelList items={(versions.length ? versions : [{ id: doc.id, version: Number(doc.version ?? 1), gross_total: doc.gross_total,
+        <DocPanelList items={(versions.length ? versions : [{ id: doc.id, version: Number(doc.version ?? 1), gross_total: hideValue ? 0 : doc.gross_total,
             superseded: false, reason: null, acted_at: people.doc?.posted_at ?? null, edited_by: people.doc?.posted_by ?? null } as any])
           .slice().reverse().map((v: any) => ({
             id: String(v.id), title: `v${v.version}${Number(v.gross_total) ? ` · ${money(v.gross_total)} ${base}` : ""}`,

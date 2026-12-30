@@ -392,6 +392,12 @@ export function canSeeDocument(user: Pick<SessionUser, "role"> | null | undefine
   return can(user, permissionForDocument(docType));
 }
 
+/** Stock documents carry what the goods cost as their total. Without cost.view it is not shown. */
+const TOTAL_IS_COST = new Set(["DELIVERY", "STOCK_TRANSFER", "STOCK_ADJUSTMENT", "BASKET_MADE", "BASKET_OPENED"]);
+export function hidesTotal(user: Pick<SessionUser, "role"> | null | undefined, docType: string) {
+  return TOTAL_IS_COST.has(docType) && !can(user, "cost.view");
+}
+
 export function permissionForPath(path: string): Permission | null {
   // A product's photo is shown wherever its phone is: on the IMEI page anyone may open.
   if (/^\/items\/[^/]+\/photo$/.test(path)) return null;

@@ -79,7 +79,7 @@ export function VersionTrail({
           return (
             <li key={v.id} className={isHere ? "here" : undefined}>
               <span className="vtrail-v">v{v.version}</span>
-              <span className="vtrail-total">{money(v.gross_total)}</span>
+              <span className="vtrail-total">{Number(v.gross_total) ? money(v.gross_total) : ""}</span>
               <span className="vtrail-when">{shortDate(v.doc_date)}</span>
               <span className="vtrail-why">
                 {v.reason

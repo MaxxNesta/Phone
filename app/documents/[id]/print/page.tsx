@@ -7,7 +7,7 @@ import {
 } from "@/lib/queries";
 import { PrintableDocument, type PrintableDoc } from "@/components/printable-document";
 import { PrintButton } from "@/components/print-button";
-import { requireUser, can, permissionForDocument } from "@/lib/auth";
+import { requireUser, can, hidesTotal, permissionForDocument } from "@/lib/auth";
 import { seenLocations } from "@/lib/branch-scope";
 import { insideSold, insideText } from "@/lib/gift-baskets";
 import { getTranslations } from "next-intl/server";
@@ -88,8 +88,7 @@ export default async function DocumentPrint({
   // only record of it there is.
   const hasLines = lines.length > 0;
   // Deliveries, transfers and adjustments are valued at cost.
-  const hideValue = ["DELIVERY", "STOCK_TRANSFER", "STOCK_ADJUSTMENT", "BASKET_MADE", "BASKET_OPENED"].includes(d.doc_type)
-    && !can(user, "cost.view");
+  const hideValue = hidesTotal(user, d.doc_type);
 
   /* A sales invoice on paper reads like the screen (2026-12-13): each line at
      its price with its own discount (typed, volume, offer, member), and the

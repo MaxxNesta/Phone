@@ -68,8 +68,8 @@ const money = (v: unknown) =>
  * confirmation screen that predicts one thing while the action does another
  * is worse than no confirmation.
  */
-export async function planVoid(documentId: string): Promise<VoidPlan | null> {
-  return planVoidIn(sql as unknown as TransactionSql, documentId);
+export async function planVoid(documentId: string, opts: { hideValue?: boolean } = {}): Promise<VoidPlan | null> {
+  return planVoidIn(sql as unknown as TransactionSql, documentId, opts);
 }
 
 /**
@@ -80,7 +80,7 @@ export async function planVoid(documentId: string): Promise<VoidPlan | null> {
  * billing the receipt, say — is caught rather than half-undone.
  */
 export async function planVoidIn(db: Db, documentId: string,
-  opts: { viaOwner?: boolean; /** Undo opening: its stock comes off like a receipt's. */ openingUndo?: boolean } = {}): Promise<VoidPlan> {
+  opts: { viaOwner?: boolean; /** The total is a cost this person may not see. */ hideValue?: boolean; /** Undo opening: its stock comes off like a receipt's. */ openingUndo?: boolean } = {}): Promise<VoidPlan> {
   const [doc] = await db`
     select d.id, d.company_id, d.doc_no, d.doc_type, d.status, d.gross_total, d.transit_location_id,
            d.lifecycle_owner_id, d.ar_on_handover,
@@ -575,7 +575,7 @@ export async function planVoidIn(db: Db, documentId: string,
   if (doc.journal_entry_id) {
     effects.push(`Posts a reversing entry on ${reversalDate}, so every account this document touched returns to where it was.`);
   }
-  if (Number(doc.gross_total) > 0) {
+  if (Number(doc.gross_total) > 0 && !opts.hideValue) {
     effects.push(`Removes ${money(doc.gross_total)} from wherever this document put it.`);
   }
   effects.push(`${doc.doc_no} stays in the ledger, marked voided, alongside the reversal.`);
