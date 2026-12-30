@@ -2,6 +2,7 @@ import { sql } from "@/lib/db";
 import { requirePermission } from "@/lib/auth";
 import { can } from "@/lib/auth-core";
 import { seenLocations } from "@/lib/branch-scope";
+import { serialTrackingOn } from "@/lib/features";
 import { sanitizeConfig, type Paper } from "@/lib/receipt-config";
 import { mayEditReceiptTemplate } from "@/lib/receipt";
 import { ReceiptTemplateEditor, type TemplateRow } from "@/components/receipt-template-editor";
@@ -41,7 +42,7 @@ export default async function ReceiptTemplates() {
        where company_id = ${co} and parent_id is null and is_active
          ${locs ? sql`and id = any(${locs})` : sql``}
        order by code`,
-    sql`select name, address, phone, logo is not null as has_logo from company where id = ${co}`,
+    sql`select name, address, phone, features, logo is not null as has_logo from company where id = ${co}`,
     // Recent counter sales to preview a template against, read-only.
     sql`
       select d.id, d.doc_no, d.posting_date::text as date, d.gross_total::float as total
@@ -81,7 +82,7 @@ export default async function ReceiptTemplates() {
       isAdmin={isAdmin}
       myBranchId={user.branchId}
       branches={branches.map((b: any) => ({ id: b.id, name: b.name, address: b.address, phone: b.phone }))}
-      company={{ name: company.name, address: company.address, phone: company.phone, hasLogo: company.has_logo }}
+      company={{ name: company.name, address: company.address, phone: company.phone, hasLogo: company.has_logo, serials: serialTrackingOn(company) }}
       sales={sales.map((s: any) => ({ id: s.id, docNo: s.doc_no, date: s.date, total: s.total }))}
     />
   );

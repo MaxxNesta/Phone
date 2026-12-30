@@ -45,8 +45,8 @@ const SIDE = {
   sales: {
     preview: previewSalesImport, previewPosting: previewSalesInvoicePosting, run: runSalesImport,
     report: "sales invoice report", partner: "Customer", arrival: "Delivery for this batch",
-    arrivalHow: "Delivered with this invoice", arrivalNote: "Each invoice posts with its own delivery: the phones leave stock at their FIFO cost. An import always delivers this way.",
-    moveDate: "Delivery date", moveHint: "The delivery carries the invoice's date. Every phone must be in stock there, received on or before that day.",
+    arrivalHow: "Delivered with this invoice", arrivalNote: "Each invoice posts with its own delivery: the goods leave stock at their FIFO cost. An import always delivers this way.",
+    moveDate: "Delivery date", moveHint: "The delivery carries the invoice's date. Everything on it must be in stock there, received on or before that day.",
     due: "On the invoice date", money: "Received into",
     moneyHint: "For the paid amount the report shows. One customer receipt posts with that invoice; the rest stays owing.",
     newNo: "New invoice number", dateLabel: "Posting and delivery date", partnerRef: "Reference",
@@ -550,7 +550,7 @@ function PasteSheet({ busy, onRead }: { busy: boolean; onRead: (text: string) =>
       {blocks.length === 0 && (
         <div className="alert">
           No <strong>Docid</strong> row in what was pasted, so no invoice can be read. In this report the Docid, Supplier and
-          Location rows, the item <strong>codes</strong> and the <strong>IMEIs</strong> are all in <strong>column A</strong> — select
+          Location rows, the item <strong>codes</strong> and any <strong>serial numbers or IMEIs</strong> are all in <strong>column A</strong> — select
           from column A across to the last column, from the Docid row down to the last total, then copy.
         </div>
       )}

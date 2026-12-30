@@ -10,7 +10,7 @@ export function UnitPacksSwitch({ on, action }: { on: boolean; action: (prev: Ac
   return (
     <FeatureSwitch on={on} action={action} title="Packs and unit conversion">
       Boxes and cartons on a product (1 CTN = 3 BOX = 30 PCS), and measures such as 1 FT = 0.3048 M.
-      Off: every product is bought and sold in its one unit, as a phone shop does.
+      Off: every product is bought and sold in its one unit.
     </FeatureSwitch>
   );
 }

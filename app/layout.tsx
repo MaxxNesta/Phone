@@ -94,7 +94,7 @@ export async function generateMetadata(): Promise<Metadata> {
   const company = await getCompany().catch(() => null);
   return {
     title: company?.name ? String(company.name) : "ERP",
-    description: "Point of sale, IMEI stock and accounting",
+    description: "Point of sale, stock and accounting",
   };
 }
 

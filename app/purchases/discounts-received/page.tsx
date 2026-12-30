@@ -27,7 +27,7 @@ export default async function DiscountsReceived({ searchParams }: { searchParams
         <BranchScope />
         <HelpHint>
           A supplier&rsquo;s discount lowers what the goods cost (net method, IAS 2), so it reaches profit as
-          each phone is sold rather than sitting in its own account. Discounts on the bill and discounts agreed
+          each item is sold rather than sitting in its own account. Discounts on the bill and discounts agreed
           afterwards (debit notes marked Discount) are listed here, with where each one landed: stock still
           held, cost of sales for goods already sold, or price variance for goods not yet received.
           <br /><br />

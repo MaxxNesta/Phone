@@ -83,7 +83,7 @@ export default async function AssetRegister({ searchParams }: { searchParams: Pr
         {rows.length === 0 ? (
           <div className="fa-empty">
             <strong>No assets yet</strong>
-            <span>Add the shop&apos;s generators, computers, furniture and vehicles. Phones for sale stay in inventory.</span>
+            <span>Add the shop&apos;s generators, computers, furniture and vehicles. Goods for sale stay in inventory.</span>
             {canEdit && <Link className="ie-btn primary" href="/fixed-assets/new"><Plus size={15} aria-hidden="true" /> Add the first asset</Link>}
           </div>
         ) : (

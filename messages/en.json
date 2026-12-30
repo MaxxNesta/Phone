@@ -3932,6 +3932,8 @@
     "none": "none",
     "top10": "Top 10 items",
     "modelsRanked": "Models ranked",
+    "stackTitle": "Models and their variants",
+    "stackSub": "Each bar split by its variants · hover a piece · accessories sold by quantity are under Item",
     "whereSold": "Where it sold",
     "whereSoldSub": "Net sales by region · click a region to see its townships",
     "regionsRanked": "Regions ranked",

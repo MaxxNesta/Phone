@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useTranslations } from "next-intl";
 import { ChevronRight, ChevronDown, ArrowLeftRight, ListTree, Download, Sigma, Rows3, Columns3, X } from "lucide-react";
 import type { SalesFact } from "@/lib/queries";
 import { csvCell } from "@/lib/csv";
@@ -52,7 +53,9 @@ export function SalesPivot({ facts, currency, truncated = false }: {
     for (const f of facts) for (const k of Object.keys(f.opts ?? {})) names.add(k);
     return [...names].sort().map((n) => [`opt:${n}`, n] as [string, string]);
   }, [facts]);
-  const allDims = [...BASE_DIMS, ...attrDims];
+  // One name per grouping, the same as on the other tabs; a shop without IMEIs says Product, not Model.
+  const t = useTranslations("salesReports");
+  const allDims = [...BASE_DIMS, ...attrDims].map(([k, l]): [string, string] => [k, t.has(`by.${k}`) ? t(`by.${k}`) : l]);
   const dimName = (d: string) => allDims.find(([k]) => k === d)?.[1] ?? d;
 
   const [rowDims, setRowDims] = useState<string[]>(() => ["model", ...attrDims.slice(0, 2).map(([k]) => k)]);
@@ -316,7 +319,7 @@ export function SalesPivot({ facts, currency, truncated = false }: {
       )}
 
       <div className="pv-help">
-        <div><Rows3 size={18} aria-hidden="true" /><span><strong>Rows: what you group</strong>Nest attributes — Model → Storage → Colour.</span></div>
+        <div><Rows3 size={18} aria-hidden="true" /><span><strong>Rows: what you group</strong>Nest attributes — {["model", ...(attrDims.length ? attrDims.slice(0, 2).map(([k]) => k) : ["customer"])].map(dimName).join(" → ")}.</span></div>
         <div><Columns3 size={18} aria-hidden="true" /><span><strong>Columns: what you compare</strong>Month, branch, salesperson…</span></div>
         <div><Sigma size={18} aria-hidden="true" /><span><strong>Measures: what you total</strong>Sales amount, quantity, profit, margin.</span></div>
       </div>

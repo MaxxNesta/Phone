@@ -4,7 +4,7 @@ import { useActionState, useEffect, useMemo, useState, useTransition } from "rea
 import { useRouter } from "next/navigation";
 import { Printer, Plus } from "lucide-react";
 import {
-  PAPERS, PAPER_LABEL, WIDTH, SAMPLE_RECEIPT, SAMPLE_IDENTITY, TEXT_LIMITS, sanitizeConfig, cleanBanner, isSheet,
+  PAPERS, PAPER_LABEL, WIDTH, SAMPLE_RECEIPT, SAMPLE_GOODS_RECEIPT, SAMPLE_IDENTITY, TEXT_LIMITS, sanitizeConfig, cleanBanner, isSheet,
   PAD_LABELS, PAD_LABEL_PRESETS, BANNER_MAX_CHARS,
   type Paper, type ReceiptConfig, type ReceiptData, type ReceiptIdentity,
 } from "@/lib/receipt-config";
@@ -28,7 +28,7 @@ export type TemplateRow = {
   audit: Array<{ action: string; at: string; by: string | null; detail: unknown }>;
 };
 type Branch = { id: string; name: string; address: string | null; phone: string | null };
-type Company = { name: string; address: string | null; phone: string | null; hasLogo: boolean };
+type Company = { name: string; address: string | null; phone: string | null; hasLogo: boolean; serials: boolean };
 type Sale = { id: string; docNo: string; date: string; total: number };
 type Result = { error?: string; ok?: string; id?: string; version?: number } | null;
 type Tab = "general" | "design" | "preview";
@@ -250,7 +250,7 @@ function TemplateEditor({ t, branches, company, sales }: {
   };
   const live = sanitizeConfig(cfg, paper);
   const slip = (
-    <ReceiptSlip data={sale ?? SAMPLE_RECEIPT} config={live} identity={identity} paper={paper}
+    <ReceiptSlip data={sale ?? (company.serials ? SAMPLE_RECEIPT : SAMPLE_GOODS_RECEIPT)} config={live} identity={identity} paper={paper}
       logoUrl={company.hasLogo ? "/api/company-logo" : null} sample={!sale} />
   );
 

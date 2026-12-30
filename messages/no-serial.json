@@ -5,15 +5,18 @@
       "searchLabel": "Search invoice, item or customer"
     },
     "products": {
+      "searchPlaceholder": "Search product name, item code…",
       "sub": "The catalogue: what you sell and how each one is set up. Stock and costs live in Inventory."
     },
     "categories": {
+      "subsSub": "Every sub category in one list, such as the kinds inside each type.",
       "sub": "Product types, such as drinks, snacks or household goods."
     },
     "attributes": {
       "sub": "The options a product comes in: size, colour, flavour and more."
     },
     "pos": {
+      "model": "Product",
       "searchPlaceholder": "Scan a barcode, or search product…",
       "searchLabel": "Search product, item code or barcode",
       "emptyCart": "Scan a barcode or add a product.",
@@ -22,12 +25,15 @@
       }
     },
     "overview": {
+      "topModels": "Top products",
       "phonesSold": "Units sold",
       "phonesSoldHint": "Units sold today.",
       "noPhones": "Nothing sold in the last 30 days.",
       "lowStockSub": "Goods that sell, with two or fewer left."
     },
     "home": {
+      "phones": "Units",
+      "nPhones": "{n} units",
       "lookAgedPhones": "{n, plural, one {# unit} other {# units}} unsold for 90 days",
       "phonesSoldToday": "Units sold today",
       "phonesSold": "Units sold"
@@ -48,6 +54,7 @@
       "help": "The sales invoice report, pasted from Excel. Each invoice posts as a real sale with its delivery — the goods must be in stock, so import the purchases that brought them in first."
     },
     "codPanel": {
+      "refusedPlaceholder": "Changed mind, wrong item…",
       "receiveBackDetail": "Only what went out comes back: count each item. It goes back on sale in the warehouse; the invoice can be dispatched again.",
       "dispatchDetail": "The goods leave the warehouse with the driver or courier. They stay company stock, out of sale, until handed over and paid.",
       "notHomeDetail": "It stays with {name} for another try, with no second invoice and no stock moved. If it comes back to the shop meanwhile, use Back to shop."
@@ -59,6 +66,8 @@
       "exported": "{n, plural, one {# invoice} other {# invoices}} exported with their lines and totals."
     },
     "inventoryUi": {
+      "aboutText": "Stock quantity and value by category and product, for the branch and warehouse chosen. Each variant's own position is on the Stock page.",
+      "modelsInStock": "Products in stock",
       "searchPh": "Search product, item code…"
     },
     "productCatalogue": {
@@ -70,6 +79,8 @@
       "editModel": "Edit product"
     },
     "stockCount": {
+      "salesKeep": "Sales keep working while you count. Goods sold during the count drop off by themselves when the count is sent.",
+      "footTotals": "<b>{a}</b> counted",
       "scanPlaceholder": "Scan a barcode",
       "pointScanner": "Point the scanner at the barcode. Every scan shows here."
     },
@@ -93,6 +104,8 @@
       "stockOfModel": "Stock and purchases of this product"
     },
     "itemFormUi": {
+      "modelCode": "Item code",
+      "modelCodeLow": "item code",
       "typeModel": "Product name"
     },
     "actions": {
@@ -104,6 +117,64 @@
     },
     "transferWay": {
       "scan": "Scan the serial numbers that arrived"
+    },
+    "common": {
+      "model": "Product"
+    },
+    "itemForm": {
+      "model": "Product",
+      "typeModel": "Product name",
+      "autoDesc": "Enter one item code; each variant is numbered from the next free number.",
+      "modelCode": "Item code",
+      "chooseModelCode": "Type an item code, e.g. DRK."
+    },
+    "variantPicker": {
+      "autoCodes": "Auto-assign codes from Item Code",
+      "autoCodesNote": "Type one item code; the variants are numbered under it from the next free number (DRK001, DRK002…).",
+      "modelCode": "Item code",
+      "modelCodeNeeded": "Type the item code, e.g. DRK."
+    },
+    "partnerDetail": {
+      "model": "Product"
+    },
+    "picker": {
+      "model": "Product",
+      "allModels": "All products"
+    },
+    "inventory": {
+      "sum": {
+        "searchPlaceholder": "Search product, item code…"
+      },
+      "rp": {
+        "model": "Product"
+      }
+    },
+    "dashboard": {
+      "phonesSold": "Units Sold",
+      "topModels": "Top Selling Products",
+      "noPhonesSold": "Nothing sold yet.",
+      "agedPhones": "Aged Stock"
+    },
+    "sales": {
+      "reportsSub": "By day, product, place",
+      "nPhones": "{n, plural, one {# unit} other {# units}}"
+    },
+    "salesReports": {
+      "tab": {
+        "model": "By product"
+      },
+      "tabHint": {
+        "model": "Each product, all its sizes and kinds together"
+      },
+      "by": {
+        "model": "Product"
+      },
+      "byPlural": {
+        "model": "products"
+      },
+      "stackTitle": "Products and their variants",
+      "stackSub": "Each bar split by its variants · hover a piece",
+      "modelsRanked": "Products ranked"
     }
   },
   "my": {
@@ -112,15 +183,18 @@
       "searchLabel": "Invoice၊ ပစ္စည်း သို့မဟုတ် ဖောက်သည် ရှာရန်"
     },
     "products": {
+      "searchPlaceholder": "ပစ္စည်းအမည်၊ ပစ္စည်းကုဒ် ရှာရန်…",
       "sub": "ရောင်းသည့် ပစ္စည်းစာရင်းနှင့် တစ်ခုချင်း သတ်မှတ်ထားပုံ။ လက်ကျန်နှင့် ကုန်ကျစရိတ်ကို ကုန်လက်ကျန် တွင် ကြည့်ပါ။"
     },
     "categories": {
+      "subsSub": "အမျိုးအစားတစ်ခုစီထဲရှိ အမျိုးအစားခွဲ အားလုံးကို စာရင်းတစ်ခုတည်းဖြင့်။",
       "sub": "အချိုရည်၊ မုန့်၊ အိမ်သုံးပစ္စည်း စသည့် ပစ္စည်းအမျိုးအစားများ။"
     },
     "attributes": {
       "sub": "ပစ္စည်းတစ်ခု၏ ရွေးချယ်စရာများ — အရွယ်အစား၊ အရောင်၊ အရသာ စသည်။"
     },
     "pos": {
+      "model": "ပစ္စည်းအမည်",
       "searchPlaceholder": "ဘားကုဒ် စကင်ဖတ်ပါ သို့မဟုတ် ပစ္စည်း ရှာပါ…",
       "searchLabel": "ပစ္စည်း၊ ပစ္စည်းကုဒ် သို့မဟုတ် ဘားကုဒ် ရှာရန်",
       "emptyCart": "ဘားကုဒ် စကင်ဖတ်ပါ သို့မဟုတ် ပစ္စည်း ထည့်ပါ။",
@@ -129,12 +203,15 @@
       }
     },
     "overview": {
+      "topModels": "အရောင်းရဆုံး ပစ္စည်းများ",
       "phonesSold": "ရောင်းထားသော အရေအတွက်",
       "phonesSoldHint": "ယနေ့ ရောင်းထားသော အရေအတွက်။",
       "noPhones": "နောက်ဆုံး ရက် ၃၀ အတွင်း မရောင်းရသေးပါ။",
       "lowStockSub": "ရောင်းအားရှိပြီး နှစ်ခု သို့မဟုတ် ထို့ထက်နည်း ကျန်သော ပစ္စည်းများ။"
     },
     "home": {
+      "phones": "အရေအတွက်",
+      "nPhones": "{n} ခု",
       "lookAgedPhones": "ရက် 90 မရောင်းရသေးသော ပစ္စည်း {n} ခု",
       "phonesSoldToday": "ယနေ့ ရောင်းရသော အရေအတွက်",
       "phonesSold": "ရောင်းရသော အရေအတွက်"
@@ -155,6 +232,7 @@
       "help": "Excel မှ ကူးထည့်သော အရောင်း Invoice စာရင်း။ Invoice တစ်ခုစီကို ပို့ဆောင်မှုနှင့်အတူ တကယ့်အရောင်းအဖြစ် မှတ်တမ်းတင်သည် — ပစ္စည်းများ လက်ကျန်ထဲ ရှိရမည်ဖြစ်၍ ၎င်းတို့ကို ဝယ်ခဲ့သော အဝယ်များကို အရင် တင်သွင်းပါ။"
     },
     "codPanel": {
+      "refusedPlaceholder": "စိတ်ပြောင်း၊ ပစ္စည်း မှား…",
       "receiveBackDetail": "ထွက်သွားသည်သာ ပြန်လာသည် — တစ်ခုစီ ရေတွက်ပါ။ ဂိုဒေါင်တွင် ပြန်ရောင်းနိုင်ပြီး Invoice ကို ထပ်ပို့နိုင်သည်။",
       "dispatchDetail": "ပစ္စည်းများ ယာဉ်မောင်း သို့မဟုတ် Courier နှင့်အတူ ဂိုဒေါင်မှ ထွက်မည်။ အပ်ပြီး ငွေမရမချင်း ကုမ္ပဏီ လက်ကျန်အဖြစ် ရောင်း၍ မရပါ။",
       "notHomeDetail": "ထပ်ပို့ရန် {name} ထံ ဆက်ထားမည် — Invoice အသစ် မထုတ်၊ လက်ကျန် မရွှေ့ပါ။ ကြားတွင် ဆိုင်သို့ ပြန်လာလျှင် “ဆိုင်သို့ ပြန်” ကို သုံးပါ။"
@@ -166,6 +244,8 @@
       "exported": "Invoice {n} ခုကို လိုင်းနှင့် စုစုပေါင်းများနှင့်အတူ ထုတ်ပြီးပါပြီ။"
     },
     "inventoryUi": {
+      "aboutText": "ရွေးထားသော ဆိုင်ခွဲနှင့် ဂိုဒေါင်အတွက် အမျိုးအစားနှင့် ပစ္စည်းအလိုက် လက်ကျန် အရေအတွက်နှင့် တန်ဖိုး။ မျိုးကွဲ တစ်ခုချင်းကို လက်ကျန် စာမျက်နှာတွင် ကြည့်ပါ။",
+      "modelsInStock": "လက်ကျန်ရှိ ပစ္စည်း",
       "searchPh": "ပစ္စည်း၊ ပစ္စည်းကုဒ် ရှာရန်…"
     },
     "productCatalogue": {
@@ -177,6 +257,8 @@
       "editModel": "ပစ္စည်း ပြင်ရန်"
     },
     "stockCount": {
+      "salesKeep": "ရေတွက်နေစဉ် ရောင်းချမှုများ ဆက်လုပ်နိုင်သည်။ ရေတွက်စဉ်အတွင်း ရောင်းလိုက်သော ပစ္စည်းသည် ရေတွက်မှု ပို့သည့်အခါ အလိုလို ထွက်သွားမည်။",
+      "footTotals": "ရေတွက်ပြီး <b>{a}</b> ခု",
       "scanPlaceholder": "ဘားကုဒ် စကင်ဖတ်ပါ",
       "pointScanner": "စကင်နာကို ဘားကုဒ်သို့ ချိန်ပါ။ စကင်ဖတ်သမျှ ဤနေရာတွင် ပေါ်မည်။"
     },
@@ -200,6 +282,8 @@
       "stockOfModel": "ဤပစ္စည်း၏ လက်ကျန်နှင့် အဝယ်"
     },
     "itemFormUi": {
+      "modelCode": "ပစ္စည်းကုဒ်",
+      "modelCodeLow": "ပစ္စည်းကုဒ်",
       "typeModel": "ပစ္စည်း အမည်"
     },
     "actions": {
@@ -211,6 +295,64 @@
     },
     "transferWay": {
       "scan": "ရောက်လာသော serial number များ scan ဖတ်ပါ"
+    },
+    "common": {
+      "model": "ပစ္စည်းအမည်"
+    },
+    "itemForm": {
+      "model": "ပစ္စည်းအမည်",
+      "typeModel": "ပစ္စည်းအမည်",
+      "autoDesc": "ပစ္စည်းကုဒ် တစ်ခု ရိုက်ပါ။ မျိုးကွဲတစ်ခုစီကို နောက်ထပ် လွတ်နေသော နံပါတ်မှ စ၍ နံပါတ်တပ်မည်။",
+      "modelCode": "ပစ္စည်းကုဒ်",
+      "chooseModelCode": "ပစ္စည်းကုဒ် ရိုက်ပါ (ဥပမာ DRK)။"
+    },
+    "variantPicker": {
+      "autoCodes": "ပစ္စည်းကုဒ်မှ ကုဒ်များ အလိုအလျောက် ပေးရန်",
+      "autoCodesNote": "ပစ္စည်းကုဒ် တစ်ခု ရိုက်ပါ။ မျိုးကွဲများကို နောက်ထပ် လွတ်နေသော နံပါတ်မှ စ၍ နံပါတ်တပ်မည် (DRK001, DRK002…)။",
+      "modelCode": "ပစ္စည်းကုဒ်",
+      "modelCodeNeeded": "ပစ္စည်းကုဒ် ရိုက်ပါ (ဥပမာ DRK)။"
+    },
+    "partnerDetail": {
+      "model": "ပစ္စည်းအမည်"
+    },
+    "picker": {
+      "model": "ပစ္စည်းအမည်",
+      "allModels": "ပစ္စည်း အားလုံး"
+    },
+    "inventory": {
+      "sum": {
+        "searchPlaceholder": "ပစ္စည်း၊ ပစ္စည်းကုဒ် ရှာရန်…"
+      },
+      "rp": {
+        "model": "ပစ္စည်းအမည်"
+      }
+    },
+    "dashboard": {
+      "phonesSold": "ရောင်းရသော အရေအတွက်",
+      "topModels": "အရောင်းရဆုံး ပစ္စည်းများ",
+      "noPhonesSold": "မရောင်းရသေးပါ။",
+      "agedPhones": "ကြာနေသော ပစ္စည်းများ"
+    },
+    "sales": {
+      "reportsSub": "နေ့၊ ပစ္စည်း၊ နေရာ အလိုက်",
+      "nPhones": "{n} ခု"
+    },
+    "salesReports": {
+      "tab": {
+        "model": "ပစ္စည်းအမည်အလိုက်"
+      },
+      "tabHint": {
+        "model": "ပစ္စည်းတစ်မျိုးစီ၊ အရွယ်အစားနှင့် မျိုးကွဲအားလုံး ပေါင်း"
+      },
+      "by": {
+        "model": "ပစ္စည်းအမည်"
+      },
+      "byPlural": {
+        "model": "ပစ္စည်းအမည်"
+      },
+      "stackTitle": "ပစ္စည်းနှင့် မျိုးကွဲများ",
+      "stackSub": "ဘားတစ်ခုစီကို မျိုးကွဲအလိုက် ခွဲပြထားသည် · အပိုင်းပေါ် ထောက်ကြည့်ပါ",
+      "modelsRanked": "ပစ္စည်း အဆင့်"
     }
   }
 }

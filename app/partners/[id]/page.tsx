@@ -67,7 +67,7 @@ export default async function Partner({ params, searchParams }: {
     const reports = [
       { href: `/receivables/ledger?partner=${id}`, title: "Statement", sub: "Every invoice, payment and the running balance", where: "Customer ledger" },
       { href: `/sales/invoices?customer=${id}`, title: "Invoices", sub: owes > 0.005 ? `${money(owes)} still owed` : bought ? `${bought.n} ${bought.n === 1 ? "invoice" : "invoices"}, all settled` : "None yet", where: "Sales invoices" },
-      { href: `/sales/reports?customer=${id}&by=item&from=${bought?.first ?? today}`, title: "What they bought", sub: "By item, model, brand or category", where: "Sales report" },
+      { href: `/sales/reports?customer=${id}&by=item&from=${bought?.first ?? today}`, title: "What they bought", sub: `By item, ${serialTrackingOn(company) ? "model" : "product"}, brand or category`, where: "Sales report" },
       ...(serialTrackingOn(company) ? [{ href: `/inventory/phones?customer=${id}&status=ALL&view=list`, title: "Phones bought", sub: "Every IMEI sold to them", where: "IMEI inventory" }] : []),
     ].filter((r) => opensPath(r.href, user, company));
     const canEdit = can(user, "partners.manage");

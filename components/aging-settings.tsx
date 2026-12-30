@@ -82,7 +82,7 @@ export function AgingSettingsForm({ action, rules, pace, groups }: {
         </div>
         <p className="ie-note" style={{ marginTop: 0 }}>
           Judged by sales, not by age: how many days the stock on hand lasts at the last 90 days&apos; selling rate.
-          A phone received 10 days ago that has not sold is fresh, and slow.
+          An item received 10 days ago that has not sold is fresh, and slow.
         </p>
         <div className="ags-pace">
           <label className="ie-field"><span>Fast: lasts up to</span>

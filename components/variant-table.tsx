@@ -3,6 +3,7 @@
 import { useActionState, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { RotateCcw } from "lucide-react";
 import type { ActionResult } from "@/lib/actions";
 import { optionLabel } from "@/lib/item-code";
@@ -109,6 +110,7 @@ function VariantForm({ v, action, photosOn, modelName }: {
   v: EditorVariant; action: (prev: unknown, fd: FormData) => Promise<ActionResult>; photosOn: boolean; modelName: string;
 }) {
   const router = useRouter();
+  const tc = useTranslations("productCatalogue");
   const [state, formAction, pending] = useActionState<ActionResult | null, FormData>(action as never, null);
   useNotice(state);
   const defaultName = `${modelName} ${v.parts.map((p) => optionLabel(p.a, p.o)).join(" / ")}`.trim();
@@ -160,7 +162,7 @@ function VariantForm({ v, action, photosOn, modelName }: {
       <div className="ie4-vfoot">
         <span className="ie3-hint">
           Prices for {v.code}: <Link href={`/items/prices?q=${encodeURIComponent(v.code)}`}>set in Price levels →</Link>
-          {" · "}<Link href={`/items/stock?q=${encodeURIComponent(v.code)}`}>Stock &amp; IMEIs →</Link>
+          {" · "}<Link href={`/items/stock?q=${encodeURIComponent(v.code)}`}>{tc("stockImeis")}</Link>
         </span>
         <button type="button" className="ie3-btn" disabled={!dirty} onClick={() => { setF(start()); setTouched(false); setRk((k) => k + 1); }}>Cancel</button>
         <button type="submit" className="ie3-btn primary" disabled={pending || !dirty || !f.name.trim() || !f.code.trim()}>{pending ? "Saving…" : "Save variant"}</button>

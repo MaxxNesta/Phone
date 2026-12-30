@@ -119,7 +119,7 @@ export function StockAgingBoard({ rows, labels, ranges, seeCost, pace, multiBran
   const label = (i: number) => labels[i];
 
   const exportCsv = () => downloadCsv("inventory-aging.csv",
-    ["Model", "Variant", "Code", "Branch", "Units", ...(inPacks ? ["Unit", "In packs"] : []), ...(seeCost ? ["Value"] : []), ...labels.map((l) => `${l} (units)`),
+    ["Product", "Variant", "Code", "Branch", "Units", ...(inPacks ? ["Unit", "In packs"] : []), ...(seeCost ? ["Value"] : []), ...labels.map((l) => `${l} (units)`),
       "Average age", "Oldest", "Sold 30d", "Sold 90d", "Pace"],
     kept.map((r) => [r.model, r.variant ?? "", r.code, r.branch, n0(r.units), ...(inPacks ? [r.base ?? "", cnt(r.units, [r])] : []), ...(seeCost ? [Math.round(r.value)] : []),
       ...r.units4.map(n0), r.avgAge, r.oldest, r.sold30, r.sold90, PACE_LABEL[r.pace]]));
@@ -187,7 +187,7 @@ export function StockAgingBoard({ rows, labels, ranges, seeCost, pace, multiBran
             <ul className="helplist ok">
               <li>Days since the goods first came into the shop, counted from the receipt they were bought on</li>
               <li>Moving them to another branch does not make them new: a transfer keeps the age of what it took</li>
-              <li>A phone keeps the receipt it was first bought on, even after a return</li>
+              <li>An item with its own number keeps the receipt it was first bought on, even after a return</li>
               <li>A row&rsquo;s age is the average over its units; oldest is its oldest receipt</li>
             </ul>
             <p className="eyebrow" style={{ margin: "1rem 0 0.35rem" }}>Age groups</p>
@@ -198,7 +198,7 @@ export function StockAgingBoard({ rows, labels, ranges, seeCost, pace, multiBran
             <ul className="helplist ok">
               <li>Days the stock would last at the last 90 days&rsquo; selling rate: on hand ÷ (sold in 90 days ÷ 90)</li>
               <li><b>Fast</b> up to {pace.fastDays} days · <b>Moderate</b> {pace.fastDays + 1}–{pace.slowDays} · <b>Slow</b> over {pace.slowDays} · <b>No sales</b> nothing sold in 90 days</li>
-              <li>A separate question from age: a phone that came in last week and has not sold is fresh but slow</li>
+              <li>A separate question from age: an item that came in last week and has not sold is fresh but slow</li>
             </ul>
             <p className="hint" style={{ marginTop: "1rem" }}>Example: 10 units received 15 Aug, 6 sold: the 4 left are 110 days old, and still 110 days old if they move to another branch on 3 Nov. The group names and cut-offs are the shop&rsquo;s own, in Inventory aging settings.</p>
           </div>
@@ -234,7 +234,7 @@ export function StockAgingBoard({ rows, labels, ranges, seeCost, pace, multiBran
             <button type="button" className="btn ghost" onClick={exportCsv}><Download size={14} aria-hidden="true" /> Export</button>
             <label className="dt-search ax-search">
               <Search size={15} aria-hidden="true" />
-              <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Model, variant or code" aria-label="Search" />
+              <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Product, variant or code" aria-label="Search" />
             </label>
           </div>
         </div>

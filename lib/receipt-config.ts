@@ -354,6 +354,18 @@ export const SAMPLE_RECEIPT: ReceiptData = {
   onAccount: 0,
 };
 
+/** The same totals for a shop without IMEI numbers. */
+export const SAMPLE_GOODS_RECEIPT: ReceiptData = {
+  ...SAMPLE_RECEIPT,
+  lines: [
+    { ...SAMPLE_RECEIPT.lines[0], productName: "Cooking oil", itemName: "Cooking oil 5 L", variant: "5 L",
+      qty: 200, unitPrice: 39_000, imeis: [], warrantyMonths: null },
+    { ...SAMPLE_RECEIPT.lines[1], productName: "Instant noodles, chicken flavour, carton of 30 packs",
+      itemName: "Instant noodles, chicken flavour, carton of 30 packs", qty: 20, unitPrice: 24_500 },
+    { ...SAMPLE_RECEIPT.lines[2], productName: "Drinking water 1 L", itemName: "Drinking water 1 L" },
+  ],
+};
+
 export const SAMPLE_IDENTITY: ReceiptIdentity = {
   companyName: "Your shop", branchName: "Main branch", address: "No. 1, Example Street, Yangon",
   phone: "09 000 000 000", hasLogo: false,

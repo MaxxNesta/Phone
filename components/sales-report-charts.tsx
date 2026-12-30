@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { useTranslations } from "next-intl";
 
 /**
  * The sales report's charts (2026-12-07, owner-approved preview): a card
@@ -301,6 +302,7 @@ export function Quadrant({ rows }: { rows: BRow[] }) {
 
 /** Each model's bar split into its variants. */
 export function ModelStack({ rows, variants, seeCost }: { rows: BRow[]; variants: Record<string, { name: string; revenue: number }[]>; seeCost: boolean }) {
+  const t = useTranslations("salesReports");
   const [metric, switcher] = useMetric(seeCost);
   const [hv, setHv] = useState<string | null>(null);
   const top = [...rows].sort((a, b) => val(b, metric) - val(a, metric)).slice(0, 10);
@@ -308,7 +310,7 @@ export function ModelStack({ rows, variants, seeCost }: { rows: BRow[]; variants
   const SH = ["#2F6BD9", "#5B8BE3", "#86A9EC", "#B0C8F3", "#D3E0F8", "#E8EFFB"];
   return (
     <section className="sx-card">
-      <div className="sx-cardhead"><div><h2>Models and their variants</h2><p>Each bar split by its variants · hover a piece · accessories sold by quantity are under Item</p></div>{switcher}</div>
+      <div className="sx-cardhead"><div><h2>{t("stackTitle")}</h2><p>{t("stackSub")}</p></div>{switcher}</div>
       {top.map((r) => {
         const all = variants[r.key] ?? [];
         const parts = all.length > 6 ? [...all.slice(0, 5), { name: `${all.length - 5} more`, revenue: all.slice(5).reduce((s, v) => s + v.revenue, 0) }] : all;
@@ -324,7 +326,7 @@ export function ModelStack({ rows, variants, seeCost }: { rows: BRow[]; variants
           </div>
         );
       })}
-      <p className="sx-hint">{hv ?? "The darkest piece is each model's best-selling variant"}</p>
+      <p className="sx-hint">{hv ?? "The darkest piece is the best-selling variant"}</p>
     </section>
   );
 }

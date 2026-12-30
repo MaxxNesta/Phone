@@ -85,7 +85,7 @@ export function SalesMarginView({ rows, by, label, seeCost, tabs, more, months, 
         {seeCost && <div className="smg-fig"><small>{tx("grossProfit")}</small><b>{short(totGp ?? 0)}<i>MMK</i></b><span>{tx("afterCost")}</span></div>}
         {seeCost && <div className="smg-fig"><small>{tx("margin")}</small><b>{margin === null ? "—" : margin.toFixed(1)}<i>%</i></b>
           <span className="smg-gauge" aria-hidden="true"><i style={{ width: `${Math.max(0, Math.min(100, (margin ?? 0) * 10))}%` }} /></span><span>{tx("ofEverySale")}</span></div>}
-        <div className="smg-fig"><small>{tx("unitsSold")}</small><b>{money(tot.units)}</b><span>{tx("devicesOther", { devices: money(devices.units), other: money(Math.max(0, tot.units - devices.units)) })}</span></div>
+        <div className="smg-fig"><small>{tx("unitsSold")}</small><b>{money(tot.units)}</b><span>{devices.units > 0 && tx("devicesOther", { devices: money(devices.units), other: money(Math.max(0, tot.units - devices.units)) })}</span></div>
       </section>
 
       <div className={`smg-grid${seeCost ? "" : " one"}`}>
