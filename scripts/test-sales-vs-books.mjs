@@ -209,12 +209,6 @@ try {
       const rows = await phoneSales(co.id, from, last.d, by, false);
       same(`Sales & margin by ${by}`, add(rows, "revenue"), add(rows, "cost"));
     }
-    same("Overview by state", add(await Q.getRevenueByRegion(co.id, from, end), "revenue"));
-    same("Overview by customer type", add(await Q.getRevenueByCustomerCategory(co.id, from, end), "revenue"));
-    same("Overview by category", add(await Q.getTopCategories(co.id, from, end, 999), "revenue"));
-    // Only items that earned something: one with more given back than sold is not a top item.
-    const net = (await phoneSales(co.id, from, last.d, "variant", false)).filter((r) => r.revenue > 0);
-    check("Top items are the items that earned something", near(add(await Q.getTopItems(co.id, from, end, 999), "revenue"), add(net, "revenue")));
     const places = Object.values((await getMarkets(co.id, from, last.d)).regions);
     same("Sales map", add(places, "sales"), add(places, "sales") - add(places, "gp"));
     let rev = 0, cost = 0;

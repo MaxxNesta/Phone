@@ -96,7 +96,6 @@ try {
   await check("salesperson", "/purchases", "denied", "no purchases");
   await check("salesperson", "/items/stock", lacks("Avg. cost"), "stock without cost");
   await check("salesperson", "/inventory/intelligence", "denied", "no margin report");
-  await check("salesperson", "/overview", "denied", "no whole-business overview");
   await check("salesperson", "/documents/history", "denied", "no void/amend history");
   await check("salesperson", "/finance/balance-sheet", "denied", "no financial statements");
   await check("salesperson", "/finance/income-statement", "denied", "no P&L");

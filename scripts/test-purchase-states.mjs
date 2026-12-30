@@ -251,23 +251,25 @@ try {
       `${finalOrder} / ${finalMatch?.state} / paid`);
   }
 
-  // ---- the dashboard and the order list must agree ------------------------
-  // They count the same orders and used the same word for different things:
-  // the list calls an order Open only when nothing has arrived, the dashboard
-  // called every order with anything still to come "open". Two partly
-  // received orders therefore showed as "2 purchase orders open" beside a
-  // list showing none of them Open — which reads as a wrong number rather
-  // than a wrong word.
+  // ---- what is still to come, against the documents themselves -------------
+  // Every screen reads v_order_outstanding, so it is checked here against a
+  // count made straight from the orders and receipts.
   {
-    const { getActionItems } = await import("../lib/queries.ts");
-    const a = await getActionItems(co.id);
+    const [a] = await sql`
+      with per_order as (
+        select order_id, sum(fulfilled) as done, sum(outstanding) as remaining
+          from v_order_outstanding
+         where company_id = ${co.id} and doc_type = 'PURCHASE_ORDER' group by order_id)
+      select count(*)::int as open,
+             count(*) filter (where done < 0.0001)::int as not_started,
+             count(*) filter (where done >= 0.0001)::int as partial
+        from per_order where remaining > 0.0001`;
 
     // Ground truth straight from the documents, labelled the way
     // orderDisplayStatus labels it.
     // Credited both ways, as the receipts themselves are linked: by the order
     // line a receipt line names, and failing that by the order its document
-    // names. Computing it only the first way is exactly the mistake that put
-    // the dashboard and the order list out of step.
+    // names.
     const rows = await sql`
       with ord as (
         select o.id, ol.item_id, sum(ol.base_qty) as ordered
@@ -298,22 +300,17 @@ try {
     const listOpen = awaiting.filter((r) => n(r.done) <= 0.0001).length;
     const listPartial = awaiting.filter((r) => n(r.done) > 0.0001).length;
 
-    check("the dashboard counts every order with goods still to come",
-      a.purchaseOrders.open === awaiting.length,
-      `dashboard ${a.purchaseOrders.open}, actually ${awaiting.length}`);
-    check("and splits them exactly as the list labels them",
-      a.purchaseOrders.notStarted === listOpen && a.purchaseOrders.partial === listPartial,
-      `dashboard ${a.purchaseOrders.notStarted}/${a.purchaseOrders.partial}, ` +
-      `list ${listOpen} Open / ${listPartial} Partially Fulfilled`);
-    check("the two halves account for the whole",
-      a.purchaseOrders.notStarted + a.purchaseOrders.partial === a.purchaseOrders.open,
-      `${a.purchaseOrders.notStarted} + ${a.purchaseOrders.partial} vs ${a.purchaseOrders.open}`);
+    check("every order with goods still to come is counted",
+      a.open === awaiting.length, `counted ${a.open}, actually ${awaiting.length}`);
+    check("and splits exactly as the list labels them",
+      a.not_started === listOpen && a.partial === listPartial,
+      `counted ${a.not_started}/${a.partial}, list ${listOpen} Open / ${listPartial} Partially Fulfilled`);
 
     // A fully received order must not be counted as awaiting anything, even
     // though the same order is still unpaid and its invoice still open.
     const fulfilled = rows.filter((r) => n(r.ordered) - n(r.done) <= 0.0001).length;
     check("a fully received order is counted as awaiting nothing",
-      fulfilled > 0 && a.purchaseOrders.open === rows.length - fulfilled,
+      fulfilled > 0 && a.open === rows.length - fulfilled,
       `${fulfilled} fulfilled of ${rows.length}`);
   }
 

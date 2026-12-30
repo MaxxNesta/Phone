@@ -83,14 +83,14 @@ try {
 
   // Every figure a screen shows for sales or purchases, plus the ledger.
   const snapshot = async () => {
-    const [so, po, pace, exec, so2, series, branch, region, cat, top, rcpt, spend, scat, is, bs, tb] = await Promise.all([
+    const [so, po, pace, exec, so2, series, branch, region, top, rcpt, spend, is, bs, tb] = await Promise.all([
       salesOverview(co.id, null), purchasesOverview(co.id, null, { payables: true, stock: true }),
       monthPace(co.id, null), executiveData(co.id, from, to),
       Q.getSalesOverview(co.id, from, to), Q.getSalesSeries(co.id, from, to),
-      phoneSales(co.id, from, day, "branch", false), Q.getRevenueByRegion(co.id, from, to),
-      Q.getRevenueByCustomerCategory(co.id, from, to), Q.getSalesBreakdown(co.id, from, day, "customer", null),
+      phoneSales(co.id, from, day, "branch", false), phoneSales(co.id, from, day, "region", false),
+      Q.getSalesBreakdown(co.id, from, day, "customer", null),
       Q.getReceiptsByAccount(co.id, from, to), Q.getSupplierSpend(co.id, from, day),
-      Q.getSpendBySupplierCategory(co.id, from, to), Q.getIncomeStatement(co.id, from, day),
+      Q.getIncomeStatement(co.id, from, day),
       Q.getBalanceSheet(co.id, day),
       sql`select account_id, sum(base_amount)::float as bal from journal_line where company_id = ${co.id}
            group by 1 having sum(base_amount) <> 0 order by 1`,
@@ -127,12 +127,10 @@ try {
       "sales report series": JSON.stringify(series),
       "sales and margin by branch": [total(branch, "revenue"), total(branch, "cost"), total(branch, "units")],
       "revenue by region": total(region, "revenue"),
-      "revenue by customer category": total(cat, "revenue"),
       "this customer in top customers": mine ? [n(mine.revenue), mine.invoices] : null,
       "takings by channel": total(rcpt, "revenue"),
       "purchases overview month": [po.month.invoices, n(po.month.spend)],
       "this supplier's spend": supplier ? [n(supplier.spend), supplier.invoices] : null,
-      "spend by supplier category": [total(scat, "revenue"), total(scat, "invoices")],
       "income statement": JSON.stringify(is),
       "balance sheet": JSON.stringify(bs),
       "trial balance": JSON.stringify(tb),

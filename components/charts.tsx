@@ -4,7 +4,6 @@ import {
   ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip, CartesianGrid,
   BarChart, Bar, LabelList, Cell, PieChart, Pie, Legend,
 } from "recharts";
-import { useRouter } from "next/navigation";
 import { money } from "@/lib/format";
 
 const monthLabel = (ym: string) => {
@@ -101,79 +100,6 @@ export function RankedBarChart({
         </li>
       ))}
     </ol>
-  );
-}
-
-/**
- * The dashboard's revenue bars.
- *
- * Its own chart rather than a variant of RevenueTrendChart, because the two
- * are answering different questions. That one is a trend line with a grid and
- * axes, read for shape; this is six columns read for size, with the current
- * month picked out so the eye lands on it first.
- *
- * Months with nothing posted keep their place at zero. A gap in trading is
- * information, and a chart that quietly drops the month says the opposite of
- * what happened.
- */
-export function RevenueBars({
-  data, selected, hrefs,
-}: {
-  data: { month: string; revenue: number | string }[];
-  /** The month this card is currently reporting on, as YYYY-MM. */
-  selected?: string | null;
-  /** Where each bar goes — built on the server so a click keeps whatever
-   *  the other cards' pickers are set to. */
-  hrefs?: Record<string, string>;
-}) {
-  const router = useRouter();
-  const rows = data.map((d) => ({
-    ym: d.month, month: monthLabel(d.month), revenue: Number(d.revenue),
-  }));
-  // Whichever month the figures above are about is the one picked out. With
-  // no month chosen that is the newest bar, as it always was.
-  const lit = selected
-    ? rows.findIndex((r) => r.ym === selected)
-    : rows.length - 1;
-  return (
-    <ResponsiveContainer width="100%" height={210}>
-      <BarChart data={rows} margin={{ top: 4, right: 0, bottom: 0, left: 0 }}>
-        <XAxis
-          dataKey="month"
-          tickLine={false}
-          axisLine={false}
-          tick={{ fontSize: 12, fill: "var(--muted)" }}
-          dy={6}
-        />
-        <Tooltip
-          cursor={{ fill: "color-mix(in srgb, var(--chart-1) 6%, transparent)" }}
-          content={<ChartTooltip />}
-        />
-        {/* A bar is the way to ask for that month on its own — the whole
-            dashboard follows, and the month keeps five behind it for
-            context rather than becoming the entire chart. */}
-        <Bar
-          dataKey="revenue" radius={[6, 6, 6, 6]} maxBarSize={18}
-          cursor="pointer"
-          onClick={(_data: unknown, index: number) => {
-            const href = hrefs?.[rows[index]?.ym ?? ""];
-            // Same reason as the period links: the chart stays where it is.
-            if (href) router.push(href, { scroll: false });
-          }}
-        >
-          {rows.map((_, i) => (
-            <Cell
-              key={i}
-              fill={rows[i].revenue < 0
-                ? (i === lit ? NEGATIVE : "color-mix(in srgb, var(--bad) 26%, transparent)")
-                : i === lit
-                  ? "var(--chart-1)"
-                  : "color-mix(in srgb, var(--chart-1) 22%, transparent)"}
-            />
-          ))}
-        </Bar>
-      </BarChart>
-    </ResponsiveContainer>
   );
 }
 

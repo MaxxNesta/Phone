@@ -399,12 +399,11 @@ try {
 
     // The two figures are read from the same allocations, so they cannot
     // drift: the card is the sum of the list.
-    const kpis = await Q.getKpis(co.id);
+    const [card] = await sql`select coalesce(sum(available), 0)::float as customer from v_partner_advance where company_id = ${co.id} and doc_type = 'CUSTOMER_RECEIPT'`;
     const onAccount = (await Q.getAdvanceLedger(co.id, "CUSTOMER"))
       .reduce((t, r) => t + r.remaining, 0);
-    check("the list and the dashboard agree on what is on account",
-      near(onAccount, n(kpis.advances.customer)),
-      `list ${onAccount} vs card ${n(kpis.advances.customer)}`);
+    check("the list agrees with what is on account",
+      near(onAccount, card.customer), `list ${onAccount} vs ${card.customer}`);
 
     await invariants("after listing advances");
   }

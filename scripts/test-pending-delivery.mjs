@@ -136,13 +136,11 @@ try {
 
   // ---- everything that reads this agrees ----------------------------------
   //
-  // The delivery page saying 900 outstanding while the dashboard says nothing
-  // is waiting, and the stock position calling those 900 units free to sell,
-  // is three screens disagreeing about one fact.
+  // The delivery page saying 900 outstanding while the stock position calls
+  // those 900 units free to sell is two screens disagreeing about one fact.
 
-  const dash = await Q.getActionItems(co.id);
-  check("the dashboard counts a part-shipped invoice as pending",
-    dash.pendingDeliveryInvoices === 1, `${dash.pendingDeliveryInvoices}`);
+  const waiting = await Q.getPendingDeliveryLines(co.id);
+  check("a part-shipped invoice still counts as pending", waiting.length === 1, `${waiting.length}`);
 
   const reserved = (await Q.getReservedQty(co.id))
     .filter((r) => r.item_id === item.id)

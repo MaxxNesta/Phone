@@ -308,8 +308,6 @@ export async function ownerUser(): Promise<SessionUser | null> {
 // only a signed-in user.
 
 export const PATH_PERMISSIONS: Array<[string, Permission]> = [
-  // The old whole-business overview: balances, aging, ledger health.
-  ["/overview", "accounting.view"],
   // Voids and amendments across every branch and document type.
   ["/documents/history", "accounting.view"],
   ["/settings/users", "users.manage"],

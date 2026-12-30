@@ -81,7 +81,10 @@ try {
         from v_order_outstanding where order_id = ${orderId}`;
     return rows[0];
   };
-  const overdue = async () => n((await Q.getActionItems(co.id)).purchaseOrders.overdue);
+  const overdue = async () => (await sql`
+    select 1 from v_order_outstanding
+     where company_id = ${co.id} and doc_type = 'PURCHASE_ORDER' and due_date < fn_shop_today()
+     group by order_id having sum(outstanding) > 0.0001`).length;
 
   // ---- the reported case, posted the way it happens ----------------------
 
