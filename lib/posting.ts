@@ -3719,8 +3719,11 @@ async function _postDelivery(tx: TransactionSql, input: FulfillmentInput) {
     if (billedBy) {
       const owing = await tx`
         select dl.id, dl.item_id, dl.base_qty,
+               -- What a voided delivery claimed is owed again: the goods came back.
                coalesce((select sum(a.qty) from sales_cost_allocation a
-                          where a.invoice_line_id = dl.id), 0) as claimed
+                           join document by_doc on by_doc.id = a.posted_by_document_id and by_doc.status = 'POSTED'
+                          where a.invoice_line_id = dl.id and a.reverses_id is null
+                            and not exists (select 1 from sales_cost_allocation r where r.reverses_id = a.id)), 0) as claimed
           from document_line dl
           join item i on i.id = dl.item_id
          where dl.document_id = ${billedBy.id}
@@ -11478,8 +11481,13 @@ async function voidDocumentIn(
      * Only this invoice's own claims, and only ones not already released —
      * an amendment that runs twice must not hand the same goods back twice,
      * which the table's own guard would refuse anyway.
+     *
+     * A delivery sent against an invoice claims for it, so it gives back what
+     * it claimed itself. Until 2026-12-30 it did not: sent again, the goods
+     * found their line already costed, and the cost stayed in the holding
+     * account and never reached cost of sales.
      */
-    if (doc.doc_type === "SALES_INVOICE") {
+    if (doc.doc_type === "SALES_INVOICE" || doc.doc_type === "DELIVERY") {
       const claims = await tx`
         select a.id, a.invoice_line_id, a.consumption_id, a.qty, a.unit_cost, a.landed_amount,
                c.qty as consumed, c.expense_account_id, sm.item_id, sm.location_id,
@@ -11488,7 +11496,7 @@ async function voidDocumentIn(
           join stock_lot_consumption c on c.id = a.consumption_id
           join stock_movement sm on sm.id = c.stock_movement_id
           join document_line dl on dl.id = a.invoice_line_id
-         where dl.document_id = ${doc.id}
+         where ${doc.doc_type === "DELIVERY" ? tx`a.posted_by_document_id = ${doc.id}` : tx`dl.document_id = ${doc.id}`}
            and a.reverses_id is null
            and not exists (
              select 1 from sales_cost_allocation r where r.reverses_id = a.id)
