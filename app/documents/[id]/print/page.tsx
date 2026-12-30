@@ -218,7 +218,7 @@ export default async function DocumentPrint({
       debit: Number(j.debit),
       credit: Number(j.credit),
     })),
-    totals: hideValue ? [] : billTotals ? billTotals : hasLines
+    totals: hideValue || d.doc_type.startsWith("BASKET_") ? [] : billTotals ? billTotals : hasLines
       ? [
           ...(Number(d.net_total) !== Number(d.gross_total)
             ? [{ label: t("subtotal"), value: Number(d.net_total) },

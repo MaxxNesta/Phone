@@ -1766,7 +1766,7 @@ export default async function DocumentPage({
         <DocPanelList items={(versions.length ? versions : [{ id: doc.id, version: Number(doc.version ?? 1), gross_total: doc.gross_total,
             superseded: false, reason: null, acted_at: people.doc?.posted_at ?? null, edited_by: people.doc?.posted_by ?? null } as any])
           .slice().reverse().map((v: any) => ({
-            id: String(v.id), title: `v${v.version} · ${money(v.gross_total)} ${base}`,
+            id: String(v.id), title: `v${v.version}${Number(v.gross_total) ? ` · ${money(v.gross_total)} ${base}` : ""}`,
             sub: `${v.superseded ? tx("corrected") : tx("standsNow")}${v.edited_by ? ` · ${v.edited_by}` : ""}${v.acted_at ? `, ${stamp(v.acted_at)}` : ""}${v.reason ? ` · ${v.reason}` : ""}`,
             href: v.id === doc.id ? null : `/documents/${v.id}`,
           }))} />

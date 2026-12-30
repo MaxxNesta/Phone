@@ -246,6 +246,8 @@ try {
   const slip = await getReceipt(co.id, fixed.replacementId, null);
   check("a corrected invoice still prints what is inside, without the packing", slip!.lines[0].inside!.replace(/\u00a0/g, " ") === `2 PCS SOAP, 1 PCS TEA`, slip!.lines);
   await ties("two prices");
+  const [shows] = await sql`select count(*)::int as n from document where company_id = ${co.id} and doc_type in ('BASKET_MADE', 'BASKET_OPENED') and (gross_total <> 0 or net_total <> 0)`;
+  check("no basket document carries its cost as a total, where lists would show it", shows.n === 0, shows);
   check("another company's basket is not shown", (await B.basketForSale({ ...(user as object), companyId: randomUUID() } as never, box, wh.id, day)) === null && (await B.basketForSale(user, box, wh.id, day)) !== null);
 } catch (e) {
   bad++;

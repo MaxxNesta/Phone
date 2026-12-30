@@ -7835,7 +7835,8 @@ export async function postBasketsMade(input: BasketDoc & {
     const [acct] = await tx`select fn_stock_account(${companyId}, ${basket.id}, ${locationId}) as a`;
     journal.unshift({ accountId: acct.a, amount: total, locationId, memo: "Gift baskets" });
     const entryId = await writeJournal(tx, companyId, docDate, "BASKET_MADE", doc.id, `${doc.docNo} gift baskets bundled`, journal, locationId);
-    await tx`update document set journal_entry_id = ${entryId}, net_total = ${total}, gross_total = ${total} where id = ${doc.id}`;
+    // Its total stays 0, as for goods given free: it would be a cost, and lists show totals to people who may not see costs.
+    await tx`update document set journal_entry_id = ${entryId} where id = ${doc.id}`;
     return { id: doc.id, docNo: doc.docNo, total, expiry };
   });
 }
@@ -7956,7 +7957,7 @@ export async function postBasketsOpened(input: BasketDoc & {
     }
     for (const c of await stockCredits(tx, companyId, basket.id, locationId, plan)) journal.push({ accountId: c.accountId, amount: -c.amount, locationId, memo: "Gift baskets" });
     const entryId = await writeJournal(tx, companyId, docDate, "BASKET_OPENED", doc.id, `${doc.docNo} gift baskets unbundled`, journal, locationId);
-    await tx`update document set journal_entry_id = ${entryId}, net_total = ${plan.totalCost}, gross_total = ${plan.totalCost} where id = ${doc.id}`;
+    await tx`update document set journal_entry_id = ${entryId} where id = ${doc.id}`;
     return { id: doc.id, docNo: doc.docNo, total: plan.totalCost, loss };
   });
 }
