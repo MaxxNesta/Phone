@@ -29,8 +29,8 @@ const band = (m: number | null) => (m === null ? "" : m < 2 ? "thin" : m >= 5 ? 
 const MONTH = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const TOP = 8;
 
-export function SalesMarginView({ rows, by, label, seeCost, tabs, more, months, devices, file }: {
-  rows: SmRow[]; by: string; label: string; seeCost: boolean; tabs: Tab[]; more: Tab[];
+export function SalesMarginView({ rows, waiting, by, label, seeCost, tabs, more, months, devices, file }: {
+  rows: SmRow[]; /** Invoiced, not delivered yet: in no figure here. */ waiting: number; by: string; label: string; seeCost: boolean; tabs: Tab[]; more: Tab[];
   months: { month: string; revenue: number }[]; devices: { units: number; revenue: number; cost: number | null }; file: string;
 }) {
   const tx = useTranslations("salesMargin");
@@ -76,6 +76,7 @@ export function SalesMarginView({ rows, by, label, seeCost, tabs, more, months, 
       <section className="smg-band">
         <div className="smg-fig lead">
           <small>{tx("revenue")}</small><b>{short(tot.revenue)}<i>MMK</i></b>
+          {waiting > 0 && <span>{tx("waiting", { amount: short(waiting) })}</span>}
           {months.length > 1 && (
             <div className="smg-months" aria-label={tx("byMonth")}>
               {months.slice(-12).map((m, i, a) => <span key={m.month} className={i === a.length - 1 ? "now" : undefined} style={{ height: `${Math.max(6, (m.revenue / maxMonth) * 100)}%` }} title={`${MONTH[Number(m.month.slice(5)) - 1]} ${m.month.slice(0, 4)}: ${money(m.revenue)}`}><em>{MONTH[Number(m.month.slice(5)) - 1]}</em></span>)}

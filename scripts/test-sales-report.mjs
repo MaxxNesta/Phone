@@ -1,22 +1,19 @@
-// The two bases a sales report can be read on.
+// What a sales report counts: the goods customers have received.
 //
 //   npx tsx scripts/test-sales-profitability.mjs
 //
 // Posts real documents and empties the transaction tables first. Run against
 // a scratch database.
 //
-// The report offers two answers to "what did we make", and they are both
-// right. On the accounting-period basis revenue is what was invoiced in the
-// window and cost is what the deliveries consumed in the same window; it ties
-// to the income statement and says nothing about whether the two describe the
-// same goods. On the profitability basis the invoices in the window are set
-// against the goods that actually went out for them — whenever they went out
-// — and revenue with nothing behind it is reported outside the margin.
+// A sale counts when the customer has the goods (lib/earned-sales.ts, owner
+// 2026-12-30), as the ledger does. What is invoiced and not delivered stands
+// beside the figures and is in none of them.
 //
-// So these cases are the ones where the two must disagree, and disagree by a
-// knowable amount: goods out in one month billed in the next, a bill with
-// nothing shipped against it, a part shipment, and one delivery billed twice.
-// A naive implementation passes the first case and fails every other.
+// So the cases are the ones where invoice and goods part ways: goods out in
+// one month billed in the next, a bill with nothing shipped against it, a
+// part shipment, one delivery billed twice, free goods sent later, a price
+// lowered before delivery, and a delivery undone. After each, the report has
+// to say what the ledger says.
 
 import { readFileSync, existsSync } from "node:fs";
 import { join, dirname } from "node:path";
@@ -35,7 +32,9 @@ if (!process.env.DATABASE_URL && existsSync(join(root, ".env"))) {
 }
 
 const P = await import("../lib/posting.ts");
-const { getSalesBreakdown, getSalesOverview } = await import("../lib/queries.ts");
+const { getSalesBreakdown, getSalesOverview, getSalesSeries, getSalesPivotFacts } = await import("../lib/queries.ts");
+const { phoneSales } = await import("../lib/phone.ts");
+const { reportVsBooks } = await import("./report-vs-books.mjs");
 
 const url = process.env.DATABASE_URL;
 const local = url.includes("localhost") || url.includes("127.0.0.1");
@@ -102,6 +101,12 @@ try {
     return { ...cuts.item, cuts };
   };
 
+  /** Both customers' sales and cost, day by day, as the ledger posted them. */
+  const booksAgree = async (label) => {
+    const off = [...await reportVsBooks(co.id, cust.id), ...await reportVsBooks(co.id, other.id)];
+    check(`${label}: the report says what the ledger says`, off.length === 0, off.length ? JSON.stringify(off) : "");
+  };
+
   /** The same figure however the report is sliced, or the report is lying. */
   const agrees = (t, label) => {
     const keys = ["revenue", "cost", "unmatched", "qty"];
@@ -122,6 +127,7 @@ try {
   check("and the cost of the goods behind it", r.cost === 10000, `${r.cost}`);
   check("nothing is waiting to be shipped", r.unmatched === 0, `${r.unmatched}`);
   agrees(r, "counter sale");
+  await booksAgree("counter sale");
 
   // ------------------------------------------- goods in June, bill in July
   console.log("\n  goods out in June, billed in July\n");
@@ -153,21 +159,18 @@ try {
     lines: [{ itemId: item.id, qty: 8, unitPrice: 3000 }] });
 
   r = await totals(Q3);
-  check("the revenue counts, because it was invoiced",
-    r.revenue === 50000 + 24000, `${r.revenue}`);
-  check("but it is flagged as not yet shipped", r.unmatched === 24000, `${r.unmatched}`);
+  check("it is no sale yet: the customer has nothing",
+    r.revenue === 50000, `${r.revenue}`);
+  check("it stands beside as invoiced, not delivered yet", r.unmatched === 24000, `${r.unmatched}`);
   check("and no cost is invented for it", r.cost === 20000, `${r.cost}`);
   const unbilled = r.cuts.customer.rows.find((x) => x.code === "SPB-D");
-  /* The books say this customer owes 24,000 and nothing has cost us
-     anything yet, which reads as a perfect margin. That is true and
-     misleading in equal measure, which is exactly why the row carries its
-     own "not yet shipped" figure rather than being quietly left out. */
-  check("the customer shows revenue with no cost behind it",
-    unbilled && unbilled.revenue === 24000 && unbilled.cost === 0,
+  check("the customer has a row all the same, with no sale and no cost",
+    unbilled && unbilled.revenue === 0 && unbilled.cost === 0 && unbilled.marginPct === null,
     `${unbilled?.revenue} / ${unbilled?.cost}`);
-  check("  and the whole of it flagged as unshipped",
+  check("  and the whole of it as not delivered",
     unbilled && unbilled.unmatched === 24000, `${unbilled?.unmatched}`);
   agrees(r, "undelivered bill");
+  await booksAgree("undelivered bill");
 
   // ------------------------------------------------------- a part shipment
   console.log("\n  half the goods go out\n");
@@ -179,13 +182,14 @@ try {
     lines: [{ itemId: item.id, qty: 6, unitPrice: 3000 }] });
 
   r = await totals(Q3);
-  check("the revenue is unchanged — it was always invoiced",
-    r.revenue === 74000, `${r.revenue}`);
+  check("the six delivered are sold",
+    r.revenue === 50000 + 18000 && r.qty === 26, `${r.revenue} / ${r.qty}`);
   check("two eighths of it is still owed as goods",
     r.unmatched === 6000, `${r.unmatched}`);
   check("and the cost of the six has been recognised",
     r.cost === 20000 + 6000, `${r.cost}`);
   agrees(r, "part shipment");
+  await booksAgree("part shipment");
 
   // --------------------------------------------- one delivery, two invoices
   console.log("\n  one delivery billed across two invoices\n");
@@ -201,7 +205,7 @@ try {
   check("the goods are costed once, not once per invoice",
     after.cost === 26000 + 10000, `${after.cost}`);
   check("and both invoices count as revenue",
-    after.revenue === 74000 + 25000 && after.unmatched === 6000,
+    after.revenue === 68000 + 25000 && after.unmatched === 6000,
     `${after.revenue} / ${after.unmatched}`);
   agrees(after, "split billing");
 
@@ -220,11 +224,12 @@ try {
   // --------------------------------------------------- the whole year ties
   console.log("\n  over a window wide enough to hold all of it\n");
   const year = await totals(YEAR);
-  check("every invoice is counted", year.revenue === 124000, `${year.revenue}`);
+  check("everything delivered is counted", year.revenue === 118000, `${year.revenue}`);
   check("the cost released against them is too", year.cost === 46000, `${year.cost}`);
   check("and what has still not shipped is flagged",
     year.unmatched === 6000, `${year.unmatched}`);
   agrees(year, "year");
+  await booksAgree("year");
 
   // ------------------------------------------------------------- overview
   console.log("\n  the overview agrees with the tables\n");
@@ -237,8 +242,44 @@ try {
   check("the monthly series adds up to the period",
     monthNet === year.revenue, `${monthNet} vs ${year.revenue}`);
   const july = ov.series.find((m) => m.month === "2026-07");
-  check("July carries the revenue that was billed in July",
-    r4(july.net) === 99000, `${r4(july.net)}`);
+  check("July carries what was delivered in July",
+    r4(july.net) === 93000, `${r4(july.net)}`);
+
+  const margin = async () => (await phoneSales(co.id, YEAR[0], YEAR[1], "customer", false)).reduce((t, x) => ({ revenue: t.revenue + n(x.revenue), cost: t.cost + n(x.cost) }), { revenue: 0, cost: 0 });
+  const everywhere = async (label) => {
+    const t = await totals(YEAR), m = await margin(), o = (await getSalesOverview(co.id, YEAR[0], YEAR[1], null)).now;
+    const s = (await getSalesSeries(co.id, YEAR[0], YEAR[1])).rows.reduce((a, x) => ({ revenue: a.revenue + n(x.revenue), profit: a.profit + n(x.profit) }), { revenue: 0, profit: 0 });
+    const f = (await getSalesPivotFacts(co.id, YEAR[0], YEAR[1])).reduce((a, x) => ({ revenue: a.revenue + n(x.revenue), cost: a.cost + n(x.cost) }), { revenue: 0, cost: 0 });
+    const said = { report: [t.revenue, t.cost], overview: [o.net, o.cost], margin: [m.revenue, m.cost], chart: [s.revenue, s.revenue - s.profit], pivot: [f.revenue, f.cost] };
+    check(`${label}: Sales report, Sales & margin, the charts and the pivot agree`,
+      Object.values(said).every(([a, b]) => r4(a) === t.revenue && r4(b) === t.cost), JSON.stringify(said));
+    await booksAgree(label);
+    return t;
+  };
+  await everywhere("so far");
+
+  // ------------------------------------ free goods, a lower price, a void
+  console.log("\n  sent in August with free ones, after a lower price, then undone\n");
+  const AUG = "2026-08-10", Q3END = "2026-09-30";
+  const promised = await P.postSalesInvoice({ ...base, partnerId: other.id, docDate: JULY, dueDate: JULY,
+    paymentType: "CREDIT", toDeliver: true,
+    lines: [{ itemId: item.id, qty: 10, unitPrice: 3000 }, { itemId: item.id, qty: 2, unitPrice: 0, focReasonId: promo.id }] });
+  let t = await everywhere("billed in July");
+  check("nothing of it is a sale, and no free unit has left", t.revenue === 118000 && t.unmatched === 36000 && t.freeQty === 0, `${t.revenue} / ${t.unmatched} / ${t.freeQty}`);
+  await P.postCreditNote({ companyId: co.id, partnerId: other.id, sourceDocumentId: promised.id, docDate: JULY, amount: 5000, reason: "price agreed lower", category: "BILLING_ERROR" });
+  t = await everywhere("price lowered");
+  check("a lower price before delivery comes off what waits, not off sales", t.revenue === 118000 && t.unmatched === 31000, `${t.revenue} / ${t.unmatched}`);
+  const lines = await sql`select id, foc_reason_id from document_line where document_id = ${promised.id} order by line_no`;
+  const sent = await P.postDelivery({ ...base, partnerId: other.id, docDate: AUG, sourceDocumentId: promised.id,
+    lines: [{ itemId: item.id, qty: 10, unitPrice: 3000, sourceLineId: lines[0].id }, { itemId: item.id, qty: 2, focReasonId: promo.id, sourceLineId: lines[1].id }] });
+  t = await everywhere("delivered in August");
+  check("the sale is 25,000, with the cost of the two free ones in it", t.revenue === 143000 && t.cost === 46000 + 12000 && t.freeQty === 2 && t.unmatched === 6000,
+    `${t.revenue} / ${t.cost} / ${t.freeQty} / ${t.unmatched}`);
+  check("July still does not have it", (await totals([Q3[0], "2026-07-31"])).revenue === 93000 && (await totals(["2026-08-01", Q3END])).revenue === 25000);
+  check("and July's own report says 31,000 of it was waiting then", (await totals([Q3[0], "2026-07-31"])).unmatched === 31000);
+  await P.voidDocument({ companyId: co.id, documentId: sent.id, reason: "wrong address", goodsBack: true });
+  t = await everywhere("delivery undone");
+  check("undone, it is waiting again", t.revenue === 118000 && t.unmatched === 31000 && t.freeQty === 0, `${t.revenue} / ${t.unmatched} / ${t.freeQty}`);
 
   // ------------------------------------------ a shop that tracks no serials
   console.log("\n  by product: every product where nothing has a serial number, only phones where they do\n");

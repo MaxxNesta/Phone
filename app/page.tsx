@@ -1,4 +1,4 @@
-import { shortDate } from "@/lib/format";
+import { shortDate, todayLocal } from "@/lib/format";
 import { seenLocations } from "@/lib/branch-scope";
 import Link from "next/link";
 import { AlertTriangle, Check, ArrowRight } from "lucide-react";
@@ -8,12 +8,13 @@ import { fxRevaluationDue } from "@/lib/fx-actions";
 import { StatusBanner } from "@/components/status-banner";
 import { CashReminder } from "@/components/cash-reminder";
 import { cashWaiting } from "@/lib/cash-waiting";
-import { getCompany, getDocuments, getHealth, salesLast30 } from "@/lib/queries";
+import { getCompany, getDocuments, getHealth, locScope, salesLast30 } from "@/lib/queries";
 import { ordersAndDeliveriesOn, serialTrackingOn } from "@/lib/features";
 import { planIncludes } from "@/lib/plans";
 import { retailDashboard } from "@/lib/phone";
 import { money } from "@/lib/format";
 import { compact } from "@/components/stat";
+import { notDeliveredTotal } from "@/lib/earned-sales";
 import { phonesByWeek, monthPace, collected30 } from "@/lib/dashboard";
 import { overdue as overdueOpen } from "@/lib/section-hub";
 import { SalesProfitChart, PhonesWeeks } from "@/components/dashboard-charts";
@@ -82,7 +83,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const lowAlerts = !company || planIncludes(company.plan, "low_stock_alerts");
   const co = user.companyId;
   const locs = await seenLocations();
-  const [d, recentDocs, health, perf, weeks, pace, coll, late] = await Promise.all([
+  const [d, recentDocs, health, perf, weeks, pace, coll, late, waiting] = await Promise.all([
     retailDashboard(co, locs, serials),
     getDocuments(co, undefined, undefined, 6, locs, true),
     advanced ? getHealth(co) : null,
@@ -91,6 +92,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     monthPace(co, locs),
     collected30(co, locs),
     overdueOpen(co, "SALES_INVOICE", locs),
+    notDeliveredTotal(co, todayLocal(), locScope(locs) as never),
   ]);
   const recent = recentDocs as unknown as {
     id: string; doc_type: string; doc_no: string | null; partner_name: string | null;
@@ -165,6 +167,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         <article className="db-card db-dark">
           <div className="db-card-h"><span className="db-tag" aria-hidden="true">◎</span>{t("todaysSales")}<span className="db-big-r">{money(d.today.revenue)}<small>MMK</small></span></div>
           <div className="db-sub-r">{change !== null && <em className={change >= 0 ? "up" : "dn"}>{change >= 0 ? "↑" : "↓"} {Math.abs(change)}%</em>} {change === null ? t("noSalesYesterday") : tx("onYesterday")} · {serials ? tx("nPhones", { n: d.today.phones }) : tx("nUnits", { n: d.today.phones })}</div>
+          {waiting > 0 && <Link href="/sales/deliver/parcels" className="db-sub-r db-dark-link">{tx("notDelivered", { amount: money(waiting) })} ↗</Link>}
           <div className="db-matrix" role="img" aria-label={tx("salesLast30")}>
             {rows.map((s, i) => (
               <span key={s.day} className={i === rows.length - 1 ? "today" : undefined} title={`${s.day}: ${money(s.revenue)}`}>

@@ -151,6 +151,10 @@ try {
     check("taken with the sale: 4,200, the free ones nothing", taken.length === 1 && near(taken[0], 4200), taken);
     check("sent later: its invoice's 15,000", sent.length === 1 && near(sent[0], 15000), sent);
 
+    const { reportVsBooks } = await import("./report-vs-books.mjs");
+    const off = await reportVsBooks(companyId, cust.id, tx);
+    check("the sales reports say what the ledger says, each day's sales and cost", off.length === 0, off);
+
     const [tb] = await tx`select coalesce(sum(balance), 0)::float as v from v_trial_balance where company_id = ${companyId}`;
     check("the trial balance nets to zero", near(tb.v, 0), tb.v);
     check("stock and the ledger agree, goods on the way included", (await tx`select 1 from v_check_inventory_reconciliation where company_id = ${companyId}`).length === 0, 0);

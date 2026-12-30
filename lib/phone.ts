@@ -3,6 +3,7 @@ import { underBranch } from "./branch-sql";
 import { lowStockToday } from "./replenish-data";
 import { cache } from "react";
 import { sql } from "./db";
+import { earnedSales, earnedCost } from "./earned-sales";
 import { getBrandsInUse, getReservedQty } from "./queries";
 import { SHELF_LIMIT } from "./pos-facets";
 
@@ -531,9 +532,9 @@ export async function atCostSales(companyId: string, from: string, to: string, s
 }
 
 /**
- * Sales and margin from posted documents: revenue is what invoice lines
- * earned (net of discount, before tax), cost of sales is what their claims
- * carried — the same cost the invoice posted. Customer returns subtract at
+ * Sales and margin of what the customer received in the period
+ * (lib/earned-sales.ts): revenue net of discount, before tax, and the cost
+ * the ledger posted for the same goods. Customer returns subtract at
  * the price and cost they came back at. Voided invoices drop out because
  * they are REVERSED; their reversal carries no lines.
  */
@@ -559,29 +560,22 @@ export async function phoneSales(companyId: string, from: string, to: string,
   return sql`
     with lines as (
       -- Sales: one row per unit for named units, one per line otherwise.
-      select d.id as doc_id, d.posting_date, d.partner_id, d.salesman_id, d.location_id,
+      select d.id as doc_id, e.day as posting_date, d.partner_id, d.salesman_id, d.location_id,
              dl.item_id, s.serial_no,
              -- A free unit in a bundle is not a unit sold, but it carries its share of the
              -- bill (revenue_amount) and its cost went to COGS, so both stay in.
-             case when dl.foc_reason_id is not null then 0 when s.id is null then dl.base_qty else 1 end as qty,
-             case when s.id is null then coalesce(dl.revenue_amount, dl.net_amount)
-                  else coalesce(dl.revenue_amount, dl.net_amount) / nullif(dl.base_qty, 0) end as revenue,
-             case when s.id is not null then coalesce(c.unit_cost, 0)
-                  -- Free lines write no claim rows (posting skips them); their COGS is the stock they issued.
-                  when dl.foc_reason_id is not null
-                  then -coalesce((select sum(m.total_cost) from stock_movement m where m.document_line_id = dl.id), 0)
-                  else coalesce((select sum(a.qty * a.unit_cost) from sales_cost_allocation a
-                                  where a.invoice_line_id = dl.id), 0) end as cost
-        from document d
-        join document_line dl on dl.document_id = d.id
-        left join stock_movement sm on sm.document_line_id = dl.id and sm.qty < 0
+             case when e.free then 0 when s.id is null then e.qty else 1 end as qty,
+             case when s.id is null then e.revenue else e.revenue / nullif(dl.base_qty, 0) end as revenue,
+             case when s.id is null then ${earnedCost(sql`e`)} else coalesce(c.unit_cost, 0) end as cost
+        from ${earnedSales(companyId, sql`${from}::date`, sql`${to}::date`)} e
+        join document_line dl on dl.id = e.line_id
+        join document d on d.id = e.invoice_id
+        left join stock_movement sm on sm.document_line_id = dl.id and sm.qty < 0 and e.by_id is null
         left join stock_serial_issue si on si.stock_movement_id = sm.id
         left join stock_serial s on s.id = si.serial_id
         left join stock_lot_consumption c on c.id = si.consumption_id
        -- Sold at purchase price (0295) earns nothing and is no shop sale: atCostSales says it apart.
-       where d.company_id = ${companyId} and d.doc_type = 'SALES_INVOICE' and d.status = 'POSTED' and not d.at_cost
-         ${locs ? sql`and d.location_id = any(${locs})` : sql``}
-         and d.posting_date between ${from}::date and ${to}::date
+       where not d.at_cost ${locs ? sql`and d.location_id = any(${locs})` : sql``}
       union all
       -- Customer returns, negative, at the price and cost they came back at.
       select d.id, d.posting_date, d.partner_id, src.salesman_id, d.location_id,
@@ -729,21 +723,18 @@ export async function retailDashboard(companyId: string, locs: string[] | null =
            recent, ending: ending[0]?.n ?? 0, bad };
 }
 
-/** Posted retail sale lines in a window: revenue, the cost they carried, phones sold. */
+/** What customers received in a window (lib/earned-sales.ts): revenue, the cost it carried, phones sold. */
 function saleRows(companyId: string, from: ReturnType<typeof sql>, to: ReturnType<typeof sql>,
                   locs: string[] | null = null) {
   return sql`
-    select d.posting_date, dl.item_id, coalesce(dl.revenue_amount, dl.net_amount) as revenue,
-           coalesce((select sum(a.qty * a.unit_cost) from sales_cost_allocation a
-                      where a.invoice_line_id = dl.id), 0) as cost,
-           case when i.tracks_serial then dl.base_qty else 0 end as phones,
-           dl.base_qty as units
-      from document d
-      join document_line dl on dl.document_id = d.id
+    select e.day as posting_date, dl.item_id, e.revenue, ${earnedCost(sql`e`)} as cost,
+           case when i.tracks_serial and not e.free then e.qty else 0 end as phones,
+           case when e.free then 0 else e.qty end as units
+      from ${earnedSales(companyId, from, to)} e
+      join document_line dl on dl.id = e.line_id
+      join document d on d.id = e.invoice_id
       join item i on i.id = dl.item_id
-     where d.company_id = ${companyId} and d.doc_type = 'SALES_INVOICE' and d.status = 'POSTED' and not d.at_cost
-       and d.posting_date between ${from} and ${to}
-       ${locs ? sql`and d.location_id = any(${locs})` : sql``}`;
+     where not d.at_cost ${locs ? sql`and d.location_id = any(${locs})` : sql``}`;
 }
 
 /** The IMEI page's tiles: units by status, sales this month, value on hand. */

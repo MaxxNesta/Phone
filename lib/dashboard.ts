@@ -1,4 +1,5 @@
 import { sql } from "./db";
+import { earnedSales } from "./earned-sales";
 
 /**
  * The few figures the main dashboard (redesigned 2026-12-05) reads beyond
@@ -12,12 +13,12 @@ export async function phonesByWeek(co: string, locs: string[] | null, serials: b
     select to_char(w, 'YYYY-MM-DD') as week, coalesce(s.n, 0)::int as n
       from generate_series(date_trunc('week', fn_shop_today())::date - 49, date_trunc('week', fn_shop_today())::date, interval '7 days') w
       left join (
-        select date_trunc('week', d.posting_date)::date as wk, sum(dl.base_qty) as n
-          from document d
-          join document_line dl on dl.document_id = d.id
+        select date_trunc('week', e.day)::date as wk, sum(e.qty) as n
+          from ${earnedSales(co, sql`date_trunc('week', fn_shop_today())::date - 49`, sql`fn_shop_today()`)} e
+          join document_line dl on dl.id = e.line_id
+          join document d on d.id = e.invoice_id
           join item i on i.id = dl.item_id
-         where d.company_id = ${co} and d.doc_type = 'SALES_INVOICE' and d.status = 'POSTED' and d.opening_batch_id is null and not d.at_cost
-           and d.posting_date >= date_trunc('week', fn_shop_today())::date - 49
+         where not d.at_cost and not e.free
            and (i.tracks_serial or not ${serials})
            ${locs ? sql`and d.location_id = any(${locs})` : sql``}
          group by 1) s on s.wk = w::date
@@ -30,18 +31,16 @@ export async function monthPace(co: string, locs: string[] | null) {
   const at = locs ? sql`and d.location_id = any(${locs})` : sql``;
   const [[r], weeks] = await Promise.all([
     sql`select
-          coalesce(sum(d.net_total) filter (where d.posting_date >= date_trunc('month', fn_shop_today())::date), 0)::float as now,
-          count(*) filter (where d.posting_date >= date_trunc('month', fn_shop_today())::date
-                             and d.reverses_document_id is null and d.reversed_by_document_id is null)::int as sales,
-          coalesce(sum(d.net_total) filter (where d.posting_date >= (date_trunc('month', fn_shop_today()) - interval '1 month')::date
-                                              and d.posting_date <= (fn_shop_today() - interval '1 month')::date), 0)::float as before
-          from document d
-         where d.company_id = ${co} and d.doc_type = 'SALES_INVOICE' and d.status = 'POSTED' and d.opening_batch_id is null and not d.at_cost and d.reverses_document_id is null
-           and d.posting_date >= (date_trunc('month', fn_shop_today()) - interval '1 month')::date ${at}`,
-    sql`select to_char(date_trunc('week', d.posting_date), 'YYYY-MM-DD') as week, sum(d.net_total)::float as v
-          from document d
-         where d.company_id = ${co} and d.doc_type = 'SALES_INVOICE' and d.status = 'POSTED' and d.opening_batch_id is null and not d.at_cost and d.reverses_document_id is null
-           and d.posting_date >= date_trunc('month', fn_shop_today())::date ${at}
+          coalesce(sum(e.revenue) filter (where e.day >= date_trunc('month', fn_shop_today())::date), 0)::float as now,
+          (count(distinct e.invoice_id) filter (where d.doc_type = 'SALES_INVOICE' and e.day >= date_trunc('month', fn_shop_today())::date))::int as sales,
+          coalesce(sum(e.revenue) filter (where e.day <= (fn_shop_today() - interval '1 month')::date), 0)::float as before
+          from ${earnedSales(co, sql`(date_trunc('month', fn_shop_today()) - interval '1 month')::date`, sql`fn_shop_today()`)} e
+          join document d on d.id = e.invoice_id
+         where not d.at_cost ${at}`,
+    sql`select to_char(date_trunc('week', e.day), 'YYYY-MM-DD') as week, sum(e.revenue)::float as v
+          from ${earnedSales(co, sql`date_trunc('month', fn_shop_today())::date`, sql`fn_shop_today()`)} e
+          join document d on d.id = e.invoice_id
+         where not d.at_cost ${at}
          group by 1 order by 1`,
   ]);
   return { now: Number(r.now), before: Number(r.before), sales: Number(r.sales), weeks: weeks.map((w) => ({ week: w.week as string, v: Number(w.v) })) };

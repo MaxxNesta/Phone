@@ -18,6 +18,8 @@ import { AtCostNote } from "@/components/at-cost-note";
 import { BranchFilter } from "@/components/branch-filter";
 import { BranchScope } from "@/components/branch-scope";
 import { atCostSales } from "@/lib/phone";
+import { earnedSales } from "@/lib/earned-sales";
+import { ordersAndDeliveriesOn } from "@/lib/features";
 import { SalesPivot } from "@/components/sales-pivot";
 import { RegionMap } from "@/components/region-map";
 import {
@@ -71,7 +73,8 @@ export default async function SalesReports({ searchParams }: {
   const today = todayLocal();
   const range = { from: isDay(p.from) ?? `${today.slice(0, 4)}-01-01`, to: isDay(p.to) ?? today };
   const cmp = p.cmp !== "off";
-  const retail = Boolean(company.retail_mode);
+  // Only a shop that delivers later has anything invoiced and not delivered.
+  const later = ordersAndDeliveriesOn(company);
   const branches = (await seenBranches(allBranches as unknown as { id: string }[])) as unknown as Array<{ id: string; code: string; name: string }>;
   const branchId = await scopedBranch(
     p.branch === UNASSIGNED_BRANCH ? UNASSIGNED_BRANCH : p.branch && branches.some((b) => b.id === p.branch) ? p.branch : null);
@@ -87,9 +90,8 @@ export default async function SalesReports({ searchParams }: {
     tab !== "pivot" ? getSalesSeries(company.id, range.from, range.to, scope) : Promise.resolve(null),
     tab === "overview" && cmp ? getSalesSeries(company.id, prevFrom, prevTo, scope) : Promise.resolve(null),
     tab === "overview" ? sql`
-      select (select count(distinct d.partner_id) from document d
-               where d.company_id = ${company.id} and d.doc_type = 'SALES_INVOICE' and d.status = 'POSTED' and d.reverses_document_id is null
-                 and d.posting_date between ${range.from}::date and ${range.to}::date ${scope})::int as bought,
+      select (select count(distinct d.partner_id) from ${earnedSales(company.id, sql`${range.from}::date`, sql`${range.to}::date`)} e
+                join document d on d.id = e.invoice_id where true ${scope})::int as bought,
              (select count(*) from business_partner where company_id = ${company.id} and is_customer and is_active)::int as active` as unknown as Promise<{ bought: number; active: number }[]>
       : Promise.resolve(null),
     tab === "pivot" ? getSalesPivotFacts(company.id, range.from, range.to, branchId) : Promise.resolve(null),
@@ -131,11 +133,13 @@ export default async function SalesReports({ searchParams }: {
   const partnerPage = opensPath("/partners", user, company);
   const brows: BRow[] = rows.map((r) => ({
     key: r.key, name: r.name, sub: r.code, qty: r.qty, revenue: r.revenue, cost: r.cost, margin: r.margin, marginPct: r.marginPct,
-    discount: r.discount, invoices: r.invoices, unmatched: r.unmatched, trend: trend.get(r.key),
+    discount: r.discount, invoices: r.invoices, trend: trend.get(r.key),
     href: by === "item" && priceHistory ? `/reports/price-history?side=sale&from=${range.from}&to=${range.to}&q=${encodeURIComponent(r.code)}`
       : by === "customer" && partnerPage && /^[0-9a-f-]{36}$/i.test(r.key) ? `/partners/${r.key}` : null,
   }));
   const hrefOf = new Map(brows.map((b) => [b.key, b.href]));
+  // The charts and the count are about sales; what is only invoiced so far has its row in the table.
+  const sold = brows.filter((b) => b.revenue !== 0 || b.qty !== 0 || b.cost !== 0);
   const tot = rows.reduce((t, r) => ({ qty: t.qty + r.qty, freeQty: t.freeQty + r.freeQty, revenue: t.revenue + r.revenue, cost: t.cost + r.cost, margin: t.margin + r.margin, discount: t.discount + r.discount, unmatched: t.unmatched + r.unmatched }),
     { qty: 0, freeQty: 0, revenue: 0, cost: 0, margin: 0, discount: 0, unmatched: 0 });
 
@@ -145,7 +149,7 @@ export default async function SalesReports({ searchParams }: {
     sort: { code: r.code ?? "", name: (r.name ?? "").toLowerCase(), qty: r.qty, gross: r.gross, discount: r.discount, returned: r.returned,
       revenue: r.revenue, unmatched: r.unmatched, cost: r.cost, margin: r.margin, margin_pct: r.marginPct ?? -1e9, share: r.revenue },
     csv: { code: r.code, name: r.name, qty: r.qty, free_qty: r.freeQty, gross: r.gross, discount: r.discount, returned: r.returned, revenue: r.revenue,
-      ...(retail ? {} : { unmatched: r.unmatched }),
+      ...(later ? { unmatched: r.unmatched } : {}),
       ...(seeCost ? { cost: r.cost, margin: r.margin, margin_pct: r.marginPct === null ? "" : r.marginPct.toFixed(2) } : {}),
       share: tot.revenue > 0 ? ((r.revenue / tot.revenue) * 100).toFixed(2) : "", invoices: r.invoices },
     node: (
@@ -163,7 +167,7 @@ export default async function SalesReports({ searchParams }: {
         {seeCost && <td className="r sx-sub">{r.cost ? money(String(r.cost)) : "—"}</td>}
         {seeCost && <td className="r" style={{ color: r.margin < 0 ? "var(--bad)" : undefined }}>{money(String(r.margin))}</td>}
         {seeCost && <td className="r"><span className={`sx-m${r.marginPct !== null && r.marginPct < 2 ? " low" : r.marginPct !== null && r.marginPct > 4 ? " high" : ""}`}>{pct(r.marginPct)}</span></td>}
-        {!retail && <td className="r" style={{ color: r.unmatched > 0 ? "var(--bad)" : undefined }}>{r.unmatched ? money(String(r.unmatched)) : "—"}</td>}
+        {later && <td className="r sx-sub">{r.unmatched ? money(String(r.unmatched)) : "—"}</td>}
         <td className="r"><span className="sx-share"><i style={{ width: `${tot.revenue > 0 ? Math.min(100, (r.revenue / tot.revenue) * 400) : 0}%` }} /></span>{tot.revenue > 0 ? `${((r.revenue / tot.revenue) * 100).toFixed(1)}%` : "—"}</td>
         {by !== "region" && <td className="r"><Spark v={trend.get(r.key) ?? []} /></td>}
         <td className="r">{r.invoices}</td>
@@ -178,7 +182,7 @@ export default async function SalesReports({ searchParams }: {
     ...(seeCost ? [[tr("pProfit"), now.profit, before.profit, false, false, tr("pProfitHint")],
       [tr("pMargin"), now.marginPct, before.marginPct, true, false, tr("pMarginHint")]] as [string, number | null, number | null, boolean, boolean, string][] : []),
     [tr("pAsp"), now.avgPrice, before.avgPrice, false, false, tr("pAspHint")],
-    ...(!retail ? [[tr("pUnshipped"), now.unmatched, before.unmatched, false, true, tr("pUnshippedHint")]] as [string, number | null, number | null, boolean, boolean, string][] : []),
+    ...(later ? [[tr("pUnshipped"), now.unmatched, before.unmatched, false, true, tr("pUnshippedHint")]] as [string, number | null, number | null, boolean, boolean, string][] : []),
     [tr("pDiscounts"), now.discount, before.discount, false, true, tr("pDiscountsHint")],
     [tr("pReturns"), now.returned, before.returned, false, true, tr("pReturnsHint")],
   ] : [];
@@ -196,7 +200,7 @@ export default async function SalesReports({ searchParams }: {
           <h1>{tr("title")}</h1>
           <p>{tr("lead")}
             <span className="ph-info" tabIndex={0} aria-label={tr("sourceLabel")}><Info size={14} aria-hidden="true" />
-              <span role="tooltip">{tr("srcA")}{!retail && tr("srcShipped")}{tr("srcB")}</span></span>
+              <span role="tooltip">{tr("srcA")}{later && tr("srcShipped")}{tr("srcB")}</span></span>
           </p>
         </div>
         <div className="ph-acts">
@@ -246,6 +250,7 @@ export default async function SalesReports({ searchParams }: {
             <div className="sx-k"><small>{tr("kAsp")}</small><b>{now.avgPrice === null ? "—" : short(now.avgPrice)}</b><span>{tr("kPerUnit")}</span><RoundBars v={weekly("revenue").map((v, i) => { const u = weekly("units")[i]; return u ? v / u : 0; })} /></div>
           </section>
           <OverviewCard days={days} prev={prevDays} unit={daily.unit} cmp={cmp} seeCost={seeCost}
+            waiting={now.unmatched > 0 ? tr("heroUnshipped", { amount: short(now.unmatched) }) : null}
             now={{ net: now.net, profit: now.profit, units: now.units, marginPct: now.marginPct }} before={{ net: before.net, profit: before.profit, units: before.units }}
             saturdayHref={opensPath("/sales/invoices", user, company) ? sat : null} itemHref={link({ by: "item" })} />
           <div className="sx-two">
@@ -257,9 +262,10 @@ export default async function SalesReports({ searchParams }: {
         <>
           <section className="sx-kpis">
             <div className="pl-dark sx-hero">
-              <span className="sx-hk">{tr("heroNet", { n: String(rows.length), what: rows.length === 1 ? label.toLowerCase() : plural })}</span>
+              <span className="sx-hk">{tr("heroNet", { n: String(sold.length), what: sold.length === 1 ? label.toLowerCase() : plural })}</span>
               <b>{short(tot.revenue)}<small>{company.base_currency}</small></b>
-              <span className="sx-hs">{tr("heroUnits", { n: qty(tot.qty) })}{tot.freeQty > 0 ? tr("heroFree", { n: qty(tot.freeQty) }) : ""}{!retail && tot.unmatched > 0 ? tr("heroUnshipped", { amount: short(tot.unmatched) }) : ""}</span>
+              <span className="sx-hs">{tr("heroUnits", { n: qty(tot.qty) })}{tot.freeQty > 0 ? tr("heroFree", { n: qty(tot.freeQty) }) : ""}</span>
+              {tot.unmatched > 0 && <span className="sx-hs">{tr("heroUnshipped", { amount: short(tot.unmatched) })}</span>}
               <Spark v={days.map((d) => d.revenue)} w={180} color="rgba(255,255,255,.7)" />
             </div>
             {seeCost ? <div className="sx-k"><small>{tr("kGrossProfit")}</small><b>{short(tot.margin)}</b><span>{tr("kCost", { amount: short(tot.cost) })}</span><DotGrid v={days.slice(-28).map((d) => d.profit)} /></div>
@@ -272,18 +278,18 @@ export default async function SalesReports({ searchParams }: {
           {rows.length > 0 && (
             // With no variants to split, the two model cards would be the same ranking twice.
             by === "item" || (by === "model" && ![...variants.values()].some((v) => v.length > 1))
-              ? <div className="sx-two wide"><RankBars rows={brows} title={tr(by === "item" ? "top10" : "modelsRanked")} seeCost={seeCost} />{seeCost ? <Quadrant rows={brows} /> : null}</div>
-            : by === "model" ? <div className="sx-two wide"><ModelStack rows={brows} variants={Object.fromEntries(variants as Map<string, { name: string; revenue: number }[]>)} seeCost={seeCost} /><RankBars rows={brows} title={tr("modelsRanked")} seeCost={seeCost} /></div>
-            : by === "brand" ? <BrandView rows={brows} seeCost={seeCost} />
-            : by === "category" ? <CategoryColumns rows={brows} seeCost={seeCost} />
-            : by === "customer" ? <div className="sx-two wide"><CustomerColumns rows={brows} seeCost={seeCost} /><TopCustomers rows={brows} /></div>
+              ? <div className="sx-two wide"><RankBars rows={sold} title={tr(by === "item" ? "top10" : "modelsRanked")} seeCost={seeCost} />{seeCost ? <Quadrant rows={sold} /> : null}</div>
+            : by === "model" ? <div className="sx-two wide"><ModelStack rows={sold} variants={Object.fromEntries(variants as Map<string, { name: string; revenue: number }[]>)} seeCost={seeCost} /><RankBars rows={sold} title={tr("modelsRanked")} seeCost={seeCost} /></div>
+            : by === "brand" ? <BrandView rows={sold} seeCost={seeCost} />
+            : by === "category" ? <CategoryColumns rows={sold} seeCost={seeCost} />
+            : by === "customer" ? <div className="sx-two wide"><CustomerColumns rows={sold} seeCost={seeCost} /><TopCustomers rows={sold} /></div>
             : by === "region" ? (
               <div className="sx-two wide">
                 <section className="sx-card"><div className="sx-cardhead"><div><h2>{tr("whereSold")}</h2><p>{tr("whereSoldSub")}</p></div></div>
                   <RegionMap currency={company.base_currency}
                     rows={rows.map((r) => ({ name: r.name, revenue: r.revenue, qty: r.qty, marginPct: seeCost ? r.marginPct : null }))}
                     towns={townRows.map((r) => ({ region: r.code, name: r.name, revenue: r.revenue, qty: r.qty, marginPct: seeCost ? r.marginPct : null }))} /></section>
-                <RankBars rows={brows} title={tr("regionsRanked")} seeCost={seeCost} note={tr("everyRegion")} />
+                <RankBars rows={sold} title={tr("regionsRanked")} seeCost={seeCost} note={tr("everyRegion")} />
               </div>
             ) : null
           )}
@@ -308,7 +314,7 @@ export default async function SalesReports({ searchParams }: {
                 { key: "returned", label: tr("colReturns"), sortable: true, align: "r" as const },
                 { key: "revenue", label: tr("colNet"), sortable: true, align: "r" as const },
                 ...(seeCost ? [{ key: "cost", label: tr("colCost"), sortable: true, align: "r" as const }, { key: "margin", label: tr("colProfit"), sortable: true, align: "r" as const }, { key: "margin_pct", label: tr("colMargin"), sortable: true, align: "r" as const }] : []),
-                ...(retail ? [] : [{ key: "unmatched", label: tr("colUnshipped"), sortable: true, align: "r" as const }]),
+                ...(later ? [{ key: "unmatched", label: tr("colUnshipped"), sortable: true, align: "r" as const }] : []),
                 { key: "share", label: tr("colShare"), sortable: true, align: "r" as const },
                 ...(by === "region" ? [] : [{ key: "trend", label: tr("colTrend"), align: "r" as const }]),
                 { key: "invoices", label: tr("colInvoices"), align: "r" as const },

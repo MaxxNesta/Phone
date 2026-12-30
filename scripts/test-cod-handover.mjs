@@ -366,6 +366,10 @@ try {
     const cBal = await bal(CODR, courier.id), c7 = await lateOf("couriers", courier.id, 7);
     check("a courier is late after 7 days, not 6", !(await lateOf("couriers", courier.id, 6)) && c7 && near(c7.amount, cBal) && c7.since === day, [c7, cBal]);
 
+    const { reportVsBooks } = await import("./report-vs-books.mjs");
+    const off = await reportVsBooks(co.id, cust.id, tx);
+    check("the sales reports say what the ledger says, sales and cost", off.length === 0, off);
+
     const tb = await one(tx`select coalesce(sum(balance), 0)::float as v from v_trial_balance where company_id = ${co.id}`);
     check("the trial balance nets to zero", near(tb.v, 0), tb);
     throw new Rollback();

@@ -15,10 +15,3 @@ export function marginTop(margins: number[]): number {
   const want = Math.min(sorted[sorted.length - 1], 3 * sorted[Math.floor(sorted.length / 2)]);
   return STEPS.find((s) => s >= want) ?? 100;
 }
-
-/** Margin on what was delivered. Goods invoiced but not delivered have no cost yet and would read as 100%. */
-export function deliveredMargin(r: { revenue: number; cost: number; marginPct: number | null; unmatched?: number }): number | null {
-  if (!r.unmatched) return r.marginPct;
-  const delivered = r.revenue - r.unmatched;
-  return delivered > 0.5 ? ((delivered - r.cost) / delivered) * 100 : null;
-}

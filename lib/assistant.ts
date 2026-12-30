@@ -182,7 +182,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: "sales",
-    description: "Posted sales (returns netted) between two dates inclusive, grouped by one dimension. Gross profit and margin only if the user may see cost.",
+    description: "Sales customers have received (returns netted; invoiced but undelivered goods are not counted) between two dates inclusive, grouped by one dimension. Gross profit and margin only if the user may see cost.",
     parameters: { type: "object", properties: {
       from: { type: "string", description: "First day, YYYY-MM-DD" },
       to: { type: "string", description: "Last day, YYYY-MM-DD" },

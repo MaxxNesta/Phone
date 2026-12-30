@@ -6,6 +6,7 @@ import { BranchScope } from "@/components/branch-scope";
 import { branchLocations, reportBranches } from "@/lib/branch-scope";
 import { BranchFilter } from "@/components/branch-filter";
 import { requirePermission, can } from "@/lib/auth";
+import { notDeliveredTotal } from "@/lib/earned-sales";
 import { phoneSales, atCostSales, SALES_DIMENSIONS, type SalesDimension, stripCost } from "@/lib/phone";
 import { todayLocal, shortDate } from "@/lib/format";
 import { AtCostNote } from "@/components/at-cost-note";
@@ -20,7 +21,7 @@ export const metadata = { title: "Sales & margin" };
  * calm summary band, five groupings plus More, the top eight as roomy rows
  * with the margin coloured, three plain-words insights, the full table one
  * tap away, a search with suggestions and an export. Same figures as before:
- * posted invoices less customer returns, at the cost each sale carried.
+ * what customers received less what they returned, at the cost each sale carried.
  */
 
 type Search = { from?: string; to?: string; by?: string; scope?: string; branch?: string };
@@ -43,11 +44,12 @@ export default async function PhoneSalesReport({ searchParams }: { searchParams:
   const [locs, branches] = await Promise.all([branchLocations(sp.branch), reportBranches()]);
 
   // The grouping asked for, the days for the month bars, and devices alone for the mix: one round.
-  const [raw, days, devices, atCost] = await Promise.all([
+  const [raw, days, devices, atCost, waiting] = await Promise.all([
     phoneSales(user.companyId, from, to, by, false, locs),
     by === "day" ? null : phoneSales(user.companyId, from, to, "day", false, locs),
     phoneSales(user.companyId, from, to, "brand", true, locs),
     atCostSales(user.companyId, from, to, locScope(locs) as never),
+    notDeliveredTotal(user.companyId, to, locScope(locs) as never),
   ]);
   const dayRows = (by === "day" ? raw : days ?? []) as any[];
   const rows = (stripCost(raw as Record<string, any>[], seeCost) as any[]).map((r): SmRow => ({
@@ -79,7 +81,7 @@ export default async function PhoneSalesReport({ searchParams }: { searchParams:
           <h1>Sales &amp; margin</h1>
           <p>What sold, what it earned{seeCost ? ", and where the margin is thin" : ""}.
             <span className="ph-info" tabIndex={0} aria-label="How these figures are worked out"><Info size={14} aria-hidden="true" />
-              <span role="tooltip">Posted invoices less customer returns. Cost of sales is the exact cost each invoice posted — the same figures the ledger carries. Free items are left out.</span></span>
+              <span role="tooltip">Goods customers have received, less what they returned: a sale over the counter on its own day, a delivery on the day it is delivered. Cost is what the same goods cost, free items given with them too, as the ledger has it.</span></span>
           </p>
         </div>
         <div className="ph-acts">
@@ -104,7 +106,7 @@ export default async function PhoneSalesReport({ searchParams }: { searchParams:
 
       <AtCostNote {...atCost} />
       <SalesMarginView
-        rows={rows} by={by} label={dimName(by)} seeCost={seeCost}
+        rows={rows} waiting={waiting} by={by} label={dimName(by)} seeCost={seeCost}
         tabs={TABS.filter(shown).map((k) => ({ key: k, label: dimName(k), href: link({ by: k }) }))}
         more={MORE.filter(shown).map((k) => ({ key: k, label: dimName(k), href: link({ by: k }) }))}
         months={[...months.entries()].sort().map(([m, v]) => ({ month: m, revenue: v }))}

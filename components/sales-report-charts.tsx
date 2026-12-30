@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useTranslations } from "next-intl";
-import { deliveredMargin, marginTop } from "@/lib/margin-scale";
+import { marginTop } from "@/lib/margin-scale";
 
 /**
  * The sales report's charts (2026-12-07, owner-approved preview): a card
@@ -63,10 +63,11 @@ const change = (a: number, b: number) => (b ? ((a - b) / Math.abs(b)) * 100 : nu
 export type DayPoint = { day: string; revenue: number; profit: number; units: number; customers: number };
 
 /** The overview card (Fieldnote reference): big thin number, lime pill, a few figures, a dot-matrix of the days, an insight. */
-export function OverviewCard({ days, prev, unit, cmp, now, before, seeCost, saturdayHref, itemHref }: {
+export function OverviewCard({ days, prev, unit, cmp, now, before, waiting, seeCost, saturdayHref, itemHref }: {
   days: DayPoint[]; prev: DayPoint[]; unit: "day" | "week"; cmp: boolean;
   now: { net: number; profit: number; units: number; marginPct: number | null }; before: { net: number; profit: number; units: number };
-  seeCost: boolean; saturdayHref: string | null; itemHref: string;
+  /** "1.7M invoiced, not delivered yet": beside the sales, in no figure here. */
+  waiting: string | null; seeCost: boolean; saturdayHref: string | null; itemHref: string;
 }) {
   type M = "revenue" | "profit" | "units" | "customers";
   const [metric, setMetric] = useState<M>("revenue");
@@ -118,6 +119,7 @@ export function OverviewCard({ days, prev, unit, cmp, now, before, seeCost, satu
           <b className="fn-big">{fmt(total)}</b>
           {cmp && ptotal > 0 && <span className="fn-pill">{total >= ptotal ? "↑" : "↓"} {Math.abs((total / ptotal - 1) * 100).toFixed(1)}% <em>vs the period before</em></span>}
           <p className="fn-sub">{isMoney ? "MMK · " : ""}{dayLabel(days[0].day)} – {dayLabel(days[N - 1].day)} · {fmt(total / N)} a {unit} on average</p>
+          {waiting && <p className="fn-sub">{waiting}</p>}
           <dl className="fn-stats">
             {seeCost && <><dt>Gross margin</dt><dd>{now.marginPct === null ? "—" : `${now.marginPct.toFixed(1)}%`}</dd></>}
             <dt>Best {unit}</dt><dd>{dayLabel(days[best].day)}</dd>
@@ -235,7 +237,7 @@ export function PeriodList({ rows, prevLabel, file }: {
 }
 
 /* ------------------------------------------------------------ breakdowns */
-export type BRow = { key: string; name: string; sub: string; qty: number; revenue: number; cost: number; margin: number; marginPct: number | null; discount: number; invoices: number; /** Invoiced, not delivered yet: revenue with no cost behind it. */ unmatched?: number; href?: string | null; trend?: number[] };
+export type BRow = { key: string; name: string; sub: string; qty: number; revenue: number; cost: number; margin: number; marginPct: number | null; discount: number; invoices: number; href?: string | null; trend?: number[] };
 export type Metric = "revenue" | "qty" | "margin" | "marginPct" | "discount";
 const METRICS: [Metric, string, boolean][] = [["revenue", "Net sales", false], ["qty", "Units", false], ["margin", "Gross profit", true], ["marginPct", "Margin %", true], ["discount", "Discounts", false]];
 export const val = (r: BRow, m: Metric) => (m === "marginPct" ? r.marginPct ?? 0 : r[m]);
@@ -264,7 +266,7 @@ export function RankBars({ rows, title, seeCost, note }: { rows: BRow[]; title: 
           <b>{fmtM(val(r, metric), metric)}</b>
         </div>
       ))}
-      {top.length === 0 && <p className="sx-none">Nothing was invoiced in this period.</p>}
+      {top.length === 0 && <p className="sx-none">Nothing was sold in this period.</p>}
     </section>
   );
 }
@@ -272,8 +274,7 @@ export function RankBars({ rows, title, seeCost, note }: { rows: BRow[]; title: 
 /** Sales against margin, an item a dot: big and thin, small and rich. Margin capped at 8%, higher ones named at the top. */
 export function Quadrant({ rows }: { rows: BRow[] }) {
   const [hv, setHv] = useState<BRow | null>(null);
-  const sold = rows.filter((r) => r.revenue > 0 && r.marginPct !== null).map((r) => ({ ...r, marginPct: deliveredMargin(r) }));
-  const pts = sold.filter((r) => r.marginPct !== null), waiting = sold.length - pts.length;
+  const pts = rows.filter((r) => r.revenue > 0 && r.marginPct !== null);
   if (pts.length < 3) return null;
   const W = 460, H = 300, P = 36, T = 28, ymax = marginTop(pts.map((r) => r.marginPct!));
   // Units sold run to thousands of pieces at a wholesaler: the largest dot stays a dot.
@@ -298,8 +299,7 @@ export function Quadrant({ rows }: { rows: BRow[] }) {
           <text x={P} y={H - 10} className="sx-ax">Net sales →</text><text x={6} y={H - P} className="sx-ax">0%</text><text x={6} y={T + 4} className="sx-ax">{ymax}%{over.length ? "+" : ""}</text>
         </svg>
         {over.length > 0 && <p className="sx-hint">Above {ymax}%, drawn on the top edge: {over.slice(0, 6).map((r) => `${r.sub || r.name} ${r.marginPct!.toFixed(0)}%`).join(" · ")}{over.length > 6 ? ` and ${over.length - 6} more` : ""}</p>}
-        {waiting > 0 && <p className="sx-hint">{waiting} {waiting === 1 ? "item is" : "items are"} not shown: nothing delivered yet, so {waiting === 1 ? "its" : "their"} cost is not known.</p>}
-        {hv && <div className="sx-tip" style={{ left: `${(x(hv.revenue) / W) * 100}%` }}><b>{hv.name}</b><span>Net sales {short(hv.revenue)} · {hv.qty.toLocaleString("en-US")} units</span><span>Margin {hv.marginPct!.toFixed(1)}%{hv.unmatched ? " on what was delivered" : ""}</span></div>}
+        {hv && <div className="sx-tip" style={{ left: `${(x(hv.revenue) / W) * 100}%` }}><b>{hv.name}</b><span>Net sales {short(hv.revenue)} · {hv.qty.toLocaleString("en-US")} units</span><span>Margin {hv.marginPct!.toFixed(1)}%</span></div>}
       </div>
     </section>
   );
