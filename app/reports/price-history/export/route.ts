@@ -1,5 +1,7 @@
 import { NextRequest } from "next/server";
 import { requirePermission, can } from "@/lib/auth";
+import { scopedBranch } from "@/lib/branch-scope";
+import { isUuid } from "@/lib/input";
 import { getPriceHistory, getOrderInvoiceVariance, type PriceSide } from "@/lib/queries";
 import { csvResponse } from "@/lib/csv";
 
@@ -10,10 +12,10 @@ export async function GET(req: NextRequest) {
   const isDate = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d);
   const from = p.get("from") ?? "", to = p.get("to") ?? "";
   if (!isDate(from) || !isDate(to)) return new Response("Dates must be YYYY-MM-DD", { status: 400 });
-  const asked = p.get("side");
+  const asked = p.get("side"), id = (k: string) => { const v = p.get(k); return v && isUuid(v) ? v : undefined; };
   const filters = {
-    q: p.get("q") || undefined, partnerId: p.get("partner") || undefined,
-    currency: p.get("currency") || undefined, locationId: p.get("location") || undefined, from, to,
+    q: p.get("q") || undefined, partnerId: id("partner"), currency: p.get("currency") || undefined, locationId: id("location"), from, to,
+    categoryId: id("category"), brandId: id("brand"), branchId: (await scopedBranch(id("branch"))) ?? undefined,
   };
   if (asked === "variance" && can(user, "cost.view")) {
     const v = await getOrderInvoiceVariance(user.companyId, filters);
@@ -30,10 +32,7 @@ export async function GET(req: NextRequest) {
   }
   // Purchase prices are cost: the same rule as the page.
   const side: PriceSide = asked === "sale" || !can(user, "cost.view") ? "sale" : asked === "receipt" ? "receipt" : "purchase";
-  const rows = await getPriceHistory(user.companyId, side, {
-    q: p.get("q") || undefined, partnerId: p.get("partner") || undefined,
-    currency: p.get("currency") || undefined, locationId: p.get("location") || undefined, from, to,
-  });
+  const rows = await getPriceHistory(user.companyId, side, filters);
   return csvResponse([
     ["Date", "Document", "Product", "SKU", side === "sale" ? "Customer" : "Supplier", "Qty", "Unit",
      "Currency", "Unit price", "FX rate to MMK", "Unit price (MMK)"],

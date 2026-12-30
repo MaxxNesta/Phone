@@ -7,7 +7,7 @@
 // both use. It is a test of the rule, not of a request: that the actions call
 // it is checked by reading them, and by using the app as a branch cashier.
 
-import { readFileSync, existsSync } from "node:fs";
+import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import postgres from "postgres";
@@ -67,6 +67,16 @@ try {
   check("  but still posts only at their own", !(await locationsForUser(person("CASHIER", a.id, true)))?.has(b.id));
   check("an administrator with no branch sees everything", (await visibleLocationsForUser(person("ADMIN", null))) === null);
   check("a manager at a branch, not allowed more, sees that branch", !(await visibleLocationsForUser(person("MANAGER", a.id)))?.has(b.id));
+
+  // A screen or download that takes ?branch= from the address must put it through the
+  // person's own limit. Supply chain and Price history once used it as it came.
+  console.log("\n  screens that take a branch from the address\n");
+  const files = readdirSync("app", { recursive: true }).map((f) => `app/${String(f).replaceAll("\\", "/")}`).filter((f) => /\/(page\.tsx|route\.ts)$/.test(f));
+  const takes = /\b(sp|p|params|searchParams)\??\.branch\b|get\("branch"\)|id\("branch"\)|branch\?: string/;
+  // Hands the address on to something that does the limiting, or limits it by the person's branch itself.
+  const limits = /scopedBranch|branchLocations|seenLocations|seenBranches|visibleLocationsForUser|visibleBranchForUser|reportBranches|onlyMyLocations|me\.branchId|BookPage|NonTradeLedger|getInventoryCogsData/;
+  const open = files.filter((f) => { const s = readFileSync(f, "utf8"); return takes.test(s) && !limits.test(s); });
+  check(`every one of them limits it (${files.filter((f) => takes.test(readFileSync(f, "utf8"))).length} files)`, open.length === 0, open.join(", "));
 } catch (e) {
   bad++;
   console.error("\n  CRASH", e);

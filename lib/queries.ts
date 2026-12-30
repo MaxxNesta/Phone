@@ -8728,7 +8728,7 @@ export type OrderVarianceRow = {
  * unit: an order in cartons billed in pieces is compared per piece.
  */
 export async function getOrderInvoiceVariance(companyId: string, f: {
-  q?: string; partnerId?: string; from: string; to: string; currency?: string; locationId?: string;
+  q?: string; partnerId?: string; from: string; to: string; currency?: string; locationId?: string; branchId?: string;
 }, db: typeof sql | TransactionSql = sql): Promise<OrderVarianceRow[]> {
   const like = f.q ? `%${f.q.trim()}%` : null;
   const rows = await db`
@@ -8756,6 +8756,7 @@ export async function getOrderInvoiceVariance(companyId: string, f: {
        and (${f.partnerId ?? null}::uuid is null or d.partner_id = ${f.partnerId ?? null})
        and (${f.currency ?? null}::text is null or d.currency = ${f.currency ?? null})
        and (${f.locationId ?? null}::uuid is null or coalesce(dl.location_id, d.location_id) = ${f.locationId ?? null})
+       ${f.branchId ? sql`and ${underBranch(sql`coalesce(dl.location_id, d.location_id)`, f.branchId)}` : sql``}
      order by d.posting_date desc, d.doc_no desc
      limit 5000`;
   return rows as unknown as OrderVarianceRow[];

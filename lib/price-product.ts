@@ -37,8 +37,8 @@ export async function productPrices(co: string, itemId: string, uom: string, ran
         join uom u on u.id = ip.uom_id
        where ip.company_id = ${co} and ip.item_id = ${itemId} and u.code = ${uom}
        order by pl.sort_order, ip.valid_from` as unknown as Promise<{ level: string; date: string; price: number | null }[]>,
-    getPriceHistory(co, "sale", { itemId, from: "1900-01-01", to: "2999-12-31" }).then((r) => r.find((x) => x.uom === uom) ?? null),
-    seeCost ? getPriceHistory(co, "purchase", { itemId, from: "1900-01-01", to: "2999-12-31" }).then((r) => r.find((x) => x.uom === uom) ?? null) : Promise.resolve(null),
+    getPriceHistory(co, "sale", { itemId, branchId: filters.branchId, from: "1900-01-01", to: "2999-12-31" }).then((r) => r.find((x) => x.uom === uom) ?? null),
+    seeCost ? getPriceHistory(co, "purchase", { itemId, branchId: filters.branchId, from: "1900-01-01", to: "2999-12-31" }).then((r) => r.find((x) => x.uom === uom) ?? null) : Promise.resolve(null),
     // Every save (0260), a same-day replacement included, oldest first.
     sql`
       select pl.name as level, c.valid_from::text as date, c.price::float as price, c.old_price::float as old, c.note,

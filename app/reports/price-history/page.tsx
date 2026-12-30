@@ -4,6 +4,7 @@ import { DetailsCloser } from "@/components/details-closer";
 import { ArrowLeft, Download, Info } from "lucide-react";
 import { sql } from "@/lib/db";
 import { requirePermission, can } from "@/lib/auth";
+import { reportBranches, scopedBranch, seenRows } from "@/lib/branch-scope";
 import { getPriceHistory, getOrderInvoiceVariance, type PriceSide, type PriceRow } from "@/lib/queries";
 import { OrderVariance } from "./variance";
 import { money, shortDate, todayLocal } from "@/lib/format";
@@ -86,7 +87,7 @@ export default async function PriceHistory({ searchParams }: { searchParams: Pro
   const filters = {
     q: sp.q || undefined, partnerId: uuid(sp.partner), currency: sp.currency || undefined,
     locationId: uuid(sp.location), from: range.from, to: range.to,
-    categoryId: uuid(sp.category), brandId: uuid(sp.brand), branchId: uuid(sp.branch),
+    categoryId: uuid(sp.category), brandId: uuid(sp.brand), branchId: (await scopedBranch(uuid(sp.branch))) ?? undefined,
   };
   const [rows, vrows, partners, currencies, locations, categories, brands, branches] = await Promise.all([
     variance || listTab ? Promise.resolve([] as PriceRow[]) : getPriceHistory(co, side, filters),
@@ -95,10 +96,10 @@ export default async function PriceHistory({ searchParams }: { searchParams: Pro
       ? sql`select id, name from business_partner where company_id = ${co} and is_supplier and is_active order by name`
       : sql`select id, name from business_partner where company_id = ${co} and is_customer and is_active order by name`,
     sql`select code from currency order by code`,
-    sql`select id, name from location where company_id = ${co} and is_stock_location and is_active order by code`,
+    sql`select id, name from location where company_id = ${co} and is_stock_location and is_active order by code`.then((r) => seenRows(r as unknown as { id: string }[], "id")),
     sql`select id, name from item_group where company_id = ${co} and is_active order by name`,
     sql`select id, name from brand where company_id = ${co} and is_active order by name`,
-    sql`select id, name from location where company_id = ${co} and parent_id is null and is_active order by code`,
+    reportBranches(),
   ]);
 
   // Every save of the price list (0260), a same-day replacement included,

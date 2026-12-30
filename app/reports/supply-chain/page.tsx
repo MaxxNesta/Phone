@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ArrowRight, Info, X } from "lucide-react";
 import { sql } from "@/lib/db";
 import { requirePermission, can } from "@/lib/auth";
+import { reportBranches, scopedBranch } from "@/lib/branch-scope";
 import { money, shortDate, todayLocal } from "@/lib/format";
 import { AutoApply } from "@/components/auto-apply";
 import { SupplyCanvas } from "@/components/supply-canvas";
@@ -16,7 +17,7 @@ const jan1 = () => `${new Date().getFullYear()}-01-01`;
 /**
  * Goods through the business by product category, as a flow: suppliers on
  * the left (goods receipts), the chosen categories in the middle, customers
- * on the right (sales invoices). One category to start — the busiest in the
+ * on the right (what they received, less returns). One category to start — the busiest in the
  * period — and more added as needed, so the canvas stays readable.
  */
 export default async function SupplyChain({ searchParams }: { searchParams: Promise<Search> }) {
@@ -30,9 +31,9 @@ export default async function SupplyChain({ searchParams }: { searchParams: Prom
   const range = { from: sp.from || jan1(), to: sp.to || todayLocal() };
 
   const [flows, groups, branches] = await Promise.all([
-    getFlows(co, { ...range, branchId: sp.branch || null }),
+    scopedBranch(sp.branch).then((branchId) => getFlows(co, { ...range, branchId })),
     sql`select id, name from item_group where company_id = ${co} and is_active order by name`,
-    sql`select id, name from location where company_id = ${co} and parent_id is null and is_active order by code`,
+    reportBranches(),
   ]);
   const cats = (groups as unknown as { id: string; name: string }[]).map((g) => ({
     ...g, units: flows.filter((f) => f.cat === g.id).reduce((t, f) => t + f.qty, 0),
@@ -82,7 +83,7 @@ export default async function SupplyChain({ searchParams }: { searchParams: Prom
             <label htmlFor="sc-branch">Branch</label>
             <select id="sc-branch" name="branch" defaultValue={sp.branch ?? ""}>
               <option value="">All branches</option>
-              {(branches as unknown as { id: string; name: string }[]).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+              {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </select>
           </div>
         )}
@@ -105,7 +106,7 @@ export default async function SupplyChain({ searchParams }: { searchParams: Prom
           </span>
         ))}
         <CategoryAdd options={cats} current={chosenIds} baseQuery={keep({ cats: undefined, focus: sp.focus })} />
-        <span className="sc-hint"><Info size={14} aria-hidden="true" /> Ribbon width is {measure === "qty" ? "units" : "value"}. Received from goods receipts, sold from sales invoices.</span>
+        <span className="sc-hint"><Info size={14} aria-hidden="true" /> Ribbon width is {measure === "qty" ? "units" : "value"}. Received from goods receipts; sold is what customers received, less returns.</span>
       </div>
 
       <div className="sc-board" data-panel={(panelOpen && !!focusCat) || undefined}>
@@ -164,7 +165,7 @@ export default async function SupplyChain({ searchParams }: { searchParams: Prom
               </tbody>
             </table>
           </div>
-          <div className="ph-foot"><span className="page-sub">Returns are not netted off. Net movement is received less sold in the period, not stock on hand.</span></div>
+          <div className="ph-foot"><span className="page-sub">Sold is less customer returns; goods sent back to suppliers are not taken off. Net movement is received less sold in the period, not stock on hand.</span></div>
         </section>
       )}
     </>
