@@ -75,8 +75,8 @@ export async function seenLocations(): Promise<string[] | null> {
  */
 export async function scopedBranch(requested: string | null | undefined): Promise<string | null> {
   const user = await currentUser();
-  if (!user) return requested || null;
-  if (!(await visibleFor(user))) return requested || null;
+  if (!user) return isUuid(requested) ? requested! : null;
+  if (!(await visibleFor(user))) return isUuid(requested) ? requested! : null;
   // Limited to a branch but not given one yet: every caller reads null as
   // "all branches", so they get an id no row has, and see nothing.
   return (await visibleBranchForUser(user)) ?? NO_BRANCH;
