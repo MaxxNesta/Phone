@@ -41,6 +41,7 @@ import { headers } from "next/headers";
 import { currentUser } from "@/lib/auth";
 import { DatePickerFix } from "@/components/date-picker-fix";
 import { NavTracker } from "@/components/back-link";
+import { NavWake } from "@/components/nav-wake";
 import { Analytics } from "@vercel/analytics/next";
 
 // One face for the whole product, chosen for the thing an ERP does most:
@@ -146,7 +147,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   if (bare) {
     return (
       <html lang={locale} className={`${geist.variable} ${notoMyanmar.variable}`}>
-        <body><NextIntlClientProvider locale={locale} messages={messages}><main className="bare">{children}</main><Toast /></NextIntlClientProvider><Analytics /></body>
+        <body><NextIntlClientProvider locale={locale} messages={messages}><main className="bare">{children}</main><Toast /></NextIntlClientProvider><NavWake /><Analytics /></body>
       </html>
     );
   }
@@ -235,7 +236,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         </div>
         <Toast />
         </NextIntlClientProvider>
-        <Analytics />
+        <NavWake /><Analytics />
       </body>
     </html>
   );
