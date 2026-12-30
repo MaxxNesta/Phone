@@ -15,6 +15,8 @@ import {
 import { requireUser, can } from "@/lib/auth";
 import { opensPath } from "@/lib/nav-tree";
 import { AtCostNote } from "@/components/at-cost-note";
+import { BranchFilter } from "@/components/branch-filter";
+import { BranchScope } from "@/components/branch-scope";
 import { atCostSales } from "@/lib/phone";
 import { SalesPivot } from "@/components/sales-pivot";
 import { RegionMap } from "@/components/region-map";
@@ -25,7 +27,7 @@ import {
 
 /**
  * Sales report (detailed), redesigned 2026-12-07 from the owner-approved
- * preview: one header with When, a tools card (tabs, branch, compare), a
+ * preview: one header with Branch and When, a tools card (tabs, compare), a
  * figure row with small charts, a chart that fits each tab, and the table at
  * the ledger standard with its own export. Figures and queries are the ones
  * the page always used (lib/queries.ts); everything the tab needs is read in
@@ -129,7 +131,7 @@ export default async function SalesReports({ searchParams }: {
   const partnerPage = opensPath("/partners", user, company);
   const brows: BRow[] = rows.map((r) => ({
     key: r.key, name: r.name, sub: r.code, qty: r.qty, revenue: r.revenue, cost: r.cost, margin: r.margin, marginPct: r.marginPct,
-    discount: r.discount, invoices: r.invoices, trend: trend.get(r.key),
+    discount: r.discount, invoices: r.invoices, unmatched: r.unmatched, trend: trend.get(r.key),
     href: by === "item" && priceHistory ? `/reports/price-history?side=sale&from=${range.from}&to=${range.to}&q=${encodeURIComponent(r.code)}`
       : by === "customer" && partnerPage && /^[0-9a-f-]{36}$/i.test(r.key) ? `/partners/${r.key}` : null,
   }));
@@ -198,6 +200,8 @@ export default async function SalesReports({ searchParams }: {
           </p>
         </div>
         <div className="ph-acts">
+          <BranchScope />
+          <BranchFilter branches={branchId === UNASSIGNED_BRANCH ? [...branches, { id: UNASSIGNED_BRANCH, name: tr("noBranch") }] : branches} value={branchId} className="ph-when ph-branch" />
           <details className="ph-pop">
             <summary className="ph-when"><small>{tr("when")}</small>{whenLabel}</summary>
             <div className="ph-menu right">
@@ -219,21 +223,10 @@ export default async function SalesReports({ searchParams }: {
             {tabs.map(([k, t, hint]) => <Link key={k} scroll={false} href={link({ by: k })} title={hint} className={tab === k ? "on" : ""}>{t}</Link>)}
           </nav>
         </div>
-        {(branches.length > 1 || tab === "overview") && (
+        {tab === "overview" && (
           <div className="ph-filters">
-            {branches.length > 1 && (
-              <details className="ph-pop">
-                <summary className={`ph-pill${branchId ? " on" : ""}`}>{branchId ? <><small>{tr("branch")}</small>{branches.find((b) => b.id === branchId)?.name ?? tr("noBranch")}</> : tr("branch")}</summary>
-                <div className="ph-menu">
-                  <Link scroll={false} href={link({ branch: undefined })} className={!branchId ? "on" : ""}>{tr("everyBranch")}</Link>
-                  {branches.map((b) => <Link key={b.id} scroll={false} href={link({ branch: b.id })} className={branchId === b.id ? "on" : ""}>{b.code} · {b.name}</Link>)}
-                </div>
-              </details>
-            )}
-            {tab === "overview" && (
-              <Link scroll={false} href={link({ cmp: cmp ? "off" : undefined })} className={`ph-pill sx-cmppill${cmp ? " on" : ""}`}>
-                {cmp ? <><small>{tr("compare")}</small>{shortDate(prevFrom)} – {shortDate(prevTo)}</> : tr("compareBefore")}</Link>
-            )}
+            <Link scroll={false} href={link({ cmp: cmp ? "off" : undefined })} className={`ph-pill sx-cmppill${cmp ? " on" : ""}`}>
+              {cmp ? <><small>{tr("compare")}</small>{shortDate(prevFrom)} – {shortDate(prevTo)}</> : tr("compareBefore")}</Link>
           </div>
         )}
       </section>

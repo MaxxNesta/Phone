@@ -7,11 +7,13 @@ import { getFinancialRatios, type Compare } from "@/lib/financial-ratios";
 import { CashCycle } from "@/components/cash-cycle";
 import { FinancialRatios, type RatioTab } from "@/components/financial-ratios";
 import { DetailsCloser } from "@/components/details-closer";
+import { BranchFilter } from "@/components/branch-filter";
+import { BranchScope } from "@/components/branch-scope";
 
 /*
  * Financial ratios, redesigned 2026-12-07 from the owner-approved preview,
- * in the Sales report's language: one header with When, a tools card (tabs,
- * Compare, Branch), a picture per tab and the ledger tables with Export.
+ * in the Sales report's language: one header with Branch and When, a tools card (tabs,
+ * Compare), a picture per tab and the ledger tables with Export.
  * What the open tab needs is read in one parallel round.
  */
 
@@ -76,7 +78,6 @@ export default async function FinancialRatiosPage({
   const hidden = Object.entries({ tab, compare, branch: branchId ?? undefined })
     .filter(([, v]) => v).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />);
   const prev = ratios?.previous;
-  const branch = branches.find((b) => b.id === branchId);
 
   return (
     <div className="ph sx">
@@ -90,6 +91,8 @@ export default async function FinancialRatiosPage({
           </p>
         </div>
         <div className="ph-acts">
+          <BranchScope />
+          {tab !== "ccc" && <BranchFilter branches={branches} value={branchId} className="ph-when ph-branch" />}
           <details className="ph-pop">
             <summary className="ph-when"><small>When</small>{preset?.[0] ?? rangeLabel}</summary>
             <div className="ph-menu right">
@@ -120,15 +123,6 @@ export default async function FinancialRatiosPage({
               <div className="ph-menu">
                 <Link scroll={false} href={link({ compare: "previous" })} className={compare === "previous" ? "on" : ""}>The period before</Link>
                 <Link scroll={false} href={link({ compare: "year" })} className={compare === "year" ? "on" : ""}>Same period last year</Link>
-              </div>
-            </details>
-          )}
-          {tab !== "ccc" && branches.length > 1 && (
-            <details className="ph-pop">
-              <summary className={`ph-pill${branchId ? " on" : ""}`}>{branch ? <><small>Branch</small>{branch.name}</> : "Branch"}</summary>
-              <div className="ph-menu">
-                <Link scroll={false} href={link({ branch: undefined })} className={!branchId ? "on" : ""}>Every branch</Link>
-                {branches.map((b) => <Link key={b.id} scroll={false} href={link({ branch: b.id })} className={branchId === b.id ? "on" : ""}>{b.code} · {b.name}</Link>)}
               </div>
             </details>
           )}

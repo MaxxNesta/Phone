@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useTranslations } from "next-intl";
+import { deliveredMargin, marginTop } from "@/lib/margin-scale";
 
 /**
  * The sales report's charts (2026-12-07, owner-approved preview): a card
@@ -234,7 +235,7 @@ export function PeriodList({ rows, prevLabel, file }: {
 }
 
 /* ------------------------------------------------------------ breakdowns */
-export type BRow = { key: string; name: string; sub: string; qty: number; revenue: number; cost: number; margin: number; marginPct: number | null; discount: number; invoices: number; href?: string | null; trend?: number[] };
+export type BRow = { key: string; name: string; sub: string; qty: number; revenue: number; cost: number; margin: number; marginPct: number | null; discount: number; invoices: number; /** Invoiced, not delivered yet: revenue with no cost behind it. */ unmatched?: number; href?: string | null; trend?: number[] };
 export type Metric = "revenue" | "qty" | "margin" | "marginPct" | "discount";
 const METRICS: [Metric, string, boolean][] = [["revenue", "Net sales", false], ["qty", "Units", false], ["margin", "Gross profit", true], ["marginPct", "Margin %", true], ["discount", "Discounts", false]];
 export const val = (r: BRow, m: Metric) => (m === "marginPct" ? r.marginPct ?? 0 : r[m]);
@@ -271,12 +272,15 @@ export function RankBars({ rows, title, seeCost, note }: { rows: BRow[]; title: 
 /** Sales against margin, an item a dot: big and thin, small and rich. Margin capped at 8%, higher ones named at the top. */
 export function Quadrant({ rows }: { rows: BRow[] }) {
   const [hv, setHv] = useState<BRow | null>(null);
-  const pts = rows.filter((r) => r.revenue > 0 && r.marginPct !== null);
+  const sold = rows.filter((r) => r.revenue > 0 && r.marginPct !== null).map((r) => ({ ...r, marginPct: deliveredMargin(r) }));
+  const pts = sold.filter((r) => r.marginPct !== null), waiting = sold.length - pts.length;
   if (pts.length < 3) return null;
-  const W = 460, H = 300, P = 36, ymax = 8;
+  const W = 460, H = 300, P = 36, T = 28, ymax = marginTop(pts.map((r) => r.marginPct!));
+  // Units sold run to thousands of pieces at a wholesaler: the largest dot stays a dot.
+  const dot = Math.min(1 / 3, 14 / Math.sqrt(Math.max(1, ...pts.map((r) => r.qty))));
   const xs = pts.map((r) => r.revenue), ys = pts.map((r) => r.marginPct!);
   const xmax = Math.max(...xs) * 1.1;
-  const x = (v: number) => P + (Math.sqrt(v) / Math.sqrt(xmax)) * (W - P - 10), y = (v: number) => H - P - (Math.max(0, Math.min(v, ymax)) / ymax) * (H - P - 10);
+  const x = (v: number) => P + (Math.sqrt(v) / Math.sqrt(xmax)) * (W - P - 10), y = (v: number) => H - P - (Math.max(0, Math.min(v, ymax)) / ymax) * (H - P - T);
   const med = (a: number[]) => [...a].sort((p, q) => p - q)[Math.floor(a.length / 2)];
   const midY = Math.min(ymax * 0.9, med(ys)), midX = x(med(xs));
   const over = pts.filter((r) => r.marginPct! > ymax);
@@ -285,16 +289,17 @@ export function Quadrant({ rows }: { rows: BRow[] }) {
       <div className="sx-cardhead"><div><h2>Sales against margin</h2><p>Each dot an item · size is units · split at the middle item</p></div></div>
       <div className="sx-rel">
         <svg viewBox={`0 0 ${W} ${H}`} className="sx-svg">
-          <rect x={midX} y={10} width={W - midX - 10} height={y(midY) - 10} fill="#EEF5EF" /><rect x={P} y={y(midY)} width={midX - P} height={H - P - y(midY)} fill="#F7F7F9" />
+          <rect x={midX} y={T} width={W - midX - 10} height={y(midY) - T} fill="#EEF5EF" /><rect x={P} y={y(midY)} width={midX - P} height={H - P - y(midY)} fill="#F7F7F9" />
           <rect x={midX} y={y(midY)} width={W - midX - 10} height={H - P - y(midY)} fill="#FDF3EE" />
-          <text x={W - 14} y={y(midY) - 8} textAnchor="end" className="sx-qt g">Sells well, earns well</text><text x={W - 14} y={H - P - 8} textAnchor="end" className="sx-qt o">Sells well, thin margin</text>
-          <text x={midX - 8} y={y(midY) - 8} textAnchor="end" className="sx-qt">Small, good margin</text><text x={P + 6} y={H - P - 8} className="sx-qt">Small, thin</text>
-          <line x1={P} x2={W - 10} y1={y(midY)} y2={y(midY)} className="sx-qline" /><line x1={midX} x2={midX} y1={10} y2={H - P} className="sx-qline" />
-          {pts.map((r) => <circle key={r.key} cx={x(r.revenue)} cy={y(r.marginPct!)} r={4 + Math.sqrt(Math.max(0, r.qty)) / 3} className="sx-qdot" onMouseEnter={() => setHv(r)} onMouseLeave={() => setHv(null)} />)}
-          <text x={P} y={H - 10} className="sx-ax">Net sales →</text><text x={6} y={H - P} className="sx-ax">0%</text><text x={6} y={16} className="sx-ax">{ymax}%+</text>
+          <text x={W - 14} y={12} textAnchor="end" className="sx-qt g">Sells well, earns well</text><text x={W - 14} y={H - P - 8} textAnchor="end" className="sx-qt o">Sells well, thin margin</text>
+          <text x={P + 6} y={12} className="sx-qt">Small, good margin</text><text x={P + 6} y={H - P - 8} className="sx-qt">Small, thin</text>
+          <line x1={P} x2={W - 10} y1={y(midY)} y2={y(midY)} className="sx-qline" /><line x1={midX} x2={midX} y1={T} y2={H - P} className="sx-qline" />
+          {pts.map((r) => <circle key={r.key} cx={x(r.revenue)} cy={y(r.marginPct!)} r={4 + Math.sqrt(Math.max(0, r.qty)) * dot} className="sx-qdot" onMouseEnter={() => setHv(r)} onMouseLeave={() => setHv(null)} />)}
+          <text x={P} y={H - 10} className="sx-ax">Net sales →</text><text x={6} y={H - P} className="sx-ax">0%</text><text x={6} y={T + 4} className="sx-ax">{ymax}%{over.length ? "+" : ""}</text>
         </svg>
         {over.length > 0 && <p className="sx-hint">Above {ymax}%, drawn on the top edge: {over.slice(0, 6).map((r) => `${r.sub || r.name} ${r.marginPct!.toFixed(0)}%`).join(" · ")}{over.length > 6 ? ` and ${over.length - 6} more` : ""}</p>}
-        {hv && <div className="sx-tip" style={{ left: `${(x(hv.revenue) / W) * 100}%` }}><b>{hv.name}</b><span>Net sales {short(hv.revenue)} · {hv.qty.toLocaleString("en-US")} units</span><span>Margin {hv.marginPct!.toFixed(1)}%</span></div>}
+        {waiting > 0 && <p className="sx-hint">{waiting} {waiting === 1 ? "item is" : "items are"} not shown: nothing delivered yet, so {waiting === 1 ? "its" : "their"} cost is not known.</p>}
+        {hv && <div className="sx-tip" style={{ left: `${(x(hv.revenue) / W) * 100}%` }}><b>{hv.name}</b><span>Net sales {short(hv.revenue)} · {hv.qty.toLocaleString("en-US")} units</span><span>Margin {hv.marginPct!.toFixed(1)}%{hv.unmatched ? " on what was delivered" : ""}</span></div>}
       </div>
     </section>
   );
