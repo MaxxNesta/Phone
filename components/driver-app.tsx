@@ -71,7 +71,7 @@ function Pairing({ onPaired }: { onPaired: (key: string) => void }) {
           <h2>{who.name}</h2><span className="sub">{who.company}</span>
           <button type="button" className="drv-btn mint" disabled={busy} onClick={connect}>{busy ? "Connecting…" : "Connect"}</button>
         </> : <>
-          <span className="sub">Scan the QR on your page in the office (Logistics → Drivers), or type its code.</span>
+          <span className="sub">Scan the QR on your page in the office (Trips &amp; map → Drivers), or type its code.</span>
           <input className="drv-input" value={code} onChange={(e) => setCode(e.target.value)} placeholder="ABCD-EFGH" autoCapitalize="characters" aria-label="Code" />
           <button type="button" className="drv-btn" disabled={busy || code.replace(/[^A-Za-z0-9]/g, "").length < 8} onClick={() => check(code)}>Next</button>
         </>}

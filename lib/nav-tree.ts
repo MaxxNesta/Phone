@@ -171,11 +171,12 @@ export function buildNav({ company, user, linked, t, en }: {
       groups: [group(null, [it("pickingLists", "/sales/deliver/picking"), it("parcelsOut", "/sales/deliver/parcels"), it("deliveries", "/sales/deliver", true), it("driverCash", "/receivables/drivers"), it("codCouriers", "/receivables/couriers")])],
     } : null,
 
+    // Trips & map (the Logistics add-on). Without it only the driver list is there, so it is called that.
+    may("settings.manage") && (mod("logistics") || deliveries)
+      ? { key: "logistics", label: t(mod("logistics") ? "logistics" : "drivers"), en: en(mod("logistics") ? "logistics" : "drivers"), icon: "map", href: "/logistics", matchPrefix: "/logistics", match: [], groups: [] } : null,
+
     may("crm.use") && mod("crm")
       ? { key: "crm", label: t("crm"), en: en("crm"), icon: "crm", href: "/crm", matchPrefix: "/crm", match: [], groups: [] } : null,
-
-    may("settings.manage") && (mod("logistics") || deliveries)
-      ? { key: "logistics", label: t("logistics"), en: en("logistics"), icon: "delivery", href: "/logistics", matchPrefix: "/logistics", match: [], groups: [] } : null,
 
     may("settings.manage") || may("receipts.manage") ? {
       key: "settings", label: t("settings"), en: en("settings"), icon: "settings",

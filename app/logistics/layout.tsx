@@ -19,14 +19,15 @@ export default async function LogisticsLayout({ children }: { children: React.Re
   const [company, user] = await Promise.all([getCompany(), currentUser()]);
   if (!user || !company) return children;
   const n = await getTranslations("nav");
+  const name = n(hasModule(company, "logistics") ? "logistics" : "drivers");
   return (
     <div className={`hrx-shell lgx ${jakarta.variable}`}>
       <header className="hrx-top noprint">
-        <Link href="/logistics" className="hrx-brand" aria-label={`${company.name} ${n("logistics")}`} title={company.name}>
+        <Link href="/logistics" className="hrx-brand" aria-label={`${company.name} ${name}`} title={company.name}>
           <span className="hrx-mark" aria-hidden="true">M</span>
-          <span className="hrx-brand-hr" aria-hidden="true">{n("logistics")}</span>
+          <span className="hrx-brand-hr" aria-hidden="true">{name}</span>
         </Link>
-        <HrTopNav items={logisticsNavItems(user, hasModule(company, "logistics"), (k) => n(k as never))} label={n("logistics")} />
+        <HrTopNav items={logisticsNavItems(user, hasModule(company, "logistics"), (k) => n(k as never))} label={name} />
         <div className="hrx-right">
           <Link href={homeFor(user)} className="hrx-back" aria-label={n("backToErp")} title={n("backToErp")}>{n("back")}</Link>
           <ShellUser compact />
