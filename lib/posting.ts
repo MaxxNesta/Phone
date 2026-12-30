@@ -1430,9 +1430,23 @@ async function assertWithinSource(
        and d.source_document_id = ${opts.sourceId}
      group by dl.item_id`;
 
+  // Billed and not delivered yet: the customer has nothing to bring back, and
+  // taking it back would put goods on the shelf that never left it.
+  const waiting = opts.returnType === "SALES_RETURN" ? await tx`
+    select dl.item_id, sum(case when dl.foc_reason_id is null
+             then (select coalesce(sum(r.qty), 0) from sales_revenue_deferred r
+                     join document b on b.id = r.document_id and b.status = 'POSTED' where r.invoice_line_id = dl.id)
+             else greatest(dl.base_qty - (select coalesce(sum(s.base_qty), 0) from document_line s
+                     join document b on b.id = s.document_id and b.doc_type = 'DELIVERY' and b.status = 'POSTED'
+                    where b.source_document_id = dl.document_id and s.item_id = dl.item_id and s.foc_reason_id is not null), 0) end) as qty
+      from document_line dl
+     where dl.document_id = ${opts.sourceId}
+       and exists (select 1 from sales_revenue_deferred h where h.document_id = dl.document_id)
+     group by dl.item_id` : [];
+
   const left = new Map<string, number>();
   for (const o of original) left.set(o.item_id, Number(o.qty));
-  for (const r of returned) {
+  for (const r of [...returned, ...waiting]) {
     left.set(r.item_id, round4((left.get(r.item_id) ?? 0) - Number(r.qty)));
   }
 
@@ -1447,6 +1461,13 @@ async function assertWithinSource(
     const available = left.get(itemId) ?? 0;
     if (qty > available) {
       const [item] = await tx`select code, name from item where id = ${itemId}`;
+      const unsent = Number(waiting.find((w) => w.item_id === itemId)?.qty ?? 0);
+      if (unsent > 0) {
+        throw new Error(
+          `The customer has ${Math.max(available, 0)} of ${item?.code ?? "that item"}${item?.name ? ` (${item.name})` : ""} to bring back: ` +
+            `${unsent} on ${opts.sourceDocNo} are not delivered yet. To take those off the bill, correct the invoice.`
+        );
+      }
       throw new Error(
         `${opts.sourceDocNo} has ${available} of ${item?.code ?? "that item"}` +
           `${item?.name ? ` (${item.name})` : ""} left to return; ${qty} was entered`
