@@ -93,7 +93,7 @@ try {
   check("a typed code is kept", (await sql`select code from item where id = ${own}`)[0].code === "GIFT-7", await sql`select code from item where id = ${own}`);
   check("a code in use is refused", /already belongs to/.test(await refused(() => save(randomUUID(), { fresh: { name: "Third", code: "GIFT-7" } }))));
   check("the next one counts on from the first", (await B.nextBasketCode(co.id)).code !== next.code);
-  const seen = (await B.recipeOf(basket))!.seen;
+  const seen = (await B.recipeOf(co.id, basket))!.seen;
   await save(basket, { sellUntil: plus(20) }); await save(basket, { sellUntil: plus(10) });
   check("a page open since before is told", /Somebody changed/.test(await refused(() => save(basket, { seen, sellUntil: plus(5) }))));
   check("saving what is already there changes nothing", (await refused(() => save(basket, { seen }))) === "posted");
@@ -246,6 +246,7 @@ try {
   const slip = await getReceipt(co.id, fixed.replacementId, null);
   check("a corrected invoice still prints what is inside, without the packing", slip!.lines[0].inside!.replace(/\u00a0/g, " ") === `2 PCS SOAP, 1 PCS TEA`, slip!.lines);
   await ties("two prices");
+  check("another company's basket is not shown", (await B.basketForSale({ ...(user as object), companyId: randomUUID() } as never, box, wh.id, day)) === null && (await B.basketForSale(user, box, wh.id, day)) !== null);
 } catch (e) {
   bad++;
   console.log("  FAIL  stopped:", e);

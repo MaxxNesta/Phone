@@ -53,7 +53,7 @@ export default async function GiftBaskets({ searchParams }: { searchParams: Prom
     return <div className="gv">{head}<UnbundleForm key={`${basket!.id} ${locationId}`} basket={basket!} bundles={bundles} places={places} locationId={locationId} reserved={held}
       unknown={Math.max(0, here.qty - bundles.reduce((s, b) => s + b.qty, 0))} today={todayLocal()} seeCost={see} damage={charged("DAMAGED")} packing={charged("PACKING")} /></div>;
   }
-  const recipe = basket ? await recipeOf(basket.id) : null;
+  const recipe = basket ? await recipeOf(user.companyId, basket.id) : null;
   const [parts, goods, next, [level]] = await Promise.all([
     basketParts(user, locationId, recipe?.lines.map((l) => l.itemId) ?? []), edit ? basketGoods(user.companyId) : [], nextBasketCode(user.companyId),
     sql`select fn_default_price_level(${user.companyId}) as id`,

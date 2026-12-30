@@ -29,8 +29,8 @@ const photoOf = sql`case when i.photo_updated_at is not null then '/items/' || i
   when p.photo_updated_at is not null then '/items/' || p.id || '/photo?v=' || to_char(p.photo_updated_at, 'YYYYMMDDHH24MISSMS') end`;
 
 /** What goes in one basket now. `seen` is when it was last changed, so a page open since before says so. */
-export async function recipeOf(basketId: string, db: Db = sql): Promise<(Recipe & { seen: string }) | null> {
-  const [b] = await db`select to_char(sell_until, 'YYYY-MM-DD') as sell_until, updated_at::text as seen from gift_basket where id = ${basketId}`;
+export async function recipeOf(companyId: string, basketId: string, db: Db = sql): Promise<(Recipe & { seen: string }) | null> {
+  const [b] = await db`select to_char(sell_until, 'YYYY-MM-DD') as sell_until, updated_at::text as seen from gift_basket where id = ${basketId} and company_id = ${companyId}`;
   if (!b) return null;
   const lines = await db`select item_id as "itemId", qty::float as qty, uom_id as "uomId", is_packing as "isPacking" from gift_basket_line where basket_id = ${basketId} order by line_no`;
   return { lines: lines as unknown as RecipeLine[], sellUntil: b.sell_until, seen: b.seen };
@@ -84,7 +84,7 @@ export async function saveBasket(tx: TransactionSql, companyId: string, id: stri
   if (change.fresh && !(await tx`select 1 from gift_basket where id = ${id}`).length) await newBasket(tx, companyId, id, change.fresh.name.trim(), change.fresh.code.trim());
   const [was] = await tx`select updated_at::text as seen from gift_basket where id = ${id} and company_id = ${companyId} for update`;
   if (!was) throw new Error("That gift basket no longer exists. Reload the page.");
-  if (!change.fresh && change.price == null && sameRecipe((await recipeOf(id, tx))!, change)) return;
+  if (!change.fresh && change.price == null && sameRecipe((await recipeOf(companyId, id, tx))!, change)) return;
   if (change.seen && change.seen !== was.seen) throw new Error("Somebody changed what goes in this basket while you had it open. Reload the page to see it.");
   const { lines } = change;
   if (!lines.some((l) => !l.isPacking)) throw new Error("Add at least one thing to put in the basket.");
@@ -117,7 +117,7 @@ type At = { companyId: string; basketId: string; locationId: string; qty: number
 
 /** Bundles baskets from the saved list. Goods held for an order stay on the shelf, and nothing goes in that expires too soon. */
 export async function bundleBaskets(tx: TransactionSql, input: At) {
-  const recipe = await recipeOf(input.basketId, tx);
+  const recipe = await recipeOf(input.companyId, input.basketId, tx);
   if (!recipe?.lines.length) throw new Error("Nothing is in this basket yet. Add what goes in it first.");
   const held = await reservedProblem(tx, input.companyId, input.locationId, recipe.lines.map((l) => ({ itemId: l.itemId, uomId: l.uomId, qty: l.qty * input.qty })), { move: true });
   if (held) throw new Error(held);
@@ -223,7 +223,7 @@ async function insideNow(basketId: string): Promise<Inside[]> {
 
 /** For a sale: what a basket here holds, how many more could be bundled here, and whether this person may. */
 export async function basketForSale(user: SessionUser, basketId: string, locationId: string, today: string): Promise<{ inside: Inside[]; more: number | null; first: string | null } | null> {
-  const recipe = await recipeOf(basketId);
+  const recipe = await recipeOf(user.companyId, basketId);
   if (!recipe) return null;
   const [bundles, parts] = await Promise.all([bundlesHere(user, [basketId], locationId), basketParts(user, locationId, recipe.lines.map((l) => l.itemId))]);
   const until = freshUntil(recipe.sellUntil, today);

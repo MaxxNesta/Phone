@@ -40,7 +40,7 @@ async function notAllowed(u: SessionUser, basketId: string, change: BasketChange
     if (await notMyPriceLists(u, [lv.id as string])) return "Only an administrator changes prices. Leave the price as it is, or ask one to set it.";
   }
   if (can(u, "items.manage")) return null;
-  const now = await recipeOf(basketId);
+  const now = await recipeOf(u.companyId, basketId);
   return now && !change.fresh && sameRecipe(now, change) ? null : "You may bundle baskets, but not change what goes in them. Ask someone who manages products.";
 }
 
