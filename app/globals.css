@@ -9824,20 +9824,16 @@ table.fay.fay-sched tbody tr.fay-unit > th.fay-first { padding-left: 2.2rem; bac
 .pp-search input, .pp-search input:focus, .pp-search input:focus-visible { border: 0; outline: none; box-shadow: none; background: transparent; }
 
 /* Supply chain: suppliers → categories → customers, as soft ribbons. */
-.sc-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; padding: 14px 16px; }
-.sc-filters .field { min-width: 160px; }
-.sc-label { display: block; font-size: var(--t-sm); font-weight: 500; margin-bottom: 6px; }
-.sc-cats { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0; }
-.sc-chip { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 6px 0 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); font-weight: 500; }
+.sc-cats { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.sc-chip { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 5px 0 12px; border: 1px solid var(--line); border-radius: 99px; background: var(--surface); font-size: 13px; font-weight: 500; }
 .sc-chip[data-on] { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
 .sc-chip i, .sc-panel h2 i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
 .sc-chip a { color: var(--ink); text-decoration: none; }
 .sc-chip-x { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; color: var(--muted) !important; }
 .sc-chip-x:hover { background: var(--line-soft); color: var(--ink) !important; }
-.sc-add { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border: 1px dashed var(--line); border-radius: 999px; color: var(--ink); }
-.sc-add select { border: 0; background: transparent; min-height: 0; height: 32px; padding: 0 18px 0 0; font-weight: 500; cursor: pointer; }
+.sc-add { position: relative; display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 12px; border: 1px dashed color-mix(in srgb, var(--ink) 25%, transparent); border-radius: 99px; font-size: 13px; cursor: pointer; }
+.sc-add input.ssel-input { width: 118px; height: 28px; min-height: 0; padding: 0; border: 0; box-shadow: none; outline: 0; background: none; font-size: 13px; }
 .sc-add:focus-within { border-style: solid; border-color: var(--focus); }
-.sc-hint { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; font-size: var(--t-xs); color: var(--muted); }
 .sc-board { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-items: start; margin-bottom: 12px; }
 .sc-board[data-panel] { grid-template-columns: minmax(0, 1fr) 280px; }
 .sc-canvas { padding: 12px 14px; min-height: 320px;
@@ -9869,7 +9865,9 @@ table.fay.fay-sched tbody tr.fay-unit > th.fay-first { padding-left: 2.2rem; bac
 .sc-links a { display: inline-flex; align-items: center; gap: 6px; color: var(--link); text-decoration: none; font-weight: 500; }
 .sc-links a:hover { text-decoration: underline; }
 .sc-dot { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 8px; vertical-align: 1px; }
-@media (max-width: 1100px) { .sc-board { grid-template-columns: 1fr; } .sc-panel { position: static; } .sc-hint { margin-left: 0; } }
+@media (max-width: 1100px) { .sc-board, .sc-board[data-panel] { grid-template-columns: minmax(0, 1fr); } .sc-panel { position: relative; top: 0; } }
+/* The canvas slides sideways on a phone rather than shrinking its words away. */
+@media (max-width: 720px) { .sc-wrap { overflow-x: auto; } .sc-wrap .sc-svg { min-width: 760px; } .sc-tools { position: sticky; left: 0; } }
 @media (prefers-reduced-motion: reduce) { .sc-ribbon { transition: none; } }
 .sc-none { text-anchor: middle; font-size: 12px; fill: var(--muted); }
 .sc-ribbon { cursor: pointer; }
@@ -9890,7 +9888,6 @@ table.fay.fay-sched tbody tr.fay-unit > th.fay-first { padding-left: 2.2rem; bac
 .sc-wrap[data-full] { background: var(--surface); padding: 28px 36px; overflow: auto;
   background-image: radial-gradient(color-mix(in srgb, var(--ink) 9%, transparent) 1px, transparent 1px); background-size: 18px 18px; }
 .sc-wrap[data-full] .sc-svg { max-height: calc(var(--full-h) - 56px); width: auto; max-width: 100%; margin: 0 auto; }
-.sc-panel { position: relative; }
 .sc-close { position: absolute; top: 12px; right: 12px; display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; color: var(--muted); }
 .sc-close:hover { background: var(--line-soft); color: var(--ink); }
 .sc-panel h2 { padding-right: 30px; }

@@ -4,7 +4,9 @@ import { sql } from "@/lib/db";
 import { requirePermission, can } from "@/lib/auth";
 import { reportBranches, scopedBranch } from "@/lib/branch-scope";
 import { money, shortDate, todayLocal } from "@/lib/format";
-import { AutoApply } from "@/components/auto-apply";
+import { BranchFilter } from "@/components/branch-filter";
+import { BranchScope } from "@/components/branch-scope";
+import { DetailsCloser } from "@/components/details-closer";
 import { SupplyCanvas } from "@/components/supply-canvas";
 import { CategoryAdd } from "@/components/category-add";
 import { getFlows, buildCanvas, categoryStats, CAT_COLORS } from "@/lib/supply-chain";
@@ -28,7 +30,8 @@ export default async function SupplyChain({ searchParams }: { searchParams: Prom
   const seeCost = can(user, "cost.view");
   const measure: "qty" | "value" = sp.measure === "value" && seeCost ? "value" : "qty";
   const unit = measure === "qty" ? "units" : "MMK";
-  const range = { from: sp.from || jan1(), to: sp.to || todayLocal() };
+  const day = (v?: string) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined);
+  const range = { from: day(sp.from) ?? jan1(), to: day(sp.to) ?? todayLocal() };
 
   const [flows, groups, branches] = await Promise.all([
     scopedBranch(sp.branch).then((branchId) => getFlows(co, { ...range, branchId })),
@@ -64,50 +67,65 @@ export default async function SupplyChain({ searchParams }: { searchParams: Prom
   const n = (v: number) => (measure === "qty" ? Math.round(v).toLocaleString("en-US") : money(v));
   const net = (a: number, b: number) => `${a - b >= 0 ? "+" : "−"}${n(Math.abs(a - b))}`;
 
+  const today = todayLocal(), month = (n: number) => {
+    const d = new Date(`${today.slice(0, 7)}-01T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() + n); return d.toISOString().slice(0, 10);
+  };
+  const lastMonthEnd = new Date(Date.parse(`${month(0)}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10), thisYear = Number(today.slice(0, 4));
+  const presets: [string, string, string][] = [
+    ["This month", month(0), today], ["Last month", month(-1), lastMonthEnd], ["Last 3 months", month(-2), today],
+    ["This year", `${thisYear}-01-01`, today], ["Last year", `${thisYear - 1}-01-01`, `${thisYear - 1}-12-31`],
+  ];
+  const preset = presets.find(([, f, t]) => f === range.from && t === range.to);
+
   return (
-    <>
-      <div className="page-head">
+    <div className="ph">
+      <DetailsCloser selector="details.ph-pop" />
+      <header className="ph-head">
         <div>
           <h1>Supply chain</h1>
-          <p className="page-sub">Goods in from suppliers and out to customers, by product category</p>
+          <p>Goods in from suppliers and out to customers, by product category.
+            <span className="ph-info" tabIndex={0} aria-label="How these figures are worked out"><Info size={14} aria-hidden="true" />
+              <span role="tooltip">A wider ribbon is more {measure === "qty" ? "units" : "money"}. In is what goods receipts brought; out is what customers received, less what they returned.</span></span>
+          </p>
         </div>
-      </div>
+        <div className="ph-acts">
+          <BranchScope />
+          <BranchFilter branches={branches} value={sp.branch} className="ph-when ph-branch" />
+          <details className="ph-pop" key={`${range.from}${range.to}`}>
+            <summary className="ph-when"><small>When</small>{preset?.[0] ?? `${shortDate(range.from)} – ${shortDate(range.to)}`}</summary>
+            <div className="ph-menu right">
+              {presets.map(([l, f, t]) => <Link key={l} scroll={false} href={keep({ from: f, to: t })} className={preset?.[0] === l ? "on" : ""}>{l}</Link>)}
+              <form method="get" className="ph-range">
+                {Object.entries(sp).filter(([k, v]) => v && k !== "from" && k !== "to").map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
+                <label><span>From</span><input type="date" name="from" defaultValue={range.from} /></label>
+                <label><span>To</span><input type="date" name="to" defaultValue={range.to} /></label>
+                <button type="submit" className="btn">Show</button>
+              </form>
+            </div>
+          </details>
+        </div>
+      </header>
 
-      <form className="card filters sc-filters" method="get">
-        {sp.cats && <input type="hidden" name="cats" value={sp.cats} />}
-        {sp.focus && <input type="hidden" name="focus" value={sp.focus} />}
-        <div className="field"><label htmlFor="sc-from">From</label><input id="sc-from" name="from" type="date" defaultValue={range.from} /></div>
-        <div className="field"><label htmlFor="sc-to">To</label><input id="sc-to" name="to" type="date" defaultValue={range.to} /></div>
-        {branches.length > 1 && (
-          <div className="field">
-            <label htmlFor="sc-branch">Branch</label>
-            <select id="sc-branch" name="branch" defaultValue={sp.branch ?? ""}>
-              <option value="">All branches</option>
-              {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-            </select>
-          </div>
-        )}
-        <div className="field">
-          <span className="sc-label" id="sc-measure">Show</span>
-          <div className="segmented" role="radiogroup" aria-labelledby="sc-measure">
-            <Link scroll={false} role="radio" aria-checked={measure === "qty"} className={`seg${measure === "qty" ? " on" : ""}`} href={keep({ measure: undefined })}>Units</Link>
-            {seeCost && <Link scroll={false} role="radio" aria-checked={measure === "value"} className={`seg${measure === "value" ? " on" : ""}`} href={keep({ measure: "value" })}>Value</Link>}
+      <section className="ph-tools">
+        <div className="ph-bar">
+          {seeCost && (
+            <nav className="ph-tabs" aria-label="Show">
+              <Link scroll={false} aria-current={measure === "qty" ? "page" : undefined} className={measure === "qty" ? "on" : ""} href={keep({ measure: undefined })}>Units</Link>
+              <Link scroll={false} aria-current={measure === "value" ? "page" : undefined} className={measure === "value" ? "on" : ""} href={keep({ measure: "value" })}>Value</Link>
+            </nav>
+          )}
+          <div className="sc-cats" aria-label="Categories on the canvas">
+            {canvas.cats.map((c) => (
+              <span key={c.id} className="sc-chip" data-on={c.id === focusId || undefined}>
+                <i style={{ background: c.color }} aria-hidden="true" />
+                <Link scroll={false} href={keep({ focus: c.id, panel: undefined })}>{c.name}</Link>
+                <Link scroll={false} href={without(c.id)} className="sc-chip-x" aria-label={`Remove ${c.name}`}><X size={13} aria-hidden="true" /></Link>
+              </span>
+            ))}
+            {chosenIds.length < CAT_COLORS.length && <CategoryAdd options={cats} current={chosenIds} baseQuery={keep({ cats: undefined, focus: sp.focus })} />}
           </div>
         </div>
-        <div className="actions"><AutoApply /><button type="submit" className="btn ghost" data-apply>Apply</button></div>
-      </form>
-
-      <div className="sc-cats" aria-label="Categories on the canvas">
-        {canvas.cats.map((c) => (
-          <span key={c.id} className="sc-chip" data-on={c.id === focusId || undefined}>
-            <i style={{ background: c.color }} aria-hidden="true" />
-            <Link scroll={false} href={keep({ focus: c.id, panel: undefined })}>{c.name}</Link>
-            <Link scroll={false} href={without(c.id)} className="sc-chip-x" aria-label={`Remove ${c.name}`}><X size={13} aria-hidden="true" /></Link>
-          </span>
-        ))}
-        <CategoryAdd options={cats} current={chosenIds} baseQuery={keep({ cats: undefined, focus: sp.focus })} />
-        <span className="sc-hint"><Info size={14} aria-hidden="true" /> Ribbon width is {measure === "qty" ? "units" : "value"}. Received from goods receipts; sold is what customers received, less returns.</span>
-      </div>
+      </section>
 
       <div className="sc-board" data-panel={(panelOpen && !!focusCat) || undefined}>
         <section className="card sc-canvas" data-wide={!panelOpen || undefined}>
@@ -168,6 +186,6 @@ export default async function SupplyChain({ searchParams }: { searchParams: Prom
           <div className="ph-foot"><span className="page-sub">Sold is less customer returns; goods sent back to suppliers are not taken off. Net movement is received less sold in the period, not stock on hand.</span></div>
         </section>
       )}
-    </>
+    </div>
   );
 }
