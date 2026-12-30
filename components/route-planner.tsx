@@ -75,7 +75,7 @@ export function RoutePlanner({ data, tripId }: { data: Data; tripId: string | nu
   const origin = home ?? placed[0] ?? null;
   const km = origin ? loopKm(origin, placed, Boolean(home)) : 0;
   const mins = tripMinutes(km, items.length);
-  const inPlan = new Set(items.flatMap((i) => ("partnerId" in i.plan ? [i.plan.partnerId] : [])));
+  const inPlan = new Set(items.flatMap((i) => (i.customerId ? [i.customerId] : [])));
   const carried = new Set(items.flatMap((i) => ("documentId" in i.plan ? [i.plan.documentId] : [])));
   const noPin = items.filter((i) => i.lat == null).length;
   const hit = (c: PlannerCustomer) => !q || `${c.name} ${c.code} ${c.township ?? ""} ${c.city ?? ""} ${c.address ?? ""}`.toLowerCase().includes(q.toLowerCase());
