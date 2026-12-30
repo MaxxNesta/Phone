@@ -14,11 +14,11 @@ const STAGES = ["DELIVERED", "ROAD", "VOID"] as const;
 const MARKS: HistoryMark[] = ["PART", "UNBILLED", "FREE", "COD", "CREDIT", "PAID"];
 const fmt = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 0 });
 
-/** Delivery history in the Sales invoices table; the row chosen is laid out beside it as its slip. */
-export function DeliveryHistory({ rows, currency, sub, mark }: { rows: HistoryRow[]; currency: string; sub: string; mark?: HistoryMark }) {
+/** Finished deliveries, or the ones nobody invoiced, in the Sales invoices table; the row chosen is laid out beside it as its slip. */
+export function DeliveryHistory({ rows, currency, sub, title }: { rows: HistoryRow[]; currency: string; sub: string; title?: string }) {
   const t = useTranslations("deliveriesBoard");
   const [stage, setStage] = useState("");
-  const [on, setOn] = useState<string[]>(mark ? [mark] : []);
+  const [on, setOn] = useState<string[]>([]);
   const [id, setId] = useState<string | null>(null);
   const paper = useRef<HTMLDivElement>(null);
   const inStage = rows.filter((r) => !stage || r.stage === stage);
@@ -43,7 +43,7 @@ export function DeliveryHistory({ rows, currency, sub, mark }: { rows: HistoryRo
         <td><button type="button" className="dv-pick" aria-pressed={r.id === pick?.id}><PartnerCell id={r.customerId} name={r.customer} code={null} /></button></td>
         <td className="code"><Link href={`/documents/${r.id}`} className="dv-no">{r.no}</Link>
           {r.sourceId && <Link href={`/documents/${r.sourceId}`} className="subline">{r.sourceNo}</Link>}</td>
-        <td>{shortDate(r.date)}</td>
+        <td>{r.stage === "ROAD" ? "—" : shortDate(r.date)}</td>
         <td className="wrap">{r.from ?? "—"}</td>
         <td className="r"><b>{r.value === null ? "—" : fmt(r.value)}</b></td>
         <td className="wrap"><span className="dv-pills">
@@ -59,12 +59,12 @@ export function DeliveryHistory({ rows, currency, sub, mark }: { rows: HistoryRo
     <div className="dv-split">
       <section className="pl-main bal2 dv-list">
         <div className="pl-head">
-          <div><h2>{t("history")}</h2><p>{sub}</p></div>
-          <StageChips label={t("history")} value={stage} onPick={setStage} items={[{ key: "", label: t("all"), n: across.length },
-            ...STAGES.filter((s) => s === stage || rows.some((r) => r.stage === s)).map((s) => ({ key: s, label: t(`stage.${s}`), n: across.filter((r) => r.stage === s).length }))]} />
+          <div><h2>{title ?? t("history")}</h2><p>{sub}</p></div>
+          {new Set(rows.map((r) => r.stage)).size > 1 && <StageChips label={t("history")} value={stage} onPick={setStage} items={[{ key: "", label: t("all"), n: across.length },
+            ...STAGES.filter((s) => s === stage || rows.some((r) => r.stage === s)).map((s) => ({ key: s, label: t(`stage.${s}`), n: across.filter((r) => r.stage === s).length }))]} />}
         </div>
-        <MarkChips label={t("onlyThese")} value={on} onChange={setOn}
-          items={MARKS.filter((m) => on.includes(m) || inStage.some((r) => r.marks.includes(m))).map((m) => ({ key: m, label: t(`mark.${m}`), n: shown.filter((r) => r.marks.includes(m)).length }))} />
+        {!title && <MarkChips label={t("onlyThese")} value={on} onChange={setOn}
+          items={MARKS.filter((m) => on.includes(m) || inStage.some((r) => r.marks.includes(m))).map((m) => ({ key: m, label: t(`mark.${m}`), n: shown.filter((r) => r.marks.includes(m)).length }))} />}
         <DataTable tableClassName="pl-table dv-table" rows={table} emptyLabel={t("none")} searchPlaceholder={t("search")} defaultSort={{ key: "date", dir: "desc" }} csvFilename="deliveries"
           filters={[{ key: "from", allLabel: t("anyWarehouse"), options: froms.map((f) => ({ value: f, label: f })) }]}
           columns={[

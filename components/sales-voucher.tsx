@@ -2028,7 +2028,7 @@ export function SalesVoucher({
                   placeholder="0" disabled={noCharge} />
                 <span className="hint">
                   {paymentType === "COD"
-                    ? "What the customer pays for bringing it. Delivery income when the parcel is delivered and paid, not before."
+                    ? "What the customer pays for bringing it. Delivery income when the goods are delivered and paid, not before."
                     : fulfilMode === "counter"
                     ? "Nobody carried the goods — the customer took them away."
                     : fulfilMode === "match"

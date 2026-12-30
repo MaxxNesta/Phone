@@ -21,13 +21,18 @@ export type HistoryRow = {
   slipId: string;
 };
 
-/** Each line at its invoice's or order's price, or at the invoice raised from it later. A giveaway is worth nothing. */
-const VALUE = sql`
+/** Each line at its invoice's or order's price, or at the invoice raised from it later. A giveaway is worth nothing.
+ *  An invoice whose goods left with it names the delivery but not its lines: those are priced by item. */
+export const VALUE = sql`
   cross join lateral (
     select sum(case when dl.foc_reason_id is not null or sl.foc_reason_id is not null then 0
                     when sl.id is not null then sl.gross_amount * dl.base_qty / nullif(sl.base_qty, 0)
-                    else (select sum(il.gross_amount) from document_line il join document i on i.id = il.document_id
-                           where il.source_line_id = dl.id and i.doc_type = 'SALES_INVOICE' and i.status = 'POSTED') end)::float as value
+                    else coalesce(
+                      (select sum(il.gross_amount) from document_line il join document i on i.id = il.document_id
+                        where il.source_line_id = dl.id and i.doc_type = 'SALES_INVOICE' and i.status = 'POSTED'),
+                      (select sum(il.gross_amount) * dl.base_qty / nullif(sum(il.base_qty), 0) from document_line il join document i on i.id = il.document_id
+                        where i.source_document_id = d.id and i.doc_type = 'SALES_INVOICE' and i.status = 'POSTED' and i.reverses_document_id is null
+                          and il.item_id = dl.item_id and il.source_line_id is null and il.foc_reason_id is null)) end)::float as value
       from document_line dl left join document_line sl on sl.id = dl.source_line_id where dl.document_id = d.id) v`;
 
 /**

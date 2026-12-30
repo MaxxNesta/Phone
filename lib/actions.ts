@@ -3406,7 +3406,7 @@ export async function createDelivery(_prev: unknown, fd: FormData): Promise<Acti
        where doc_type in ('SALES_INVOICE', 'FREE_GOODS') and company_id = ${co}
          and (id = ${sourceId} or id in (select document_id from document_line where id = any(${lines.map((l) => l.sourceLineId).filter((x): x is string => !!x)}::uuid[])))
        limit 1`;
-    if (billed) return { error: `${billed.doc_no} is already invoiced. Open Parcels and press Send, then Delivered when the customer has the goods.` };
+    if (billed) return { error: `${billed.doc_no} is already invoiced. Open Today's deliveries and press Send, then Delivered when the customer has the goods.` };
 
     const delivery = await postOnce(co, attemptKey(fd), async (tx) => {
       const held = await reservedProblem(tx, co, str(fd, "location_id"), lines, { from: sourceId });

@@ -221,9 +221,9 @@ export async function boardParcels(companyId: string, since: string, couriersOnl
  */
 async function lockedParcel(tx: TransactionSql, companyId: string, parcelId: string): Promise<Parcel> {
   const [lock] = await tx`select id from document where id = ${parcelId} and company_id = ${companyId} for update`;
-  if (!lock) throw new Error("That parcel no longer exists.");
+  if (!lock) throw new Error("That delivery no longer exists.");
   const p = await parcel(parcelId, tx);
-  if (!p) throw new Error("That parcel is not on the way.");
+  if (!p) throw new Error("That delivery is not on the way.");
   return p;
 }
 
@@ -320,13 +320,13 @@ async function role(db: Db, companyId: string, r: string) {
 /** Where a payment lands, and under whom. */
 async function paymentTarget(db: Db, companyId: string, p: Parcel, pay: Payment) {
   if (pay.to === "DRIVER") {
-    if (p.collector?.kind !== "DRIVER") throw new Error("Cash with a driver needs the parcel to be with one of your drivers.");
+    if (p.collector?.kind !== "DRIVER") throw new Error("Cash with a driver needs the delivery to be with one of your drivers.");
     const a = await role(db, companyId, "CASH_WITH_DRIVERS");
     if (!a) throw new Error("No account is set for Cash with Drivers. Point the CASH_WITH_DRIVERS role at an asset account first.");
     return { accountId: a, driverId: p.collector.id, partnerId: null as string | null };
   }
   if (pay.to === "COURIER") {
-    if (p.collector?.kind !== "COURIER") throw new Error("Collected by a courier needs the parcel to be with a courier.");
+    if (p.collector?.kind !== "COURIER") throw new Error("Collected by a courier needs the delivery to be with a courier.");
     const a = await role(db, companyId, "COD_RECEIVABLE");
     if (!a) throw new Error("No account is set for COD Receivable.");
     return { accountId: a, driverId: null, partnerId: p.collector.id };

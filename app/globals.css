@@ -298,9 +298,8 @@ a { color: inherit; text-decoration: none; }
     position: fixed; top: var(--navbar-h); bottom: 0; left: 0; z-index: 60;
     width: min(290px, 86vw); height: calc(var(--full-dh) - var(--navbar-h));
     transform: translateX(-100%);
-    box-shadow: 0 0 40px rgb(0 0 0 / 0.35);
   }
-  body[data-nav-open="true"] .shell .sidebar { transform: translateX(0); }
+  body[data-nav-open="true"] .shell .sidebar { transform: translateX(0); box-shadow: 0 0 40px rgb(0 0 0 / 0.35); }
 
   /* The bar above already names the company and the currency, and it is on
      screen whether the drawer is open or not. Repeating it as the drawer's
@@ -17236,6 +17235,8 @@ table.stocktable tbody tr.stockrow.has-shelf[data-open] > td, table.stocktable t
 .dv-checks { list-style: none; margin: 14px 0 0; padding: 0; font-size: 14px; }
 .dv-checks li { border-top: 1px solid var(--line-soft); }
 .dv-checks li > * { display: flex; align-items: center; gap: 10px; padding: 9px 0; color: var(--ink); text-decoration: none; }
+.dv-open b { margin-left: auto; font-variant-numeric: tabular-nums; }
+.dv-open svg { flex: none; color: var(--muted); }
 .dv-checks a:hover, .dv-checks a.on { text-decoration: underline; text-underline-offset: 3px; }
 .dv-checks i { width: 22px; height: 22px; flex: none; border-radius: 50%; display: grid; place-items: center; background: var(--brand); color: var(--brand-fg); font-style: normal; font-weight: 700; font-size: 13px; }
 .dv-checks i.not { background: var(--dv-retry); color: color-mix(in srgb, var(--warn) 78%, var(--ink)); }

@@ -31,7 +31,7 @@ export function collectText(p: Parcel) {
   }
   if (p.othersGoods > 0 && Math.abs(p.collectNow - p.collectLast) > 0.005) {
     // The deposit and charge come off whichever parcel is handed over first.
-    const who = p.others.length ? `${p.others.join(" or ")} goes` : "another parcel goes";
+    const who = p.others.length ? `${p.others.join(" or ")} goes` : "another delivery goes";
     return `Collect ${mmk(p.collectNow)} (${mmk(p.collectLast)} if ${who} first)`;
   }
   return p.collectNow > 0 ? `Collect ${mmk(p.collectNow)}` : "Paid by deposit · collect nothing";

@@ -49,9 +49,9 @@ function payment(fd: FormData): Payment {
 
 async function parcelInBranch(companyId: string, parcelId: string) {
   const p = await parcel(parcelId);
-  if (!p) throw new Error("That parcel no longer exists. Refresh the page.");
+  if (!p) throw new Error("That delivery no longer exists. Refresh the page.");
   const [i] = await sql`select company_id from document where id = ${p.invoiceId}`;
-  if (i?.company_id !== companyId) throw new Error("That parcel no longer exists. Refresh the page.");
+  if (i?.company_id !== companyId) throw new Error("That delivery no longer exists. Refresh the page.");
   await assertMyBranch(p.warehouseId);
   return p;
 }
@@ -87,7 +87,7 @@ export async function sendManyAction(_prev: Result, fd: FormData): Promise<Resul
   const u = await requirePermission("sales.post");
   try {
     const ids = [...new Set(fd.getAll("invoice_id").map(String))].slice(0, 50);
-    if (!ids.length) return { error: "Tap the parcels to send first." };
+    if (!ids.length) return { error: "Tap the deliveries to send first." };
     const by = collector(fd);
     if (!by.driverId && !by.courierId) return { error: "Choose who carries them." };
     const found = await sql`select id, doc_no, location_id from document where id = any(${ids}::uuid[]) and company_id = ${u.companyId}`;
@@ -102,14 +102,14 @@ export async function sendManyAction(_prev: Result, fd: FormData): Promise<Resul
       return last;
     });
     refresh(...ids);
-    return { ok: ids.length === 1 ? "1 parcel sent" : `${ids.length} parcels sent` };
+    return { ok: ids.length === 1 ? "1 delivery sent" : `${ids.length} deliveries sent` };
   } catch (e) { return fail(e); }
 }
 
 /** The parcel or delivery asked for, checked against the reader's branch: its invoice and its warehouse. */
 async function carriedInBranch(companyId: string, id: string) {
   const [d] = await sql`select source_document_id, location_id from document where id = ${id} and company_id = ${companyId}`;
-  if (!d) throw new Error("That parcel no longer exists.");
+  if (!d) throw new Error("That delivery no longer exists.");
   await assertMyBranch(d.location_id as string);
   return d.source_document_id as string | null;
 }

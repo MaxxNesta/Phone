@@ -27,7 +27,7 @@ export default async function CourierPayIn({ searchParams }: { searchParams: Pro
     <div className="ie">
       <Breadcrumbs trail={[{ label: "Delivery", href: "/sales/deliver/parcels" }, { label: "COD couriers", href: "/receivables/couriers" }, { label: "Pay in" }]} />
       <header className="ie-title">
-        <h1>Courier pay-in <HelpHint label="About courier pay-in">The courier pays in the cash on delivery it collected, usually keeping its fee back. Tick any parcel it collected that is not confirmed yet: each is marked delivered through the same check as a driver&rsquo;s delivery at the door. It posts as a cash or bank voucher: the account takes what arrived, Carriage Outward the fee, and COD Receivable under the courier comes down by both.</HelpHint></h1>
+        <h1>Courier pay-in <HelpHint label="About courier pay-in">The courier pays in the cash on delivery it collected, usually keeping its fee back. Tick any delivery it collected that is not confirmed yet: each is marked delivered through the same check as a driver&rsquo;s delivery at the door. It posts as a cash or bank voucher: the account takes what arrived, Carriage Outward the fee, and COD Receivable under the courier comes down by both.</HelpHint></h1>
       </header>
       {owing.length === 0 ? (
         <p className="page-sub">No courier is holding or carrying cash on delivery right now.</p>

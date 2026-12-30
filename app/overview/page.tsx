@@ -186,7 +186,7 @@ export default async function Dashboard({
       n: actionItems.invoicesUndelivered.n,
       label: "Invoiced not delivered",
       detail: `oldest ${actionItems.invoicesUndelivered.oldestDays}d · goods still in the warehouse`,
-      href: "/sales/deliver?open=undelivered",
+      href: "/sales/deliver/parcels?tab=waiting",
       group: "sales", tone: "warn",
     },
     /* A customer who owes more than they are allowed to. Not a refusal —
@@ -363,7 +363,7 @@ export default async function Dashboard({
     { n: actionItems.openDeliveries, name: "Delivery", sub: "Awaiting invoice",
       href: "/documents?type=DELIVERY" },
     { n: actionItems.pendingDeliveryInvoices, name: "Invoicing",
-      sub: "Awaiting delivery", href: "/sales/deliver?open=undelivered" },
+      sub: "Awaiting delivery", href: "/sales/deliver/parcels?tab=waiting" },
     { n: n(kpis.ar.n), name: "Collection", sub: "Unpaid invoices", href: "/receivables" },
   ];
 

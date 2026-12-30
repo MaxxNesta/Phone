@@ -82,7 +82,7 @@ export async function courierCollected(tx: TransactionSql, input: {
   const done = [];
   for (const id of input.parcelIds) {
     const [t] = await tx`select courier_id, doc_no from document where id = ${id} and company_id = ${input.companyId}`;
-    if (!t || t.courier_id !== input.courierId) throw new Error(`${t?.doc_no ?? "That parcel"} is not with this courier.`);
+    if (!t || t.courier_id !== input.courierId) throw new Error(`${t?.doc_no ?? "That delivery"} is not with this courier.`);
     done.push(await confirmHandover(tx, { companyId: input.companyId, parcelId: id, docDate: input.docDate,
                                           payment: { to: "COURIER", amount: "DUE" }, userId: input.userId }));
   }
@@ -139,7 +139,7 @@ export async function remitCourier(input: RemitInput, outer?: TransactionSql) {
        where company_id = ${input.companyId} and account_id = ${cod} and partner_id = ${input.courierId}`;
     const held = round4(Number(h.v));
     if (received + fee > held + 0.005) {
-      throw new Error(`The courier holds ${held.toLocaleString("en-US")}${mine ? " for your branch" : ""}; ${(received + fee).toLocaleString("en-US")} is more than that. Tick the parcels it collected.`);
+      throw new Error(`The courier holds ${held.toLocaleString("en-US")}${mine ? " for your branch" : ""}; ${(received + fee).toLocaleString("en-US")} is more than that. Tick the deliveries it collected.`);
     }
     const [courier] = await tx`select name from business_partner where id = ${input.courierId}`;
     const voucher = {

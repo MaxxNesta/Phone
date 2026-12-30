@@ -16,6 +16,7 @@ const { sql } = await import("../lib/db.ts");
 const P = await import("../lib/posting.ts");
 const C = await import("../lib/cod.ts");
 const { sendGoods } = await import("../lib/send-goods.ts");
+const { VALUE } = await import("../lib/delivery-history.ts");
 
 let failed = 0;
 const check = (what, ok, got) => { console.log(`  ${ok ? "PASS" : "FAIL"}  ${what}${ok ? "" : `   (got ${JSON.stringify(got)})`}`); if (!ok) failed++; };
@@ -140,6 +141,15 @@ try {
     await is("on the truck: no expense yet", { stock: -3000, way: 3000 });
     await receive(pg)(tx);
     await is("received: 3,000 charged to samples, no sale", { stock: -3000, gift: 3000 });
+
+    console.log("\n  H  what Delivery history says a delivery is worth");
+    const worth = async (inv) => (await tx`select v.value from document d ${VALUE} join document i on i.id = ${inv.id}
+      where d.doc_type = 'DELIVERY' and d.id in (i.source_document_id, (select x.id from document x where x.doc_type = 'DELIVERY' and x.source_document_id = i.id))`).map((r) => r.value);
+    const h = await P.postSaleWithDelivery({ companyId, partnerId: cust.id, locationId: wh.id, docDate: NOV, dueDate: NOV, paymentType: "CREDIT", allowOverCreditLimit: true, creditOverrideReason: "test",
+      lines: [{ itemId: goods.id, qty: 2, unitPrice: 1500 }, { itemId: goods.id, qty: 1, unitPrice: 1200 }, { itemId: goods.id, qty: 4, unitPrice: 0, focReasonId: why.id }] }, tx);
+    const taken = await worth(h), sent = await worth(f);
+    check("taken with the sale: 4,200, the free ones nothing", taken.length === 1 && near(taken[0], 4200), taken);
+    check("sent later: its invoice's 15,000", sent.length === 1 && near(sent[0], 15000), sent);
 
     const [tb] = await tx`select coalesce(sum(balance), 0)::float as v from v_trial_balance where company_id = ${companyId}`;
     check("the trial balance nets to zero", near(tb.v, 0), tb.v);

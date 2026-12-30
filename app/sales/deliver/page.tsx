@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { Check, Plus } from "lucide-react";
+import { redirect } from "next/navigation";
+import { Check, ChevronRight, Plus } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 import { requirePermission } from "@/lib/auth";
 import { seenLocations, seenRows } from "@/lib/branch-scope";
@@ -13,20 +14,18 @@ import { soldAs } from "@/lib/pack-split";
 import { FulfillOrderForm } from "@/components/fulfill-order-form";
 import { DataTable, type DataRow } from "@/components/data-table";
 import { DeliveryHistory } from "@/components/delivery-history";
-import { GoodsChips, ParcelBox } from "@/components/delivery-ui";
+import { ParcelBox } from "@/components/delivery-ui";
 import { ErpBackCrumb, ErpPageHead } from "@/components/erp-worklist";
 import { GoodsCell } from "@/components/goods-cell";
 import { HelpHint } from "@/components/help-hint";
-import { ParcelTable } from "@/components/parcel-table";
 import { PartnerCell } from "@/components/balance-hero";
-import { SendDialog } from "@/components/send-goods";
 
 const toTime = (v: unknown) => (v ? new Date(v as string).getTime() : 0);
 
 /**
- * What left the warehouse for a customer, and the three ways goods, orders
- * and invoices can disagree: an order not delivered, an invoice not
- * delivered, a delivery not invoiced. Each opens its own list (?open=).
+ * Delivery history: what customers have. Goods still waiting or on the way
+ * are worked on Today's deliveries, which the first card opens. An order not
+ * delivered and a delivery not invoiced each open their own list (?open=).
  */
 export default async function Deliver({
   searchParams,
@@ -35,6 +34,8 @@ export default async function Deliver({
 }) {
   const { order, open } = await searchParams;
   const user = await requirePermission("sales.view");
+  // Where the goods still in the warehouse were listed, in links and bookmarks.
+  if (open === "undelivered") redirect("/sales/deliver/parcels?tab=waiting");
   const [t, b, g, tc, locale, company, seen] = await Promise.all([
     getTranslations("salesDeliver"), getTranslations("deliveriesBoard"), getTranslations("deliveryBoard"), getTranslations("common"), getLocale(), getCompany(), seenLocations(),
   ]);
@@ -139,7 +140,7 @@ export default async function Deliver({
     getOpenDeliveries(company.id, null) as unknown as Promise<{ id: string }[]>,
     boardTools(user),
   ]);
-  const waiting = board.filter((r) => r.stage === "WAITING").sort((x, y) => x.date.localeCompare(y.date));
+  const waiting = board.filter((r) => r.stage === "WAITING");
   const road = new Set(board.flatMap((r) => (r.kind === "DELIVERY" && (r.stage === "ROAD" || r.stage === "RETRY") ? [r.id!] : [])));
   const [week, history] = await Promise.all([
     deliveredWeek(company.id, seen, [...road]),
@@ -147,16 +148,15 @@ export default async function Deliver({
   ]);
   const unbilled = history.filter((d) => d.marks.includes("UNBILLED")).length;
   const currency = String(company.base_currency);
-  // Left the shop and nobody has said it arrived: no sale is posted until somebody does (0300).
-  const notReceived = board.filter((r) => r.stage === "ROAD" || r.stage === "RETRY").length;
-  const view = open === "orders" || open === "undelivered" || open === "uninvoiced" ? open : null;
-  const next = waiting[0];
+  const done = history.filter((d) => d.stage !== "ROAD");
+  const stillOpen = ([["WAITING", "waiting"], ["ROAD", "out"], ["RETRY", "retry"], ["BACK", "returning"]] as const)
+    .map(([stage, tab]) => ({ stage, tab, n: board.filter((r) => r.stage === stage).length })).filter((s) => s.n > 0);
+  const openN = stillOpen.reduce((s, x) => s + x.n, 0);
+  const view = open === "orders" || open === "uninvoiced" ? open : null;
   const most = Math.max(1, ...week.map((d) => d.value));
   const checks = [
     { n: orders.size, href: "/sales/deliver?open=orders", ok: b("ordersOk"), not: b("ordersOpen", { n: orders.size }) },
-    { n: waiting.length, href: "/sales/deliver?open=undelivered", ok: b("invoicesOk"), not: b("invoicesOpen", { n: waiting.length }) },
     { n: unbilled, href: "/sales/deliver?open=uninvoiced", ok: b("billedOk"), not: b("billedOpen", { n: unbilled }) },
-    { n: notReceived, href: "/sales/deliver/parcels", ok: b("receivedOk"), not: b("receivedOpen", { n: notReceived }) },
   ];
 
   const awaiting: DataRow[] = [...orders.values()].map((o) => ({
@@ -184,7 +184,7 @@ export default async function Deliver({
     <div className="dv">
       <div className="pl-top">
         <div className="page-head">
-          <span className="eyebrow">{b("lead", { n: history.filter((d) => d.stage !== "VOID").length, waiting: waiting.length })}</span>
+          <span className="eyebrow">{b("lead", { n: done.filter((d) => d.stage !== "VOID").length, open: openN })}</span>
           <h1>{b("title")}</h1><HelpHint label={b("title")}>{b("help")}</HelpHint>
         </div>
         <span className="iv-head-acts">
@@ -196,20 +196,12 @@ export default async function Deliver({
       <div className="dv-top">
         <section className="dv-card dv-next">
           <div className="dv-next-head">
-            <div><h2>{b("toDeliver", { n: waiting.length })}</h2><p>{next ? b("toDeliverSub", { date: shortDate(next.date) }) : b("noneSub")}</p></div>
+            <div><h2>{b("stillOpen", { n: openN })}</h2><p>{b(openN ? "stillOpenSub" : "noneSub")}</p></div>
             <ParcelBox size={72} />
           </div>
-          {next && (
-            <>
-              <dl>
-                <div><dt>{next.customer}</dt><dd>{next.money.collect || next.money.owed ? `${money(next.money.collect || next.money.owed)} ${currency}` : b("alreadyPaid")}</dd></div>
-                <div><dt><GoodsChips goods={next.goods} t={g} /></dt><dd><Link href={`/documents/${next.invoiceId}`}>{next.invoiceNo}</Link></dd></div>
-              </dl>
-              {tools.canPost && <SendDialog cod={next.kind === "COD"} invoiceId={next.invoiceId!} invoiceNo={next.invoiceNo!} lines={next.send!.lines} drivers={tools.drivers} couriers={tools.couriers}
-                defaultBy={next.send!.by} today={tools.today} className="dv-send" label={b("deliverNow")} />}
-              {waiting.length > 1 && <Link className="dv-more" href="/sales/deliver?open=undelivered">{b("seeWaiting", { n: waiting.length })}</Link>}
-            </>
-          )}
+          <ul className="dv-checks dv-open">
+            {stillOpen.map((x) => <li key={x.stage}><Link href={`/sales/deliver/parcels?tab=${x.tab}`}>{g(`stage.${x.stage}`)}<b>{x.n}</b><ChevronRight size={16} aria-hidden="true" /></Link></li>)}
+          </ul>
         </section>
         <section className="dv-card">
           <h2>{money(week.reduce((s, d) => s + d.value, 0))} <small>{currency}</small></h2>
@@ -218,7 +210,7 @@ export default async function Deliver({
             {week.map((d, i) => (
               <li key={d.date} title={`${shortDate(d.date)}: ${money(d.value)} ${currency}, ${d.n}`}>
                 <span aria-hidden="true"><i style={{ height: `${d.value > 0 ? Math.max(6, (d.value / most) * 100) : 0}%` }} /></span>
-                <small className={i === 6 ? "on" : ""}>{i === 6 ? b("today") : new Date(d.date).toLocaleDateString(locale === "my" ? "my-MM" : "en-GB", { weekday: "short", timeZone: "UTC" })}</small>
+                <small className={i === 6 ? "on" : ""}>{i === 6 ? b("today") : locale === "my" ? new Date(d.date).getUTCDate() /* Myanmar day names overlap on a phone */ : new Date(d.date).toLocaleDateString("en-GB", { weekday: "short", timeZone: "UTC" })}</small>
                 <span className="sr-only">{money(d.value)} {currency}</span>
               </li>
             ))}
@@ -248,11 +240,9 @@ export default async function Deliver({
               { key: "warehouse", label: t("colWarehouse") }, { key: "remaining", label: t("colRemaining") }, { key: "action", label: "" },
             ]} />
         </section>
-      ) : view === "undelivered" ? (
-        <ParcelTable rows={waiting} tools={tools} title={b("waitingTitle")} sub={b("waitingSub")} />
       ) : (
-        <DeliveryHistory key={view ?? "all"} rows={history} currency={currency} mark={view === "uninvoiced" ? "UNBILLED" : undefined}
-          sub={history.length < HISTORY_LIMIT ? b("historySub", { n: history.length }) : b("historyLatest", { n: history.length })} />
+        <DeliveryHistory key={view ?? "all"} rows={view ? history.filter((d) => d.marks.includes("UNBILLED")) : done} currency={currency} title={view ? b("mark.UNBILLED") : undefined}
+          sub={view ? b("historySub", { n: unbilled }) : history.length < HISTORY_LIMIT ? b("historySub", { n: done.length }) : b("historyLatest", { n: done.length })} />
       )}
     </div>
   );
