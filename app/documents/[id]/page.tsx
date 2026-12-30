@@ -48,6 +48,7 @@ import {
 } from "lucide-react";
 import { CloseOrder } from "@/components/close-order";
 import { CorrectOrder, type CorrectableLine } from "@/components/correct-order";
+import { goodsMovedFor, unitsOfLines } from "@/lib/item-packs";
 import { CorrectVoucher } from "@/components/correct-voucher";
 import { CorrectSettlement } from "@/components/correct-settlement";
 import { VersionBadge, VersionTrail, type DocumentVersion }
@@ -1016,6 +1017,8 @@ export default async function DocumentPage({
   // Goods this invoice sent out itself (a counter sale) or bills from another document: their quantity is settled.
   const goodsMoved = !!doc.source_document_id || (isLiveInvoice && !orderBehind && (await sql`
     select 1 from stock_movement where document_id = ${doc.id} and qty < 0 limit 1`).length > 0);
+  const units = isPostedOrder || (isLiveInvoice && !orderBehind) ? await unitsOfLines(doc.id) : null;
+  const unitsSettled = isLiveInvoice && !orderBehind && (goodsMoved || await goodsMovedFor(doc.id));
   // At purchase price (0295) there is no price to correct: void it and sell again.
   const correctInvoiceAction = isLiveInvoice && !orderBehind && !doc.at_cost ? (
     <CorrectOrder
@@ -1042,7 +1045,10 @@ export default async function DocumentPage({
         unitPrice: doc.currency !== "MMK"
           ? Math.round((Number(l.unit_price) / Number(doc.exchange_rate)) * 10000) / 10000
           : Number(l.unit_price),
-        lockQty: goodsMoved,
+        // A sale sent out with its own delivery keeps its quantity too: the engine refuses another.
+        lockQty: goodsMoved || (unitsSettled && doc.doc_type === "SALES_INVOICE"),
+        units: units?.get(String(l.id)),
+        lockUnit: unitsSettled,
       }))}
     />
   ) : null;
@@ -1119,6 +1125,7 @@ export default async function DocumentPage({
         ordered: Number(l.ordered),
         fulfilled: Number(l.fulfilled),
         unitPrice: Number(l.unit_price),
+        units: units?.get(String(l.id)),
       }))}
     />
   ) : null;

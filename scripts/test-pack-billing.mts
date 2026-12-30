@@ -7,6 +7,7 @@ const url = process.env.DATABASE_URL!;
 const sql = postgres(url, { ssl: /localhost|127\.0\.0\.1/.test(url) ? false : "require", prepare: !url.includes("-pooler."), onnotice: () => {}, max: 1 });
 const P = await import("../lib/posting.ts");
 const { inOrderUnit } = await import("../lib/queries.ts");
+const { correctedUnit } = await import("../lib/pack-split.ts");
 let bad = 0;
 const check = (label: string, ok: boolean, d: unknown = "") => { if (!ok) bad++; console.log(`  ${ok ? "PASS" : "FAIL"}  ${label}  ${d}`); };
 class Rollback extends Error {}
@@ -15,6 +16,15 @@ check("144 pieces of a 12-carton is 12 cartons at the carton price", JSON.string
 check("a broken carton stays in pieces at the piece price", JSON.stringify(inOrderUnit(20, "c", 12, 9000)) === '{"qty":20,"uomId":null,"orderPrice":750}');
 check("a pack since removed falls back to pieces", inOrderUnit(144, null, 12, 9000).orderPrice === 750);
 check("no price agreed stays unpriced", inOrderUnit(5, null, 1, null).orderPrice === null);
+
+const inCtn = { uomId: "c", baseUomId: "p", factor: 12, samePack: true }, typed = { qty: 3, unitPrice: 9000 };
+const same = (label: string, got: unknown, want: unknown) => check(label, JSON.stringify(got) === JSON.stringify(want), JSON.stringify(got));
+same("a corrected line left alone keeps its carton", correctedUnit(inCtn, typed), { ...typed, uomId: "c" });
+same("the same unit sent back changes nothing", correctedUnit(inCtn, { ...typed, uomId: "c" }), { ...typed, uomId: "c" });
+same("moved to pieces is taken as typed", correctedUnit(inCtn, { ...typed, uomId: null }), { ...typed, uomId: null });
+same("a carton that has since changed size is restated in pieces", correctedUnit({ ...inCtn, samePack: false }, { ...typed, uomId: "c" }), { qty: 36, unitPrice: 750, uomId: null });
+same("...but another unit chosen for it is taken as typed", correctedUnit({ ...inCtn, samePack: false }, { ...typed, uomId: "b" }), { ...typed, uomId: "b" });
+same("the piece named by its own id is no change", correctedUnit({ ...inCtn, uomId: "p", factor: 1 }, { ...typed, uomId: null }), { ...typed, uomId: "p" });
 
 try {
   await sql.begin(async (tx) => {
@@ -88,6 +98,31 @@ try {
     check("a corrected order of 5 cartons at 8,400 is 42,000", fixed.totalAfter === 42000, fixed.totalAfter);
     const [now3] = await tx`select gross_total::float as g from document where supersedes_document_id = ${inv3.id}`;
     check("its invoice of 24 pieces follows at 700 each", now3?.g === 16800, now3?.g);
+
+    // The wrong unit on an order: 5 cartons should have been 5 pieces, unless goods have gone out against it.
+    const lineOf = async (id: string) => (await tx`select id, base_qty::float as b, entered_uom_id as u from document_line where document_id = ${id}`)[0];
+    const so4 = await P.postSalesOrder({ ...b, partnerId: cust.id, lines: [{ itemId: item.id, qty: 5, uomId: ctn, unitPrice: 9000 }] }, tx);
+    const ol4 = await line(so4.id);
+    const toUnit = (doc: string, src: string, qty: number, uomId: string | null, unitPrice: number, x: typeof tx) => P.amendOrder({ companyId: co.id, documentId: doc, reason: "probe", cascade: true,
+      order: { ...b, partnerId: cust.id, lines: [{ itemId: item.id, qty, uomId, unitPrice, supersedesLineId: src }] } }, x);
+    const v2 = await toUnit(so4.id, ol4, 5, null, 750, tx);
+    const l4 = await lineOf(v2.replacementId);
+    check("an order corrected from 5 cartons to 5 pieces asks for 5 pieces at 3,750", v2.totalAfter === 3750 && l4.b === 5 && l4.u === pc, JSON.stringify([v2.totalAfter, l4.b]));
+    const so5 = await P.postSalesOrder({ ...b, partnerId: cust.id, lines: [{ itemId: item.id, qty: 5, uomId: ctn, unitPrice: 9000 }] }, tx);
+    const ol5 = await line(so5.id);
+    await P.postDelivery({ ...b, partnerId: cust.id, sourceDocumentId: so5.id, lines: [{ itemId: item.id, qty: 24, sourceLineId: ol5 }] }, tx);
+    await refused("with 2 cartons out it cannot become 5 pieces", /24 of CHK-PACK has already been fulfilled/, (x) => toUnit(so5.id, ol5, 5, null, 750, x));
+    const v5 = await toUnit(so5.id, ol5, 30, null, 750, tx);
+    check("30 pieces still cover them", v5.totalAfter === 22500, v5.totalAfter);
+
+    // An invoice whose goods wait: its unit may change, and what is left to deliver follows.
+    const { goodsMovedFor } = await import("../lib/item-packs.ts");
+    check("an unknown invoice has moved nothing", (await goodsMovedFor(co.id)) === false);
+    const inv6 = await P.postSalesInvoice({ ...b, partnerId: cust.id, dueDate: day, paymentType: "CREDIT", toDeliver: true, lines: [{ itemId: item.id, qty: 2, uomId: ctn, unitPrice: 9000 }] }, tx);
+    const v6 = await P.amendInvoice({ companyId: co.id, documentId: inv6.id, reason: "probe", invoice: { ...b, partnerId: cust.id, dueDate: day, paymentType: "CREDIT", toDeliver: true,
+      lines: [{ itemId: item.id, qty: 2, uomId: null, unitPrice: 750, supersedesLineId: await line(inv6.id) }] } as never }, tx);
+    const l6 = await lineOf(v6.replacementId);
+    check("an invoice waiting to go, 2 cartons to 2 pieces, bills 1,500", v6.totalAfter === 1500 && l6.b === 2, JSON.stringify([v6.totalAfter, l6.b]));
 
     // Sold before anything was received: what the supplier billed for a carton is not the cost of a piece.
     const [item2] = await tx`insert into item (company_id, item_group_id, code, name, base_uom_id, serial, is_stocked, identity, code_is_manual)

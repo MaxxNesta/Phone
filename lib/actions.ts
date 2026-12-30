@@ -23,6 +23,8 @@ import { planVoucherImport, voucherColumns, type VoucherMasterData, type Voucher
   from "./import-vouchers";
 import { getImportMasterData, getVoucherImportMasterData, getPendingDeliveryLines, getBrandsInUse, advAppliedByInvoice, getCompany, getNotForSaleAccounts, settlementMoneySide, uncarried } from "./queries";
 import { checkTripGoods } from "./logistics";
+import { correctedUnit } from "./pack-split";
+import { goodsMovedFor } from "./item-packs";
 import { scaffoldCompany } from "./setup";
 import { limitFor, planSwitchable, planIncludes, type Plan, type Feature, MODULES, isCore, isPackageModule, addonAllowed, hasModule } from "./plans";
 import { requirePermission, requireUser, can, permissionForDocument, assertShopWritable } from "./auth";
@@ -4107,7 +4109,7 @@ async function invoiceCorrection(co: string, fd: FormData) {
       // The voucher as typed, carried like the delivery charge; the form may change it.
       voucherDiscountAmount: fd.has("voucher_discount") ? (num(fd, "voucher_discount") || null)
         : Number(inv.voucher_discount_amount) || null,
-      lines: await correctedLines(documentId, edits),
+      lines: await correctedLines(documentId, edits, await goodsMovedFor(documentId)),
       retailPerks: !!(perk?.priced || perk?.points),
       // The same goods, so the original's "they are physically here" stands
       // (a correction cannot change quantities); without it the corrected
@@ -4164,10 +4166,13 @@ export async function previewOrderCorrection(
  */
 async function correctedLines(
   documentId: string,
-  edits: { lineId: string | null; itemId: string; qty: number; unitPrice: number }[],
+  edits: { lineId: string | null; itemId: string; qty: number; unitPrice: number; uomId?: string | null }[],
+  /** Goods that already moved were counted in their unit: only the price is open. */
+  unitsSettled = false,
 ) {
   const stored = await sql`
-    select id, item_id, entered_uom_id, coalesce(nullif(conversion_factor, 0), 1)::float as factor,
+    select id, item_id, entered_uom_id, (select base_uom_id from item i where i.id = document_line.item_id) as base_uom_id,
+           coalesce(nullif(conversion_factor, 0), 1)::float as factor,
            -- Whether its pack is still the size it was then; if not, the line is restated in pieces.
            (coalesce(conversion_factor, 1) = 1 or exists (select 1 from v_item_pack pk where pk.item_id = document_line.item_id
               and pk.uom_id = document_line.entered_uom_id and pk.factor = document_line.conversion_factor)) as same_pack,
@@ -4200,13 +4205,13 @@ async function correctedLines(
   return edits
     .map((e) => {
       const was = e.lineId ? byId.get(e.lineId) : undefined;
-      const into = was && !was.same_pack ? Number(was.factor) : 1;
+      const own = was && { uomId: (was.entered_uom_id as string) ?? null, baseUomId: was.base_uom_id as string, factor: Number(was.factor), samePack: !!was.same_pack };
+      if (unitsSettled && own && e.uomId !== undefined && (e.uomId ?? own.baseUomId) !== (own.uomId ?? own.baseUomId)) {
+        throw new Error("These goods have already moved, so their unit cannot be changed here. Return them, or void this invoice and make it again.");
+      }
       return {
         itemId: e.itemId,
-        // The form shows the line in the unit it was entered in, and its price is for that unit.
-        qty: e.qty * into,
-        uomId: was?.same_pack ? ((was.entered_uom_id as string) ?? null) : null,
-        unitPrice: e.unitPrice / into,
+        ...correctedUnit(own, e),
         discountPct: was ? Number(was.discount_pct ?? 0) : 0,
         focReasonId: was ? ((was.foc_reason_id as string) ?? null) : null,
         // A free item under an offer stays claimed under it (0271).
@@ -4235,7 +4240,7 @@ function attemptKey(fd: FormData): string | null {
 
 /** The edited lines, as the correction form sends them. */
 function correctionLines(fd: FormData) {
-  let parsed: { lineId?: string; itemId?: string; qty?: number; unitPrice?: number }[];
+  let parsed: { lineId?: string; itemId?: string; qty?: number; unitPrice?: number; uomId?: string | null }[];
   try {
     parsed = JSON.parse(String(fd.get("lines") ?? "[]"));
   } catch {
@@ -4247,6 +4252,7 @@ function correctionLines(fd: FormData) {
       itemId: String(l.itemId ?? ""),
       qty: Number(l.qty),
       unitPrice: Number(l.unitPrice ?? 0),
+      uomId: l.uomId === undefined ? undefined : l.uomId ? String(l.uomId) : null,
     }))
     .filter((l) => l.itemId && Number.isFinite(l.qty) && l.qty > 0);
 }

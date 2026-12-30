@@ -8,6 +8,8 @@ import type { ActionResult } from "@/lib/actions";
 import { Portal } from "@/components/portal";
 import { useNotice } from "@/components/toast";
 import { MoneyInput } from "./money-input";
+import { PerUnit, UnitSteps, UnitToggle } from "./unit-toggle";
+import type { LineUnits } from "@/lib/item-packs";
 
 export type CorrectableLine = {
   /**
@@ -32,6 +34,10 @@ export type CorrectableLine = {
    * agreed for them, never about how many there were.
    */
   lockQty?: boolean;
+  /** The unit the line is in, and the ones its item can be counted in. */
+  units?: LineUnits;
+  /** The goods moved in this unit: shown, not offered. */
+  lockUnit?: boolean;
 };
 
 /** One document a correction would touch, as the confirmation shows it. */
@@ -116,7 +122,7 @@ export function CorrectOrder({
   const [step, setStep] = useState<"edit" | "review">("edit");
   const [reason, setReason] = useState("");
   const [draft, setDraft] = useState(() =>
-    lines.map((l) => ({ qty: String(l.ordered), unitPrice: String(l.unitPrice) })));
+    lines.map((l) => ({ qty: String(l.ordered), unitPrice: String(l.unitPrice), uomId: l.units?.uomId ?? null, typed: false })));
 
   // A plan is only ever shown for the numbers it was made from. Typing in the
   // form after previewing sends it back to the edit step, so nobody confirms
@@ -136,24 +142,49 @@ export function CorrectOrder({
 
   if (lines.length === 0) return null;
 
+  /** Pieces in one of a unit; the line's own unit as it was then, should its pack have changed size since. */
+  const pieces = (l: CorrectableLine, uomId: string | null) =>
+    uomId === (l.units?.uomId ?? null) ? l.units?.factor ?? 1 : l.units?.packs.find((p) => p.uomId === uomId)?.factor ?? 1;
+
   const payload = lines.map((l, i) => ({
     lineId: l.lineId,
     itemId: l.itemId,
+    uomId: draft[i]?.uomId ?? null,
     qty: Number(draft[i]?.qty ?? l.ordered),
     unitPrice: Number(draft[i]?.unitPrice ?? l.unitPrice),
   }));
 
   const edited = payload.some((p, i) =>
-    Math.abs(p.qty - lines[i].ordered) > 0.0001
+    p.uomId !== (lines[i].units?.uomId ?? null)
+    || Math.abs(p.qty - lines[i].ordered) > 0.0001
     || Math.abs(p.unitPrice - lines[i].unitPrice) > 0.0001);
-  const belowFulfilled = payload.some((p, i) => p.qty + 0.0001 < lines[i].fulfilled);
+  const belowFulfilled = payload.some((p, i) => p.qty * pieces(lines[i], p.uomId) + 0.0001 < lines[i].fulfilled * pieces(lines[i], lines[i].units?.uomId ?? null));
   const totalNow = lines.reduce((t, l) => t + l.ordered * l.unitPrice, 0);
   const totalAfter = payload.reduce((t, p) => t + p.qty * p.unitPrice, 0);
 
   const change = (i: number, field: "qty" | "unitPrice", value: string) => {
     setStep("edit");
-    setDraft((d) => d.map((row, j) => (j === i ? { ...row, [field]: value } : row)));
+    setDraft((d) => d.map((row, j) => (j === i ? { ...row, [field]: value, typed: row.typed || field === "unitPrice" } : row)));
   };
+  // The same price a piece, in the new unit. From the agreed price while nobody has typed one, so going back gives it back exactly.
+  const changeUnit = (i: number, uomId: string | null) => {
+    setStep("edit");
+    setDraft((d) => d.map((row, j) => {
+      if (j !== i) return row;
+      const l = lines[i], own = l.units?.uomId ?? null;
+      const [price, from] = row.typed ? [Number(row.unitPrice) || 0, row.uomId] : [l.unitPrice, own];
+      const next = uomId === from ? price : Math.round((price / pieces(l, from)) * pieces(l, uomId) * 100) / 100;
+      return { ...row, uomId, unitPrice: String(next) };
+    }));
+  };
+
+  const codeOf = (l: CorrectableLine, uomId: string | null) => (uomId ? l.units?.packs.find((x) => x.uomId === uomId)?.code : l.units?.base.code) ?? l.uomCode ?? "";
+  /** Quantities and units that differ, said plainly: the plan below only has totals. */
+  const counted = lines.flatMap((l, i) => {
+    const p = payload[i], own = l.units?.uomId ?? null;
+    if (p.uomId === own && Math.abs(p.qty - l.ordered) <= 0.0001) return [];
+    return [{ key: l.lineId, name: `${l.itemCode} · ${l.itemName}`, was: `${qty(String(l.ordered))} ${codeOf(l, own)}`, now: `${qty(String(p.qty))} ${codeOf(l, p.uomId)}` }];
+  });
 
   // The revised plan wins when the confirmation returned one: it is the newer
   // account of the same question.
@@ -210,14 +241,14 @@ export function CorrectOrder({
         {step === "edit" ? (
           <>
             <div className="tablewrap">
-              <table className="linetable">
+              <table className="linetable cx-lines">
                 <thead>
                   <tr>
                     <th>Item</th>
                     {noun === "order" && (
                       <th className="r">{sales ? "Delivered" : "Received"}</th>
                     )}
-                    <th className="r">Quantity</th>
+                    <th>Quantity</th>
                     <th className="r">Unit price{currency ? ` (${currency})` : ""}</th>
                     <th className="r">Amount</th>
                   </tr>
@@ -226,20 +257,24 @@ export function CorrectOrder({
                   {lines.map((l, i) => {
                     const q = Number(draft[i]?.qty ?? l.ordered);
                     const p = Number(draft[i]?.unitPrice ?? l.unitPrice);
-                    const low = q + 0.0001 < l.fulfilled;
+                    const uomId = draft[i]?.uomId ?? null, own = l.units?.uomId ?? null;
+                    const least = (l.fulfilled * pieces(l, own)) / pieces(l, uomId);
+                    const low = q + 0.0001 < least;
                     return (
                       <tr key={l.itemId + i}>
                         <td className="wrap">
                           <span className="code">{l.itemCode}</span> · {l.itemName}
+                          {l.units && !l.lockUnit && <UnitSteps packs={l.units.packs} base={l.units.base.code} />}
                         </td>
                         {noun === "order" && (
-                          <td className="r">
-                            {l.fulfilled > 0 ? qty(String(l.fulfilled)) : "—"}
+                          <td className="r cx-moved" data-label={sales ? "Delivered" : "Received"}>
+                            {l.fulfilled > 0 ? <>{qty(String(l.fulfilled))} <span className="line-unit">{codeOf(l, own)}</span></> : "—"}
                           </td>
                         )}
-                        <td className="narrow">
+                        <td className="cx-qty">
+                          <span className="rtn-qty">
                           <input
-                            type="number" min={l.fulfilled || 0} step="any"
+                            type="number" min={least || 0} step="any"
                             value={draft[i]?.qty ?? ""}
                             aria-label={`Quantity of ${l.itemCode}`}
                             aria-invalid={low || undefined}
@@ -252,6 +287,11 @@ export function CorrectOrder({
                               : undefined}
                             onChange={(e) => change(i, "qty", e.target.value)}
                           />
+                          {l.units?.packs.length && !l.lockUnit
+                            ? <UnitToggle base={l.units.base} packs={l.units.packs.map((x) => ({ ...x, factor: pieces(l, x.uomId) }))} qty={q}
+                                value={uomId} label={`Unit of ${l.itemCode}`} onChange={(id) => changeUnit(i, id)} />
+                            : codeOf(l, own) && <span className="line-unit">{codeOf(l, own)}</span>}
+                          </span>
                         </td>
                         <td className="narrow">
                           <MoneyInput min="0"
@@ -259,6 +299,7 @@ export function CorrectOrder({
                             aria-label={`Unit price of ${l.itemCode}`}
                             onChange={(e) => change(i, "unitPrice", e.target.value)}
                           />
+                          {l.units && <PerUnit item={{ packs: l.units.packs, uom_code: l.units.base.code }} uomId={uomId} />}
                         </td>
                         <td className="r">{money(q * p)}</td>
                       </tr>
@@ -271,11 +312,11 @@ export function CorrectOrder({
             {lines.some((l) => l.lockQty) && (
               <p className="page-sub" style={{ margin: "0.6rem 1rem 0" }}>
                 {sales ? (
-                  <>The quantity stays: these goods have already gone out. Sold more?{" "}
+                  <>The quantity and unit stay: these goods have already gone out. Sold more?{" "}
                     <a href="/sales/new">Make another invoice</a>. Some came back, or fewer were taken?{" "}
                     <a href={`/sales/returns/new?source=${documentId}`}>Make a sales return</a>.</>
                 ) : (
-                  <>The quantity stays: these goods have already come in. More arrived?{" "}
+                  <>The quantity and unit stay: these goods have already come in. More arrived?{" "}
                     <a href="/purchases/new">Enter another bill</a>. Fewer?{" "}
                     <a href={`/purchases/returns/new?source=${documentId}`}>Make a supplier return</a>.</>
                 )}
@@ -359,6 +400,11 @@ export function CorrectOrder({
             </div>
 
             <div className="card-body">
+              {counted.map((x) => (
+                <p key={x.key} style={{ margin: "0 0 0.4rem" }}>
+                  {x.name}: <strong>{x.was}</strong> <ArrowRight size={12} aria-hidden="true" /> <strong>{x.now}</strong>
+                </p>
+              ))}
               {plan?.paid && !blockers.length && (
                 <p style={{ marginTop: 0 }}>
                   {plan.paid.kind === "in" ? "Paid when it was saved" : "Paid to the supplier when it was saved"}:{" "}

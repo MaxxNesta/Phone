@@ -124,3 +124,29 @@ export async function packProducts(companyId: string, locs: string[] | null, eve
      order by c.at desc nulls last, i.name, i.code`;
   return rows as unknown as PackProduct[];
 }
+
+export type LineUnits = { uomId: string | null; factor: number; base: { uomId: string; code: string }; packs: { uomId: string; code: string; factor: number }[] };
+
+/** Each line of a document: the unit it is in, and the units its item can be counted in. */
+export async function unitsOfLines(documentId: string): Promise<Map<string, LineUnits>> {
+  const rows = await sql`
+    select dl.id, nullif(dl.entered_uom_id, i.base_uom_id) as uom_id, coalesce(nullif(dl.conversion_factor, 0), 1)::float as factor,
+           json_build_object('uomId', bu.id, 'code', bu.code) as base,
+           coalesce((select json_agg(json_build_object('uomId', u.id, 'code', u.code, 'factor', v.factor::float) order by v.factor)
+                       from v_item_pack v join uom u on u.id = v.uom_id
+                      where v.item_id = i.id and v.uom_id <> i.base_uom_id and (not v.standard or v.uom_id = dl.entered_uom_id)), '[]'::json) as packs
+      from document_line dl join item i on i.id = dl.item_id join uom bu on bu.id = i.base_uom_id
+     where dl.document_id = ${documentId}`;
+  return new Map(rows.map((r) => [r.id as string, { uomId: r.uom_id, factor: r.factor, base: r.base, packs: r.packs } as LineUnits]));
+}
+
+/** Whether an invoice's goods have moved, by itself or by what was made with it or from it: then its units are settled. */
+export async function goodsMovedFor(invoiceId: string): Promise<boolean> {
+  const [r] = await sql`
+    select d.source_document_id is not null
+           or exists (select 1 from stock_movement m where m.document_id = d.id and m.qty < 0)
+           or exists (select 1 from document g where (g.lifecycle_owner_id = d.id or g.source_document_id = d.id) and g.status = 'POSTED'
+                         and g.reversed_by_document_id is null and g.doc_type in ('DELIVERY', 'GOODS_RECEIPT', 'STOCK_TRANSFER')) as yes
+      from document d where d.id = ${invoiceId}`;
+  return !!r?.yes;
+}

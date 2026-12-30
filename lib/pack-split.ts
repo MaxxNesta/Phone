@@ -276,3 +276,20 @@ export function unitParts<P extends { factor: number }>(pieces: number, packs: P
   if (left > EPS) parts.push({ pack: null, qty: left });
   return parts;
 }
+
+/**
+ * A corrected line as it is posted. `uomId` is the unit the form was left in
+ * (null is the piece; undefined, the form did not say). A line left in its own
+ * unit whose pack has since changed size is restated in pieces; one moved to
+ * another unit is taken as typed, because its price was typed for that unit.
+ */
+export function correctedUnit(
+  was: { uomId: string | null; baseUomId: string; factor: number; samePack: boolean } | undefined,
+  e: { qty: number; unitPrice: number; uomId?: string | null },
+): { qty: number; unitPrice: number; uomId: string | null } {
+  if (!was) return { qty: e.qty, unitPrice: e.unitPrice, uomId: e.uomId ?? null };
+  const own = (id: string | null) => (id === was.baseUomId ? null : id);
+  if (e.uomId !== undefined && own(e.uomId) !== own(was.uomId)) return { qty: e.qty, unitPrice: e.unitPrice, uomId: own(e.uomId) };
+  const into = was.samePack ? 1 : was.factor;
+  return { qty: e.qty * into, unitPrice: e.unitPrice / into, uomId: was.samePack ? was.uomId : null };
+}
