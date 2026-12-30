@@ -7409,7 +7409,8 @@ export async function createDriver(_prev: unknown, fd: FormData): Promise<Action
     return { error: e instanceof Error ? e.message : String(e) };
   }
   revalidatePath("/logistics/drivers");
-  redirectWithToast("/logistics/drivers", "Driver added");
+  revalidatePath("/sales/deliver/carriers");
+  redirectWithToast(str(fd, "back") === "/logistics/drivers" ? "/logistics/drivers" : "/sales/deliver/carriers", "Driver added");
 }
 
 export async function updateDriver(_prev: unknown, fd: FormData): Promise<ActionResult> {
@@ -7430,6 +7431,7 @@ export async function updateDriver(_prev: unknown, fd: FormData): Promise<Action
     return { error: e instanceof Error ? e.message : String(e) };
   }
   revalidatePath("/logistics/drivers");
+  revalidatePath("/sales/deliver/carriers");
   return { ok: true };
 }
 
@@ -7445,6 +7447,66 @@ export async function setDriverActive(_prev: unknown, fd: FormData): Promise<Act
     return { error: e instanceof Error ? e.message : String(e) };
   }
   revalidatePath("/logistics/drivers");
+  revalidatePath("/sales/deliver/carriers");
+  return { ok: true };
+}
+
+// ------------------------------------------------ couriers (Delivery menu) --
+// A courier is a partner with a tick. These three set only what a courier
+// needs, so adding one never opens the full partner form.
+
+const couriersChanged = () => { for (const p of ["/sales/deliver/carriers", "/receivables/couriers", "/partners"]) revalidatePath(p); };
+
+export async function createCourier(_prev: unknown, fd: FormData): Promise<ActionResult> {
+  await requirePermission("partners.manage");
+  const code = str(fd, "code").toUpperCase(), name = str(fd, "name"), known = str(fd, "partner_id"), fee = feeMode(fd) ?? "DEDUCTED";
+  try {
+    const co = await companyId();
+    if (known) {
+      const [p] = await sql`update business_partner set is_courier = true, cod_fee_mode = ${fee}
+                             where id = ${known} and company_id = ${co} and is_supplier and is_active returning id`;
+      if (!p) return { error: "That supplier is no longer in use. Choose another, or add a new company." };
+    } else {
+      if (!code) return { error: await m("codeRequired") };
+      if (!name) return { error: await m("nameRequired") };
+      await sql`insert into business_partner (company_id, code, name, phone, is_customer, is_supplier, is_courier, cod_fee_mode)
+                values (${co}, ${code}, ${name}, ${str(fd, "phone") || null}, false, false, true, ${fee})`;
+    }
+  } catch (e) {
+    if (isUniqueViolation(e)) return { error: await m("codeUsed", { code }) };
+    return { error: e instanceof Error ? e.message : String(e) };
+  }
+  couriersChanged();
+  redirectWithToast("/sales/deliver/carriers", "Courier added");
+}
+
+export async function updateCourier(_prev: unknown, fd: FormData): Promise<ActionResult> {
+  await requirePermission("partners.manage");
+  try {
+    const name = str(fd, "name");
+    if (!name) return { error: await m("nameRequired") };
+    await sql`update business_partner set name = ${name}, phone = ${str(fd, "phone") || null}, cod_fee_mode = coalesce(${feeMode(fd)}, cod_fee_mode)
+               where id = ${str(fd, "id")} and company_id = ${await companyId()} and is_courier`;
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : String(e) };
+  }
+  couriersChanged();
+  return { ok: true };
+}
+
+/** Retired: a company that is only a courier goes out of use; one we also buy from or sell to just stops being a courier. */
+export async function setCourierActive(_prev: unknown, fd: FormData): Promise<ActionResult> {
+  await requirePermission("partners.manage");
+  const on = str(fd, "active") === "1";
+  try {
+    await sql`update business_partner
+                 set is_active = case when is_customer or is_supplier or is_hundi then is_active or ${on} else ${on} end,
+                     is_courier = ${on} or not (is_customer or is_supplier or is_hundi)
+               where id = ${str(fd, "id")} and company_id = ${await companyId()} and is_courier`;
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : String(e) };
+  }
+  couriersChanged();
   return { ok: true };
 }
 

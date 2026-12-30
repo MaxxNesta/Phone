@@ -39,7 +39,7 @@ export default async function CodCouriers({ searchParams }: { searchParams: Prom
           <h1>{t("title")}</h1><HelpHint label={t("title")}>{t("help")}</HelpHint>
         </div>
         <span className="iv-head-acts">
-          <Link href="/partners/new?role=courier" className="pl-ghost ci-btn">{t("add")}</Link>
+          <Link href="/sales/deliver/carriers" className="pl-ghost ci-btn">{t("manage")}</Link>
           {tools.canPost && <Link href="/receivables/couriers/pay" className="pl-export">{t("payIn")}</Link>}
         </span>
       </div>

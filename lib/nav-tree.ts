@@ -168,12 +168,12 @@ export function buildNav({ company, user, linked, t, en }: {
 
     deliveries && may("sales.view") && mod("sales") ? {
       key: "delivery", label: t("delivery"), en: en("delivery"), icon: "delivery", match: ["/sales/deliver", "/receivables/drivers", "/receivables/couriers"],
-      groups: [group(null, [it("pickingLists", "/sales/deliver/picking"), it("parcelsOut", "/sales/deliver/parcels"), it("deliveries", "/sales/deliver", true), it("driverCash", "/receivables/drivers"), it("codCouriers", "/receivables/couriers")])],
+      groups: [group(null, [it("pickingLists", "/sales/deliver/picking"), it("parcelsOut", "/sales/deliver/parcels"), it("deliveries", "/sales/deliver", true), it("driverCash", "/receivables/drivers"), it("codCouriers", "/receivables/couriers"), it("carriers", "/sales/deliver/carriers")])],
     } : null,
 
-    // Trips & map (the Logistics add-on). Without it only the driver list is there, so it is called that.
-    may("settings.manage") && (mod("logistics") || deliveries)
-      ? { key: "logistics", label: t(mod("logistics") ? "logistics" : "drivers"), en: en(mod("logistics") ? "logistics" : "drivers"), icon: "map", href: "/logistics", matchPrefix: "/logistics", match: [], groups: [] } : null,
+    // Trips & map (the Logistics add-on): an extension. Delivery works without it.
+    may("settings.manage") && mod("logistics")
+      ? { key: "logistics", label: t("logistics"), en: en("logistics"), icon: "map", href: "/logistics", matchPrefix: "/logistics", match: [], groups: [] } : null,
 
     may("crm.use") && mod("crm")
       ? { key: "crm", label: t("crm"), en: en("crm"), icon: "crm", href: "/crm", matchPrefix: "/crm", match: [], groups: [] } : null,

@@ -49,8 +49,7 @@ export default async function DriverCashPage({ searchParams }: { searchParams: P
         </div>
         <span className="iv-head-acts">
           <Link href="/sales/deliver/parcels" className="pl-ghost ci-btn">{t("parcelsOut")}</Link>
-          {/* The driver list is shared with Logistics trips, but COD needs it without that add-on. */}
-          <Link href="/logistics/drivers" className="pl-ghost ci-btn">{t("manage")}</Link>
+          <Link href="/sales/deliver/carriers" className="pl-ghost ci-btn">{t("manage")}</Link>
         </span>
       </div>
 

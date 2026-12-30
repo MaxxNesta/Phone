@@ -91,7 +91,7 @@ function Shelf({ rows, tools }: { rows: BoardRow[]; tools: BoardTools }) {
           <input type="hidden" name="idempotency_key" value={key} />
           <input type="hidden" name="collector" value={by} />
           {on.map((id) => <input key={id} type="hidden" name="invoice_id" value={id} />)}
-          {carriers.length === 0 ? <Link href="/logistics/drivers">{t("noCarrier")}</Link>
+          {carriers.length === 0 ? <Link href="/sales/deliver/carriers">{t("noCarrier")}</Link>
             : carriers.length <= 2 ? carriers.map((c) => <button key={c.id} type="button" className={by === c.id ? "dv-go" : "dv-soft"} aria-pressed={by === c.id} onClick={() => setBy(c.id)}>{plainName(c.name)}</button>)
             : (
               <select value={by} onChange={(e) => setBy(e.target.value)} aria-label={t("whoTakes")} className={by ? "on" : ""}>
