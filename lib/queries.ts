@@ -8048,6 +8048,9 @@ export async function getSupplierFulfilmentByMonth(
 export async function getInventoryCogsReconciliation(
   companyId: string, from: string, to: string, branchId?: string | null,
 ) {
+  // "No branch" is journal lines with no place; stock always has one, so it matches none.
+  const at = (col: ReturnType<typeof sql>) =>
+    !branchId ? sql`` : branchId === UNASSIGNED_BRANCH ? sql`and ${col} is null` : sql`and ${underBranch(col, branchId)}`;
   // The accounts by the role they play, never by account_type. 5010 Purchase
   // Return, 5020 Purchase Discounts and 5300 Inventory Adjustment are all
   // typed COGS and not one of them is cost of goods sold; summing the type
@@ -8193,7 +8196,7 @@ export async function getInventoryCogsReconciliation(
         join location l on l.id = o.location_id
        where o.company_id = ${companyId}
          and o.qty_remaining <> 0
-         ${branchId ? sql`and ${underBranch(sql`l.id`, branchId)}` : sql``}`
+         ${at(sql`l.id`)}`
     ) as unknown as Array<{ value: string; lots: number }>;
 
     /* Goods issued that no layer covered. They carry a provisional cost until a
@@ -8208,7 +8211,7 @@ export async function getInventoryCogsReconciliation(
         from v_negative_stock n
         join location l on l.id = n.location_id
        where n.company_id = ${companyId}
-         ${branchId ? sql`and ${underBranch(sql`l.id`, branchId)}` : sql``}`
+         ${at(sql`l.id`)}`
     ) as unknown as Array<{ value: string; qty: string }>;
 
     /* Cost of sales as the stock ledger recorded it, consumption by consumption.
@@ -8235,7 +8238,7 @@ export async function getInventoryCogsReconciliation(
         left join account a on a.id = c.expense_account_id
        where c.company_id = ${companyId}
          and sm.movement_date between ${from}::date and ${to}::date
-         ${branchId ? sql`and ${underBranch(sql`l.id`, branchId)}` : sql``}
+         ${at(sql`l.id`)}
        group by a.id, a.code, a.name, d.doc_type, (d.status = 'REVERSED'), (dl.foc_reason_id is not null)
        having coalesce(sum(c.qty * c.unit_cost), 0) <> 0
        order by a.code`) as unknown as Array<{
@@ -8339,13 +8342,13 @@ export async function getInventoryCogsReconciliation(
                      and not (pd.doc_type = 'SALES_INVOICE'
                               and (ssm.document_id = pd.id or ssm.document_id is not distinct from pd.reverses_document_id))
                      and pd.posting_date between ${from}::date and ${to}::date
-                     ${branchId ? sql`and ${underBranch(sql`pd.location_id`, branchId)}` : sql``})
+                     ${at(sql`pd.location_id`)})
                + (select coalesce(sum(b.amount), 0)
                     from sales_cost_booked b
                     join document pd on pd.id = b.document_id
                    where b.company_id = ${companyId}
                      and pd.posting_date between ${from}::date and ${to}::date
-                     ${branchId ? sql`and ${underBranch(sql`pd.location_id`, branchId)}` : sql``}) as value`) as unknown as
+                     ${at(sql`pd.location_id`)}) as value`) as unknown as
           Array<{ value: string }>)
       : [{ value: "0" }];
 
@@ -8393,12 +8396,12 @@ export async function getInventoryCogsReconciliation(
                     from v_delivery_cost_unclaimed
                    where company_id = ${companyId}
                      and posting_date <= ${to}::date
-                     ${branchId ? sql`and ${underBranch(sql`location_id`, branchId)}` : sql``})
+                     ${at(sql`location_id`)})
                - (select coalesce(sum(value_ahead), 0)
                     from v_invoice_cost_booked_ahead
                    where company_id = ${companyId}
                      and posting_date <= ${to}::date
-                     ${branchId ? sql`and ${underBranch(sql`location_id`, branchId)}` : sql``}) as value`) as unknown as
+                     ${at(sql`location_id`)}) as value`) as unknown as
           Array<{ value: string }>)
       : [{ value: "0" }];
 

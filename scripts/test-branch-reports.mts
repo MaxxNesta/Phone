@@ -67,6 +67,8 @@ for (const b of known) sum += (await figures(b)).stock;
 const [{ none }] = await sql`select coalesce(sum(jl.base_amount), 0)::float as none from journal_line jl where jl.company_id = ${co} and jl.location_id is null
   and jl.account_id in (select fn_resolve_account(${co}, 'INVENTORY', null, null, null) union select account_id from system_account where company_id = ${co} and role in ('GOODS_TO_CUSTOMERS', 'GOODS_BETWEEN_BRANCHES'))`;
 check("every branch together is the company", Math.abs(sum + Number(none) - all.stock) <= known.size, [sum, none, all.stock]);
+const nowhere = await figures("none");
+check("\"No branch\" opens, and holds what no branch does", Math.abs(nowhere.stock - Number(none)) <= 1, [nowhere, none]);
 await executiveData(co, `${day.slice(0, 7)}-01`, day);
 
 console.log(failed ? `\n  ${failed} FAILED` : "\n  All passed");

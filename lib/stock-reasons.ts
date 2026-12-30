@@ -124,13 +124,3 @@ export function stockReasons(movement: Movement[], roles: { cogsId: string | nul
   };
   return { additions: group("in"), releases: group("out") };
 }
-
-/**
- * Why two figures differ, as far as the movements can say: the items that
- * account for the gap, and whatever is left that nothing here explains.
- */
-export function explainGap(gap: number, items: { label: string; value: number; detail: string }[]) {
-  const found = items.filter((i) => r4(i.value) !== 0);
-  const explained = r4(found.reduce((t, i) => t + i.value, 0));
-  return { items: found, unexplained: r4(gap - explained) };
-}

@@ -147,7 +147,7 @@ export default async function IncomeStatement({
             </span>
           </summary>
           {/* The overview; the full statement — every reason, carriage inward and
-              the ledger reconciliation — is the Inventory movement report. */}
+              the ledger reconciliation — is Inventory and cost of sales. */}
           <table className="sf">
             <colgroup><col /><col className="sf-amtcol" /></colgroup>
             <tbody>
@@ -168,7 +168,7 @@ export default async function IncomeStatement({
             <Link className="subline" href={{
               pathname: "/finance/inventory-cogs",
               query: { from: range.from, to: range.to, ...(branchId ? { branch: branchId } : {}) },
-            }}>View details — every line, carriage inward and the ledger reconciliation →</Link>
+            }}>See where the stock went →</Link>
           </p>
         </details>
       )}

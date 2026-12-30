@@ -1,10 +1,12 @@
+import { sql } from "@/lib/db";
+import { branchOfLocations } from "@/lib/branch-sql";
 import { todayLocal } from "@/lib/format";
 import { scopedBranch, seenBranches } from "@/lib/branch-scope";
 import {
   getCompany, getBranches, getUnassignedBranchActivity,
-  getInventoryCogsReconciliation, UNASSIGNED_BRANCH,
+  getInventoryCogsReconciliation, branchFilterOn, UNASSIGNED_BRANCH,
 } from "@/lib/queries";
-import { stockReasons, explainGap, type Reason } from "@/lib/stock-reasons";
+import { stockReasons, type Reason } from "@/lib/stock-reasons";
 
 export type Params = { from?: string; to?: string; branch?: string };
 
@@ -44,6 +46,29 @@ export async function getInventoryCogsData({ from, to, branch }: Params) {
     };
   }
 
+  // Where the closing stock is (and what the account holds now, which is what today's shelf can be
+  // compared with), and the documents behind write-offs and hand-typed journals.
+  const [places, papers] = await Promise.all([
+    sql`select coalesce(b.branch_name, 'No branch') as name,
+               coalesce(sum(jl.base_amount) filter (where je.entry_date <= ${range.to}::date), 0)::float as closing,
+               coalesce(sum(jl.base_amount), 0)::float as now
+          from journal_line jl join journal_entry je on je.id = jl.journal_entry_id
+          left join ${branchOfLocations(company.id)} b on b.id = jl.location_id
+         where jl.company_id = ${company.id} and jl.account_id = any(${recon.inventoryIds}::uuid[]) ${branchFilterOn(sql`jl`, branchId)}
+         group by 1 order by 2 desc`,
+    sql`select d.id, d.doc_no, je.entry_date::text as date, je.source_type <> 'STOCK_ADJUSTMENT' as manual,
+               (d.status = 'REVERSED' or d.reverses_document_id is not null) as undone, d.reverses_document_id is not null as mirror,
+               sum(jl.base_amount)::float as net, coalesce(-sum(jl.base_amount) filter (where jl.base_amount < 0), 0)::float as out
+          from journal_line jl join journal_entry je on je.id = jl.journal_entry_id join document d on d.id = je.source_id
+         where jl.company_id = ${company.id} and jl.account_id = any(${recon.inventoryIds}::uuid[]) ${branchFilterOn(sql`jl`, branchId)}
+           and (je.source_type in ('JOURNAL_VOUCHER', 'CASH_VOUCHER', 'BANK_VOUCHER')
+                or (je.source_type = 'STOCK_ADJUSTMENT' and je.entry_date between ${range.from}::date and ${range.to}::date
+                    -- charged to an expense: given free, not written off (lib/stock-reasons)
+                    and not exists (select 1 from journal_line x join account a on a.id = x.account_id where x.journal_entry_id = je.id and a.account_type = 'EXPENSE')))
+         group by d.id, je.entry_date, je.source_type order by je.entry_date desc, d.doc_no desc`,
+  ]) as unknown as [{ name: string; closing: number; now: number }[],
+    { id: string; doc_no: string; date: string; manual: boolean; undone: boolean; mirror: boolean; net: number; out: number }[]];
+
   const opening = n(recon.bal.opening);
   const closing = n(recon.bal.closing);
 
@@ -56,18 +81,15 @@ export async function getInventoryCogsData({ from, to, branch }: Params) {
   const addedTotal = r4(additions.reduce((s, a) => s + a.value, 0));
   const releasedTotal = r4(releases.reduce((s, a) => s + a.value, 0));
   const soldCost = r4(releases.filter((x) => x.isCogs).reduce((s, x) => s + x.value, 0));
-  const notSold = r4(releasedTotal - soldCost);
 
   /* The identity the tester checks the books with. It holds — and what it
      equals is everything that left the shelf, not cost of sales, whenever
      stock left for a reason that was not a sale. */
   const formula = r4(opening + addedTotal - closing);
-  const formulaTies = formula === releasedTotal;
 
   /* Two checks that owe each other nothing: the stock ledger's own valuation
      against the account, and the cost it recorded against the cost posted. */
   const fifoValue = r4(n(recon.fifo.value) - n(recon.negative.value));
-  const fifoGap = r4(fifoValue - closing);
 
   /* Stock no longer becomes cost of sales in one move. It leaves inventory
      for 1090 when the goods go, and reaches 5000 when the invoice bills
@@ -101,15 +123,7 @@ export async function getInventoryCogsData({ from, to, branch }: Params) {
   const calculatedCogs = heldOut;
   const cogsGap = r4(calculatedCogs - postedCogs);
 
-  /* Why a check disagrees, as far as the movements can say. Each list names
-     the items that account for the gap and leaves the rest as "not explained",
-     so a reader sees what to look at rather than a red number. */
   const mv = recon.movement;
-  type Mv = (typeof mv)[number];
-  const moved = (pred: (m: Mv) => boolean, dir: "in" | "out") =>
-    r4(mv.filter(pred).reduce((t, m) => t + n(dir === "in" ? m.into_stock : m.out_of_stock), 0));
-  const manual = (m: Mv) => ["JOURNAL_VOUCHER", "CASH_VOUCHER", "BANK_VOUCHER"].includes(m.source_type);
-  const manualNet = r4(moved(manual, "in") - moved(manual, "out"));
   // Stock drawn by deliveries that were later undone (on their own, or with the sale they were made for).
   const voidedDeliveries = r4(recon.consumption
     .filter((c) => c.doc_type === "DELIVERY" && c.reversed && c.account_id === recon.cogsId)
@@ -118,29 +132,21 @@ export async function getInventoryCogsData({ from, to, branch }: Params) {
   const freeOnDeliveries = r4(recon.consumption
     .filter((c) => c.doc_type === "DELIVERY" && c.free && !c.reversed && c.account_id === recon.cogsId)
     .reduce((t, c) => t + n(c.value), 0));
-  const why = {
-    fifo: explainGap(fifoGap, [
-      { label: "Manual journal entries to the inventory account", value: -manualNet,
-        detail: "They change the account but move no stock. Reverse them, or post the stock movement they stand for." },
-    ]),
-    shipped: explainGap(shippedGap, [
-      { label: "Deliveries since voided", value: voidedDeliveries,
-        detail: "A delivery undone (on its own, or with the sale it was made for) keeps its use of stock on record while its holding-account entry is reversed. Nothing to fix." },
-      { label: "Free items given with deliveries", value: freeOnDeliveries,
-        detail: "Items given free with a sale (FOC) are never invoiced, so their cost goes straight to cost of sales instead of waiting in the holding account. Nothing to fix." },
-    ]),
-    held: explainGap(heldGap, []),
-    cogs: explainGap(cogsGap, []),
-  };
-  // The reasons stock left that are not cost of sales, for the headline tile.
-  const otherReasons = releases.filter((x) => !x.isCogs);
+  // What voided deliveries and free items leave of that gap: nothing, unless something is wrong.
+  const shippedUnexplained = r4(shippedGap - voidedDeliveries - freeOnDeliveries);
 
   return {
     company, branches, unassignedLines, branchId, branchName, range,
-    missing: false as const, why, otherReasons,
-    // Carriage inward: what was spread onto the goods (already in inventory
-    // above) and what is still sitting in expense for the period.
-    landedIn: r4(additions.filter((a) => a.key === "landed").reduce((t, a) => t + a.value, 0)),
+    missing: false as const,
+    places: places.filter((x) => r4(x.closing) !== 0), closingNow: r4(places.reduce((t, x) => t + x.now, 0)),
+    voidedDeliveries, freeOnDeliveries,
+    writeOffs: papers.filter((x) => !x.manual && !x.mirror && x.out > 0), journals: papers.filter((x) => x.manual && !x.undone && r4(x.net) !== 0),
+    // Free items that went out with a sale, and what giveaways were charged to.
+    freeWithSales: r4(recon.consumption.filter((c) => c.free && !c.reversed && c.account_id === recon.cogsId).reduce((t, c) => t + n(c.value), 0)),
+    givenTo: mv.filter((m) => m.account_type === "EXPENSE" && !m.voided && n(m.out_of_stock) > 0).map((m) => ({ name: m.name ?? "", value: n(m.out_of_stock) })),
+    // Write-offs charged to a cost account of their own: the Income Statement adds them to cost of sales.
+    otherCost: r4(mv.filter((m) => m.account_type === "COGS" && m.account_id !== recon.cogsId && m.source_type === "STOCK_ADJUSTMENT").reduce((t, m) => t + n(m.out_of_stock) - n(m.into_stock), 0)),
+    // Carriage inward still sitting in expense for the period, not spread onto any goods.
     carriage: recon.carriage ? { code: recon.carriage.code, name: recon.carriage.name, net: r4(n(recon.carriage.net)) } : null,
     // Cost of sales as the general ledger has it, for the reconciliation line.
     cogsGl: r4(n(recon.postedCogs?.value)),
@@ -148,11 +154,11 @@ export async function getInventoryCogsData({ from, to, branch }: Params) {
     // and supplier price corrections or discounts on goods already sold.
     cogsCredits: r4(n(recon.returnedToCogs?.value)),
     opening, closing, additions, releases,
-    addedTotal, releasedTotal, soldCost, notSold, formula, formulaTies,
-    fifoValue, fifoGap, lots: recon.fifo.lots,
+    addedTotal, releasedTotal, soldCost, formula,
+    fifoValue,
     negativeValue: r4(n(recon.negative.value)), negativeQty: r4(n(recon.negative.qty)),
     calculatedCogs, postedCogs, cogsGap,
-    shippedCost, heldIn, heldOut, heldClosing, heldUnclaimed, heldGap, shippedGap,
+    shippedCost, heldIn, heldOut, heldClosing, heldUnclaimed, heldGap, shippedGap, shippedUnexplained,
     heldCode: recon.heldCode, cogsCode: recon.cogsCode,
   };
 }

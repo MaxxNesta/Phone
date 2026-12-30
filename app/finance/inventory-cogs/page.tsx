@@ -1,279 +1,197 @@
+import { Fragment } from "react";
 import Link from "next/link";
-import { money } from "@/lib/db";
-import { AutoApply } from "@/components/auto-apply";
-import { UNASSIGNED_BRANCH } from "@/lib/queries";
-import { HelpHint } from "@/components/help-hint";
+import { getTranslations } from "next-intl/server";
+import { Check, ChevronRight, TriangleAlert } from "lucide-react";
+import { money, shortDate } from "@/lib/db";
+import { todayLocal } from "@/lib/format";
+import { getShippedNotInvoiced, UNASSIGNED_BRANCH } from "@/lib/queries";
+import type { Reason } from "@/lib/stock-reasons";
+import { BranchFilter } from "@/components/branch-filter";
+import { OpenLinesRow } from "@/components/open-lines-row";
+import { PrintButton } from "@/components/print-button";
+import { StockWent, type WentPart, type WentTask } from "@/components/stock-went";
 import { getInventoryCogsData, type Params } from "./data";
-import { InventoryMovement, GapBreakdown } from "@/components/stock-flow";
 
-const fmt = (v: number) => money(String(v));
+const r2 = (v: number) => Math.round(v * 100) / 100;
+const TABS = [["", "overview"], ["statement", "statement"], ["checks", "checks"]] as const;
 
-export default async function InventoryCogs({
-  searchParams,
-}: {
-  searchParams: Promise<Params>;
-}) {
-  const data = await getInventoryCogsData(await searchParams);
-  if (!data) return <div className="empty">No company found.</div>;
-  const { company, branches, unassignedLines, branchId, range } = data;
+export default async function InventoryCogs({ searchParams }: { searchParams: Promise<Params & { view?: string }> }) {
+  const [sp, t, dates, period] = [await searchParams, await getTranslations("stockWent"), await getTranslations("dates.preset"), await getTranslations("salesReports")];
+  const common = await getTranslations("common"), shell = await getTranslations("shell"), printLabel = await getTranslations("pos");
+  // Everyday words for why stock moved (lib/stock-reasons has the rule); a reason without any keeps its own label.
+  const nameOf = (r: Reason) => (t.has(`reason.${r.key}`) ? t(`reason.${r.key}`, { n: r.entries }) : r.label);
+  const noteOf = (r: Reason) => { const k = `note.${r.key.replace(/^(void|journal)-.*/, "$1")}`; return t.has(k) ? t(k) : r.detail; };
+  const d = await getInventoryCogsData(sp);
+  if (!d || d.missing) return <div className="empty">{t("noAccount")}</div>;
+  const { range, branches, branchId } = d;
+  const view = TABS.some(([v]) => v === sp.view) ? sp.view! : "";
+  const href = (over: Record<string, string>) => {
+    const q = new URLSearchParams(Object.entries({ view, from: sp.from ?? "", to: sp.to ?? "", branch: branchId ?? "", ...over }).filter(([, v]) => v));
+    return `/finance/inventory-cogs${q.size ? `?${q}` : ""}`;
+  };
+  const scope = { from: range.from, to: range.to, ...(branchId ? { branch: branchId } : {}) };
+  const moves = `/inventory/movements?${new URLSearchParams(scope)}`;
 
-  const q = (extra: Record<string, string>) => ({
-    from: range.from, to: range.to,
-    ...(branchId ? { branch: branchId } : {}), ...extra,
-  });
+  const left = d.releases.filter((r) => !r.isCogs);
+  const had = r2(d.opening + d.addedTotal), waiting = r2(d.heldIn - d.heldOut);
+  const gap = r2(d.cogsGl - (d.soldCost - d.cogsCredits - waiting));
 
-  return (
-    <>
-      <div className="page-head">
-        <h1>Inventory movement &amp; cost of sales</h1>
-        <p className="page-sub ic-sub">
-          Inventory movements, carriage inward and general ledger reconciliation
-          · {range.from} to {range.to} · {company.base_currency}
-        </p>
-        <HelpHint label="Why this report exists">
-          Cost of sales here is not calculated at the period end. Stock is
-          valued FIFO and the cost of each sale is recognised as the goods
-          leave, from the layers they actually came from &mdash; so a purchase
-          never reaches the income statement at all, it becomes inventory.
-          <br /><br />
-          The familiar <em>opening + purchases &minus; closing</em> still
-          holds, and this report shows it holding. What it also shows is the
-          part that calculation hides: stock leaves for reasons that are not
-          sales &mdash; a giveaway, a write-off, goods going back to a
-          supplier &mdash; and every one of those satisfies the formula while
-          being nothing to do with cost of goods sold.
-          <br /><br />
-          Where the two sides disagree the difference is shown as a
-          difference. Nothing here is balanced by a plug.
-        </HelpHint>
-        <form className="stmt-bar">
-          {branches.length > 1 && (
-            <label className="stmt-ctl" htmlFor="branch"><span>Branch</span>
-              <select id="branch" name="branch" defaultValue={branchId ?? ""}>
-                <option value="">All branches (consolidated)</option>
-                {branches.map((b) => (
-                  <option key={b.id} value={b.id}>{b.code} · {b.name}</option>
-                ))}
-                {unassignedLines.lines > 0 && (
-                  <option value={UNASSIGNED_BRANCH}>— No branch ({unassignedLines.lines} lines) —</option>
-                )}
-              </select>
-          </label>
-          )}
-          <label className="stmt-ctl" htmlFor="from"><span>From</span>
-            <input id="from" name="from" type="date" defaultValue={range.from} />
-          </label>
-          <label className="stmt-ctl" htmlFor="to"><span>To</span>
-            <input id="to" name="to" type="date" defaultValue={range.to} />
-          </label>
-          <div className="stmt-bar-actions">
-            <AutoApply />
-            <button type="submit" data-apply>Update</button>
+  /* The periods people ask for, then any two dates. */
+  const today = todayLocal(), yr = Number(today.slice(0, 4)), mo = Number(today.slice(5, 7));
+  const iso = (y: number, m: number, day: number) => new Date(Date.UTC(y, m - 1, day)).toISOString().slice(0, 10);
+  const spans = [["month", iso(yr, mo, 1), today], ["lastmonth", iso(yr, mo - 1, 1), iso(yr, mo, 0)],
+    ["year", iso(yr, 1, 1), today], ["lastyear", iso(yr - 1, 1, 1), iso(yr - 1, 12, 31)]] as const;
+  const span = spans.find(([, a, b]) => a === range.from && b === range.to);
+  const when = span ? dates(span[0]) : `${shortDate(range.from)} – ${shortDate(range.to)}`;
+
+  /* Two sides of one fact each: what the stock records say and what the accounts say. The shelf is
+     always today's, so it is held against the account as it stands now, whatever period is shown. */
+  const journalNet = r2(d.journals.reduce((t, j) => t + j.net, 0)), shelfGap = r2(d.fifoValue - d.closingNow);
+  const same = t("same"), ledger = { href: "/finance/general-ledger", link: t("openLedger") };
+  const checks = [
+    { name: t("shelf"), a: d.fifoValue, b: d.closingNow, gap: shelfGap, sides: [t("shelfA"), t("shelfB")], known: false,
+      why: shelfGap ? d.journals.slice(0, 8).map((j) => ({ label: t("typed", { no: j.doc_no, date: shortDate(j.date) }), value: -j.net, href: `/documents/${j.id}` })) : [],
+      note: `${!shelfGap ? same : shelfGap === -journalNet ? t("typedNote") : t("shelfNote")}${d.negativeQty ? ` ${t("early", { amount: money(d.negativeValue), n: d.negativeQty })}` : ""}`, ...ledger },
+    { name: t("went"), a: d.shippedCost, b: d.heldIn, gap: d.shippedGap, sides: [t("wentA"), t("addedTo", { code: d.heldCode })],
+      known: d.shippedUnexplained === 0, why: d.shippedGap ? [[t("voidedDlv"), d.voidedDeliveries] as const, [t("freeDlv"), d.freeOnDeliveries] as const].filter(([, v]) => v).map(([label, value]) => ({ label, value, href: undefined })) : [],
+      note: d.shippedGap === 0 ? same : d.shippedUnexplained === 0 ? t("wentNote", { code: d.heldCode }) : t("wentPart"), ...ledger },
+    { name: t("billed"), a: d.calculatedCogs, b: d.postedCogs, gap: d.cogsGap, sides: [t("billedA"), t("addedTo", { code: d.cogsCode })], known: false, why: [],
+      note: d.cogsGap ? t("lookLedger") : same, ...ledger },
+    { name: t("wait"), a: d.heldUnclaimed, b: d.heldClosing, gap: d.heldGap, sides: [t("waitA"), t("balanceOf", { code: d.heldCode })], known: false, why: [],
+      note: d.heldGap ? t("lookList") : same, href: "/finance/shipped-not-invoiced", link: t("seeDeliveries") },
+    { name: t("cos"), a: r2(d.cogsGl - gap), b: d.cogsGl, gap: gap ? -gap : 0, sides: [t("fromMoves"), t("account", { code: d.cogsCode })], known: false, why: [],
+      note: gap ? t("lookLedger") : same, ...ledger },
+    // Opening, plus in, less closing is always what left; said only if it ever is not.
+    ...(d.formula === d.releasedTotal ? [] : [{ name: t("left"), a: d.releasedTotal, b: d.formula, gap: r2(d.releasedTotal - d.formula), sides: [t("fromMoves"), t("shelfB")], known: false, why: [], note: t("lookLedger"), ...ledger }]),
+  ];
+  const bad = checks.filter((c) => c.gap !== 0 && !c.known), explained = checks.filter((c) => c.gap !== 0 && c.known);
+
+  const head = (
+    <header className="mv-head">
+      <div className="mv-title"><h1><small className="wf-co">{d.company.name}</small>{t("title")}</h1>
+        <nav className="mv-chips noprint" aria-label={t("views")}>{TABS.map(([v, label]) => (
+          <Link key={v} href={href({ view: v })} className={view === v ? "on" : ""} aria-current={view === v ? "page" : undefined}>{t(label)}</Link>))}</nav></div>
+      <div className="mv-headr noprint">
+        <BranchFilter branches={d.unassignedLines.lines > 0 && branches.length > 1 ? [...branches, { id: UNASSIGNED_BRANCH, name: t("noBranch", { n: d.unassignedLines.lines }) }] : branches} value={branchId} allLabel={shell("allBranches")} className="mv-branch" />
+        <details className="mv-when" key={`${range.from}${range.to}`}>
+          <summary><small>{period("when")}</small>{when}</summary>
+          <div className="mv-whenpop">
+            {spans.map(([label, a, b]) => <Link key={label} href={href({ from: a, to: b })} className={span?.[0] === label ? "on" : ""}>{dates(label)}</Link>)}
+            <form method="get" className="mv-range">
+              {view && <input type="hidden" name="view" value={view} />}{branchId && <input type="hidden" name="branch" value={branchId} />}
+              <label><span>{common("from")}</span><input type="date" name="from" defaultValue={range.from} /></label>
+              <label><span>{common("to")}</span><input type="date" name="to" defaultValue={range.to} /></label>
+              <button type="submit" className="btn">{period("show")}</button>
+            </form>
           </div>
-        </form>
+        </details>
       </div>
-
-
-      {data.missing ? (
-        <div className="empty">
-          No inventory account is configured, so there is nothing to
-          reconcile. Set the INVENTORY role under Master data → Chart of
-          accounts.
-        </div>
-      ) : (
-        <>
-          <div className="kpis">
-            <Tile label="Opening inventory" value={fmt(data.opening)}
-                  sub={`as at ${range.from}`} />
-            <Tile label="Closing inventory" value={fmt(data.closing)}
-                  sub={`as at ${range.to}`} />
-            <Tile label="Cost of goods sold" value={fmt(data.soldCost)}
-                  sub="the part that was sold" />
-            <Tile label="Left for other reasons" value={fmt(data.notSold)}
-                  sub={data.otherReasons.length === 0 ? "none — everything that left was sold"
-                    : `not cost of sales: ${data.otherReasons.map((r) => `${r.label.charAt(0).toLowerCase()}${r.label.slice(1)} ${fmt(r.value)}`).join(", ")}`} />
-          </div>
-
-          <section>
-            <div className="card">
-              <div className="card-head">
-                <div className="headwith">
-                  <h2>Cost of sales from inventory</h2>
-                  <HelpHint label="How to read this">
-                    Opening stock plus what was added, less what is left, is
-                    what left the shelf. Take away what left without being sold
-                    and the rest is cost of sales and deliveries. Rows marked
-                    check are worth a look; open the ? on any row for what it
-                    means.
-                  </HelpHint>
-                </div>
-                <span className="page-sub">
-                  {data.formulaTies ? "ties exactly to the inventory account" : "does not tie — see the checks below"}
-                </span>
-              </div>
-              <InventoryMovement d={{
-                opening: data.opening, closing: data.closing, additions: data.additions, releases: data.releases,
-                landedIn: data.landedIn, carriage: data.carriage, cogsGl: data.cogsGl, cogsCredits: data.cogsCredits,
-                cogsCode: data.cogsCode, heldCode: data.heldCode, heldClosing: data.heldClosing,
-                heldIn: data.heldIn, heldOut: data.heldOut,
-              }} />
-              <p className="sf-foot"><Link className="subline" href={{ pathname: "/inventory/movements", query: q({}) }}>See the stock movements behind these figures →</Link></p>
-            </div>
-          </section>
-
-          <section className="grid2">
-            <Check
-              title="Stock ledger against the account"
-              left="FIFO value of what is on the shelf" leftValue={fmt(data.fifoValue)}
-              right="Inventory account" rightValue={fmt(data.closing)}
-              gap={data.fifoGap} why={data.why.fifo}
-              note={
-                data.negativeQty !== 0
-                  ? `Includes ${fmt(data.negativeValue)} of goods issued before they were received `
-                    + `(${data.negativeQty} units), carried at a provisional cost until the receipt arrives.`
-                  : `Across ${data.lots} open layer${data.lots === 1 ? "" : "s"}. `
-                    + `Consigned goods are in neither figure — they are not yours to value.`
-              }
-              href={{ pathname: "/inventory/intelligence", query: q({ tab: "aging" }) }}
-              hrefLabel="inventory aging"
-            />
-            <Check
-              title="Cost released against cost posted"
-              left={`Released from ${data.heldCode} by invoices`} leftValue={fmt(data.calculatedCogs)}
-              right="Posted to cost of sales" rightValue={fmt(data.postedCogs)}
-              gap={data.cogsGap} why={data.why.cogs}
-              note={
-                "Cost of sales is recognised by the invoice that bills the "
-                + `goods, so every credit to ${data.heldCode} is a debit to ${data.cogsCode} in the `
-                + "same entry. Returns credit cost of sales and are netted "
-                + "off the posted side. Sales invoices that take the goods cost them directly "
-                + "and are in neither figure."
-              }
-              href={{ pathname: "/finance/general-ledger", query: q({}) }}
-              hrefLabel="general ledger"
-            />
-          </section>
-
-          {/* The step that did not exist before: goods leave inventory, wait
-              in the holding account, and reach cost of sales when somebody
-              bills them. Shown as the three movements it is, because a month
-              that shipped more than it billed otherwise looks like inventory
-              that went nowhere. */}
-          <section>
-            <div className="card">
-              <div className="card-head">
-                <h2>Inventory &rarr; shipped not invoiced &rarr; cost of sales</h2>
-                <span className="page-sub">{data.range.from} to {data.range.to}</span>
-              </div>
-              <div className="card-body">
-                <div className="kpis">
-                  <Tile label={`Shipped into ${data.heldCode}`} value={fmt(data.heldIn)}
-                        sub="cost of goods that left in the period" />
-                  <Tile label="Released to cost of sales" value={fmt(data.heldOut)}
-                        sub="claimed by the invoices that billed them" />
-                  <Tile label={`Still held at ${data.heldCode}`} value={fmt(data.heldClosing)}
-                        sub="shipped, nobody billed yet" />
-                </div>
-              </div>
-            </div>
-          </section>
-
-          <section className="grid2">
-            <Check
-              title="Goods shipped against the holding account"
-              left="Layers consumed by deliveries" leftValue={fmt(data.shippedCost)}
-              right={`Debited to ${data.heldCode}`} rightValue={fmt(data.heldIn)}
-              gap={data.shippedGap} why={data.why.shipped}
-              note={
-                "Both are the delivery's own doing — the stock ledger says "
-                + "what left and the journal says what it cost — so they tie "
-                + "unless a delivery moved stock without posting, or posted "
-                + "without moving it. Sales invoices that take the goods, and giveaways, are in "
-                + "neither: their cost goes straight to its own account."
-              }
-              href={{ pathname: "/finance/general-ledger", query: q({}) }}
-              hrefLabel="general ledger"
-            />
-            <Check
-              title="The holding account against what is unclaimed"
-              left={`Balance of ${data.heldCode}`} leftValue={fmt(data.heldClosing)}
-              right="Delivered cost no invoice has claimed" rightValue={fmt(data.heldUnclaimed)}
-              gap={data.heldGap} why={data.why.held}
-              note={
-                "The same fact counted from opposite ends: what the ledger "
-                + "holds, and what the claim rows say is still unspoken for. "
-                + "A gap means cost reached the account by a route nothing "
-                + "claimed, or a claim exists for cost that never arrived."
-              }
-              href={{ pathname: "/finance/shipped-not-invoiced", query: {} }}
-              hrefLabel="shipped not invoiced"
-            />
-          </section>
-        </>
-      )}
-    </>
+    </header>
   );
-}
 
-function Tile({ label, value, sub }: { label: string; value: string; sub: string }) {
-  return (
-    <div className="kpi">
-      <div className="kpi-label">{label} <HelpHint label={`About ${label.toLowerCase()}`}>{sub.charAt(0).toUpperCase() + sub.slice(1)}.</HelpHint></div>
-      <div className="kpi-value">{value}</div>
+  if (view === "statement") {
+    let run = 0;
+    const bar = (v: number, less = false): [number, number] => { const a = less ? run - v : run; run = less ? a : run + v; return [Math.min(a, a + v), Math.abs(v)]; };
+    type Row = { name: string; v: number; at: [number, number]; tone: string; less?: boolean; add?: boolean; sum?: boolean };
+    const less = (name: string, v: number, tone: string): Row => ({ name, v, at: bar(v, true), tone, less: true });
+    const sum = (name: string, v: number, tone: string): Row => ({ name, v, at: [0, Math.max(0, v)], tone, sum: true });
+    const rows: Row[] = [
+      { name: t("opening"), v: d.opening, at: bar(d.opening), tone: "in" },
+      ...d.additions.map((r) => ({ name: nameOf(r), v: r.value, at: bar(r.value), tone: "in", add: true })),
+      less(t("closing"), d.closing, "stock"), sum(t("left"), d.releasedTotal, "sum"),
+      ...left.map((r) => less(nameOf(r), r.value, r.key === "giveaway" ? "free" : r.attention ? "alert" : "other")), sum(t("soldCost"), d.soldCost, "sum"),
+      ...(d.cogsCredits ? [less(t("returns"), d.cogsCredits, "other")] : []),
+      ...(waiting ? [less(waiting > 0 ? t("wait") : t("before"), waiting, "wait")] : []),
+      ...(gap ? [{ name: t("notExplained"), v: gap, at: bar(gap), tone: "alert", add: true }] : []),
+      sum(t("cosAccount", { code: d.cogsCode }), d.cogsGl, "cost"),
+    ];
+    return (
+      <div className="mv wf-page">{head}
+        <section className="pl-main bal2">
+          <div className="pl-head"><div><h2>{t("how")}</h2><p>{t("scope", { branch: branchId ? d.branchName : shell("allBranches"), from: shortDate(range.from), to: shortDate(range.to) })}</p></div><span className="noprint"><PrintButton className="btn ghost" label={printLabel("print")} /></span></div>
+          <div className="tablewrap"><table className="pl-table wf-t">
+            <thead className="sr-only"><tr><th>{t("line")}</th><th>{t("size")}</th><th>{t("amount")}</th></tr></thead>
+            <tbody>{rows.map((r) => (
+              <tr key={r.name} className={r.sum ? r.tone === "cost" ? "sum end" : "sum" : r.add || r.less ? "in" : undefined}>
+                <td className="wrap">{(r.add || r.less) && <small>{r.add ? t("add") : t("less")} </small>}{r.name}</td>
+                <td className="wf-bar" aria-hidden="true"><i data-tone={r.tone} style={{ marginLeft: `${had ? (r.at[0] / had) * 100 : 0}%`, width: `${had ? (r.at[1] / had) * 100 : 0}%` }} hidden={!r.at[1]} /></td>
+                <td className="r">{(r.less ? r.v > 0 : r.v < 0) ? `(${money(Math.abs(r.v))})` : money(Math.abs(r.v))}</td>
+              </tr>))}</tbody>
+          </table></div>
+          {d.otherCost !== 0 && <p className="wf-small">{t("alsoAdds", { amount: money(d.otherCost) })}</p>}
+          {!!d.carriage?.net && <p className="wf-small">{t("freight", { amount: money(d.carriage.net), code: d.carriage.code })}</p>}
+        </section>
+      </div>
+    );
+  }
+
+  if (view === "checks") return (
+    <div className="mv wf-page">{head}
+      <section className="pl-main bal2">
+        <div className="pl-head"><div><h2 className={bad.length ? "wf-bad" : undefined}>{bad.length ? t("someAgree", { n: checks.length - bad.length, all: checks.length }) : t("allAgree", { n: checks.length })}</h2>
+          <p>{bad.length ? t("fixRed") : explained.length ? t("oneExplained", { amount: money(explained[0].gap) }) : t("sameAll")}</p></div></div>
+        <div className="tablewrap"><table className="pl-table wf-checks">
+          <thead><tr><th /><th>{t("what")}</th><th className="r wf-w">{t("records")}</th><th className="r wf-w">{t("ledger")}</th><th className="r">{t("difference")}</th></tr></thead>
+          <tbody>{checks.map((c) => {
+            const ok = c.gap === 0 || c.known;
+            const red = ok ? "" : " wf-bad";
+            const line = (label: React.ReactNode, v?: number, why?: boolean) => <tr className={why ? "bal-c why" : "bal-c"}><td /><td className={`wrap${why ? red : ""}`}>{label}</td><td className="wf-w" /><td className="wf-w" /><td className={`r${why ? red : ""}`}>{v === undefined ? "" : money(v)}</td></tr>;
+            return (
+              <OpenLinesRow key={c.name} what={c.name} lines={<>
+                {line(c.sides[0], c.a)}{line(c.sides[1], c.b)}
+                {c.why.map((w) => <Fragment key={w.label}>{line(w.href ? <Link href={w.href}>{w.label}</Link> : w.label, w.value, true)}</Fragment>)}
+                {line(<>{c.note} <Link href={c.href}>{c.link}</Link></>)}
+              </>}>
+                <td className="wrap"><span className="wf-ck"><i className={ok ? "ok" : "no"}>{ok ? <Check size={13} strokeWidth={3} aria-hidden="true" /> : <TriangleAlert size={13} aria-hidden="true" />}</i>
+                  <span><b>{c.name}</b><small className={ok ? undefined : "wf-bad"}>{c.gap === 0 ? t("agrees") : c.known ? t("explained") : t("not")}</small></span></span></td>
+                <td className="r wf-w">{money(c.a)}</td><td className="r wf-w">{money(c.b)}</td><td className={`r${ok ? "" : " wf-bad"}`}>{money(c.gap)}</td>
+              </OpenLinesRow>
+            );
+          })}</tbody>
+        </table></div>
+      </section>
     </div>
   );
-}
 
-function Check({
-  title, left, leftValue, right, rightValue, gap, why, note, href, hrefLabel,
-}: {
-  title: string; left: string; leftValue: string; right: string; rightValue: string;
-  gap: number; note: string;
-  /** What accounts for the gap, and what is left unexplained. */
-  why: { items: { label: string; value: number; detail: string }[]; unexplained: number };
-  href: { pathname: string; query: Record<string, string> }; hrefLabel: string;
-}) {
-  const explained = gap !== 0 && why.unexplained === 0;
+  /* Overview. The bands add up to everything there was, so sales are drawn before returns;
+     the panel takes them off to reach the account's figure. */
+  const unbilled = d.heldClosing && branchId !== UNASSIGNED_BRANCH ? (await getShippedNotInvoiced(d.company.id, branchId)).rows.filter((r) => r.postingDate <= range.to) : [];
+  const wait = Math.max(0, waiting), cost = r2(d.soldCost - wait), plain = cost === d.cogsGl;
+  const all: WentPart[] = [
+    { key: "stock", label: t("still"), value: d.closing, tone: "stock" as const, rows: d.places.map((p) => ({ label: p.name, value: p.closing })),
+      note: t("stockNote", { date: shortDate(range.to) }), link: { href: "/items/stock", label: t("openStock") } },
+    { key: "cost", label: plain ? t("cos") : t("sold"), sub: plain ? undefined : `${t("cos")} ${money(d.cogsGl)}`, value: cost, tone: "cost" as const,
+      rows: [{ label: t("onInvoices"), value: r2(d.cogsGl + d.cogsCredits - d.freeWithSales - gap) }, ...(d.freeWithSales ? [{ label: t("freeSale"), value: d.freeWithSales }] : []),
+        ...(d.cogsCredits ? [{ label: t("returns"), value: -d.cogsCredits }] : []), ...(plain ? [] : [{ label: t("cos"), value: d.cogsGl }])],
+      note: `${t("cosNote", { code: d.cogsCode })}${d.otherCost ? ` ${t("alsoAdds", { amount: money(d.otherCost) })}` : ""}`, link: { href: ledger.href, label: ledger.link } },
+    ...(wait ? [{ key: "wait", label: t("wait"), value: wait, tone: "wait" as const, attention: true,
+      rows: unbilled.slice(0, 6).map((u) => ({ label: `${u.docNo}${u.partnerName ? ` · ${u.partnerName}` : ""}`, value: u.value, href: `/documents/${u.deliveryId}` })),
+      note: t("waitNote"), link: { href: "/finance/shipped-not-invoiced", label: t("allDeliveries") } }] : []),
+    ...left.map((r): WentPart => ({ key: r.key, label: nameOf(r), value: r.value, tone: r.key === "giveaway" ? "free" : r.attention ? "alert" : "other", attention: r.attention,
+      rows: r.key === "giveaway" ? d.givenTo.map((g) => ({ label: g.name, value: g.value }))
+        : r.key === "writeoff" ? d.writeOffs.slice(0, 6).map((w) => ({ label: `${w.doc_no} · ${shortDate(w.date)}`, value: w.out, href: `/documents/${w.id}` })) : [],
+      note: noteOf(r), link: { href: moves, label: t("moves") } })),
+  ].filter((p) => p.value > 0);
+  // Hairlines nobody can point at, and more ways than the picture has room for, are named under it.
+  const parts = all.filter((p, i) => p.value >= had / 10000 && i < 7), tiny = all.filter((p) => !parts.includes(p));
+  const tasks: WentTask[] = [
+    ...(unbilled.length ? [{ key: "wait", title: t("waitTitle", { amount: money(d.heldClosing) }),
+      note: unbilled.length === 1 ? t("waitOne", { name: unbilled[0].partnerName ?? t("theCustomer") }) : t("waitMany", { n: unbilled.length }),
+      action: unbilled.length === 1 ? { href: `/sales/new?delivery_id=${unbilled[0].deliveryId}`, label: t("makeOne") } : { href: "/finance/shipped-not-invoiced", label: t("makeMany") } }] : []),
+    ...left.filter((r) => r.attention).map((r) => ({ key: r.key, title: t("taskTitle", { amount: money(r.value), what: nameOf(r) }),
+      note: r.key === "writeoff" ? t("writeoffTask", { n: r.entries }) : noteOf(r) })),
+  ];
+
   return (
-    <div className="card">
-      <div className="card-head">
-        <h2>{title}</h2>
-        <span className="page-sub">
-          {gap === 0
-            ? "agrees"
-            : explained
-              ? <strong style={{ color: "var(--warn)" }}>differs by {money(String(gap))} · explained below</strong>
-              : <strong style={{ color: "var(--bad)" }}>differs by {money(String(gap))}</strong>}
-        </span>
-      </div>
-      <div className="tablewrap">
-        <table>
-          <tbody>
-            <tr><td>{left}</td><td className="r">{leftValue}</td></tr>
-            <tr><td>{right}</td><td className="r">{rightValue}</td></tr>
-          </tbody>
-          <tfoot>
-            <tr>
-              <td><strong>Difference</strong></td>
-              <td className="r">
-                <strong style={{ color: gap === 0 ? undefined : explained ? "var(--warn)" : "var(--bad)" }}>
-                  {money(String(gap))}
-                </strong>
-              </td>
-            </tr>
-          </tfoot>
-        </table>
-      </div>
-      {gap !== 0 && (
-        <div className="card-body">
-          <GapBreakdown gap={gap} items={why.items} unexplained={why.unexplained} where={hrefLabel} />
-        </div>
+    <div className="mv wf-page">{head}
+      {had <= 0 ? <div className="empty">{t("noStock")}</div> : (
+        <StockWent total={had} parts={parts} tasks={tasks}
+          sources={[...d.additions.map((r) => ({ label: r.key === "received" ? t("received") : nameOf(r), value: r.value })), { label: t("opening"), value: d.opening }].sort((a, b) => b.value - a.value)}
+          small={tiny.length ? t("tiny", { list: tiny.map((p) => `${p.label} ${money(p.value)}`).join(", ") }) : undefined}>
+          <Link href={href({ view: "checks" })} className="pl-main wf-books"><span><b className={bad.length ? "wf-bad" : undefined}>{bad.length ? t("booksNot") : t("booksAgree")}</b><small>{t("fine", { n: checks.length - bad.length, all: checks.length })}</small></span>
+            <span className="wf-ticks" aria-hidden="true">{checks.map((c) => <i key={c.name} className={bad.includes(c) ? "no" : undefined} />)}</span><ChevronRight size={16} aria-hidden="true" /></Link>
+        </StockWent>
       )}
-      <div className="card-body">
-        <span className="hint">{note}</span>
-        {" "}
-        <Link className="subline" href={href}>{hrefLabel}</Link>
-      </div>
     </div>
   );
 }

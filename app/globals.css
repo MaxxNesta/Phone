@@ -10427,37 +10427,22 @@ table.fay.fay-sched tbody tr.fay-unit > th.fay-first { padding-left: 2.2rem; bac
    the goods receipt's carriage panel (.lc-gr) with the summary tiles. */
 .lc-gr { border-radius: 4px; }
 
-/* Stock flow: a structured statement — group rows bold with a coloured dot,
-   reasons indented under them, sold reasons one level deeper, a share bar
-   and percentage of what left, explanations behind a "?". */
+/* The Income Statement's short cost-of-sales working: group rows bold with a coloured dot. */
 .sf { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .sf td { padding: 7px 14px; border-bottom: 1px solid var(--line-soft); vertical-align: middle; }
-.sf .sf-barcol { width: 18%; } .sf .sf-pctcol { width: 64px; } .sf .sf-amtcol { width: 160px; }
+.sf .sf-amtcol { width: 160px; }
 .sf .sf-amt { text-align: right; white-space: nowrap; }
-.sf .sf-pct { text-align: right; color: var(--muted); font-size: var(--t-xs); white-space: nowrap; }
-.sf .sf-neg { color: var(--muted); }
 .sf-l0 td { color: var(--ink-soft, var(--ink)); }
 .sf-g td { font-weight: 650; padding-top: 11px; }
 /* Kept a table cell (a flex cell loses its colspan); the dot sits inline. */
 .sf-sub { font-weight: 400; font-size: var(--t-xs); color: var(--muted); }
 .sf-dot { display: inline-block; width: 8px; height: 8px; border-radius: 2px; flex: none; background: var(--sf-tone); margin-right: 8px; vertical-align: 1px; }
-.sf-l1 td:first-child { padding-left: 32px; }
-.sf-l2 td:first-child { padding-left: 50px; }
-.sf-l1 td, .sf-l2 td { font-weight: 400; font-size: var(--t-sm); }
 .sf-label { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.sf-tag { font-size: 10px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--rp-soon-ink, var(--warn));
-  background: color-mix(in srgb, var(--rp-soon, var(--warn)) 16%, transparent); padding: 1px 6px; border-radius: 4px; }
 .sf-total td { font-weight: 700; border-top: 2px solid var(--line); border-bottom: 2px solid var(--line); background: var(--line-soft); }
-.sf-bar i { display: block; height: 6px; border-radius: 3px; background: var(--sf-tone); opacity: .85; min-width: 2px; }
 .sf [data-tone="in"] { --sf-tone: var(--chart-1); }
 .sf [data-tone="sold"] { --sf-tone: var(--rp-ok, var(--ok)); }
 .sf [data-tone="other"] { --sf-tone: var(--rp-soon, var(--warn)); }
-.sf [data-tone="bad"] { --sf-tone: var(--rp-now, var(--bad)); }
-.sf [data-tone="bad"] .sf-amt { color: var(--bad); }
 .sf-foot { margin: 0; padding: 8px 14px 12px; }
-.sf-gap td { padding: 6px 0; }
-.sf-gap .sf-l1 td:first-child { padding-left: 18px; }
-@media (max-width: 720px) { .sf .sf-barcol, .sf-bar { display: none; } .sf-l2 td:first-child { padding-left: 34px; } }
 
 /* No zebra inside a stock flow: shade carries level, not row parity. */
 /* !important, as for .classic-pl and .partner-ledger: the themes' zebra rules
@@ -10465,15 +10450,8 @@ table.fay.fay-sched tbody tr.fay-unit > th.fay-first { padding-left: 2.2rem; bac
 table.sf tbody tr:nth-child(even) > td, table.sf tbody tr > td { background: transparent !important; }
 table.sf tbody tr.sf-g > td { background: color-mix(in srgb, var(--sf-tone) 8%, transparent) !important; }
 table.sf tbody tr.sf-total > td { background: var(--line-soft) !important; }
-/* Inventory movement: section headings, notes under a line. */
-table.sf tbody tr.sf-h > td { background: var(--line-soft) !important; font-weight: 700; font-size: var(--t-md); padding-top: 12px; }
-table.sf tbody tr.sf-h > td.sf-amt { font-weight: 500; font-size: var(--t-xs); color: var(--muted); }
-.sf-note { display: block; font-size: var(--t-xs); color: var(--muted); margin-top: 2px; font-weight: 400; }
-.sf [data-tone="bad"] .sf-note { color: var(--bad); }
 .sf-total[data-tone="sold"] td { color: var(--ink); }
 .sf-total .sf-dot { margin-right: 2px; }
-.sf-warn { color: var(--warn); font-size: var(--t-sm); }
-.ic-sub { margin: 2px 0 0; flex-basis: 100%; }
 
 /* ---- Document header: number, standing, and every action in one row ---- */
 .doc-head {
@@ -10611,12 +10589,11 @@ tfoot tr.tot-due td { font-weight: 700; border-top: 0; }
 
 /* ---- Progress bars: one hatched fill everywhere ---- */
 :root { --hatch: repeating-linear-gradient(-45deg, transparent 0 3px, rgb(255 255 255 / 0.42) 3px 5px); }
-.erp-bar-fill, .sf-bar i, .fac-progress > span, .pimp-progress-track > span, .bar-fill {
+.erp-bar-fill, .fac-progress > span, .pimp-progress-track > span, .bar-fill {
   background-image: var(--hatch);
 }
 .erp-bar { height: 10px; background: var(--line-soft); }
 .erp-bar-fill, .erp-bar-fill.full { background-color: var(--blue); }
-.sf-bar i { height: 8px; border-radius: 4px; }
 .fac-progress, .pimp-progress-track, .bar-track { height: 8px; }
 .qprog { padding-top: 0.25rem !important; padding-bottom: 0.6rem !important; }
 /* Done is blue here too, not green. */
@@ -17376,3 +17353,55 @@ label.pk-row.on { background: color-mix(in srgb, var(--blue) 13%, var(--surface)
   .pk-paper tr, .pk-paper h3 { break-inside: avoid; }
   .pk-paper h3 { break-after: avoid; }
 }
+
+/* Inventory and cost of sales: where the stock went (2026-12-30). */
+.wf { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 14px; align-items: start; }
+.wf-side { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.wf-page .mv-title { display: flex; align-items: center; gap: 10px 16px; flex-wrap: wrap; }
+.wf-page .mv-branch { flex-direction: row; align-items: center; gap: 8px; min-width: 0; height: 36px; padding: 0 14px; border: 1px solid var(--line); border-radius: 99px; background: var(--surface); }
+.wf-card { padding-bottom: 18px; } .wf-card .pl-head { margin-bottom: 14px; }
+.wf-pic { display: grid; grid-template-columns: 150px minmax(60px, 1fr) minmax(220px, 280px); align-items: center; }
+.wf-pic > svg { width: 100%; display: block; animation: wf-in .7s cubic-bezier(.2, .7, .2, 1); }
+.wf-pic g { cursor: pointer; transition: opacity .2s; } .wf-pic g.dim { opacity: .22; } .wf-pic .start { fill: var(--ink); }
+.wf-page [data-tone] { --t: color-mix(in srgb, var(--ink) 45%, var(--surface)); }
+/* One colour per thing, the same on every tab: blue is on the shelf, green sold, orange waiting for you, purple a gift, red lost. */
+.wf-page [data-tone="stock"] { --t: color-mix(in srgb, var(--blue) 80%, var(--surface)); }
+.wf-page [data-tone="cost"] { --t: var(--ok); }
+.wf-page [data-tone="wait"] { --t: #E08600; }
+.wf-page [data-tone="free"] { --t: #8B62D6; }
+.wf-page [data-tone="alert"] { --t: var(--bad); }
+.wf-page [data-tone="sum"] { --t: var(--ink); }
+.wf-pic .end { fill: var(--t); } .wf-pic stop.a { stop-color: color-mix(in srgb, var(--ink) 10%, var(--surface)); } .wf-pic stop.b { stop-color: color-mix(in srgb, var(--t) 62%, var(--surface)); }
+.wf-src { display: flex; flex-direction: column; gap: 10px; padding-right: 12px; font-size: 13px; color: var(--muted); }
+.wf-src b { display: block; color: var(--ink); font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; } .wf-src .big b { font-size: 23px; letter-spacing: -0.02em; line-height: 1.2; }
+.wf-out { display: flex; flex-direction: column; gap: 6px; padding-left: 10px; }
+.wf-out button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 0 12px; border: 1px solid transparent; border-radius: 12px; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; transition: background .15s, border-color .15s; }
+.wf-out button:hover { background: color-mix(in srgb, var(--ink) 3%, var(--surface)); } .wf-out button.on { border-color: var(--t); background: color-mix(in srgb, var(--t) 8%, var(--surface)); }
+.wf-out span { flex: 1; min-width: 0; } .wf-out b { font-size: 19px; font-weight: 600; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; } .wf-out small { margin-left: 4px; font-size: 13px; color: var(--muted); } .wf-out em { display: block; font-style: normal; font-size: 13.5px; } .wf-out .sub { color: var(--muted); font-variant-numeric: tabular-nums; } .wf-out small { white-space: nowrap; }
+.wf-out i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--t); } .wf-out svg { color: var(--muted); flex: none; }
+.wf-small { margin: 8px 0; font-size: 13px; color: var(--muted); line-height: 1.5; }
+.wf-panel { padding-bottom: 16px; animation: wf-up .22s ease-out; } .wf-panel .pl-head { align-items: center; margin-bottom: 6px; flex-wrap: nowrap; } .wf-panel h2 small { font-size: 16px; font-weight: 400; color: var(--muted); }
+.wf-panel .bh-big { font-size: 32px; } .wf-x { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 99px; background: none; color: var(--muted); cursor: pointer; } .wf-x:hover { background: var(--line-soft); }
+.wf-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 10px; padding: 9px 0; border-top: 1px solid var(--line-soft); font-size: 14px; } .wf-row b { font-weight: 500; font-variant-numeric: tabular-nums; } .wf-row a { color: var(--link); }
+.wf-row i { grid-column: 1 / -1; height: 4px; border-radius: 9px; background: var(--line-soft); overflow: hidden; } .wf-row u { display: block; height: 100%; border-radius: 9px; background: var(--t); }
+.wf-panel h2 > i, .wf-task b > i { display: inline-block; width: 10px; height: 10px; margin-right: 8px; border-radius: 3px; background: var(--t); }
+.wf-page .wf-go { display: flex; width: 100%; justify-content: center; margin-top: 4px; }
+.wf-task { padding: 12px 0; border-top: 1px solid var(--line-soft); font-size: 14px; } .wf-task b { font-weight: 600; } .wf-task p { margin: 3px 0 10px; font-size: 13px; color: var(--muted); line-height: 1.5; } .wf-task > span { display: flex; align-items: center; gap: 14px; }
+.wf-see { min-height: 32px; padding: 0; border: 0; background: none; color: var(--link); font: inherit; cursor: pointer; }
+.wf-books { display: flex; align-items: center; gap: 10px; padding: 14px 18px; color: var(--ink); text-decoration: none; } .wf-books > span:first-child { flex: 1; } .wf-books b { display: block; font-weight: 600; } .wf-books small { font-size: 13px; color: var(--muted); } .wf-books:hover { border-color: var(--line); }
+.wf-ticks { display: flex; gap: 4px; } .wf-ticks i { width: 7px; height: 22px; border-radius: 2px; background: var(--ok); } .wf-ticks i.no { background: var(--bad); }
+.wf-t td small { font-size: inherit; color: var(--muted); } .wf-t td:first-child { width: 36%; } .wf-t .wf-bar { width: 46%; } .wf-t .wf-bar i { display: block; min-width: 2px; height: 16px; border-radius: 3px; background: var(--t); } .wf-t .wf-bar i[hidden] { display: none; }
+table.pl-table.wf-t > tbody > tr.sum:nth-child(n) > td { background: color-mix(in srgb, var(--ink) 3%, var(--surface)); font-weight: 600; } table.pl-table.wf-t > tbody > tr.end:nth-child(n) > td { background: color-mix(in srgb, var(--ok) 9%, var(--surface)); } .wf-t .end .r { font-size: 18px; }
+.wf-ck { display: flex; align-items: center; gap: 12px; } .wf-ck b { display: block; font-weight: 500; } .wf-ck small { font-size: 12.5px; color: var(--muted); } .wf-ck i { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 50%; color: #fff; background: var(--ok); } .wf-ck i.no { background: var(--bad); }
+/* Indents: what is added or taken off sits under its total, "Add" and "Less" in a column of their own; a check's two sides sit under its name, the reasons one step further. */
+table.pl-table.wf-t > tbody > tr.in:nth-child(n) > td:first-child { padding-left: 76px; } .wf-t .in td > small { display: inline-block; width: 46px; margin-left: -46px; }
+table.pl-table.wf-checks > tbody > tr.bal-c:nth-child(n) > td:nth-child(2) { padding-left: 46px; } table.pl-table.wf-checks > tbody > tr.why:nth-child(n) > td:nth-child(2) { padding-left: 66px; }
+.wf-page .wf-bad, .wf-checks a.wf-bad, .wf-checks .wf-bad a { color: var(--bad); }
+@keyframes wf-in { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } } @keyframes wf-up { from { opacity: 0; transform: translateY(6px); } }
+@media (prefers-reduced-motion: reduce) { .wf-pic > svg, .wf-panel { animation: none; } }
+@media (max-width: 1180px) { .wf { grid-template-columns: minmax(0, 1fr); } }
+.wf-co { display: none; }
+@media print { .wf-co { display: block; font-size: 14px; font-weight: 500; letter-spacing: 0; } .wf-page, .wf-page * { -webkit-print-color-adjust: exact; print-color-adjust: exact; } .wf-page .pl-main { border: 0; border-radius: 0; padding: 0; box-shadow: none; } .wf-task > span, .wf-books svg, .wf-out svg { display: none; } .wf-task, .wf-books, .wf-pic { break-inside: avoid; } .wf-task { padding: 8px 0 0; } .wf-task p { margin-bottom: 6px; } .wf-panel .pl-head { margin-bottom: 0; }
+  /* Paper is white whatever the screen is set to. */
+  :root:has(.wf-page) { --ink: #1D1D1F; --ink-soft: #1D1D1F; --muted: #1D1D1F; --surface: #FFFFFF; --line: #D2D2D7; --line-soft: #EDEDF0; --ok: #248A3D; --bad: #D70015; --blue: #1F5FBF; --blue-ink: #1F5FBF; color-scheme: light; } }
+@media screen and (max-width: 760px) { .wf-pic { grid-template-columns: 48px minmax(0, 1fr); } .wf-out { padding-left: 4px; } .wf-out button { gap: 6px; padding: 0 4px 0 8px; } .wf-out em { font-size: 13px; line-height: 1.55; } .wf-src { grid-column: 1 / -1; flex-flow: row wrap; gap: 8px 20px; padding: 0 0 14px; } .wf-w, .wf-t .wf-bar { display: none; } .wf-t td:first-child { width: auto; } table.pl-table.wf-t > tbody > tr.in:nth-child(n) > td:first-child { padding-left: 64px; } .wf-t .in td > small { width: 42px; margin-left: -42px; } }
