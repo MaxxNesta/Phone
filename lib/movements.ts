@@ -1,4 +1,5 @@
 import { sql } from "./db";
+import { earnedSales, notDelivered } from "./earned-sales";
 
 /**
  * Stock movements, read for the redesigned page (2026-12-06, owner-approved
@@ -226,33 +227,20 @@ export async function stockLedgerEvents(co: string, itemId: string, w: LedgerWin
 }
 
 /**
- * What the item's invoices in the window brought in, and what those same
- * pieces cost. Only pieces that have left count on both sides: `billed` of
- * them, with `waiting` more invoiced and still here. Returns come off both.
+ * What the item brought in over the window and what those same pieces cost
+ * (lib/earned-sales.ts), returns off both. Pieces given free with a sale count
+ * in `billed` and in the cost; `waiting` more are invoiced and still here.
  */
 export async function stockLedgerMoney(co: string, itemId: string, w: LedgerWindow): Promise<{ revenue: number; cost: number; billed: number; waiting: number }> {
   const at = w.locs ? sql`and d.location_id = any(${w.locs})` : sql``;
   const [r] = await sql`
-    with sale as (
-      select coalesce(dl.revenue_amount, case when dl.foc_reason_id is null then dl.net_amount else 0 end) as rev, dl.base_qty,
-             coalesce(a.qty, f.qty, 0) as gone, coalesce(a.cost, f.cost, 0) as cost
-        from document_line dl join document d on d.id = dl.document_id
-        left join lateral (select sum(c.qty) as qty, sum(c.qty * c.unit_cost) as cost from sales_cost_allocation c where c.invoice_line_id = dl.id) a on true
-        -- A free line claims no cost layers of its own: it cost the stock it took.
-        left join lateral (select -sum(m.qty) as qty, -sum(m.total_cost) as cost from stock_movement m
-                            where dl.foc_reason_id is not null and m.document_line_id = dl.id) f on true
-       where dl.company_id = ${co} and dl.item_id = ${itemId} and d.doc_type = 'SALES_INVOICE' and d.status = 'POSTED'
-         and d.posting_date between ${w.from}::date and ${w.to}::date and dl.base_qty > 0 ${at})
-    , back as (
-      select coalesce(sum(dl.net_amount), 0) as rev, coalesce(sum(m.cost), 0) as cost, coalesce(sum(dl.base_qty), 0) as qty
-        from document_line dl join document d on d.id = dl.document_id
-        left join lateral (select sum(sm.total_cost) as cost from stock_movement sm where sm.document_line_id = dl.id) m on true
-       where dl.company_id = ${co} and dl.item_id = ${itemId} and d.doc_type = 'SALES_RETURN' and d.status = 'POSTED'
-         and d.posting_date between ${w.from}::date and ${w.to}::date ${at})
-    select (coalesce(sum(s.rev * least(s.gone / s.base_qty, 1)), 0) - (select rev from back))::float as revenue,
-           (coalesce(sum(s.cost), 0) - (select cost from back))::float as cost,
-           (coalesce(sum(least(s.gone, s.base_qty)), 0) - (select qty from back))::float as billed,
-           coalesce(sum(greatest(s.base_qty - s.gone, 0)), 0)::float as waiting
-      from sale s`;
+    select coalesce(sum(e.revenue), 0)::float as revenue, coalesce(sum(e.cost), 0)::float as cost, coalesce(sum(e.qty), 0)::float as billed,
+           (select coalesce(sum(n.qty), 0) from ${notDelivered(co, sql`${w.to}::date`)} n
+              join document_line dl on dl.id = n.line_id and dl.item_id = ${itemId}
+              join document d on d.id = n.invoice_id where true ${at})::float as waiting
+      from ${earnedSales(co, sql`${w.from}::date`, sql`${w.to}::date`)} e
+      join document_line dl on dl.id = e.line_id and dl.item_id = ${itemId}
+      join document d on d.id = e.invoice_id
+     where true ${at}`;
   return r as unknown as { revenue: number; cost: number; billed: number; waiting: number };
 }

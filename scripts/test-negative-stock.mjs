@@ -324,6 +324,8 @@ try {
   const [tb] = await sql`
     select coalesce(sum(base_amount), 0) t from journal_line where company_id = ${co.id}`;
   check("trial balance nets to zero", Math.abs(n(tb.t)) < 0.0001, String(n(tb.t)));
+  const off = await (await import("./report-vs-books.mjs")).reportVsBooks(co.id);
+  check("the sales reports carry the cost the ledger charged for goods not on record", off.length === 0, JSON.stringify(off));
 
   const recon = await sql`
     select count(*)::int c from (

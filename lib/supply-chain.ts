@@ -1,17 +1,17 @@
 import { sql } from "./db";
 import { underBranch } from "./branch-sql";
+import { earnedSales } from "./earned-sales";
 
 /**
  * Goods through the business by product category: who they came from
- * (posted goods receipts) and who they went to (posted sales invoices), in
- * units or in kyat. Voids are left out — the original goes to REVERSED and
- * the mirror that undid it carries reverses_document_id.
+ * (posted goods receipts) and who they went to (what customers received, less
+ * returns: lib/earned-sales.ts), in units or in kyat.
  */
 export type Flow = { side: "in" | "out"; partnerId: string | null; partner: string; cat: string; qty: number; value: number };
 
 export async function getFlows(companyId: string, f: { from: string; to: string; branchId?: string | null }): Promise<Flow[]> {
   const rows = await sql`
-    select case when d.doc_type = 'GOODS_RECEIPT' then 'in' else 'out' end as side,
+    select 'in' as side,
            d.partner_id, coalesce(p.name, 'Walk-in') as partner, i.item_group_id as cat,
            sum(dl.base_qty)::float as qty, sum(dl.net_amount)::float as value
       from document d
@@ -19,13 +19,22 @@ export async function getFlows(companyId: string, f: { from: string; to: string;
       join item i on i.id = dl.item_id
       left join business_partner p on p.id = d.partner_id
       left join location l on l.id = coalesce(dl.location_id, d.location_id)
-      -- The cost a sale took out, read from its own stock movement (indexed by line).
      where d.company_id = ${companyId}
-       and d.doc_type in ('GOODS_RECEIPT', 'SALES_INVOICE')
+       and d.doc_type = 'GOODS_RECEIPT'
        and d.status = 'POSTED' and d.reverses_document_id is null
        and d.posting_date between ${f.from}::date and ${f.to}::date
        and dl.base_qty > 0 and i.item_group_id is not null
        ${f.branchId ? sql`and ${underBranch(sql`l.id`, f.branchId)}` : sql``}
+     group by 1, 2, 3, 4
+    union all
+    select 'out', d.partner_id, coalesce(p.name, 'Walk-in'), i.item_group_id, sum(e.qty)::float, sum(e.revenue)::float
+      from ${earnedSales(companyId, sql`${f.from}::date`, sql`${f.to}::date`)} e
+      join document_line dl on dl.id = e.line_id
+      join document d on d.id = e.invoice_id
+      join item i on i.id = dl.item_id
+      left join business_partner p on p.id = d.partner_id
+     where i.item_group_id is not null
+       ${f.branchId ? sql`and ${underBranch(sql`d.location_id`, f.branchId)}` : sql``}
      group by 1, 2, 3, 4`;
   return (rows as any[]).map((r) => ({ side: r.side, partnerId: r.partner_id, partner: r.partner, cat: r.cat, qty: Number(r.qty), value: Number(r.value) }));
 }

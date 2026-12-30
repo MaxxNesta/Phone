@@ -102,7 +102,6 @@ export const HEAVY_PATHS: [prefix: string, kind: string][] = [
   ["/finance/aging", "report.aging"],
   ["/ledger", "report.trial-balance"],
   ["/inventory/movements", "report.movements"],
-  ["/inventory/intelligence", "report.intelligence"],
   ["/purchases/supplier-performance", "report.supplier-performance"],
   ["/fixed-assets/reports", "report.fixed-assets"],
 ];

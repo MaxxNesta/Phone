@@ -501,9 +501,13 @@ try {
   check("every cut shows the same cost", cuts.every((c) => c === cuts[0]), cuts.join(" / "));
   const period = await Q.getSalesBreakdown(co.id, YEAR[0], YEAR[1], "item", null);
   const periodCost = r2(period.reduce((t, r) => t + r.cost, 0));
-  check("and it equals cost of sales in the ledger",
-    periodCost === r2(recon2.held.cogs_from_sales),
-    `${periodCost} vs ${r2(recon2.held.cogs_from_sales)}`);
+  // What customers gave back came off cost of sales too.
+  const [came] = await sql`select coalesce(-sum(jl.base_amount), 0) as v from document d
+    join journal_line jl on jl.journal_entry_id = d.journal_entry_id join account a on a.id = jl.account_id
+   where d.doc_type = 'SALES_RETURN' and d.company_id = ${co.id} and a.code = '5110'`;
+  check("and it equals cost of sales in the ledger, less returns",
+    periodCost === r2(recon2.held.cogs_from_sales - Number(came.v)),
+    `${periodCost} vs ${r2(recon2.held.cogs_from_sales)} − ${r2(came.v)}`);
 
   // ------------------------------------------------------- branch filter
   console.log("\n  filtered to a branch\n");

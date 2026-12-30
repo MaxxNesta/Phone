@@ -1,6 +1,7 @@
 import { todayLocal } from "@/lib/format";
 import { sql } from "./db";
 import { getReceiptsByAccount, getDueWithin } from "./queries";
+import { earnedSales } from "./earned-sales";
 
 /**
  * The Sales and Purchases menus' own landing pages: the day's selling and the
@@ -18,65 +19,27 @@ export function yangonToday() {
 }
 const nextDay = (d: string) => new Date(Date.parse(`${d}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
 
-export type RecentSale = { id: string; doc_no: string; date: string; customer: string; walk_in: boolean;
-  items: number; total: number; outstanding: number; voided: boolean };
-
-/** `serials` (lib/features.ts): count phones where IMEI is on, every unit where it is off. */
+/** The day in figures, for the Sales page. `serials` (lib/features.ts): count phones where IMEI is on, every unit where it is off. */
 export async function salesOverview(co: string, locs: string[] | null, serials = true) {
   const today = yangonToday();
   const at = locs ? sql`and d.location_id = any(${locs})` : sql``;
-  const [[kpi], takings, week, top, recent, [ar]] = await Promise.all([
-    // A void posts its reversal as a negative invoice the same way, so the
-    // sums net it out; only the count has to leave both sides out.
-    sql`select count(distinct d.id) filter (where d.reverses_document_id is null and d.reversed_by_document_id is null)::int as sales,
-               coalesce(sum(coalesce(dl.revenue_amount, dl.net_amount)), 0)::float as revenue,
-               coalesce(sum(c.cost), 0)::float as cost,
-               coalesce(sum(dl.base_qty) filter (where i.tracks_serial or not ${serials}), 0)::int as phones
-          from document d
-          join document_line dl on dl.document_id = d.id
+  const [[kpi], takings] = await Promise.all([
+    // What customers received, less what came back: the main dashboard's own figures.
+    sql`select count(distinct d.id) filter (where e.sold and d.doc_type = 'SALES_INVOICE')::int as sales,
+               coalesce(sum(e.revenue), 0)::float as revenue, coalesce(sum(e.cost), 0)::float as cost,
+               coalesce(sum(e.qty) filter (where not e.free and (i.tracks_serial or not ${serials})), 0)::int as phones
+          from ${earnedSales(co, sql`${today}::date`, sql`${today}::date`)} e
+          join document_line dl on dl.id = e.line_id
+          join document d on d.id = e.invoice_id
           join item i on i.id = dl.item_id
-          left join lateral (select sum(a.qty * a.unit_cost) as cost from sales_cost_allocation a
-                              where a.invoice_line_id = dl.id) c on true
-         where d.company_id = ${co} and d.doc_type = 'SALES_INVOICE' and d.status = 'POSTED' and not d.at_cost
-           and d.posting_date = ${today}::date ${at}`,
+         where not d.at_cost ${at}`,
     getReceiptsByAccount(co, today, nextDay(today), locs),
-    sql`select to_char(g, 'YYYY-MM-DD') as day, coalesce(s.revenue, 0)::float as revenue
-          from generate_series(${today}::date - 6, ${today}::date, interval '1 day') g
-          left join (select d.posting_date, sum(d.net_total) as revenue from document d
-                      where d.company_id = ${co} and d.doc_type = 'SALES_INVOICE' and d.status = 'POSTED' and not d.at_cost and d.opening_batch_id is null and d.reverses_document_id is null
-                        and d.posting_date between ${today}::date - 6 and ${today}::date ${at}
-                      group by 1) s on s.posting_date = g::date
-         order by g`,
-    sql`select coalesce(p.name, i.name) as model, sum(dl.base_qty)::int as sold, sum(coalesce(dl.revenue_amount, dl.net_amount))::float as revenue
-          from document d
-          join document_line dl on dl.document_id = d.id
-          join item i on i.id = dl.item_id left join item p on p.id = i.parent_item_id
-         where d.company_id = ${co} and d.doc_type = 'SALES_INVOICE' and d.status = 'POSTED' and not d.at_cost
-           and d.posting_date between ${today}::date - 29 and ${today}::date ${at} and (i.tracks_serial or not ${serials})
-         group by 1 having sum(dl.base_qty) > 0 order by 2 desc, 3 desc limit 5`,
-    sql`select d.id, d.doc_no, to_char(d.posting_date, 'YYYY-MM-DD') as date, bp.name as customer,
-               bp.code = 'WALKIN' as walk_in, d.gross_total::float as total,
-               (select coalesce(sum(dl.base_qty), 0)::int from document_line dl where dl.document_id = d.id) as items,
-               coalesce(o.outstanding, 0)::float as outstanding, d.reversed_by_document_id is not null as voided
-          from document d
-          join business_partner bp on bp.id = d.partner_id
-          left join v_open_item o on o.document_id = d.id
-         where d.company_id = ${co} and d.doc_type = 'SALES_INVOICE' and d.status = 'POSTED'
-           and d.reverses_document_id is null ${at}
-         order by d.posting_date desc, d.posted_at desc limit 10`,
-    sql`select coalesce(sum(outstanding), 0)::float as owed, count(distinct partner_id)::int as customers
-          from v_open_item where company_id = ${co} and doc_type = 'SALES_INVOICE' and outstanding > 0.005
-           ${locs ? sql`and document_id in (select id from document where location_id = any(${locs}))` : sql``}`,
   ]);
   return {
     today,
     kpi: kpi as { sales: number; revenue: number; cost: number; phones: number },
     takings: (takings as unknown as { id: string; name: string; revenue: string | number; receipts: number }[])
       .map((t) => ({ ...t, revenue: Number(t.revenue) })),
-    week: week as unknown as { day: string; revenue: number }[],
-    top: top as unknown as { model: string; sold: number; revenue: number }[],
-    recent: recent as unknown as RecentSale[],
-    ar: ar as { owed: number; customers: number },
   };
 }
 

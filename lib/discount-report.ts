@@ -1,4 +1,5 @@
 import { sql } from "./db";
+import { counted } from "./earned-sales";
 import { soldUnits, type SoldLine } from "./pack-split";
 
 /** Free lines counted in the units they were given in: "2 CTN · 6 PKT · 3 PCS". Cartons and pieces are never one number. */
@@ -19,8 +20,9 @@ const inUnits = (rows: readonly unknown[]) => soldUnits(rows as SoldLine[]).map(
  *   ledger     the period's balances of the accounts these land in, so the
  *              report can be tied to the books
  *
- * Posted documents only; amended and voided ones drop out by status. Period
- * is inclusive `from`, exclusive `to`, by posting date.
+ * Documents count as the ledger has them (`counted`): one voided on its own day
+ * drops out, one voided after its month closed is taken off on the day of the
+ * void. Period is inclusive `from`, exclusive `to`.
  */
 export type Side = "sales" | "purchases";
 
@@ -31,36 +33,36 @@ export async function discountReport(companyId: string, side: Side, from: string
   const invType = sales ? "SALES_INVOICE" : "PURCHASE_INVOICE";
   const noteType = sales ? "CREDIT_NOTE" : "DEBIT_NOTE";
   const inScope = locs ? db`and d.location_id = any(${locs})` : db``;
-  const period = db`d.posting_date >= ${from}::date and d.posting_date < ${to}::date`;
+  const docs = (type: string) => counted(companyId, type, sql`${from}::date`, sql`${to}::date - 1`);
 
-  const [lines, notes, free, ledger, ledgerByMonth] = await Promise.all([
+  const [lines, notes, free, ledger, ledgerByMonth, [held]] = await Promise.all([
     db`
-      select dl.id, d.id as document_id, d.doc_no, to_char(d.posting_date, 'YYYY-MM-DD') as date,
+      select dl.id, d.id as document_id, d.doc_no, to_char(c.day, 'YYYY-MM-DD') as date,
              d.partner_id, coalesce(p.name, 'Walk-in') as partner, i.code as item_code, i.name as item_name,
-             dl.base_qty::float as qty, eu.code as pack, coalesce(dl.conversion_factor, 1)::float as factor, bu.code as base,
-             coalesce(dl.discount_amount, 0)::float as line_d,
-             coalesce(dl.volume_discount_amount, 0)::float as volume_d,
-             coalesce(dl.invoice_discount_amount, 0)::float as invoice_d,
-             dl.net_amount::float as net,
+             (c.sign * dl.base_qty)::float as qty, eu.code as pack, coalesce(dl.conversion_factor, 1)::float as factor, bu.code as base,
+             (c.sign * coalesce(dl.discount_amount, 0))::float as line_d,
+             (c.sign * coalesce(dl.volume_discount_amount, 0))::float as volume_d,
+             (c.sign * coalesce(dl.invoice_discount_amount, 0))::float as invoice_d,
+             (c.sign * dl.net_amount)::float as net,
              -- Purchases: whether the bill's discount lowered the goods' cost
              -- (NET) or was credited to Purchase Discounts (GROSS).
              ${sales ? db`null` : db`exists (select 1 from journal_line jl
                 join system_account sa on sa.account_id = jl.account_id and sa.role = 'PURCHASE_DISCOUNT_RECEIVED'
                where jl.journal_entry_id = d.journal_entry_id)`} as credited
-        from document d
+        from ${docs(invType)} c
+        join document d on d.id = c.id
         join document_line dl on dl.document_id = d.id
         join item i on i.id = dl.item_id
         join uom bu on bu.id = i.base_uom_id
         left join uom eu on eu.id = dl.entered_uom_id
         left join business_partner p on p.id = d.partner_id
-       where d.company_id = ${companyId} and d.doc_type = ${invType} and d.status = 'POSTED'
-         and ${period} ${inScope}
+       where true ${inScope}
          and coalesce(dl.discount_amount, 0) + coalesce(dl.volume_discount_amount, 0)
              + coalesce(dl.invoice_discount_amount, 0) > 0
-       order by d.posting_date desc, d.doc_no desc, dl.line_no`,
+       order by c.day desc, d.doc_no desc, dl.line_no`,
     db`
-      select d.id as document_id, d.doc_no, to_char(d.posting_date, 'YYYY-MM-DD') as date,
-             d.partner_id, coalesce(p.name, 'Walk-in') as partner, d.net_total::float as amount,
+      select d.id as document_id, d.doc_no, to_char(c.day, 'YYYY-MM-DD') as date,
+             d.partner_id, coalesce(p.name, 'Walk-in') as partner, (c.sign * d.net_total)::float as amount,
              d.memo as reason, src.id as against_id, src.doc_no as against,
              -- Where it landed: the note's own journal, the side that is not
              -- the customer or supplier (sales: debits; purchases: credits).
@@ -69,30 +71,31 @@ export async function discountReport(companyId: string, side: Side, from: string
                        where jl.journal_entry_id = d.journal_entry_id group by jl.account_id
                       having ${sales ? db`sum(jl.base_amount) > 0` : db`sum(jl.base_amount) < 0`}) x
                 join account a on a.id = x.account_id) as landed
-        from document d
+        from ${docs(noteType)} c
+        join document d on d.id = c.id
         left join document src on src.id = d.source_document_id
         left join business_partner p on p.id = d.partner_id
-       where d.company_id = ${companyId} and d.doc_type = ${noteType} and d.status = 'POSTED'
-         and d.adjustment_reason = 'DISCOUNT' and ${period} ${inScope}
-       order by d.posting_date desc, d.doc_no desc`,
+       where d.adjustment_reason = 'DISCOUNT' ${inScope}
+       order by c.day desc, d.doc_no desc`,
     sales ? db`
       -- A free line counts where its goods moved: on the invoice that issued
       -- them, or on the delivery. A deliver-later invoice's free line is
       -- counted by its delivery, never twice.
-      select dl.id, d.id as document_id, d.doc_type, d.doc_no, to_char(d.posting_date, 'YYYY-MM-DD') as date,
+      select dl.id, d.id as document_id, d.doc_type, d.doc_no, to_char(c.day, 'YYYY-MM-DD') as date,
              coalesce(p.name, d.recipient, src.recipient, 'Walk-in') as partner, i.code as item_code, i.name as item_name,
-             dl.base_qty::float as qty, eu.code as pack, coalesce(dl.conversion_factor, 1)::float as factor, bu.code as base, r.code as reason_code, r.name as reason,
+             (c.sign * dl.base_qty)::float as qty, eu.code as pack, coalesce(dl.conversion_factor, 1)::float as factor, bu.code as base, r.code as reason_code, r.name as reason,
              -- Sent out for Give free (0299): no sale behind it.
              case when src.doc_type = 'FREE_GOODS' then 'STANDALONE'
                   when d.doc_type = 'SALES_INVOICE' or d.source_document_id is not null
                        or exists (select 1 from document_line o where o.document_id = d.id and o.foc_reason_id is null)
                   then 'WITH_SALE' else 'STANDALONE' end as category,
-             coalesce((select -sum(sm.total_cost) from stock_movement sm where sm.document_line_id = dl.id), 0)::float as cost,
+             (c.sign * coalesce((select -sum(sm.total_cost) from stock_movement sm where sm.document_line_id = dl.id), 0))::float as cost,
              (select string_agg(distinct a.code || ' ' || a.name, ', ')
-                from stock_movement sm join stock_lot_consumption c on c.stock_movement_id = sm.id
-                join account a on a.id = c.expense_account_id where sm.document_line_id = dl.id) as charged_to,
-             dl.revenue_amount::float as revenue
-        from document d
+                from stock_movement sm join stock_lot_consumption lot on lot.stock_movement_id = sm.id
+                join account a on a.id = lot.expense_account_id where sm.document_line_id = dl.id) as charged_to,
+             (c.sign * dl.revenue_amount)::float as revenue
+        from (select * from ${docs(invType)} i union all select * from ${docs(sales ? "DELIVERY" : "GOODS_RECEIPT")} g) c
+        join document d on d.id = c.id
         join document_line dl on dl.document_id = d.id and dl.foc_reason_id is not null
         join foc_reason r on r.id = dl.foc_reason_id
         join item i on i.id = dl.item_id
@@ -100,21 +103,20 @@ export async function discountReport(companyId: string, side: Side, from: string
         left join uom eu on eu.id = dl.entered_uom_id
         left join business_partner p on p.id = d.partner_id
         left join document src on src.id = d.source_document_id
-       where d.company_id = ${companyId} and d.doc_type in ('SALES_INVOICE', 'DELIVERY') and d.status = 'POSTED'
-         and ${period} ${inScope}
-         and exists (select 1 from stock_movement sm where sm.document_line_id = dl.id)
-       order by d.posting_date desc, d.doc_no desc` : db`
-      select dl.id, d.id as document_id, d.doc_type, d.doc_no, to_char(d.posting_date, 'YYYY-MM-DD') as date,
+       where exists (select 1 from stock_movement sm where sm.document_line_id = dl.id) ${inScope}
+       order by c.day desc, d.doc_no desc` : db`
+      select dl.id, d.id as document_id, d.doc_type, d.doc_no, to_char(c.day, 'YYYY-MM-DD') as date,
              coalesce(p.name, '—') as partner, i.code as item_code, i.name as item_name,
-             dl.base_qty::float as qty, eu.code as pack, coalesce(dl.conversion_factor, 1)::float as factor, bu.code as base, r.code as reason_code, r.name as reason,
+             (c.sign * dl.base_qty)::float as qty, eu.code as pack, coalesce(dl.conversion_factor, 1)::float as factor, bu.code as base, r.code as reason_code, r.name as reason,
              -- Beside goods that were paid for, or on their own: those share no
              -- price, so they stand on the shelf at nothing (IAS 2).
              case when exists (select 1 from document_line o where o.document_id = d.id and o.foc_reason_id is null)
                   then 'FROM_SUPPLIER' else 'ALONE' end as category,
              -- The share of the price these units carry (0204); bills from
              -- before it put free units on stock at nothing.
-             coalesce(dl.stock_cost, 0)::float as cost, null as charged_to, null::float as revenue
-        from document d
+             (c.sign * coalesce(dl.stock_cost, 0))::float as cost, null as charged_to, null::float as revenue
+        from (select * from ${docs(invType)} i union all select * from ${docs(sales ? "DELIVERY" : "GOODS_RECEIPT")} g) c
+        join document d on d.id = c.id
         join document_line dl on dl.document_id = d.id and dl.foc_reason_id is not null
         join foc_reason r on r.id = dl.foc_reason_id
         join item i on i.id = dl.item_id
@@ -123,17 +125,18 @@ export async function discountReport(companyId: string, side: Side, from: string
         left join business_partner p on p.id = d.partner_id
        -- On the bill, or on the receipt when the goods came first: a free line
        -- is never billed, so the receipt is the only paper it is on.
-       where d.company_id = ${companyId} and d.status = 'POSTED' and ${period} ${inScope}
+       where true ${inScope}
          and (d.doc_type = 'PURCHASE_INVOICE'
               or (d.doc_type = 'GOODS_RECEIPT'
                   and not exists (select 1 from document b where b.id = d.source_document_id and b.doc_type = 'PURCHASE_INVOICE')
                   and not exists (select 1 from document_line bl join document b on b.id = bl.document_id
                                    where bl.source_line_id = dl.id and b.doc_type = 'PURCHASE_INVOICE' and b.status = 'POSTED')))
-       order by d.posting_date desc, d.doc_no desc`,
+       order by c.day desc, d.doc_no desc`,
     db`
       select sa.role, a.code, a.name,
              coalesce((select sum(jl.base_amount) from journal_line jl join journal_entry je on je.id = jl.journal_entry_id
-                        where jl.account_id = a.id and je.entry_date >= ${from}::date and je.entry_date < ${to}::date), 0)::float as v
+                        where jl.account_id = a.id and je.entry_date >= ${from}::date and je.entry_date < ${to}::date
+                          ${locs ? db`and jl.location_id = any(${locs})` : db``}), 0)::float as v
         from system_account sa join account a on a.id = sa.account_id
        where sa.company_id = ${companyId}
          and sa.role in (${sales ? "SALES_DISCOUNT_ALLOWED" : "PURCHASE_DISCOUNT_RECEIVED"})`,
@@ -143,7 +146,16 @@ export async function discountReport(companyId: string, side: Side, from: string
         join system_account sa on sa.account_id = jl.account_id and sa.company_id = ${companyId}
              and sa.role = ${sales ? "SALES_DISCOUNT_ALLOWED" : "PURCHASE_DISCOUNT_RECEIVED"}
        where je.entry_date >= ${from}::date and je.entry_date < ${to}::date
+         ${locs ? db`and jl.location_id = any(${locs})` : db``}
        group by 1`,
+    // Given in the period on goods not delivered in it: posts to the ledger with the delivery.
+    sales ? db`
+      select coalesce(sum(c.sign * r.discount), 0)::float as v
+        from (select * from ${docs(invType)} i union all select * from ${docs("DELIVERY")} g union all select * from ${docs(noteType)} n) c
+        join sales_revenue_deferred r on r.document_id = c.id
+        join document_line dl on dl.id = r.invoice_line_id
+        join document d on d.id = dl.document_id
+       where true ${inScope}` : [{ v: 0 }],
   ]);
 
   const sum = (rows: readonly Record<string, unknown>[], k: string) => rows.reduce((t, r) => t + Number(r[k] ?? 0), 0);
@@ -183,7 +195,7 @@ export async function discountReport(companyId: string, side: Side, from: string
     free: free as unknown as FreeLine[],
     ledger: ledger as unknown as { role: string; code: string; name: string; v: number }[],
     totals: {
-      onLines, afterwards, total: onLines + afterwards,
+      onLines, afterwards, total: onLines + afterwards, waiting: Number(held.v),
       grossOfDiscounted: sum(lines, "net") + onLines,
       freeUnits: inUnits(free), freeCost: sum(free, "cost"),
       freeWithSale: free.filter((f) => f.category === "WITH_SALE").reduce((t, f) => t + Number(f.cost), 0),

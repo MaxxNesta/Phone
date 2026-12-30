@@ -32,7 +32,7 @@ export async function monthPace(co: string, locs: string[] | null) {
   const [[r], weeks] = await Promise.all([
     sql`select
           coalesce(sum(e.revenue) filter (where e.day >= date_trunc('month', fn_shop_today())::date), 0)::float as now,
-          (count(distinct e.invoice_id) filter (where d.doc_type = 'SALES_INVOICE' and e.day >= date_trunc('month', fn_shop_today())::date))::int as sales,
+          (count(distinct e.invoice_id) filter (where e.sold and d.doc_type = 'SALES_INVOICE' and e.day >= date_trunc('month', fn_shop_today())::date))::int as sales,
           coalesce(sum(e.revenue) filter (where e.day <= (fn_shop_today() - interval '1 month')::date), 0)::float as before
           from ${earnedSales(co, sql`(date_trunc('month', fn_shop_today()) - interval '1 month')::date`, sql`fn_shop_today()`)} e
           join document d on d.id = e.invoice_id

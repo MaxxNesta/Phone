@@ -28,6 +28,7 @@ const { sql } = await import("../lib/db.ts");
 await takeTestLock(sql, "test-void-reports.mjs");
 const P = await import("../lib/posting.ts");
 const Q = await import("../lib/queries.ts");
+const { phoneSales } = await import("../lib/phone.ts");
 const { salesOverview, purchasesOverview } = await import("../lib/overviews.ts");
 const { monthPace, collected30 } = await import("../lib/dashboard.ts");
 const { getIndirectCashFlow } = await import("../lib/indirect-cash-flow.ts");
@@ -86,8 +87,8 @@ try {
       salesOverview(co.id, null), purchasesOverview(co.id, null, { payables: true, stock: true }),
       monthPace(co.id, null), executiveData(co.id, from, to),
       Q.getSalesOverview(co.id, from, to), Q.getSalesSeries(co.id, from, to),
-      Q.getRevenueByBranch(co.id, from, to), Q.getRevenueByRegion(co.id, from, to),
-      Q.getRevenueByCustomerCategory(co.id, from, to), Q.getTopCustomers(co.id, 1, 1000),
+      phoneSales(co.id, from, day, "branch", false), Q.getRevenueByRegion(co.id, from, to),
+      Q.getRevenueByCustomerCategory(co.id, from, to), Q.getSalesBreakdown(co.id, from, day, "customer", null),
       Q.getReceiptsByAccount(co.id, from, to), Q.getSupplierSpend(co.id, from, day),
       Q.getSpendBySupplierCategory(co.id, from, to), Q.getIncomeStatement(co.id, from, day),
       Q.getBalanceSheet(co.id, day),
@@ -109,16 +110,14 @@ try {
     const moneyNames = ["receivables aging", "payables aging", "open receivables", "open payables",
       "cash flow statement", "indirect cash flow", "cash and bank ledger", "customer ledger", "supplier ledger",
       "customer advances", "bank reconciliation proof", "dashboard collected 30 days"];
-    const mine = top.find((r) => r.id === cust.id);
+    const mine = top.find((r) => r.key === cust.id);
     const supplier = spend.find((r) => r.partner_id === supp.id);
     const stock = await sql`select item_id, sum(qty)::float as q from stock_movement
                              where item_id in (${phone.id}, ${acc.id}) group by 1 order by 1`;
     const units = await sql`select imei, status from v_stock_serial where imei in ${sql(imeis)} order by imei`;
     return {
       "sales overview (count, revenue, cost)": [so.kpi.sales, n(so.kpi.revenue), n(so.kpi.cost)],
-      "sales overview 7-day chart": so.week.map((w) => n(w.revenue)),
       "sales overview takings": total(so.takings, "revenue"),
-      "sales overview receivables": JSON.stringify(so.ar),
       "purchases overview open and due bills": JSON.stringify([po.open, po.due]),
       "executive cash, AR, AP": [n(exec.cash), n(exec.ar), n(exec.arOverdue), n(exec.ap), n(exec.apDue7)],
       ...Object.fromEntries(moneyNames.map((k, i) => [k, JSON.stringify(money[i])])),
@@ -126,9 +125,9 @@ try {
       "executive busy-hours": [total(exec.hours, "sales"), total(exec.hours, "amount")],
       "sales report overview": JSON.stringify(so2),
       "sales report series": JSON.stringify(series),
-      "revenue by branch": [total(branch, "revenue"), total(branch, "invoices")],
-      "revenue by region": [total(region, "revenue"), total(region, "invoices")],
-      "revenue by customer category": [total(cat, "revenue"), total(cat, "invoices")],
+      "sales and margin by branch": [total(branch, "revenue"), total(branch, "cost"), total(branch, "units")],
+      "revenue by region": total(region, "revenue"),
+      "revenue by customer category": total(cat, "revenue"),
       "this customer in top customers": mine ? [n(mine.revenue), mine.invoices] : null,
       "takings by channel": total(rcpt, "revenue"),
       "purchases overview month": [po.month.invoices, n(po.month.spend)],
@@ -190,9 +189,9 @@ try {
     JSON.stringify(amended["this customer in top customers"]));
   check("  dashboard month up by 1,250,000 only",
     n(amended["dashboard month pace"][0] - base["dashboard month pace"][0]) === 1_250_000);
-  check("  revenue by branch up by 1,250,000 and one invoice",
-    n(amended["revenue by branch"][0] - base["revenue by branch"][0]) === 1_250_000
-    && amended["revenue by branch"][1] - base["revenue by branch"][1] === 1);
+  check("  sales by branch up by 1,250,000 and one unit",
+    n(amended["sales and margin by branch"][0] - base["sales and margin by branch"][0]) === 1_250_000
+    && amended["sales and margin by branch"][2] - base["sales and margin by branch"][2] === 1);
   const [cogs] = await sql`select count(*)::int as c, coalesce(sum(qty), 0)::float as q from stock_movement
                             where item_id = ${phone.id} and qty < 0
                               and document_id in (select id from document where status = 'POSTED')`;

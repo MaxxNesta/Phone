@@ -564,7 +564,7 @@ export default async function Dashboard({
         <div className="dash-card dash-card-pad">
           <div className="dash-section-head">
             <div>
-              <h2>Revenue</h2>
+              <h2>Net sales</h2>
               <span className="dash-sub">{period.rev.label}</span>
             </div>
             <PeriodPicker
@@ -604,12 +604,12 @@ export default async function Dashboard({
           </div>
           <span className="dash-kpi-note">
             {change === null
-              ? `${lastMonthName || "The earlier month"} had no revenue to compare with`
+              ? `${lastMonthName || "The earlier month"} had no sales to compare with`
               : `Against ${lastMonthName} · ${cur(lastMonth)}`}
           </span>
           <div style={{ marginTop: "1.25rem" }}>
             {revenueTotal === 0
-              ? <div className="empty">No revenue posted {period.rev.sentence}.</div>
+              ? <div className="empty">No sales {period.rev.sentence}.</div>
               : <RevenueBars
                   data={trend}
                   selected={period.rev.month}
@@ -662,7 +662,7 @@ export default async function Dashboard({
         <div className="dash-card dash-card-pad">
           <div className="dash-section-head">
             <div>
-              <h2>Revenue by category</h2>
+              <h2>Net sales by category</h2>
               <span className="dash-sub">
                 Sales {period.cat.sentence}, by how each item is filed
               </span>
@@ -682,7 +682,7 @@ export default async function Dashboard({
         <div className="dash-card dash-card-pad">
           <div className="dash-section-head">
             <div>
-              <h2>Revenue by state / region</h2>
+              <h2>Net sales by state / region</h2>
               <span className="dash-sub">
                 Sales {period.reg.sentence}, by where the customer is
               </span>
@@ -701,7 +701,7 @@ export default async function Dashboard({
               <Link href="/partners" style={{ color: "var(--link)" }}>
                 Set one on a customer
               </Link>{" "}
-              to see where revenue comes from.
+              to see where sales come from.
             </div>
           ) : (
             <ShareDonut data={regions} currency={company.base_currency} />
@@ -719,9 +719,9 @@ export default async function Dashboard({
             <div className="dash-card dash-card-pad">
               <div className="dash-section-head">
                 <div>
-                  <h2>Revenue by customer type</h2>
+                  <h2>Net sales by customer type</h2>
                   <span className="dash-sub">
-                    Revenue {period.cust.sentence}, by customer type
+                    Sales {period.cust.sentence}, by the kind of shop
                   </span>
                 </div>
                 <PeriodPicker

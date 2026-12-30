@@ -1,9 +1,9 @@
 import { soldAs, type Goods } from "./pack-split";
-import { underBranch } from "./branch-sql";
+import { branchOfLocations, underBranch } from "./branch-sql";
 import { cache } from "react";
 import type { TransactionSql } from "postgres";
 import { sql } from "./db";
-import { earnedSales, earnedCost, notDelivered, notDeliveredTotal } from "./earned-sales";
+import { earnedSales, notDelivered, notDeliveredTotal } from "./earned-sales";
 import { grirMatcher, type MatchableLine, type DraftDocType } from "./posting";
 import { capPlan, type Plan } from "./plans";
 
@@ -3600,336 +3600,6 @@ export async function getPendingDeliveries(companyId: string) {
  * the window is the caller's choice and a rate hides how much it rests on —
  * three units over ninety days is not the same claim as three over three.
  */
-/**
- * Profit matched to the units that earned it.
- *
- * Not revenue for a period set against whatever cost the period happened to
- * release — that is the reconciliation report, and it answers a different
- * question. This follows each invoice line to the goods it billed and takes
- * what those goods actually cost, layer by layer.
- *
- *   invoice line
- *     -> source_line_id, the delivery line it names            (exact)
- *     -> else the linked delivery, same item                   (by item)
- *     -> else nothing                                          (unmatched)
- *
- * stock_lot_consumption is where the truth is: it records which FIFO layers
- * a movement drew on and at what cost. So the cost of a line is a sum of
- * real layers, never an average across a catalogue.
- *
- * Where an invoice bills only part of what was delivered, the cost is
- * apportioned by quantity across that delivery's own consumption. That is
- * still the cost of those goods — not a blended figure from elsewhere — but
- * it is apportioned, and the report says so rather than implying exactness
- * it does not have.
- *
- * Nothing that cannot be matched is quietly given a cost. It is returned
- * unmatched and counted, because a margin invented from nothing is worse
- * than a gap somebody can see.
- */
-export async function getMatchedProfitability(
-  companyId: string, from: string, to: string, locationId?: string | null,
-) {
-  return sql`
-    with line_cost as (
-      -- What a delivery line actually cost, from the layers it consumed.
-      select sm.document_line_id as line_id,
-             sum(slc.qty * slc.unit_cost) as cost,
-             sum(slc.qty) as qty
-        from stock_lot_consumption slc
-        join stock_movement sm on sm.id = slc.stock_movement_id
-       where slc.company_id = ${companyId} and sm.document_line_id is not null
-       group by sm.document_line_id
-    ),
-    inv as (
-      select dl.id, dl.item_id, dl.base_qty, dl.net_amount,
-             dl.source_line_id, d.id as invoice_id, d.source_document_id
-        from document_line dl
-        join document d on d.id = dl.document_id
-       where d.company_id = ${companyId}
-         and d.doc_type = 'SALES_INVOICE' and d.status = 'POSTED'
-         and d.posting_date >= ${from}::date and d.posting_date < ${to}::date
-         -- The warehouse the invoice line was raised against.
-         and (${locationId ?? null}::uuid is null
-              or dl.location_id = ${locationId ?? null})
-    ),
-    found as (
-      select inv.*,
-             coalesce(named.cost, byitem.cost)     as src_cost,
-             coalesce(named.qty,  byitem.qty)      as src_qty,
-             case when named.cost is not null then 'exact'
-                  when byitem.cost is not null then 'by item'
-                  else 'unmatched' end             as basis
-        from inv
-        left join lateral (
-              select lc.cost, lc.qty from line_cost lc
-               where lc.line_id = inv.source_line_id
-        ) named on true
-        left join lateral (
-              /*
-               * Both directions.
-               *
-               * An invoice raised against a delivery names it in
-               * source_document_id. An invoice raised first — billed ahead
-               * of shipping — is named BY the delivery instead, and looking
-               * only one way reported those as wholly unmatched even though
-               * the goods had since gone out.
-               */
-              select sum(lc.cost) as cost, sum(lc.qty) as qty
-                from line_cost lc
-                join document_line ddl on ddl.id = lc.line_id
-                join document dd on dd.id = ddl.document_id
-               where ddl.item_id = inv.item_id
-                 and dd.doc_type = 'DELIVERY' and dd.status = 'POSTED'
-                 and (dd.id = inv.source_document_id
-                      or dd.source_document_id = inv.invoice_id)
-        ) byitem on true
-    ),
-    returned as (
-      /*
-       * Goods that came back.
-       *
-       * A sales return is its own document type, and its movement is an
-       * inflow — it creates lots rather than consuming them — so neither
-       * half of the matching above can see it. Left out, a product sold
-       * eight and returned three reported the profit of eight.
-       *
-       * Both sides are reversed together. The cost is the movement's own,
-       * because the engine returns stock at the cost the original sale
-       * drew it out at rather than at today's, so what comes off is what
-       * went on.
-       */
-      select dl.item_id,
-             -dl.base_qty                  as base_qty,
-             -dl.net_amount                as net_amount,
-             'return'                      as basis,
-             -coalesce((select sum(sm.total_cost) from stock_movement sm
-                         where sm.document_line_id = dl.id), 0) as cost,
-             -dl.net_amount                as revenue_matched,
-             false                         as part_shipped
-        from document_line dl
-        join document d on d.id = dl.document_id
-       where d.company_id = ${companyId}
-         and d.doc_type = 'SALES_RETURN' and d.status = 'POSTED'
-         and d.posting_date >= ${from}::date and d.posting_date < ${to}::date
-         and (${locationId ?? null}::uuid is null
-              or dl.location_id = ${locationId ?? null})
-    ),
-    costed as (
-      /*
-       * Only the units that have both a price and a cost are matched.
-       *
-       * Ten invoiced against six delivered is six units of trade and four
-       * units of promise. Scaling the six units' cost up to ten would
-       * invent cost for goods still on the shelf; leaving all ten unmatched
-       * would throw away a margin that is genuinely known. So the matched
-       * quantity is the lesser of the two, revenue is taken in that
-       * proportion, and the rest is reported unmatched.
-       */
-      select f.item_id, f.base_qty, f.net_amount, f.basis,
-             case when f.src_cost is null then null
-                  else f.src_cost
-                       * (least(f.base_qty, f.src_qty) / nullif(f.src_qty, 0))
-             end as cost,
-             case when f.src_cost is null then 0
-                  else f.net_amount
-                       * (least(f.base_qty, f.src_qty) / nullif(f.base_qty, 0))
-             end as revenue_matched,
-             coalesce(f.src_qty, 0) < f.base_qty as part_shipped
-        from found f
-      union all
-      select item_id, base_qty, net_amount, basis, cost, revenue_matched, part_shipped
-        from returned
-    )
-    select i.id, i.code, i.name, u.code as uom_code,
-           to_char(i.photo_updated_at, 'YYYYMMDDHH24MISSMS') as photo_version,
-           sum(c.base_qty)                                   as qty,
-           sum(c.net_amount)                                 as revenue,
-           sum(c.cost)                                       as cost,
-           /*
-            * Margin over the matched part only, and null when nothing
-            * matched.
-            *
-            * Coalescing an absent cost to nought made an unmatched line
-            * read as pure profit — 5,000 of revenue showing a 5,000 margin
-            * because the goods had not shipped yet. A hundred per cent
-            * margin is a more dangerous lie than a negative one: nobody
-            * questions good news.
-            */
-           nullif(sum(c.revenue_matched), 0)                 as revenue_matched,
-           case when sum(c.revenue_matched) = 0 then null
-                else sum(c.revenue_matched) - coalesce(sum(c.cost), 0)
-           end                                               as margin,
-           count(*) filter (where c.basis = 'exact')::int     as n_exact,
-           count(*) filter (where c.basis = 'by item')::int   as n_by_item,
-           count(*) filter (where c.basis = 'unmatched')::int as n_unmatched,
-           count(*) filter (where c.basis = 'return')::int    as n_returned,
-           count(*) filter (where c.part_shipped)::int        as n_part_shipped,
-           sum(c.net_amount - c.revenue_matched)              as revenue_unmatched,
-           (select jsonb_agg(jsonb_build_object('a', attr.name, 'o', o.name)
-                             order by coalesce(iva.sort_order, 0), attr.name)
-              from item_variant_option ivo
-              join variant_option o on o.id = ivo.option_id
-              join variant_attribute attr on attr.id = o.attribute_id
-              left join item_variant_attribute iva
-                     on iva.item_id = i.parent_item_id and iva.attribute_id = attr.id
-             where ivo.item_id = i.id) as variant
-      from costed c
-      join item i on i.id = c.item_id
-      join uom u on u.id = i.base_uom_id
-     group by i.id, i.code, i.name, u.code, i.photo_updated_at
-     order by (coalesce(sum(c.revenue_matched), 0)
-               - coalesce(sum(c.cost), 0)) desc`;
-}
-
-/**
- * What each item earned and what it cost, over a period.
- *
- * Revenue is dl.net_amount on a posted sales invoice — the same expression
- * getTopItems uses, so the two screens cannot disagree about what a product
- * sold for. Cost is what the stock ledger actually released: total_cost on
- * the movements a delivery made, which is the figure the COGS posting is
- * built from and therefore ties to the profit and loss exactly.
- *
- * A FULL JOIN, deliberately. Revenue lives on the invoice and cost on the
- * delivery, and they are not always the same document or even the same
- * month — bill in September, ship in October, and the two halves land in
- * different windows. An inner join would quietly drop those rows and show
- * a tidy, wrong answer. Here they appear with one side empty, which is the
- * truth and is worth seeing.
- */
-export async function getVariantProfitability(
-  companyId: string, from: string, to: string, locationId?: string | null,
-) {
-  return sql`
-    with revenue as (
-      select dl.item_id, sum(dl.base_qty) as qty_sold,
-             sum(coalesce(dl.revenue_amount, dl.net_amount)) as revenue
-        from document_line dl
-        join document d on d.id = dl.document_id
-       where d.company_id = ${companyId}
-         and d.doc_type = 'SALES_INVOICE' and d.status = 'POSTED'
-         and d.posting_date >= ${from}::date and d.posting_date < ${to}::date
-         and (${locationId ?? null}::uuid is null
-              or dl.location_id = ${locationId ?? null})
-       group by dl.item_id
-    ),
-    cost as (
-      select sm.item_id, sum(-sm.qty) as qty_shipped,
-             sum(-sm.total_cost) as cogs
-        from stock_movement sm
-        join document d on d.id = sm.document_id
-       where sm.company_id = ${companyId}
-         and d.doc_type = 'DELIVERY' and d.status = 'POSTED' and sm.qty < 0
-         -- Given free with no sale: an expense, not what a sale cost (0299).
-         and not exists (select 1 from document f where f.id = d.source_document_id and f.doc_type = 'FREE_GOODS')
-         and sm.movement_date >= ${from}::date and sm.movement_date < ${to}::date
-         and (${locationId ?? null}::uuid is null
-              or sm.location_id = ${locationId ?? null})
-       group by sm.item_id
-    )
-    select i.id, i.code, i.name, i.parent_item_id,
-           p.code as parent_code, p.name as parent_name,
-           u.code as uom_code,
-           coalesce(r.qty_sold, 0)  as qty_sold,
-           coalesce(r.revenue, 0)   as revenue,
-           coalesce(c.qty_shipped, 0) as qty_shipped,
-           coalesce(c.cogs, 0)      as cogs,
-           coalesce(r.revenue, 0) - coalesce(c.cogs, 0) as margin,
-           to_char(i.photo_updated_at, 'YYYYMMDDHH24MISSMS') as photo_version,
-           json_agg(json_build_object('a', attr.name, 'o', o.name)
-                    order by coalesce(iva.sort_order, 0), attr.name)
-             filter (where o.id is not null) as variant
-      from revenue r
-      full join cost c on c.item_id = r.item_id
-      join item i on i.id = coalesce(r.item_id, c.item_id)
-      join uom u on u.id = i.base_uom_id
-      left join item p on p.id = i.parent_item_id
-      left join item_variant_option ivo on ivo.item_id = i.id
-      left join variant_option o on o.id = ivo.option_id
-      left join variant_attribute attr on attr.id = o.attribute_id
-      left join item_variant_attribute iva
-             on iva.item_id = i.parent_item_id and iva.attribute_id = attr.id
-     where i.company_id = ${companyId}
-     group by i.id, i.code, i.name, i.parent_item_id, p.code, p.name, u.code,
-              r.qty_sold, r.revenue, c.qty_shipped, c.cogs, i.photo_updated_at
-     order by (coalesce(r.revenue, 0) - coalesce(c.cogs, 0)) desc`;
-}
-
-/**
- * How long what is on the shelf has been sitting there.
- *
- * Read from the open FIFO layers, which is the only place that knows when
- * a particular unit arrived — an item's on-hand figure is a single number
- * and cannot say whether it is last week's delivery or last year's.
- *
- * Because it reads the same layers the costing does, it reconciles with
- * stock on hand by construction, in quantity and in value. That is the
- * point: an aging report that does not add up to the stock figure is two
- * answers to one question.
- *
- * Consigned goods are absent, and should be: they sit in consignment_lot,
- * they are somebody else's, and no capital of ours is tied up in them.
- *
- * The average age is weighted by value rather than by units, because the
- * question behind this report is how much money has been sitting still.
- */
-export async function getInventoryAging(
-  companyId: string, locationId?: string | null,
-) {
-  return sql`
-    with layers as (
-      select l.item_id,
-             l.qty_remaining as qty,
-             l.qty_remaining * l.unit_cost as value,
-             -- received_date is a timestamptz; both sides go to a local
-             -- date first, or the subtraction is an interval and the cast
-             -- fails. Yangon, like every other date this app computes.
-             ((now() at time zone 'Asia/Yangon')::date
-                - (l.received_date at time zone 'Asia/Yangon')::date) as age,
-             l.received_date
-        from v_stock_lot_open l
-       where l.company_id = ${companyId} and l.qty_remaining > 0
-         and (${locationId ?? null}::uuid is null
-              or l.location_id = ${locationId ?? null})
-    )
-    select i.id, i.code, i.name, u.code as uom_code,
-           to_char(i.photo_updated_at, 'YYYYMMDDHH24MISSMS') as photo_version,
-           sum(x.qty) as qty, sum(x.value) as value,
-           to_char(min(x.received_date) at time zone 'Asia/Yangon', 'YYYY-MM-DD') as oldest,
-           max(x.age) as oldest_days,
-           round(sum(x.age * x.value) / nullif(sum(x.value), 0)) as avg_age,
-           sum(x.value) filter (where x.age <= 30)                as v0,
-           sum(x.value) filter (where x.age > 30 and x.age <= 60) as v30,
-           sum(x.value) filter (where x.age > 60 and x.age <= 90) as v60,
-           sum(x.value) filter (where x.age > 90 and x.age <= 180) as v90,
-           sum(x.value) filter (where x.age > 180)                as v180,
-           /*
-            * A subquery, not a join.
-            *
-            * Joining the variant tables here multiplied every lot by the
-            * number of attributes the item has — a shirt with a size and a
-            * colour counted its stock twice, and the report stopped adding
-            * up to the stock figure. Reconciling against v_stock_on_hand is
-            * what caught it.
-            */
-           (select jsonb_agg(jsonb_build_object('a', attr.name, 'o', o.name)
-                             order by coalesce(iva.sort_order, 0), attr.name)
-              from item_variant_option ivo
-              join variant_option o on o.id = ivo.option_id
-              join variant_attribute attr on attr.id = o.attribute_id
-              left join item_variant_attribute iva
-                     on iva.item_id = i.parent_item_id
-                    and iva.attribute_id = attr.id
-             where ivo.item_id = i.id) as variant
-      from layers x
-      join item i on i.id = x.item_id
-      join uom u on u.id = i.base_uom_id
-     where i.company_id = ${companyId}
-     group by i.id, i.code, i.name, u.code, i.photo_updated_at
-     order by round(sum(x.age * x.value) / nullif(sum(x.value), 0)) desc nulls last`;
-}
-
 export async function getConsumptionRate(companyId: string, days: number) {
   // A counter sale moves its own stock (the retail invoice issues it), so
   // SALES_INVOICE belongs here beside DELIVERY — without it every till sale
@@ -4604,7 +4274,7 @@ export async function getIncomeStatementByPeriod(
  * months happened to have activity.
  */
 /**
- * Monthly revenue, ending at `anchor`'s month and reaching `months` back.
+ * Monthly net sales (lib/earned-sales.ts), ending at `anchor`'s month and reaching `months` back.
  *
  * The anchor exists so that picking one month to look at does not reduce the
  * chart to a single bar: the month sits at the right-hand end of half a
@@ -4622,14 +4292,12 @@ export async function getRevenueTrend(
         from generate_series(0, ${months} - 1) as n
     ),
     monthly_revenue as (
-      select date_trunc('month', je.entry_date) as month,
-             sum(-jl.base_amount) as revenue
-        from journal_line jl
-        join journal_entry je on je.id = jl.journal_entry_id
-        join account a on a.id = jl.account_id
-       where jl.company_id = ${companyId}
-         and a.account_type = 'REVENUE'
-       group by date_trunc('month', je.entry_date)
+      select date_trunc('month', e.day) as month, sum(e.revenue) as revenue
+        from ${earnedSales(companyId, sql`(select min(month) from months)::date`,
+                           sql`(select m + interval '1 month' from anchor)::date - 1`)} e
+        join document d on d.id = e.invoice_id
+       where not d.at_cost
+       group by 1
     )
     select to_char(m.month, 'YYYY-MM') as month, coalesce(r.revenue, 0) as revenue
       from months m
@@ -4638,8 +4306,7 @@ export async function getRevenueTrend(
 }
 
 /**
- * Best-selling items by revenue over one window, sales invoices only
- * (returns not netted out).
+ * Best-selling items by net sales over one window (lib/earned-sales.ts).
  *
  * `from` is inclusive and `to` exclusive, both first-of-month, so a month
  * belongs to exactly one window and no invoice is counted twice at a
@@ -4650,23 +4317,22 @@ export async function getTopItems(
 ) {
   return sql`
     select i.id, i.code, i.name,
-           sum(dl.base_qty) as qty,
-           sum(coalesce(dl.revenue_amount, dl.net_amount)) as revenue
-      from document_line dl
-      join document d on d.id = dl.document_id
+           sum(case when e.free then 0 else e.qty end) as qty,
+           sum(e.revenue) as revenue
+      from ${earnedSales(companyId, sql`${from}::date`, sql`${to}::date - 1`)} e
+      join document_line dl on dl.id = e.line_id
+      join document d on d.id = e.invoice_id
       join item i on i.id = dl.item_id
-     where d.company_id = ${companyId}
-       and d.doc_type = 'SALES_INVOICE'
-       and d.status = 'POSTED' and not d.at_cost
-       and d.posting_date >= ${from}::date and d.posting_date < ${to}::date
+     where not d.at_cost
      group by i.id, i.code, i.name
+    having sum(e.revenue) > 0
      order by revenue desc
      limit ${limit}`;
 }
 
 /**
  * The same revenue as getTopItems, gathered by the category each item is
- * filed under — same document filter, same date window, same basis — so the
+ * filed under — the same rows, the same date window — so the
  * pie and the ranked list beside it can never tell different stories about
  * one month's trading.
  *
@@ -4680,28 +4346,22 @@ export async function getTopCategories(
   return sql`
     select coalesce(g.id::text, 'none')          as id,
            coalesce(g.name, 'Uncategorised')     as name,
-           sum(dl.base_qty)                      as qty,
-           sum(coalesce(dl.revenue_amount, dl.net_amount))                    as revenue
-      from document_line dl
-      join document d on d.id = dl.document_id
+           sum(case when e.free then 0 else e.qty end) as qty,
+           sum(e.revenue)                        as revenue
+      from ${earnedSales(companyId, sql`${from}::date`, sql`${to}::date - 1`)} e
+      join document_line dl on dl.id = e.line_id
+      join document d on d.id = e.invoice_id
       join item i on i.id = dl.item_id
       left join item_group g on g.id = i.item_group_id
-     where d.company_id = ${companyId}
-       and d.doc_type = 'SALES_INVOICE'
-       and d.status = 'POSTED' and not d.at_cost
-       and d.posting_date >= ${from}::date and d.posting_date < ${to}::date
+     where not d.at_cost
      group by 1, 2
-     having sum(coalesce(dl.revenue_amount, dl.net_amount)) > 0
+     having sum(e.revenue) > 0
      order by revenue desc
      limit ${limit}`;
 }
 
 /**
- * Revenue by the region the customer is in.
- *
- * Invoice totals rather than line amounts, because a region is a property of
- * the customer rather than of the goods — the whole invoice was sold there,
- * delivery charge included.
+ * Net sales by the region the customer is in (lib/earned-sales.ts).
  *
  * Customers with no region set are one honest bucket rather than being
  * dropped: a map of where the money came from that quietly omits half of it
@@ -4952,46 +4612,13 @@ export async function getRevenueByRegion(companyId: string, from: string, to: st
   return sql`
     select coalesce(p.region, 'Region not set') as name,
            coalesce(p.region, 'none')           as id,
-           sum(d.net_total)                     as revenue,
-           count(*)::int                        as invoices
-      from document d
+           sum(e.revenue)                       as revenue
+      from ${earnedSales(companyId, sql`${from}::date`, sql`${to}::date - 1`)} e
+      join document d on d.id = e.invoice_id
       join business_partner p on p.id = d.partner_id
-     where d.company_id = ${companyId}
-       and d.doc_type = 'SALES_INVOICE' and d.opening_batch_id is null and not d.at_cost
-       and d.status = 'POSTED' and d.reverses_document_id is null
-       and d.posting_date >= ${from}::date and d.posting_date < ${to}::date
+     where not d.at_cost
      group by 1, 2
-     having sum(d.net_total) > 0
-     order by revenue desc`;
-}
-
-/**
- * Revenue by the branch each sale was made at — the retail counterpart of
- * getRevenueByRegion. A sale is posted against a warehouse, so it rolls up one
- * step to its branch (a sale booked at the branch itself is its own branch),
- * the same walk getBranches and the ledger filters use.
- *
- * `locs` is the set of locations the reader may see (seenLocations), or null
- * for all of them: somebody limited to one branch must not be handed the
- * others' takings by a chart.
- */
-export async function getRevenueByBranch(
-  companyId: string, from: string, to: string, locs: string[] | null = null,
-) {
-  return sql`
-    select br.id::text as id, br.name as name,
-           sum(d.net_total) as revenue,
-           count(*)::int    as invoices
-      from document d
-      join location l  on l.id  = d.location_id
-      join location br on br.id = coalesce(l.parent_id, l.id)
-     where d.company_id = ${companyId}
-       and d.doc_type = 'SALES_INVOICE' and d.opening_batch_id is null and not d.at_cost
-       and d.status = 'POSTED' and d.reverses_document_id is null
-       and d.posting_date >= ${from}::date and d.posting_date < ${to}::date
-       ${locs ? sql`and d.location_id = any(${locs})` : sql``}
-     group by 1, 2
-     having sum(d.net_total) > 0
+     having sum(e.revenue) > 0
      order by revenue desc`;
 }
 
@@ -5029,23 +4656,6 @@ export async function getReceiptsByAccount(
      group by 1, 2
      having sum(jl.base_amount) > 0
      order by revenue desc`;
-}
-
-/** Best customers by revenue over the trailing `months` months, sales invoices only. */
-export async function getTopCustomers(companyId: string, months: number = 6, limit: number = 6) {
-  return sql`
-    select p.id, p.code, p.name,
-           sum(d.net_total) as revenue,
-           count(*)::int as invoices
-      from document d
-      join business_partner p on p.id = d.partner_id
-     where d.company_id = ${companyId}
-       and d.doc_type = 'SALES_INVOICE' and d.opening_batch_id is null and not d.at_cost
-       and d.status = 'POSTED' and d.reverses_document_id is null
-       and d.posting_date >= date_trunc('month', fn_shop_today()) - (${months} - 1 || ' months')::interval
-     group by p.id, p.code, p.name
-     order by revenue desc
-     limit ${limit}`;
 }
 
 /**
@@ -5772,17 +5382,14 @@ export async function getRevenueByCustomerCategory(
   return sql`
     select coalesce(c.name, 'Not categorised') as name,
            coalesce(c.id::text, 'none')        as id,
-           sum(d.net_total)                    as revenue,
-           count(*)::int                       as invoices
-      from document d
+           sum(e.revenue)                      as revenue
+      from ${earnedSales(companyId, sql`${from}::date`, sql`${to}::date - 1`)} e
+      join document d on d.id = e.invoice_id
       join business_partner p on p.id = d.partner_id
       left join partner_category c on c.id = p.category_id and c.kind = 'CUSTOMER'
-     where d.company_id = ${companyId}
-       and d.doc_type = 'SALES_INVOICE' and d.opening_batch_id is null and not d.at_cost
-       and d.status = 'POSTED' and d.reverses_document_id is null
-       and d.posting_date >= ${from}::date and d.posting_date < ${to}::date
+     where not d.at_cost
      group by 1, 2
-     having sum(d.net_total) > 0
+     having sum(e.revenue) > 0
      order by revenue desc`;
 }
 
@@ -8471,10 +8078,11 @@ export type SalesBreakdownRow = {
   invoices: number;
   gross: number;
   discount: number;
-  /** Net sales of what the customer received in the period (lib/earned-sales.ts). */
+  /** Net sales of what the customer received in the period, less returns and credit notes (lib/earned-sales.ts). */
   revenue: number;
   /** Invoiced, not delivered by the last day: no sale yet, not in revenue. */
   unmatched: number;
+  /** Given back in the period: returns, and credit notes that are not a discount. Already off revenue. */
   returned: number;
   cost: number;
   margin: number;
@@ -8608,30 +8216,13 @@ export async function getSalesBreakdown(
   const { dim, code, name, joins } = salesDimension(by);
   const branch = sql`${salesBranch(sql`d.location_id`, branchId)} ${partnerId ? sql`and d.partner_id = ${partnerId}` : sql`and not d.at_cost`}`;
 
-  /* Credited back to the customer in the same period. Its own query rather
-     than a negative sale: a return is a document of its own, and folding it
-     into revenue would hide both the gross and the fact it came back. On
-     both bases this is the period's returns — a credit note is settled when
-     it is raised, and there is nothing to match it to. */
-  const p_returned = sql`
-    select ${dim} as key, sum(dl.net_amount) as returned
-      from document_line dl
-      join document d on d.id = dl.document_id
-      ${joins}
-     where d.company_id = ${companyId}
-       and d.doc_type = 'SALES_RETURN'
-       and d.status = 'POSTED'
-       and d.posting_date between ${from}::date and ${to}::date
-       ${branch}
-     group by 1`;
-
   const p_revenue = sql`
     select ${dim} as key, ${code} as code, ${name} as name,
-           sum(case when dl.foc_reason_id is null then e.qty else 0 end) as qty,
-           sum(e.gross) as gross, sum(e.discount) as discount, sum(e.revenue) as revenue,
-           sum(case when dl.foc_reason_id is not null then e.qty else 0 end) as free_qty,
-           count(distinct d.id) filter (where d.doc_type = 'SALES_INVOICE')::int as invoices,
-           sum(${earnedCost(sql`e`)}) as cost
+           sum(case when e.free then 0 else e.qty end) as qty,
+           sum(e.gross) as gross, sum(e.discount) as discount, sum(e.returned) as returned, sum(e.revenue) as revenue,
+           sum(case when e.free then e.qty else 0 end) as free_qty,
+           count(distinct d.id) filter (where e.sold and d.doc_type = 'SALES_INVOICE')::int as invoices,
+           sum(e.cost) as cost
       from ${earnedSales(companyId, sql`${from}::date`, sql`${to}::date`)} e
       join document_line dl on dl.id = e.line_id
       join document d on d.id = e.invoice_id
@@ -8650,10 +8241,8 @@ export async function getSalesBreakdown(
      where true ${branch}
      group by 1, 2, 3`;
 
-  // Independent reads, one round trip's wait rather than three.
-  const [returnedRows, revenue, unmatched] = await Promise.all([p_returned, p_revenue, p_unmatched]);
-  const returned = returnedRows as unknown as Array<{ key: string; returned: string }>;
-  const returnBy = new Map(returned.map((c) => [c.key, Number(c.returned)]));
+  // Independent reads, one round trip's wait rather than two.
+  const [revenue, unmatched] = await Promise.all([p_revenue, p_unmatched]);
   const waitRows = unmatched as unknown as Array<{ key: string; code: string; name: string; unmatched: string }>;
   const unmatchedBy = new Map(waitRows.map((u) => [u.key, Number(u.unmatched)]));
 
@@ -8661,7 +8250,7 @@ export async function getSalesBreakdown(
   const rows = new Map<string, { key: string; code: string; name: string }>();
   const revRows = revenue as unknown as Array<{
     key: string; code: string; name: string; qty: string; gross: string;
-    discount: string; revenue: string; free_qty: string; invoices: number; cost: string;
+    discount: string; returned: string; revenue: string; free_qty: string; invoices: number; cost: string;
   }>;
   for (const r of revRows) rows.set(r.key, { key: r.key, code: r.code, name: r.name });
   for (const c of waitRows) {
@@ -8680,11 +8269,11 @@ export async function getSalesBreakdown(
       invoices: r?.invoices ?? 0,
       gross: Number(r?.gross ?? 0), discount: Number(r?.discount ?? 0),
       revenue: rev, unmatched: unmatchedBy.get(k.key) ?? 0,
-      returned: returnBy.get(k.key) ?? 0,
+      returned: Number(r?.returned ?? 0),
       cost, margin: rev - cost,
       // No revenue means no margin to express as a share of it. A row that
       // has only cost is not a 0% margin, it is a question.
-      marginPct: rev === 0 ? null : ((rev - cost) / rev) * 100,
+      marginPct: rev <= 0 ? null : ((rev - cost) / rev) * 100,
     };
   }).sort((a, b) => b.revenue - a.revenue || b.cost - a.cost);
 }
@@ -8714,23 +8303,15 @@ export async function getSalesOverview(
     Array<{ days: number; prev_from: string; prev_to: string }>;
 
   const totals = async (a: string, b: string) => {
-    const [ret] = (await sql`
-      select coalesce(sum(dl.net_amount), 0) as returned
-        from document_line dl
-        join document d on d.id = dl.document_id
-       where d.company_id = ${companyId} and d.doc_type = 'SALES_RETURN'
-         and d.status = 'POSTED'
-         and d.posting_date between ${a}::date and ${b}::date
-         and not d.at_cost ${branch(sql`d.location_id`)}`) as unknown as Array<{ returned: string }>;
-
     const [rev] = (await sql`
       select coalesce(sum(e.revenue), 0) as net, coalesce(sum(e.discount), 0) as discount,
+             coalesce(sum(e.returned), 0) as returned,
              coalesce(sum(case when e.free then 0 else e.qty end), 0) as units,
-             coalesce(sum(${earnedCost(sql`e`)}), 0) as cost
+             coalesce(sum(e.cost), 0) as cost
         from ${earnedSales(companyId, sql`${a}::date`, sql`${b}::date`)} e
         join document d on d.id = e.invoice_id
        where not d.at_cost ${branch(sql`d.location_id`)}`) as unknown as
-      Array<{ net: string; units: string; discount: string; cost: string }>;
+      Array<{ net: string; units: string; discount: string; returned: string; cost: string }>;
     const unmatched = await notDeliveredTotal(companyId, b, branch(sql`d.location_id`));
 
     const net = Number(rev.net);
@@ -8740,10 +8321,10 @@ export async function getSalesOverview(
 
     return {
       net, units, cost: c, profit: net - c,
-      marginPct: net === 0 ? null : ((net - c) / net) * 100,
-      avgPrice: units === 0 ? null : net / units,
+      marginPct: net <= 0 ? null : ((net - c) / net) * 100,
+      avgPrice: units <= 0 ? null : net / units,
       discount, unmatched,
-      returned: Number(ret.returned),
+      returned: Number(rev.returned),
     };
   };
 
@@ -8763,7 +8344,7 @@ export async function getSalesOverview(
       ),
       rev as (
         select to_char(e.day, 'YYYY-MM') as month, sum(e.revenue) as net,
-               sum(${earnedCost(sql`e`)}) as cost
+               sum(e.cost) as cost
           from ${earnedSales(companyId, sql`${from}::date`, sql`${to}::date`)} e
           join document d on d.id = e.invoice_id
          where not d.at_cost ${branch(sql`d.location_id`)}
@@ -8927,7 +8508,7 @@ export async function getShippedNotInvoicedBalance(companyId: string) {
 }
 
 
-/** One posted sales-invoice line, with everything a pivot can group it by. */
+/** One line sold, returned or credited, with everything a pivot can group it by. */
 export type SalesFact = {
   doc_id: string; doc_no: string; date: string; month: string;
   item: string; model: string; brand: string; category: string;
@@ -8940,7 +8521,7 @@ export type SalesFact = {
 /**
  * The sales pivot's raw rows: every line the customer received in the period and
  * branch, priced as the breakdown tabs price it (net of discounts, free lines
- * carrying no revenue) and costed from the invoice's own cost claims. The
+ * carrying no revenue) and costed as the ledger posted it. The
  * grouping happens in the browser, so changing rows or columns costs no
  * round trip.
  */
@@ -8953,16 +8534,15 @@ export async function getSalesPivotFacts(
     select d.id as doc_id, d.doc_no, e.day::text as date, to_char(e.day, 'YYYY-MM') as month,
            i.name as item, coalesce(m.name, i.name) as model,
            coalesce(b.name, 'No brand') as brand, coalesce(pg.name, g.name, '—') as category,
-           coalesce(p.name, 'Walk-in') as customer, coalesce(br.name, loc.name, '—') as branch,
+           coalesce(p.name, 'Walk-in') as customer, coalesce(br.branch_name, '—') as branch,
            coalesce(sm.name, '—') as salesman,
            (select json_object_agg(a.name, o.name)
               from item_variant_option ivo
               join variant_option o on o.id = ivo.option_id
               join variant_attribute a on a.id = o.attribute_id
              where ivo.item_id = i.id) as opts,
-           case when dl.foc_reason_id is null then e.qty else 0 end::float as qty,
-           e.revenue::float as revenue,
-           ${earnedCost(sql`e`)}::float as cost
+           case when e.free then 0 else e.qty end::float as qty,
+           e.revenue::float as revenue, e.cost::float as cost
       from ${earnedSales(companyId, sql`${from}::date`, sql`${to}::date`)} e
       join document_line dl on dl.id = e.line_id
       join document d on d.id = e.invoice_id
@@ -8972,9 +8552,10 @@ export async function getSalesPivotFacts(
       left join item_group g on g.id = i.item_group_id
       left join item_group pg on pg.id = g.parent_id
       left join business_partner p on p.id = d.partner_id
-      left join location loc on loc.id = d.location_id
-      left join location br on br.id = loc.parent_id
-      left join salesman sm on sm.id = d.salesman_id
+      left join ${branchOfLocations(companyId)} br on br.id = d.location_id
+      -- What came back stands against whoever sold it.
+      left join document src on src.id = d.source_document_id
+      left join salesman sm on sm.id = coalesce(d.salesman_id, src.salesman_id)
      where not d.at_cost
        ${salesBranch(sql`d.location_id`, branchId)}
      order by e.day
@@ -9205,11 +8786,10 @@ export async function getSalesSeries(
     s as (
       select date_trunc(${unit}, e.day)::date as b,
              sum(e.revenue) as revenue,
-             sum(e.revenue - ${earnedCost(sql`e`)}) as profit,
-             sum(case when dl.foc_reason_id is null then e.qty else 0 end) as units,
-             count(distinct case when bp.code = 'WALKIN' then d.id::text else d.partner_id::text end) as customers
+             sum(e.revenue - e.cost) as profit,
+             sum(case when e.free then 0 else e.qty end) as units,
+             count(distinct case when bp.code = 'WALKIN' then d.id::text else d.partner_id::text end) filter (where e.sold) as customers
         from ${earnedSales(companyId, sql`${from}::date`, sql`${to}::date`)} e
-        join document_line dl on dl.id = e.line_id
         join document d on d.id = e.invoice_id
         join business_partner bp on bp.id = d.partner_id
        where not d.at_cost ${scope}

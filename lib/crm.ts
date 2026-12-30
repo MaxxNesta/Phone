@@ -1,4 +1,5 @@
 import { sql } from "./db";
+import { earnedSales } from "./earned-sales";
 import { holidayOn, cleanHolidays, type Holiday } from "./crm-days";
 
 /**
@@ -155,13 +156,18 @@ export async function customerFacts(co: string, ids?: string[], defaultTerms = 3
        ${ids ? sql`where partner_id = any(${ids})` : sql``}
        group by partner_id),
     buy as (
-      select partner_id, max(posting_date)::text as last_bought,
-             coalesce(sum(gross_total) filter (where posting_date > fn_shop_today() - 90), 0)::float as b90,
-             coalesce(sum(gross_total) filter (where posting_date <= fn_shop_today() - 90 and posting_date > fn_shop_today() - 180), 0)::float as bp90
+      select partner_id, max(posting_date)::text as last_bought
         from document where company_id = ${co} and doc_type = 'SALES_INVOICE' and status = 'POSTED' and opening_batch_id is null
          and reverses_document_id is null and reversed_by_document_id is null
          ${ids ? sql`and partner_id = any(${ids})` : sql``}
        group by partner_id),
+    -- What they received, less what they sent back: the Sales report's figures.
+    got as (
+      select d.partner_id, sum(e.revenue) filter (where e.day > fn_shop_today() - 90)::float as b90,
+             sum(e.revenue) filter (where e.day <= fn_shop_today() - 90)::float as bp90
+        from ${earnedSales(co, sql`fn_shop_today() - 179`, sql`fn_shop_today()`, ids?.length === 1 ? ids[0] : null)} e
+        join document d on d.id = e.invoice_id
+       group by 1),
     ct as (select partner_id, max(happened_at) as last_contact from crm_contact where company_id = ${co}
             ${ids ? sql`and partner_id = any(${ids})` : sql``} group by partner_id),
     pr as (select partner_id, count(*) filter (where status = 'KEPT')::int as kept, count(*) filter (where status = 'BROKEN')::int as broken
@@ -170,11 +176,11 @@ export async function customerFacts(co: string, ids?: string[], defaultTerms = 3
            bp.crm_pin as pin, bp.crm_paused_at as paused_at, bp.crm_pause_note as pause_note,
            bp.payment_terms_days as terms, bp.credit_limit::float as credit_limit,
            coalesce(oi.owes, 0) as owes, coalesce(oi.overdue, 0) as overdue, oi.oldest, oi.next_due,
-           buy.last_bought, coalesce(buy.b90, 0) as bought_90, coalesce(buy.bp90, 0) as bought_prev_90,
+           buy.last_bought, coalesce(got.b90, 0) as bought_90, coalesce(got.bp90, 0) as bought_prev_90,
            ct.last_contact, coalesce(pr.kept, 0) as kept, coalesce(pr.broken, 0) as broken
       from business_partner bp
       left join app_user u on u.id = bp.owner_user_id
-      left join oi on oi.partner_id = bp.id left join buy on buy.partner_id = bp.id
+      left join oi on oi.partner_id = bp.id left join buy on buy.partner_id = bp.id left join got on got.partner_id = bp.id
       left join ct on ct.partner_id = bp.id left join pr on pr.partner_id = bp.id
      where bp.company_id = ${co} and bp.is_customer
        ${ids ? sql`and bp.id = any(${ids})` : sql`and (oi.owes is not null or ct.last_contact is not null or buy.last_bought is not null)`}`) as unknown as Facts[];

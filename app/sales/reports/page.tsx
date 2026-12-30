@@ -91,7 +91,7 @@ export default async function SalesReports({ searchParams }: {
     tab === "overview" && cmp ? getSalesSeries(company.id, prevFrom, prevTo, scope) : Promise.resolve(null),
     tab === "overview" ? sql`
       select (select count(distinct d.partner_id) from ${earnedSales(company.id, sql`${range.from}::date`, sql`${range.to}::date`)} e
-                join document d on d.id = e.invoice_id where true ${scope})::int as bought,
+                join document d on d.id = e.invoice_id where e.sold and not d.at_cost ${scope})::int as bought,
              (select count(*) from business_partner where company_id = ${company.id} and is_customer and is_active)::int as active` as unknown as Promise<{ bought: number; active: number }[]>
       : Promise.resolve(null),
     tab === "pivot" ? getSalesPivotFacts(company.id, range.from, range.to, branchId) : Promise.resolve(null),
@@ -138,8 +138,8 @@ export default async function SalesReports({ searchParams }: {
       : by === "customer" && partnerPage && /^[0-9a-f-]{36}$/i.test(r.key) ? `/partners/${r.key}` : null,
   }));
   const hrefOf = new Map(brows.map((b) => [b.key, b.href]));
-  // The charts and the count are about sales; what is only invoiced so far has its row in the table.
-  const sold = brows.filter((b) => b.revenue !== 0 || b.qty !== 0 || b.cost !== 0);
+  // The charts and the count are about sales; what is only invoiced so far, or only came back, has its row in the table.
+  const sold = brows.filter((b) => b.revenue > 0 || b.qty > 0);
   const tot = rows.reduce((t, r) => ({ qty: t.qty + r.qty, freeQty: t.freeQty + r.freeQty, revenue: t.revenue + r.revenue, cost: t.cost + r.cost, margin: t.margin + r.margin, discount: t.discount + r.discount, unmatched: t.unmatched + r.unmatched }),
     { qty: 0, freeQty: 0, revenue: 0, cost: 0, margin: 0, discount: 0, unmatched: 0 });
 

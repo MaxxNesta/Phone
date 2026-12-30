@@ -1,5 +1,6 @@
 import { todayLocal } from "@/lib/format";
 import { sql } from "./db";
+import { earnedSales } from "./earned-sales";
 
 /**
  * What the customer panel on the Customers list loads, one tab at a time.
@@ -105,11 +106,9 @@ export async function customerSales(s: Scope, partnerId: string, offset = 0) {
        limit ${PAGE + 1} offset ${offset}`,
     sql`
       select
-        coalesce((select sum(d.gross_total) from document d
-                   where d.company_id = ${co} and d.partner_id = ${partnerId}
-                     and d.doc_type = 'SALES_INVOICE' and d.status = 'POSTED'
-                     and d.reverses_document_id is null and d.reversed_by_document_id is null
-                     ${at("d.location_id") as never}), 0) as total_sales,
+        -- The Sales report's own figure for this customer, over all time.
+        coalesce((select sum(e.revenue) from ${earnedSales(co, sql`'-infinity'::date`, sql`fn_shop_today()`, partnerId)} e
+                    join document d on d.id = e.invoice_id where true ${at("d.location_id") as never}), 0) as total_sales,
         (select count(*)::int from document d
           where d.company_id = ${co} and d.partner_id = ${partnerId}
             and d.doc_type = 'SALES_ORDER' and d.status = 'POSTED'

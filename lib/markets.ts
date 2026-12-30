@@ -23,7 +23,7 @@ export async function getMarkets(companyId: string, from: string, to: string): P
   const regions: Markets["regions"] = {}, towns: Markets["towns"] = {}, noTownship: Markets["noTownship"] = {};
   const zero = (): MarketFig => ({ sales: 0, gp: 0, units: 0, invoices: 0 });
   const add = (f: MarketFig, r: (typeof rows)[number]) => {
-    f.sales += r.revenue - r.returned; f.gp += r.margin; f.units += r.qty; f.invoices += r.invoices;
+    f.sales += r.revenue; f.gp += r.margin; f.units += r.qty; f.invoices += r.invoices;
   };
   for (const r of rows) {
     const region = r.code || "No region";

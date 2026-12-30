@@ -3,7 +3,8 @@ import { underBranch } from "./branch-sql";
 import { lowStockToday } from "./replenish-data";
 import { cache } from "react";
 import { sql } from "./db";
-import { earnedSales, earnedCost } from "./earned-sales";
+import { earnedSales } from "./earned-sales";
+import { branchOfLocations } from "./branch-sql";
 import { getBrandsInUse, getReservedQty } from "./queries";
 import { SHELF_LIMIT } from "./pos-facets";
 
@@ -533,10 +534,8 @@ export async function atCostSales(companyId: string, from: string, to: string, s
 
 /**
  * Sales and margin of what the customer received in the period
- * (lib/earned-sales.ts): revenue net of discount, before tax, and the cost
- * the ledger posted for the same goods. Customer returns subtract at
- * the price and cost they came back at. Voided invoices drop out because
- * they are REVERSED; their reversal carries no lines.
+ * (lib/earned-sales.ts): revenue net of discounts, returns and credit notes,
+ * before tax, and the cost the ledger posted for the same goods.
  */
 export async function phoneSales(companyId: string, from: string, to: string,
                                  by: SalesDimension, phonesOnly: boolean,
@@ -553,41 +552,31 @@ export async function phoneSales(companyId: string, from: string, to: string,
     customer: sql`bp.name`,
     // The customer's region (Mandalay, Shan…), as kept on the customer (2026-11-27).
     region: sql`coalesce(bp.region, 'No region')`,
-    branch: sql`coalesce(br.name, loc.name)`,
+    branch: sql`br.branch_name`,
     day: sql`to_char(u.posting_date, 'YYYY-MM-DD')`,
   }[by];
 
   return sql`
     with lines as (
       -- Sales: one row per unit for named units, one per line otherwise.
-      select d.id as doc_id, e.day as posting_date, d.partner_id, d.salesman_id, d.location_id,
+      -- What came back stands against whoever sold it.
+      select d.id as doc_id, e.day as posting_date, d.partner_id, coalesce(d.salesman_id, src.salesman_id) as salesman_id, d.location_id,
              dl.item_id, s.serial_no,
              -- A free unit in a bundle is not a unit sold, but it carries its share of the
              -- bill (revenue_amount) and its cost went to COGS, so both stay in.
              case when e.free then 0 when s.id is null then e.qty else 1 end as qty,
              case when s.id is null then e.revenue else e.revenue / nullif(dl.base_qty, 0) end as revenue,
-             case when s.id is null then ${earnedCost(sql`e`)} else coalesce(c.unit_cost, 0) end as cost
+             case when s.id is null then e.cost else coalesce(c.unit_cost, 0) end as cost
         from ${earnedSales(companyId, sql`${from}::date`, sql`${to}::date`)} e
         join document_line dl on dl.id = e.line_id
         join document d on d.id = e.invoice_id
+        left join document src on src.id = d.source_document_id
         left join stock_movement sm on sm.document_line_id = dl.id and sm.qty < 0 and e.by_id is null
         left join stock_serial_issue si on si.stock_movement_id = sm.id
         left join stock_serial s on s.id = si.serial_id
         left join stock_lot_consumption c on c.id = si.consumption_id
        -- Sold at purchase price (0295) earns nothing and is no shop sale: atCostSales says it apart.
        where not d.at_cost ${locs ? sql`and d.location_id = any(${locs})` : sql``}
-      union all
-      -- Customer returns, negative, at the price and cost they came back at.
-      select d.id, d.posting_date, d.partner_id, src.salesman_id, d.location_id,
-             dl.item_id, null, -dl.base_qty, -dl.net_amount,
-             -coalesce((select sum(m.total_cost) from stock_movement m
-                         where m.document_line_id = dl.id), 0)
-        from document d
-        join document_line dl on dl.document_id = d.id
-        left join document src on src.id = d.source_document_id
-       where d.company_id = ${companyId} and d.doc_type = 'SALES_RETURN' and d.status = 'POSTED' and not d.at_cost
-         ${locs ? sql`and d.location_id = any(${locs})` : sql``}
-         and d.posting_date between ${from}::date and ${to}::date
     )
     select ${key} as key,
            -- The code beside the name: the model's own code, or the variant's.
@@ -596,7 +585,8 @@ export async function phoneSales(companyId: string, from: string, to: string,
            round(sum(u.revenue), 2)::float as revenue,
            round(sum(u.cost), 2)::float as cost,
            round(sum(u.revenue) - sum(u.cost), 2)::float as gross_profit,
-           case when sum(u.revenue) <> 0
+           -- More given back than sold: no margin to speak of.
+           case when sum(u.revenue) > 0
                 then round(100 * (sum(u.revenue) - sum(u.cost)) / sum(u.revenue), 1)::float end as margin_pct
       from lines u
       join item i on i.id = u.item_id
@@ -604,8 +594,7 @@ export async function phoneSales(companyId: string, from: string, to: string,
       left join brand b on b.id = coalesce(p.brand_id, i.brand_id)
       left join business_partner bp on bp.id = u.partner_id
       left join salesman sm on sm.id = u.salesman_id
-      left join location loc on loc.id = u.location_id
-      left join location br on br.id = loc.parent_id
+      left join ${branchOfLocations(companyId)} br on br.id = u.location_id
      where (${!phonesOnly} or i.tracks_serial)
      group by 1
      order by revenue desc nulls last`;
@@ -723,11 +712,11 @@ export async function retailDashboard(companyId: string, locs: string[] | null =
            recent, ending: ending[0]?.n ?? 0, bad };
 }
 
-/** What customers received in a window (lib/earned-sales.ts): revenue, the cost it carried, phones sold. */
+/** What customers received in a window, less what came back (lib/earned-sales.ts): revenue, the cost it carried, phones sold. */
 function saleRows(companyId: string, from: ReturnType<typeof sql>, to: ReturnType<typeof sql>,
                   locs: string[] | null = null) {
   return sql`
-    select e.day as posting_date, dl.item_id, e.revenue, ${earnedCost(sql`e`)} as cost,
+    select e.day as posting_date, dl.item_id, e.revenue, e.cost,
            case when i.tracks_serial and not e.free then e.qty else 0 end as phones,
            case when e.free then 0 else e.qty end as units
       from ${earnedSales(companyId, from, to)} e

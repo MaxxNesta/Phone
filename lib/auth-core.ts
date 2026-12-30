@@ -339,7 +339,7 @@ export const PATH_PERMISSIONS: Array<[string, Permission]> = [
   ["/purchases/landed-costs", "cost.view"],
   ["/purchases/landed-cost-clearing", "cost.view"],
   ["/purchases", "purchase.view"],
-  // Revenue against cost of sales and margin, and stock value by age.
+  // Only a redirect to the margin and aging reports now.
   ["/inventory/intelligence", "cost.view"],
   ["/inventory/counts", "inventory.count"],
   ["/inventory", "inventory.view"],

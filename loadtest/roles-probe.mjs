@@ -34,7 +34,7 @@ for (const role of ROLES) {
 const [doc] = await sql`select id from document where company_id = ${RUN.companyId} and doc_type = 'GOODS_RECEIPT' order by created_at desc limit 1`;
 const PAGES = [
   "/", "/pos", "/items", "/items/stock", `/items/${RUN.phoneId}`, "/inventory", "/inventory/phones",
-  "/inventory/intelligence", "/inventory/intelligence/export", "/inventory/movements", "/inventory/replenishment",
+  "/inventory/intelligence", "/inventory/movements", "/inventory/replenishment",
   "/inventory/negative-stock", "/warehouses", "/sales/reports", "/sales/new", `/documents/${doc.id}`,
   `/documents/${doc.id}/print`, "/purchases", "/finance/income-statement", "/reports/price-history",
   "/settings", "/settings/users",
@@ -48,7 +48,7 @@ const get1 = (path, cookie) => fetch(BASE + path, { headers: cookie ? { Cookie: 
 const COST = /2,000,000|2000000(?!\d)/;
 
 console.log(`\n  signed out`);
-for (const p of ["/", "/finance/income-statement", `/documents/${doc.id}`, "/inventory/intelligence/export"]) {
+for (const p of ["/", "/finance/income-statement", `/documents/${doc.id}`]) {
   const r = await get(p);
   console.log(`  ${r.status === 200 ? "OPEN " : "shut "} ${r.status} ${p} ${r.to.replace(BASE, "")}`);
 }

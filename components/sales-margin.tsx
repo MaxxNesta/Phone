@@ -24,7 +24,7 @@ const short = (v: number) => {
   return s + (a >= 1e9 ? `${(a / 1e9).toFixed(2)}B` : a >= 1e6 ? `${(a / 1e6).toFixed(a >= 1e8 ? 0 : 1)}M` : a >= 1e3 ? `${Math.round(a / 1e3)}K` : String(Math.round(a)));
 };
 const gp = (r: SmRow) => (r.cost === null ? null : r.revenue - r.cost);
-const pct = (r: SmRow) => (r.cost === null || !r.revenue ? null : ((r.revenue - r.cost) / r.revenue) * 100);
+const pct = (r: SmRow) => (r.cost === null || r.revenue <= 0 ? null : ((r.revenue - r.cost) / r.revenue) * 100);
 const band = (m: number | null) => (m === null ? "" : m < 2 ? "thin" : m >= 5 ? "good" : "ok");
 const MONTH = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const TOP = 8;
@@ -41,7 +41,7 @@ export function SalesMarginView({ rows, waiting, by, label, seeCost, tabs, more,
   const listOnly = by === "imei" || by === "variant" || by === "colour" || by === "day";
   const tot = useMemo(() => rows.reduce((a, r) => ({ units: a.units + r.units, revenue: a.revenue + r.revenue, cost: a.cost + (r.cost ?? 0) }), { units: 0, revenue: 0, cost: 0 }), [rows]);
   const totGp = seeCost ? tot.revenue - tot.cost : null;
-  const margin = seeCost && tot.revenue ? (totGp! / tot.revenue) * 100 : null;
+  const margin = seeCost && tot.revenue > 0 ? (totGp! / tot.revenue) * 100 : null;
   const sorted = useMemo(() => {
     const k = (r: SmRow) => (sort === "revenue" ? r.revenue : sort === "profit" ? gp(r) ?? 0 : pct(r) ?? -1e9);
     return [...rows].sort((a, b) => k(b) - k(a));
@@ -122,7 +122,7 @@ export function SalesMarginView({ rows, waiting, by, label, seeCost, tabs, more,
               {top.map((r, i) => { const m = pct(r); return (
                 <li key={r.key}>
                   <span className="smg-rank">{i + 1}</span>
-                  <span className="smg-name">{r.code && <code>{r.code}</code>}<b>{r.key}</b><small>{tx("sold", { n: money(r.units) })}</small></span>
+                  <span className="smg-name">{r.code && <code>{r.code}</code>}<b>{r.key}</b><small>{r.units < 0 ? tx("cameBack", { n: money(-r.units) }) : tx("sold", { n: money(r.units) })}</small></span>
                   <span className="smg-bar" aria-hidden="true"><i style={{ width: `${Math.max(1, (r.revenue / maxRev) * 100)}%` }} /></span>
                   <span className="smg-num"><b>{short(r.revenue)}</b>{seeCost && <small>{tx("profitAmt", { amount: short(gp(r) ?? 0) })}</small>}</span>
                   {seeCost && <span className={`smg-m ${band(m)}`}>{m === null ? "—" : `${m.toFixed(1)}%`}{band(m) === "thin" && <em>{tx("thin")}</em>}{band(m) === "good" && <em>{tx("good")}</em>}</span>}

@@ -16,7 +16,6 @@
 import { readFileSync, existsSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import postgres from "postgres";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 if (!process.env.DATABASE_URL && existsSync(join(root, ".env"))) {
@@ -25,9 +24,7 @@ if (!process.env.DATABASE_URL && existsSync(join(root, ".env"))) {
     if (m) { process.env.DATABASE_URL = m[1].replace(/^["']|["']$/g, ""); break; }
   }
 }
-const url = process.env.DATABASE_URL;
-const sql = postgres(url, { ssl: url.includes("localhost") ? false : "require",
-  prepare: !url.includes("-pooler."), onnotice: () => {}, max: 1 });
+const { sql } = await import("../lib/db.ts");
 const P = await import("../lib/posting.ts");
 const { discountReport } = await import("../lib/discount-report.ts");
 

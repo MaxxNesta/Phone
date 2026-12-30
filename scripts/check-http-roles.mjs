@@ -84,7 +84,7 @@ const lacks = (s) => Object.assign((b) => !b.includes(s), { needle: s });
 try {
   const S = `/documents/${sales.id}`, P = `/documents/${purch.id}`;
   // Nobody signed in.
-  for (const p of ["/", "/sales", "/purchases", "/items/stock", "/finance/balance-sheet", "/inventory/intelligence/export",
+  for (const p of ["/", "/sales", "/purchases", "/items/stock", "/finance/balance-sheet",
                    "/products/export", "/inventory/export", S, `${S}/print`, "/search?q=DP", "/documents", "/fixed-assets", "/equity/shareholders"])
     await check(null, p, "login", "signed out → sign-in page");
   await check(null, "/api/company-logo", "blocked", "logo needs a session");
@@ -96,7 +96,6 @@ try {
   await check("salesperson", "/purchases", "denied", "no purchases");
   await check("salesperson", "/items/stock", lacks("Avg. cost"), "stock without cost");
   await check("salesperson", "/inventory/intelligence", "denied", "no margin report");
-  await check("salesperson", "/inventory/intelligence/export", "denied", "no margin download");
   await check("salesperson", "/overview", "denied", "no whole-business overview");
   await check("salesperson", "/documents/history", "denied", "no void/amend history");
   await check("salesperson", "/finance/balance-sheet", "denied", "no financial statements");
@@ -119,7 +118,7 @@ try {
   // Accountant: books and cost, no till.
   await check("accountant", "/finance/balance-sheet", "ok", "balance sheet");
   await check("accountant", "/items/stock", has("Avg. cost"), "stock with cost");
-  await check("accountant", "/inventory/intelligence", "ok", "margin report");
+  await check("accountant", "/reports/phone-sales", "ok", "margin report");
   await check("accountant", "/purchases", has('kpi-label">Payables owed'), "Purchases overview with payables card");
   await check("accountant", "/pos", "denied", "no till");
   await check("accountant", "/settings/users", "denied", "no user admin");

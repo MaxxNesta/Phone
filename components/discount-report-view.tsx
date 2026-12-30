@@ -128,7 +128,7 @@ export async function DiscountReportView({ side, r, period, hrefFor, seeCost, br
         <Fig k={tx("totalDiscount")} v={money(t.total)}
              sub={t.grossOfDiscounted > 0 ? tx("pctOff", { pct: ((t.onLines / t.grossOfDiscounted) * 100).toFixed(1) }) : "—"} />
         <Fig k={tx("inLedger")} v={gl ? money((sales ? gl.v : -gl.v) || 0) : "—"}
-             sub={`${gl ? `${gl.code} ${gl.name}` : tx("noAccount")}${sales ? tx("ledgerHintSales") : tx("ledgerHintPurchases")}`} />
+             sub={`${gl ? `${gl.code} ${gl.name}` : tx("noAccount")}${!sales ? tx("ledgerHintPurchases") : t.waiting > 0.5 ? tx("ledgerWaiting", { amount: money(t.waiting) }) : ""}`} />
       </section>
       <section className="sl-eq" aria-label={tx("freeOfCharge")}>
         <Fig k={sales ? tx("freeGiven") : tx("freeReceived")} v={t.freeUnits || "0"} sub={tx("lines", { n: r.free.length })} />
