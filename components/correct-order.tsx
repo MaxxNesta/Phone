@@ -288,7 +288,7 @@ export function CorrectOrder({
                             onChange={(e) => change(i, "qty", e.target.value)}
                           />
                           {l.units?.packs.length && !l.lockUnit
-                            ? <UnitToggle base={l.units.base} packs={l.units.packs.map((x) => ({ ...x, factor: pieces(l, x.uomId) }))} qty={q}
+                            ? <UnitToggle dropdown base={l.units.base} packs={l.units.packs.map((x) => ({ ...x, factor: pieces(l, x.uomId) }))}
                                 value={uomId} label={`Unit of ${l.itemCode}`} onChange={(id) => changeUnit(i, id)} />
                             : codeOf(l, own) && <span className="line-unit">{codeOf(l, own)}</span>}
                           </span>

@@ -16982,14 +16982,16 @@ button.till-net { cursor: pointer; min-height: 0; }
 .bg-block { display: grid; gap: 8px; } .bg-label { font-size: 0.75rem; font-weight: 500; color: var(--ink-soft); }
 .bg-step > span { width: 92px; font-weight: 600; color: var(--ink) !important; } .bg-step small { margin-left: 6px; font-size: 0.75rem; font-weight: 400; color: var(--muted); }
 .bg-good .uc-tiles i { background: #4F9A6B; } .bg-bad .uc-tiles i { background: #D0633F; } .bg-bad strong { color: #A2401F; }
+/* The shared .linetable background wipes the select's arrow; without it this reads as plain text. */
+.linkpanel .linetable.cx-lines .cx-qty .rtn-qty select { padding-right: 1.6rem; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23808080' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 0.6rem center; background-size: 12px; }
 .linkpanel .linetable td.cx-qty { width: 1%; white-space: nowrap; text-align: left; } .linkpanel .linetable .cx-qty .rtn-qty input { flex: none; width: 72px; min-width: 72px; }
-.linkpanel .cx-lines td.narrow input { min-width: 112px; } .linkpanel .linetable .per-unit { text-align: right; } .linkpanel .linetable td.wrap .per-unit { text-align: left; }
+.linkpanel .linetable .cx-qty .rtn-qty :is(select, .line-unit) { flex: none; width: 128px; min-width: 128px; } .linkpanel .cx-lines td.narrow input { width: 100%; min-width: 168px; } .linkpanel .linetable .per-unit { text-align: right; } .linkpanel .linetable td.wrap .per-unit { text-align: left; }
 @media (max-width: 640px) {
   .linkpanel .linetable.cx-lines { min-width: 0; display: block; } .linkpanel .tablewrap:has(> .cx-lines) { padding-inline: 1.1rem; max-height: none; } .linkpanel .cx-lines thead { display: none; } .linkpanel .cx-lines tbody { display: block; }
   .linkpanel .linetable.cx-lines tbody tr { height: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 0; border-bottom: 1px solid var(--line-soft); }
   .linkpanel .linetable.cx-lines tbody tr > td { height: auto; padding: 0; border: 0; width: auto; background: none; }
   .linkpanel .cx-lines tbody tr > :is(td.wrap, td.cx-qty) { flex: 1 0 100%; } .linkpanel .cx-lines tbody tr > td:last-child { margin-left: auto; font-weight: 600; }
-  .linkpanel .linetable.cx-lines tbody tr > td.narrow { flex: none; width: 150px; } .linkpanel .cx-lines .cx-moved { flex: 1 0 100%; text-align: left; } .linkpanel .cx-lines .cx-moved::before { content: attr(data-label) ": "; color: var(--ink-soft); }
+  .linkpanel .linetable.cx-lines tbody tr > td.narrow { flex: none; width: 196px; } .linkpanel .cx-lines .cx-moved { flex: 1 0 100%; text-align: left; } .linkpanel .cx-lines .cx-moved::before { content: attr(data-label) ": "; color: var(--ink-soft); }
 }
 .rtn-qty { display: inline-flex; align-items: center; gap: 6px; } .form.docsheet table.linetable td.narrow:has(.rtn-qty select) { width: 226px; }
 .form.docsheet table.linetable td.narrow .rtn-qty input[aria-label] { flex: none; width: 72px; min-width: 72px; max-width: 72px; } .form.docsheet table.linetable td.narrow .rtn-qty select[aria-label] { flex: none; width: 132px; min-width: 132px; }
