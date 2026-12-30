@@ -202,7 +202,7 @@ export function TripStops({
                           {open && s.status === "PENDING" && (
                             <>
                               {s.cod_parcel ? (
-                                <a href={`/documents/${s.source_document_id}`} className="btn ghost">Confirm payment &amp; hand over</a>
+                                <a href={`/documents/${s.source_document_id}`} className="btn ghost">Paid and delivered</a>
                               ) : (
                               <form action={answerFormAction}>
                                 <input type="hidden" name="stop_id" value={s.id} />

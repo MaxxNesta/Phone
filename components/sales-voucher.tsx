@@ -1340,7 +1340,7 @@ export function SalesVoucher({
               {
                 key: "send" as const,
                 icon: <Truck size={18} aria-hidden="true" />,
-                title: "Dispatch now",
+                title: "Send now",
                 lead: "The goods leave now, on our truck or the customer's own transport.",
                 note: "You can charge for carrying it",
                 disabled: false,
@@ -1348,9 +1348,9 @@ export function SalesVoucher({
               {
                 key: "later" as const,
                 icon: <Clock size={18} aria-hidden="true" />,
-                title: "Dispatch later",
+                title: "Send later",
                 lead: "Save the request now; the goods stay in the warehouse.",
-                note: atCost ? "Not at purchase price: the goods leave with the invoice" : "It leaves when you dispatch it from the invoice",
+                note: atCost ? "Not at purchase price: the goods leave with the invoice" : "It leaves when you send it from the invoice",
                 disabled: atCost,
               },
               {
@@ -1393,14 +1393,14 @@ export function SalesVoucher({
             <div>
               <strong>
                 {fulfilMode === "counter" ? "Customer takes now"
-                  : fulfilMode === "send" ? "Dispatch now"
-                  : fulfilMode === "later" ? "Dispatch later"
+                  : fulfilMode === "send" ? "Send now"
+                  : fulfilMode === "later" ? "Send later"
                   : "Already delivered"} selected
               </strong>
               <ul>
                 <li>
                   {fulfilMode === "later"
-                    ? "The goods stay in the warehouse until you dispatch them from the invoice."
+                    ? "The goods stay in the warehouse until you send them from the invoice."
                     : fulfilMode === "match"
                       ? "Stock already left with that delivery — nothing moves again."
                       : fulfilMode === "send"
@@ -1418,7 +1418,7 @@ export function SalesVoucher({
                   {paymentType === "COD"
                     ? "Nothing is owed or earned until the customer pays at the door and takes it. Until then it stays company stock, out of sale."
                     : fulfilMode === "later"
-                    ? "The customer owes it from now; the sale and its cost are posted when the customer receives the goods."
+                    ? "The customer owes it from now; the sale and its cost are posted when the goods are delivered."
                     : fulfilMode === "match"
                       ? "Revenue posts now; the cost was taken by the delivery."
                       : fulfilMode === "send"
@@ -2000,7 +2000,7 @@ export function SalesVoucher({
                   <label htmlFor="collector">Delivered by{fulfilMode === "send" ? " *" : ""}</label>
                   <select id="collector" name="collector" value={collector === "PICKUP" && !theirs ? "" : collector} onChange={(e) => setCollector(e.target.value)}
                     required={fulfilMode === "send"}>
-                    <option value="">{fulfilMode === "later" ? "Decide at dispatch" : "Choose…"}</option>
+                    <option value="">{fulfilMode === "later" ? "Decide when sending" : "Choose…"}</option>
                     {drivers.length > 0 && <optgroup label="Our drivers">{drivers.map((d) => <option key={d.id} value={`D:${d.id}`}>{d.name}</option>)}</optgroup>}
                     {couriers.length > 0 && <optgroup label="Courier companies">{couriers.map((c) => <option key={c.id} value={`C:${c.id}`}>{c.name}</option>)}</optgroup>}
                     {paymentType !== "COD" && fulfilMode === "send" && <option value="PICKUP">Customer&apos;s own transport</option>}
@@ -2028,7 +2028,7 @@ export function SalesVoucher({
                   placeholder="0" disabled={noCharge} />
                 <span className="hint">
                   {paymentType === "COD"
-                    ? "What the customer pays for bringing it. Delivery income when the parcel is handed over and paid, not before."
+                    ? "What the customer pays for bringing it. Delivery income when the parcel is delivered and paid, not before."
                     : fulfilMode === "counter"
                     ? "Nobody carried the goods — the customer took them away."
                     : fulfilMode === "match"
@@ -2046,7 +2046,7 @@ export function SalesVoucher({
               <div className="paycard-note">
                 <p>{carrierName ? <strong>{carrierName}</strong> : "The driver or courier"} collects <strong>{fmt(total)}</strong> from{" "}
                   <strong>{customer?.name ?? "the customer"}</strong> at the door. Nothing is owed until then, and the goods are
-                  handed over only when it is paid in full: choose <strong>Confirm payment &amp; hand over</strong> on the invoice.
+                  given to them only when it is paid in full: choose <strong>Paid and delivered</strong> on the invoice.
                   {courier ? " The courier then owes it until it pays in, less its fee." : " The driver then hands the cash in to the till."}</p>
               </div>
             ) : paymentType === "CREDIT" ? (

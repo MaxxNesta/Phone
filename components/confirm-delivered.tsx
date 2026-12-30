@@ -16,7 +16,7 @@ export function ConfirmDelivered({ deliveryId, deliveryNo }: { deliveryId: strin
     <ConfirmDelete action={run} pending={pending} error={state?.error ?? null} failTitle="Not done"
       className="btn primary" label="Confirm delivered" pendingLabel="Saving…" confirmClassName=""
       title={`${deliveryNo} reached the customer?`}
-      detail="Records that the goods arrived. Until then the invoice shows them out for delivery."
+      detail="Records that the goods arrived. Until then the invoice shows them on the way."
       confirmLabel="Delivered">
       <input type="hidden" name="delivery_id" value={deliveryId} />
     </ConfirmDelete>

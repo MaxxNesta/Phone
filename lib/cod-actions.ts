@@ -135,7 +135,7 @@ export async function handoverAction(_prev: Result, fd: FormData): Promise<Resul
       return { id: r.delivery.id, docNo: r.delivery.docNo };
     });
     refresh(p.invoiceId);
-    return { ok: done.repeated ? `Already handed over · ${done.docNo}` : `Paid and handed over · ${done.docNo}` };
+    return { ok: done.repeated ? `Already delivered · ${done.docNo}` : `Paid and delivered · ${done.docNo}` };
   } catch (e) { return fail(e); }
 }
 
@@ -152,7 +152,7 @@ export async function receivedAction(_prev: Result, fd: FormData): Promise<Resul
       return { id: r.id, docNo: r.docNo };
     });
     refresh(p.invoiceId, p.id);
-    return { ok: done.repeated ? `Already received · ${done.docNo}` : whole ? `Received · ${done.docNo}` : `Part received · ${done.docNo}. The rest is still on the way.` };
+    return { ok: done.repeated ? `Already delivered · ${done.docNo}` : whole ? `Delivered · ${done.docNo}` : `Part delivered · ${done.docNo}. The rest is still on the way.` };
   } catch (e) { return fail(e); }
 }
 
@@ -233,7 +233,7 @@ export async function receiveFromDriverAction(_prev: Result, fd: FormData): Prom
       tillAccountId: str(fd, "till_account_id"), counted, receiptIds, memo: str(fd, "memo") || null,
     }, tx));
     refresh();
-    return { ok: `Received · ${v.docNo}` };
+    return { ok: `Delivered · ${v.docNo}` };
   } catch (e) { return fail(e); }
 }
 

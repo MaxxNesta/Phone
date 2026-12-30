@@ -57,7 +57,7 @@ export async function POST(req: Request, ctx: Ctx) {
     }
     if (route === "stop") {
       const outcome = (["DONE", "NOT_HOME", "REFUSED"] as const).find((o) => o === s(b.outcome));
-      if (!outcome) return refuse("Say what happened: handed over, not home or refused.");
+      if (!outcome) return refuse("Say what happened: delivered, not home or refused.");
       return reply(await answerStop(p, { stopId: s(b.stopId), outcome, reason: s(b.reason), key: s(b.key).slice(0, 80) || null }));
     }
     if (route === "pin") { await pinFromDriver(p, s(b.stopId), n(b.lat), n(b.lng)); return reply({ ok: true }); }

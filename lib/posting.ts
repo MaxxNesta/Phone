@@ -2250,7 +2250,7 @@ async function claimSerials(
     if (s.item_id !== itemId) throw new Error(`${sn} is a ${st.item_code}, not the item on this line.`);
     if (st.location_id !== locationId) {
       const [q] = await tx`select is_quarantine, is_transit from location where id = ${st.location_id}`;
-      if (q?.is_transit) throw new Error(`${sn} is out for delivery (${st.location_name}). Hand it over on its invoice, or receive it back first.`);
+      if (q?.is_transit) throw new Error(`${sn} is on the way (${st.location_name}). Mark it delivered on its invoice, or receive it back first.`);
       throw new Error(q?.is_quarantine
         ? `${sn} is in quarantine (${st.location_name}): it was rejected or returned faulty. ` +
           `Release it from quarantine first if it has been checked and found good.`
@@ -3793,7 +3793,7 @@ async function _postDelivery(tx: TransactionSql, input: FulfillmentInput) {
       if (cod) {
         const [bin] = await tx`select is_transit from location where id = ${locationId}`;
         if (!bin?.is_transit) {
-          throw new Error("A cash-on-delivery invoice is dispatched from its invoice and handed over when paid, not delivered from the warehouse.");
+          throw new Error("A cash-on-delivery invoice is sent from its invoice and delivered when paid, not from the warehouse.");
         }
       }
       const codAr = cod
@@ -4707,7 +4707,7 @@ async function _postSalesInvoice(
   const onAccount = input.paymentType === "COD" ? 0 : Math.max(0, round4(grossTotal - cashAtCounter - alreadyExposed));
   const cod = !!input.codOnHandover;
   if (cod && (input.paymentType !== "COD" || input.deliveryId || input.issueStock || cashAtCounter > 0)) {
-    throw new Error("A cash-on-delivery invoice takes no money at posting and moves no stock itself: it is dispatched, then handed over.");
+    throw new Error("A cash-on-delivery invoice takes no money at posting and moves no stock itself: it is sent, then delivered.");
   }
   const credit = await assertCreditLimit(tx, companyId, partnerId, onAccount, input);
 
@@ -5037,7 +5037,7 @@ async function _postSalesInvoice(
      cost and releases the price from Billed Not Delivered (0191). */
 
   // A COD invoice has nothing to post until a parcel is handed over (0233).
-  if (cod && journal.length > 0) throw new Error("A cash-on-delivery invoice posts nothing until handover.");
+  if (cod && journal.length > 0) throw new Error("A cash-on-delivery invoice posts nothing until delivered.");
   const entryId = cod ? null : await writeJournal(
     tx, companyId, docDate, "SALES_INVOICE", doc.id, `${docNo} sales invoice`, journal, locationId
   );
@@ -5180,7 +5180,7 @@ async function applyAtCost<T extends SalesInvoiceInput>(tx: TransactionSql, inpu
   if (input.lines.some((l) => l.sourceLineId) || (input as { deliveryId?: string | null }).deliveryId) {
     throw no("The price comes from the stock leaving with the invoice, so it cannot bill an order or an earlier delivery: make a new sales invoice and choose Customer takes now.");
   }
-  if (input.toDeliver || input.paymentType === "COD") throw no("The goods leave with the invoice: choose Customer takes now or Dispatch now, paid now or on credit.");
+  if (input.toDeliver || input.paymentType === "COD") throw no("The goods leave with the invoice: choose Customer takes now or Send now, paid now or on credit.");
   if ((input.voucherDiscountAmount ?? 0) > 0 || (input.voucherDiscountPct ?? 0) > 0
       || input.lines.some((l) => (l.discountPct ?? 0) > 0 || (l.discountAmount ?? 0) > 0)) {
     throw no("There is no discount on it: take the discount off.");

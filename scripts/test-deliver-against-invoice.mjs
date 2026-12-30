@@ -194,7 +194,7 @@ try {
     const { inv, invLineId } = await setup();
     const typed = { partner_id: cust.id, location_id: loc.id, lines: [{ itemId: item.id, qty: 20, sourceLineId: invLineId }] };
     const named = await press(A.createDelivery, { ...typed, source_document_id: inv.id }), byLine = await press(A.createDelivery, typed);
-    check("a delivery typed against an invoice is pointed to Send, named or by its line only", [named, byLine].every((e) => /press Send/.test(String(e))), `${named} / ${byLine}`);
+    check("a delivery typed against an invoice is pointed to Send, named or by its line only", [named, byLine].every((e) => /press Send, then Delivered/.test(String(e))), `${named} / ${byLine}`);
     check("  nothing moved", (await shelf()) === 100, `${await shelf()}`);
   }
 

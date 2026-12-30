@@ -203,8 +203,8 @@ export function DriverApp() {
         : s.instruction && <div className="drv-card"><span>{s.instruction}</span></div>}
       {s.status === "PENDING" && trip!.status === "DISPATCHED" && <>
         <button type="button" className="drv-btn mint" disabled={busy}
-          onClick={() => act(() => api("stop", key, { stopId: s.id, outcome: "DONE", key: `${s.id}:done` }), s.collect > 0 ? `Handed over. ${money(s.collect)} is in your cash.` : "Done.")}>
-          {s.collect > 0 ? `Handed over · ${money(s.collect)} received` : s.kind === "VISIT" || s.kind === "PLACE" ? "Done here" : "Handed over"}</button>
+          onClick={() => act(() => api("stop", key, { stopId: s.id, outcome: "DONE", key: `${s.id}:done` }), s.collect > 0 ? `Delivered. ${money(s.collect)} is in your cash.` : "Done.")}>
+          {s.collect > 0 ? `Paid and delivered · ${money(s.collect)}` : s.kind === "VISIT" || s.kind === "PLACE" ? "Done here" : "Delivered"}</button>
         <div className="drv-alt">
           <button type="button" style={{ background: "var(--d-honey)", color: "var(--d-honey-ink)" }} disabled={busy}
             onClick={() => act(() => api("stop", key, { stopId: s.id, outcome: "NOT_HOME", reason: prompt("What happened? (optional)", "Nobody there") ?? "" }), "Not home. It stays with you for another try.")}>Not home</button>
@@ -230,9 +230,9 @@ export function DriverApp() {
         {me.trips.length > 1 && <div className="drv-row" style={{ flexWrap: "wrap" }}>{me.trips.map((t) => <button key={t.id} type="button" aria-pressed={t.id === tripId} className={`drv-chip${t.id === tripId ? " live" : ""}`} style={{ border: 0, height: 34 }} onClick={() => setTripId(t.id)}>{t.no} · {t.stops.length}</button>)}</div>}
         {!trip ? <div className="drv-card"><h2>No trip today</h2><span className="sub">The office plans trips on the map. Pull down or come back later.</span><button type="button" className="drv-btn ghost" onClick={() => load()}>Check again</button></div> : <>
           <div className="drv-card drv-hero">
-            <div className="drv-row"><b className="drv-grow">{trip.no}{trip.vehicle ? ` · ${trip.vehicle}` : ""}</b><span className="sub">{trip.status === "DISPATCHED" ? "On the road" : trip.status === "CLOSED" ? "Finished" : "Planned"}</span></div>
+            <div className="drv-row"><b className="drv-grow">{trip.no}{trip.vehicle ? ` · ${trip.vehicle}` : ""}</b><span className="sub">{trip.status === "DISPATCHED" ? "On the way" : trip.status === "CLOSED" ? "Finished" : "Planned"}</span></div>
             <div className="drv-big">{doneN}<small> / {trip.stops.length} stops</small></div>
-            {trip.status === "PLANNED" && <button type="button" className="drv-btn mint" disabled={busy} onClick={() => act(async () => { await api("start", key, { tripId: trip.id }); startGps(trip.id); }, "On the road. Keep this screen open: the office sees where you are.")}>Start trip</button>}
+            {trip.status === "PLANNED" && <button type="button" className="drv-btn mint" disabled={busy} onClick={() => act(async () => { await api("start", key, { tripId: trip.id }); startGps(trip.id); }, "On the way. Keep this screen open: the office sees where you are.")}>Start trip</button>}
             {trip.status === "DISPATCHED" && gps !== "on" && <button type="button" className="drv-btn mint" onClick={() => startGps(trip.id)}>Turn on GPS</button>}
             {trip.status === "DISPATCHED" && !next && <button type="button" className="drv-btn mint" disabled={busy} onClick={() => act(async () => { await api("finish", key, { tripId: trip.id }); stopGps(); }, "Trip finished. Hand in your cash at the shop.")}>Finish trip</button>}
           </div>

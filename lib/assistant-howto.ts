@@ -197,7 +197,7 @@ export const HOWTO: GuideSection[] = [
     "1. Delivery > Picking lists. To pick shows every invoice that is to be delivered and is not on a list yet. Tick the ones that go out together, or Choose all. One list is for one warehouse.",
     "2. The paper beside them adds up the goods: a product two customers bought shows once, with the total, its item code, pack size and unit. By customer or By invoice splits the same goods; the paper prints in English or Myanmar.",
     "3. Print list keeps it under a number (PL-01, counted from 1 each day). A printed list never changes: later invoices wait under To pick for the next list. Print again gives the same paper.",
-    "4. No stock moves here. Send the goods from Delivery > Parcels out; the list shows how many of its invoices have been sent.",
+    "4. No stock moves here. Send the goods from Delivery > Parcels; the list shows how many of its invoices have been sent.",
     "5. Printed by mistake: open the list and Cancel list; its invoices that have not gone out come back to To pick. An invoice voided after printing is named in red: its goods are off the list, so print it again.",
   ]),
 ];

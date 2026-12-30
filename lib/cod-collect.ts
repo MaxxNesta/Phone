@@ -26,7 +26,7 @@ export function collectText(p: Parcel) {
   switch (p.state) {
     case "REFUSED": return "Return to shop · collect nothing";
     case "RETURNED": return "Back in stock";
-    case "HANDED_OVER": return "Handed over";
+    case "HANDED_OVER": return "Delivered";
     case "LOST": return "Lost in transit";
   }
   if (p.othersGoods > 0 && Math.abs(p.collectNow - p.collectLast) > 0.005) {

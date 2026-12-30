@@ -67,7 +67,7 @@ export function LiveMap({ initial }: { initial: Board }) {
         </div>
         <div className="hrx-heads">
           <div><b>{fresh}</b><span>Phones live</span></div>
-          <div><b>{onRoad}</b><span>On the road</span></div>
+          <div><b>{onRoad}</b><span>On the way</span></div>
           <div><b>{done}<em>{all ? Math.round((done / all) * 100) : 0}%</em></b><span>Stops done</span></div>
         </div>
       </section>
@@ -90,7 +90,7 @@ export function LiveMap({ initial }: { initial: Board }) {
           </div>
           {shown.map((t) => (
             <div key={t.id} className="hrx-list">
-              <div className="hrx-cardhead"><span><Link href={`/logistics/trips/${t.id}`}>{t.no}</Link> · {t.driver ?? "no driver"}</span><span className={`hrx-chip ${t.status === "DISPATCHED" ? "lime" : t.status === "CLOSED" ? "ok" : "past"}`}>{t.status === "DISPATCHED" ? "On the road" : t.status.toLowerCase()}</span></div>
+              <div className="hrx-cardhead"><span><Link href={`/logistics/trips/${t.id}`}>{t.no}</Link> · {t.driver ?? "no driver"}</span><span className={`hrx-chip ${t.status === "DISPATCHED" ? "lime" : t.status === "CLOSED" ? "ok" : "past"}`}>{t.status === "DISPATCHED" ? "On the way" : t.status.toLowerCase()}</span></div>
               <ol className="lgx-stops" style={{ maxHeight: 260 }}>
                 {t.stops.map((s) => (
                   <li key={s.id} className="lgx-stop">

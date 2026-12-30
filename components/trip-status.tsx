@@ -52,7 +52,7 @@ export function TripStatus({
         <div className="card-head">
           <h2>
             {status === "PLANNED" && "Being planned"}
-            {status === "DISPATCHED" && "Out on the road"}
+            {status === "DISPATCHED" && "On the way"}
             {status === "CLOSED" && "Back and closed"}
             {status === "CANCELLED" && "Cancelled"}
           </h2>
@@ -77,7 +77,7 @@ export function TripStatus({
                   <input type="hidden" name="trip_id" value={tripId} />
                   <input type="hidden" name="status" value="DISPATCHED" />
                   <button type="submit" disabled={working || stops === 0}>
-                    {working ? "…" : "Dispatch"}
+                    {working ? "…" : "Start trip"}
                   </button>
                 </form>
                 <Link href={`/logistics/trips/${tripId}/print`} className="btn ghost">

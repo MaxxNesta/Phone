@@ -61,7 +61,7 @@ export default async function Trips() {
           )}
         </td>
         <td className="r">{money(t.goods_value)}</td>
-        <td><span className={`pill ${PILL[t.status] ?? ""}`}>{t.status.toLowerCase()}</span></td>
+        <td><span className={`pill ${PILL[t.status] ?? ""}`}>{t.status === "DISPATCHED" ? "on the way" : t.status.toLowerCase()}</span></td>
       </tr>
     ),
   }));

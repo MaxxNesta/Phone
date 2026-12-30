@@ -74,7 +74,7 @@ export default async function LogisticsHome({ searchParams }: { searchParams: Pr
         <div className="hrx-heads">
           <div><b>{stops.length}</b><span>Stops today</span></div>
           <div><b>{done}{stops.length > 0 && <em>{Math.round(pct * 100)}%</em>}</b><span>Done</span></div>
-          <div><b>{onRoad}</b><span>On the road</span></div>
+          <div><b>{onRoad}</b><span>On the way</span></div>
           <div><b>{back}</b><span>Not done</span></div>
         </div>
       </section>
@@ -84,7 +84,7 @@ export default async function LogisticsHome({ searchParams }: { searchParams: Pr
       <section className="lgx-grid">
         <article className="hrx-card forest span2">
           {trip ? <>
-            <div className="hrx-cardhead"><span>{trip.no} · {trip.status === "DISPATCHED" ? "On the road" : trip.status === "CLOSED" ? "Back" : "Planned"}</span>
+            <div className="hrx-cardhead"><span>{trip.no} · {trip.status === "DISPATCHED" ? "On the way" : trip.status === "CLOSED" ? "Back" : "Planned"}</span>
               <Link href={`/logistics/trips/${trip.id}`} className="hrx-go" aria-label="Open the trip">↗</Link></div>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 16, flexWrap: "wrap" }}>
               <div className="hrx-hero">{trip.stops.filter((s) => s.status !== "PENDING").length}<small> / {trip.stops.length} stops</small></div>

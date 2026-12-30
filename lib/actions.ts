@@ -2657,7 +2657,7 @@ export async function createSalesInvoice(_prev: unknown, fd: FormData): Promise<
       lines,
     };
     if (atCost && (deliveryId || toDeliver || paymentType === "COD" || fd.get("fulfil") === "later")) {
-      return { error: "This customer buys at purchase price, so the goods leave with the invoice: choose Customer takes now or Dispatch now, paid now or on credit." };
+      return { error: "This customer buys at purchase price, so the goods leave with the invoice: choose Customer takes now or Send now, paid now or on credit." };
     }
 
     // Three ways this can go, mirroring purchases: matched to a delivery
@@ -2686,10 +2686,10 @@ export async function createSalesInvoice(_prev: unknown, fd: FormData): Promise<
        a counter pickup, and never billing a delivery that already went. */
     const cod = paymentType === "COD";
     if (cod) {
-      if (!deliveriesOn) return { error: "Cash on delivery needs dispatch, which is switched off for this shop." };
-      if (deliveryId || fulfil === "match") return { error: "Cash on delivery is billed when it is handed over, not after a delivery that already went." };
-      if (fulfil !== "send" && fulfil !== "later") return { error: "Cash on delivery is paid at the door: choose Dispatch now or Dispatch later, not Customer takes now." };
-      if (fulfil === "send" && !driverId && !courierId) return { error: "Dispatch now: choose the driver or courier taking it." };
+      if (!deliveriesOn) return { error: "Cash on delivery needs deliveries, which is switched off for this shop." };
+      if (deliveryId || fulfil === "match") return { error: "Cash on delivery is billed when it is delivered, not after a delivery that already went." };
+      if (fulfil !== "send" && fulfil !== "later") return { error: "Cash on delivery is paid at the door: choose Send now or Send later, not Customer takes now." };
+      if (fulfil === "send" && !driverId && !courierId) return { error: "Send now: choose the driver or courier taking it." };
       if (lines.some((l) => l.source === "CONSIGNMENT")) return { error: "Consigned stock cannot go out on cash on delivery." };
     }
     /* Dispatch now (0300): on the customer's own transport the goods are theirs
@@ -2697,7 +2697,7 @@ export async function createSalesInvoice(_prev: unknown, fd: FormData): Promise<
        stay ours until received, so they go out as a parcel and the sale waits.
        Consigned goods, and a branch buying at our cost, still post as they leave. */
     if (fulfil === "send" && !cod && !driverId && !courierId && carrier !== "PICKUP") {
-      return { error: "Dispatch now: choose who carries it, one of your drivers, a courier, or the customer's own transport." };
+      return { error: "Send now: choose who carries it, one of your drivers, a courier, or the customer's own transport." };
     }
     const byUs = fulfil === "send" && !cod && !atCost && !deliveryId && !toDeliver && Boolean(driverId || courierId)
       && !lines.some((l) => l.source === "CONSIGNMENT");
@@ -3406,7 +3406,7 @@ export async function createDelivery(_prev: unknown, fd: FormData): Promise<Acti
        where doc_type in ('SALES_INVOICE', 'FREE_GOODS') and company_id = ${co}
          and (id = ${sourceId} or id in (select document_id from document_line where id = any(${lines.map((l) => l.sourceLineId).filter((x): x is string => !!x)}::uuid[])))
        limit 1`;
-    if (billed) return { error: `${billed.doc_no} is already invoiced. Open Parcels out and press Send, then Received when the customer has the goods.` };
+    if (billed) return { error: `${billed.doc_no} is already invoiced. Open Parcels and press Send, then Delivered when the customer has the goods.` };
 
     const delivery = await postOnce(co, attemptKey(fd), async (tx) => {
       const held = await reservedProblem(tx, co, str(fd, "location_id"), lines, { from: sourceId });
@@ -7616,7 +7616,7 @@ export async function answerTripStop(_prev: unknown, fd: FormData): Promise<Acti
         return { ok: true };
       }
       if (status === "DELIVERED") {
-        return { error: "Cash on delivery: open the invoice and use Confirm payment & hand over, so the phone is released only when it is paid." };
+        return { error: "Cash on delivery: open the invoice and use Paid and delivered, so the phone is released only when it is paid." };
       }
       if (status === "FAILED") {
         await sql.begin((tx) => codNotHome(tx, { companyId: co, parcelId: stop.document_id as string, reason: reason.trim() }));

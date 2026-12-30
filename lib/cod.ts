@@ -223,7 +223,7 @@ async function lockedParcel(tx: TransactionSql, companyId: string, parcelId: str
   const [lock] = await tx`select id from document where id = ${parcelId} and company_id = ${companyId} for update`;
   if (!lock) throw new Error("That parcel no longer exists.");
   const p = await parcel(parcelId, tx);
-  if (!p) throw new Error("That is not a parcel out for delivery.");
+  if (!p) throw new Error("That parcel is not on the way.");
   return p;
 }
 
@@ -286,7 +286,7 @@ export async function codDispatch(tx: TransactionSql, input: {
   const lines = onePerLine(wanted.filter((w) => w.qty > 0)).map((w) => {
     const o = open.find((l) => l.lineId === w.lineId);
     if (!o) throw new Error("That line is not on this invoice.");
-    if (w.qty > o.qty + 0.0001) throw new Error(`${o.item}: only ${soldAs(o.qty, o)} left to dispatch.`);
+    if (w.qty > o.qty + 0.0001) throw new Error(`${o.item}: only ${soldAs(o.qty, o)} left to send.`);
     if (o.serial && (w.serials?.length ?? 0) !== w.qty) throw new Error(`${o.item}: scan the ${w.qty} IMEI${w.qty === 1 ? "" : "s"} going out.`);
     return { itemId: o.itemId, qty: w.qty, serials: o.serial || w.serials?.length ? w.serials : undefined, sourceLineId: o.lineId, batches: w.batches };
   });
@@ -295,7 +295,7 @@ export async function codDispatch(tx: TransactionSql, input: {
   const [bin] = await tx`select fn_transit_location(${inv.location_id}) as id`;
   return postStockTransfer({
     companyId: input.companyId, fromLocationId: inv.location_id, toLocationId: bin.id, docDate: input.docDate,
-    memo: `Dispatched for ${inv.doc_no}: ${inv.ar_on_handover ? "cash on delivery" : inv.doc_type === "FREE_GOODS" ? "free goods" : "on its way to the customer"}`, reference: inv.doc_no,
+    memo: `Sent for ${inv.doc_no}: ${inv.ar_on_handover ? "cash on delivery" : inv.doc_type === "FREE_GOODS" ? "free goods" : "on its way to the customer"}`, reference: inv.doc_no,
     sourceDocumentId: inv.id, partnerId: inv.partner_id, driverId: input.driverId ?? null, courierId: input.courierId ?? null,
     lines,
   }, tx);
@@ -339,10 +339,10 @@ async function paymentTarget(db: Db, companyId: string, p: Parcel, pay: Payment)
 }
 
 function assertStillOut(p: Parcel) {
-  if (p.state === "HANDED_OVER") throw new Error(`${p.no} was already handed over (${p.closedByNo}).`);
+  if (p.state === "HANDED_OVER") throw new Error(`${p.no} was already delivered (${p.closedByNo}).`);
   if (p.state === "RETURNED") throw new Error(`${p.no} came back to the shop (${p.closedByNo}).`);
   if (p.state === "LOST") throw new Error(`${p.no} was written off as lost (${p.closedByNo}).`);
-  if (p.state === "REFUSED") throw new Error(`${p.no} was refused and is on its way back. Receive it, then dispatch again.`);
+  if (p.state === "REFUSED") throw new Error(`${p.no} was refused and is on its way back. Receive it back, then send again.`);
 }
 
 /** The delivery that takes a parcel's goods out of the bin: from here they are the customer's. */
@@ -351,7 +351,7 @@ const deliverParcel = (tx: TransactionSql, companyId: string, p: Parcel, docDate
   docDate, sourceDocumentId: p.invoiceId, cod: p.cod,
   driverId: p.collector?.kind === "DRIVER" ? p.collector.id : null,
   courierId: p.collector?.kind === "COURIER" ? p.collector.id : null,
-  memo: `${p.cod ? "Handed over" : "Received by the customer:"} ${p.no} · ${p.invoiceNo}`,
+  memo: `Delivered ${p.no} · ${p.invoiceNo}`,
   lines: lines.map((l) => ({ itemId: l.itemId, qty: l.qty, sourceLineId: l.lineId,
                              serials: l.serials.length ? l.serials : undefined, focReasonId: l.focReasonId })),
 }, tx);
@@ -365,15 +365,15 @@ export async function confirmReceived(tx: TransactionSql, input: {
   companyId: string; parcelId: string; docDate: string; lines?: { lineId: string; qty: number; serials?: string[] }[]; userId?: string | null;
 }) {
   const p = await lockedParcel(tx, input.companyId, input.parcelId);
-  if (p.cod) throw new Error(`${p.no} is cash on delivery: hand it over with the money.`);
+  if (p.cod) throw new Error(`${p.no} is cash on delivery: use Paid and delivered.`);
   assertStillOut(p);
   const [day] = await tx`select ${input.docDate}::date > fn_shop_today() as ahead, ${input.docDate}::date < ${p.date}::date as before`;
-  if (day.ahead) throw new Error("The day it was received cannot be after today.");
-  if (day.before) throw new Error(`${p.no} left on ${p.date}, so it cannot have been received before that.`);
+  if (day.ahead) throw new Error("The day it was delivered cannot be after today.");
+  if (day.before) throw new Error(`${p.no} left on ${p.date}, so it cannot have been delivered before that.`);
   const got = input.lines ? onePerLine(input.lines.filter((l) => l.qty > 0)).map((w) => {
     const l = p.lines.find((x) => x.lineId === w.lineId);
     if (!l) throw new Error(`That line is not on ${p.no}.`);
-    if (w.qty > l.qty + 0.0001) throw new Error(`${l.item}: ${l.counted} is on the way, so no more than that can be received.`);
+    if (w.qty > l.qty + 0.0001) throw new Error(`${l.item}: ${l.counted} is on the way, so no more than that can be delivered.`);
     const serials = l.serials.length === 0 ? [] : w.qty >= l.qty ? l.serials : [...new Set(w.serials ?? [])];
     if (l.serials.length && (serials.length !== w.qty || serials.some((s) => !l.serials.includes(s)))) throw new Error(`${l.item}: choose the ${w.qty} the customer took, by IMEI.`);
     return { ...l, qty: w.qty, serials };
@@ -399,7 +399,7 @@ export async function confirmHandover(tx: TransactionSql, input: {
 }) {
   // Two confirmations of one parcel queue here, and the second sees it handed over.
   const p = await lockedParcel(tx, input.companyId, input.parcelId);
-  if (!p.cod) throw new Error(`${p.no} is not cash on delivery: mark it received.`);
+  if (!p.cod) throw new Error(`${p.no} is not cash on delivery: mark it delivered.`);
   assertStillOut(p);
   const target = await paymentTarget(tx, input.companyId, p, input.payment);
 
@@ -435,7 +435,7 @@ export async function confirmHandover(tx: TransactionSql, input: {
   }
   if (use.length > 0) {
     await applyAdvance({ companyId: input.companyId, invoiceId: p.invoiceId, allocations: use, docDate: input.docDate,
-                         memo: `Deposit applied on handover of ${p.no}` }, tx);
+                         memo: `Deposit applied on delivery of ${p.no}` }, tx);
   }
 
   const due = round4(billed - applied);
@@ -493,7 +493,7 @@ export async function recordDeposit(tx: TransactionSql, input: {
 /** The customer was not there: the parcel stays with its driver or courier for another try. */
 export async function notHome(tx: TransactionSql, input: { companyId: string; parcelId: string; reason: string; retryOn?: string | null; userId?: string | null }) {
   const p = await lockedParcel(tx, input.companyId, input.parcelId);
-  if (p.state !== "OUT" && p.state !== "NOT_HOME") throw new Error(`${p.no} is not out for delivery.`);
+  if (p.state !== "OUT" && p.state !== "NOT_HOME") throw new Error(`${p.no} is not on the way.`);
   if (!input.reason.trim()) throw new Error("Say what happened: nobody home, no answer, wrong address.");
   await tx`
     insert into dispatch_event (company_id, parcel_id, invoice_id, kind, reason, retry_on, holder, acted_by)
@@ -514,7 +514,7 @@ export async function sendAgain(tx: TransactionSql, input: { companyId: string; 
 /** The customer refused it: it comes back. The phone stays out of stock until it is scanned in. */
 export async function refused(tx: TransactionSql, input: { companyId: string; parcelId: string; reason: string; userId?: string | null }) {
   const p = await lockedParcel(tx, input.companyId, input.parcelId);
-  if (p.state !== "OUT" && p.state !== "NOT_HOME") throw new Error(`${p.no} is not out for delivery.`);
+  if (p.state !== "OUT" && p.state !== "NOT_HOME") throw new Error(`${p.no} is not on the way.`);
   if (!input.reason.trim()) throw new Error("Say why the customer refused it.");
   await tx`
     insert into dispatch_event (company_id, parcel_id, invoice_id, kind, reason, holder, acted_by)

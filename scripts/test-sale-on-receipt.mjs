@@ -112,7 +112,7 @@ try {
     check("a parcel on credit is not handed over for cash", cod !== "posted", cod);
     await receive(pd)(tx);
     const again = await attempt(receive(pd));
-    check("received twice is refused", /already handed over/.test(again), again);
+    check("received twice is refused", /already delivered/.test(again), again);
     await is("and it is sold once", { ar: 1500, sales: -1500, cogs: 1000, stock: -1000 });
 
     console.log("\n  E  refused at the door");

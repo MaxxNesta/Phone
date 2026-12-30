@@ -59,7 +59,7 @@ export default async function DriverPage({ params }: { params: Promise<{ id: str
                   <tr key={t.id}>
                     <td><Link href={`/logistics/trips/${t.id}`}>{t.trip_no}</Link></td><td>{t.date}</td><td>{t.stops}</td>
                     <td>{t.delivered}{Number(t.failed) ? ` · ${t.failed} failed` : ""}</td>
-                    <td className="r"><span className={`hrx-chip ${t.status === "CLOSED" ? "ok" : t.status === "DISPATCHED" ? "lime" : "past"}`}>{String(t.status).toLowerCase()}</span></td>
+                    <td className="r"><span className={`hrx-chip ${t.status === "CLOSED" ? "ok" : t.status === "DISPATCHED" ? "lime" : "past"}`}>{t.status === "DISPATCHED" ? "on the way" : String(t.status).toLowerCase()}</span></td>
                   </tr>
                 ))}
               </tbody>

@@ -111,7 +111,7 @@ try {
     const tillBefore = await bal(till.id);
     check("the shop till has not moved yet", near(await bal(till.id), tillBefore), 0);
     const dup = await attempt((s) => C.confirmHandover(s, { companyId: co.id, parcelId: pa.id, docDate: day, payment: { to: "DRIVER", amount: 705000 } }));
-    check("confirming twice is refused", dup !== "posted" && /already handed over/.test(dup), dup);
+    check("confirming twice is refused", dup !== "posted" && /already delivered/.test(dup), dup);
     const cash = await C.driversCash(co.id, tx);
     const mine = cash.find((c) => c.driverId === driver.id);
     check("Receive from driver lists both collections", mine?.collections.length === 2, mine);

@@ -62,7 +62,7 @@ try {
   const codAgain = await both(() => S.tryAgain({ companyId, id: pc.id }));
   check("a parcel sent again twice counts one more try", codAgain.kept === 1, codAgain);
   const hand = await both(() => sql.begin((tx) => C.confirmHandover(tx, { companyId, parcelId: pc.id, docDate: day, payment: { to: "DRIVER", amount: 2000 } })));
-  check("handed over twice bills once", hand.kept === 1 && /already handed over/.test(hand.told), hand);
+  check("handed over twice bills once", hand.kept === 1 && /already delivered/.test(hand.told), hand);
   const ids = (await C.driversCash(companyId)).find((x) => x.driverId === driver.id).collections.map((c) => c.id);
   const pay = await both(() => C.receiveFromDriver({ companyId, driverId: driver.id, docDate: day, locationId: wh.id, tillAccountId: till.id, counted: 2000, receiptIds: ids }));
   check("the driver's cash counted in twice is taken once", pay.kept === 1, pay);
