@@ -25,6 +25,7 @@ import { asVariant } from "./variant-tags";
 import type { AwaitingLine } from "@/lib/queries";
 import { SerialEntry, type ScannedSerial } from "./serial-entry";
 import { BatchLine, batchPlan } from "./batch-picker";
+import { BasketLine } from "./basket-inside";
 import { batchesHere, takePicks, type PickLayer } from "@/lib/batch-pick";
 import { useTranslations } from "next-intl";
 import { posSearchAction, posUnitsAction } from "@/lib/pos-actions";
@@ -171,7 +172,13 @@ export function SalesVoucher({
   fulfilment = true,
   initialOrderId = null,
   initialCustomerId = null,
+  initialItemId = null,
+  baskets = [],
 }: {
+  /** Opened from a product ("Sell on an invoice"): it is on the first line. */
+  initialItemId?: string | null;
+  /** Which items are gift baskets: their line can show what is inside and bundle more. */
+  baskets?: string[];
   /** Opened from a customer's page ("New sale"): that customer is chosen. */
   initialCustomerId?: string | null;
   /** Opened from a sales order ("Create invoice"): its customer and lines fill in. */
@@ -363,6 +370,8 @@ export function SalesVoucher({
   const [fee, setFee] = useState(restored?.fee ?? "");
   /** The voucher discount on the whole invoice (2026-12-02), typed in the summary. */
   const [voucherValue, setVoucherValue] = useState<string>(typeof restored?.voucherValue === "string" ? restored.voucherValue : "");
+  /** What is inside the gift baskets, printed under them. */
+  const [printContents, setPrintContents] = useState(restored?.printContents === true);
   const [voucherKind, setVoucherKind] = useState<"amt" | "pct">(restored?.voucherKind === "pct" ? "pct" : "amt");
   const [tab, setTab] = useState<"invoices" | "promotions">("invoices");
 
@@ -632,8 +641,10 @@ export function SalesVoucher({
   // Opened on an order: choose its customer, then, once the open orders for
   // that customer are in view, fill the lines from it — once.
   const [orderOpened, setOrderOpened] = useState(false);
+  const itemOpened = useRef(false);
   useEffect(() => {
     if (initialCustomerId && !initialOrderId && !restored?.customerId && customers.some((c) => c.id === initialCustomerId)) pickCustomer(initialCustomerId);
+    if (initialItemId && !itemOpened.current && !restored && !initialOrderId && !initialDeliveryId && byId(initialItemId)) { itemOpened.current = true; addProduct(initialItemId); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => {
@@ -1133,6 +1144,9 @@ export function SalesVoucher({
   const takenOf = (itemId: string) => leaving.reduce((s, l) => (l.itemId === itemId ? s + takesOf(l) : s), 0);
   const shortages = leaving.filter((l, i) => leaving.findIndex((x) => x.itemId === l.itemId) === i && takenOf(l.itemId) > onHandHere(l.itemId));
 
+  /** How many more of it this invoice needs than it may take here. */
+  const missingOf = (itemId: string) => Math.max(0, takenOf(itemId) - onHandHere(itemId), ...promised.filter((p) => p.itemCode === byId(itemId)?.code).map((p) => p.required - p.recorded));
+
   const askFirst = promised.length > 0 ? () => setAskPromised(true) : null;
 
   const customerInvoices = useMemo(
@@ -1166,7 +1180,7 @@ export function SalesVoucher({
   const draftState = JSON.stringify({
     lines, customerId, locationId, reference, docDate, dueDate,
     paymentType, tenders, toDeliver, fee, fulfilMode: fulfilMode === "match" ? "counter" : fulfilMode, collector,
-    voucherValue, voucherKind,
+    voucherValue, voucherKind, printContents,
   });
 
   return (
@@ -1217,6 +1231,7 @@ export function SalesVoucher({
 
       <input type="hidden" name="lines" value={payload} />
       <input type="hidden" name="payment_type" value={paymentType} />
+      {lines.some((l) => baskets.includes(l.itemId)) && <input type="hidden" name="print_contents" value={printContents ? "1" : ""} />}
       {/* What filled the prices, carried so the posted invoice can say it.
           Not what will be charged — that is on each line. */}
       {activeLevelId && !atCost && (
@@ -1423,7 +1438,7 @@ export function SalesVoucher({
                       ? "Revenue posts now; the cost was taken by the delivery."
                       : fulfilMode === "send"
                         ? theirs ? "The sale and its cost post now: the goods are the customer's as soon as they leave."
-                          : "The customer owes it from now. The sale and its cost post when someone presses Received; until then the goods are on the way."
+                          : "The customer owes it from now. The sale and its cost post when someone presses Delivered; until then the goods are on the way."
                         : "A delivery is recorded for you — no separate step."}
                 </li>
               </ul>
@@ -1735,6 +1750,14 @@ export function SalesVoucher({
                             )}
                           </>
                         )}
+                      </td>
+                    </tr>
+                  ) : null,
+                  item && baskets.includes(l.itemId) && lines.findIndex((x) => x.itemId === l.itemId) === i ? (
+                    <tr key={`${l.key}-basket`} className="vline-sub">
+                      <td className="vc-no" />
+                      <td colSpan={cols - 1}>
+                        <BasketLine key={l.itemId} id={l.itemId} name={item.model ?? item.name} locationId={locationId} short={missingOf(l.itemId)} print={printContents} onPrint={setPrintContents} />
                       </td>
                     </tr>
                   ) : null,
@@ -2329,6 +2352,7 @@ export function SalesVoucher({
           {shortages.map((l) => `${byId(l.itemId)?.code} (${fmt(takenOf(l.itemId))} needed, ${fmt(Math.max(0, onHandHere(l.itemId)))} here)`).join(", ")}.
           Lower the quantity, <Link href="/purchases/receive">receive the goods</Link>, or{" "}
           <Link href="/inventory/transfer/new">transfer them here</Link> first.
+          {shortages.some((l) => baskets.includes(l.itemId)) && <> Whoever looks after stock can bundle more on the <Link href="/inventory/baskets">Gift baskets</Link> page.</>}
           {fulfilment && <> To promise goods that have not come yet, make a <Link href="/sales/orders/new">sales order</Link>.</>}
         </div>
       )}

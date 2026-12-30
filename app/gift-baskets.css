@@ -1,0 +1,64 @@
+/* Gift baskets (owner's pictures, 2026-12-31): the look of Give free, with the
+   basket beside what goes in it. The pictures leave first when there is no room. */
+.gb-pick { position: relative; display: inline-flex; align-items: center; max-width: 100%; }
+.gb-pick select { appearance: none; field-sizing: content; max-width: min(520px, 78vw); min-height: 44px; height: auto; padding: 0 30px 0 0; border: 0; border-radius: 6px; background: none; box-shadow: none; color: var(--ink); font: inherit; letter-spacing: inherit; text-overflow: ellipsis; cursor: pointer; }
+.gb-pick svg { position: absolute; right: 6px; pointer-events: none; } .gb-pick option { font-size: 15px; }
+.gb-pick select:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.gb-sell { display: inline-flex; align-items: center; min-height: 40px; padding: 0 14px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); color: var(--ink); font-size: 15px; text-decoration: none; } .gb-sell:hover { background: color-mix(in srgb, var(--ink) 5%, var(--surface)); }
+.gb-facts { display: flex; flex-wrap: wrap; gap: 6px 28px; margin: 0 0 0 auto; } .gb-facts dt { font-size: 13px; color: var(--sub); } .gb-facts dd { margin: 0; font-size: 19px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.gb-when { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px 16px; }
+.gb-when label { display: inline-flex; align-items: center; min-width: 0; max-width: 100%; gap: 10px; font-size: 14px; color: var(--sub); }
+.gv .gb-when input, .gv .gb-when label select { width: auto; min-width: 0; max-width: 100%; min-height: 42px; padding: 0 12px; border: 1px solid var(--line); border-radius: 7px; background-color: var(--surface); color: var(--ink); font: inherit; font-size: 15px; } .gv .gb-when label select { padding-right: 32px; text-overflow: ellipsis; }
+.gb-body { display: grid; grid-template-columns: minmax(200px, 300px) minmax(0, 1fr); gap: 0 26px; align-items: center; border-top: 1px solid var(--line-soft); }
+.gb-art { padding: 18px 0 18px 26px; } .gb-art img { display: block; width: 100%; max-height: 320px; object-fit: contain; border-radius: 8px; }
+.gb-list { align-self: start; min-width: 0; }
+.gb-row { display: grid; grid-template-columns: 42px minmax(120px, 1fr) auto minmax(130px, 172px) 28px; align-items: center; gap: 4px 14px; min-height: 62px; padding: 8px 14px 8px 0; border-bottom: 1px solid var(--line-soft); }
+.gb-back .gb-row { grid-template-columns: 42px minmax(120px, 1fr) minmax(76px, auto) 190px; }
+.gb-cap { min-height: 38px; } .gb-cap small:first-child { grid-column: 1 / 3; } .gb-cap small:nth-child(2) { width: 112px; } .gb-back .gb-cap small:nth-child(2) { width: auto; }
+.gb-row .gv-step { grid-template-columns: 32px 48px 32px; } .gb-back .gv-step { justify-self: start; }
+.gv .gv-step select { width: 100%; min-height: 0; height: 18px; padding: 0; border: 0; background: none; box-shadow: none; color: var(--ink); font: inherit; font-size: 12px; text-align: center; text-align-last: center; cursor: pointer; }
+.gb-m { display: none; } .gb-qty { white-space: nowrap; font-size: 14px; } .gb-qty b { font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.gb-enough > span { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; } .gb-enough b { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; } .gb-enough small { text-align: right; }
+.gb-enough i { position: relative; display: block; height: 6px; margin-top: 7px; border-radius: 3px; background: color-mix(in srgb, var(--ink) 10%, var(--surface)); }
+.gb-enough em { display: block; height: 100%; border-radius: 3px; background: #668EE8; transition: width .25s ease; } .gb-enough s { position: absolute; top: -3px; width: 2px; height: 12px; margin-left: -1px; background: var(--ink); transition: left .25s ease; }
+.gb-enough.short b { color: var(--bad); } .gb-enough.short em { background: var(--bad); }
+.gv .gb-x { display: grid; place-items: center; width: 28px; height: 28px; min-height: 0; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--sub); cursor: pointer; } .gv .gb-x:hover { background: color-mix(in srgb, var(--ink) 7%, var(--surface)); color: var(--ink); }
+.gb-add { padding: 10px 0; border-bottom: 1px solid var(--line-soft); } .gb-list > :last-child { border-bottom: 0; }
+.gv .gb-add .ssel-input { width: 260px; max-width: 100%; min-height: 40px; padding: 0 34px 0 14px; border: 1px solid transparent; border-radius: 7px; background: color-mix(in srgb, var(--ink) 8%, var(--surface)); color: var(--ink); font: inherit; font-size: 15px; } .gv .gb-add .ssel-input:focus { border-color: var(--blue); } .gb-add .gv-add { width: 260px; max-width: 100%; }
+.gb-notes { display: grid; justify-content: stretch; gap: 4px; }
+.gb-price { display: grid; grid-template-columns: minmax(170px, 1fr) repeat(3, minmax(0, 1fr)); gap: 12px 24px; padding: 14px 18px 16px; } .gb-price label { display: grid; gap: 4px; font-size: 13px; color: var(--sub); } .gb-price small { display: block; margin-bottom: 10px; }
+.gb-price b { font-size: 19px; font-weight: 500; font-variant-numeric: tabular-nums; } .gb-price b span { margin-left: 6px; font-size: 13px; color: var(--sub); }
+.gv .gb-price input { width: 100%; max-width: 210px; min-height: 42px; padding: 0 12px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); color: var(--ink); font: inherit; font-size: 17px; font-weight: 500; text-align: left; } .gv .gb-price input:disabled { border-color: transparent; padding: 0; background: none; opacity: 1; }
+.gb-ask { align-items: center; margin-bottom: 12px; } .gb-ask h2 { margin: 0; font-size: 16px; font-weight: 600; } .gv .gb-ask button { min-height: 40px; height: auto; padding: 0 13px; border: 0; border-radius: 7px; background: color-mix(in srgb, var(--ink) 8%, var(--surface)); color: var(--ink); font: inherit; font-size: 14px; cursor: pointer; } .gv .gb-ask button:disabled { opacity: .45; cursor: default; }
+.gv .gb-ask button:hover:not(:disabled):not([class]) { background: color-mix(in srgb, var(--ink) 13%, var(--surface)); }
+.gv-step.gb-big { display: grid; grid-template-columns: 52px minmax(0, 1fr) 52px; min-height: 52px; margin-bottom: 12px; } .gv .gb-big input { height: 34px; font-size: 26px; }
+.gb-lab { display: block; margin-top: 12px; }
+.gv .gb-second { justify-content: center; width: 100%; min-height: 44px; height: auto; margin-top: 8px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); color: var(--ink); font: inherit; font-size: 15px; cursor: pointer; } .gv .gb-second:hover { background: color-mix(in srgb, var(--ink) 5%, var(--surface)); }
+
+/* What is inside: wide and low, two or three across. */
+.gb-inside { width: min(940px, calc(100vw - 32px)); max-width: none; max-height: min(86vh, 760px); padding: 0; border: 0; border-radius: 12px; background: var(--surface); color: var(--ink); box-shadow: 0 24px 70px rgb(0 0 0 / .24); } .gb-inside:not([open]) { display: none; } .gb-inside::backdrop { background: rgb(18 22 26 / .42); }
+.gb-inside > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 22px 26px 20px; } .gb-inside header { display: flex; align-items: center; justify-content: space-between; gap: 16px; } .gb-inside .gb-x { flex: none; } .gb-inside h2 { min-width: 0; margin: 0; white-space: normal; overflow-wrap: anywhere; font-size: 20px; font-weight: 600; }
+.gb-inside ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 0 28px; margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line-soft); }
+.gb-inside li { display: grid; grid-template-columns: 42px minmax(0, 1fr) auto; align-items: center; gap: 12px; min-height: 64px; border-bottom: 1px solid var(--line-soft); } .gb-inside li strong { font-size: 16px; font-weight: 600; white-space: nowrap; } .gb-inside li strong small { font-weight: 400; }
+.gb-inside .gv-name { white-space: normal; overflow: visible; } .gb-inside .gv-name b { white-space: normal; overflow-wrap: anywhere; }
+.gb-inside footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 12px 24px; } .gb-tick { display: inline-flex; align-items: center; gap: 9px; margin-right: auto; font-size: 15px; cursor: pointer; } .gv .gb-inside .gv-go, .gb-inside .gv-go { width: auto; min-width: 120px; min-height: 44px; padding: 0 22px; }
+
+@media (max-width: 1280px) { .gb-body { grid-template-columns: minmax(0, 1fr); } .gb-body .gb-art { display: none; } .gb-row { padding-left: 18px; } .gb-add { padding-left: 18px; } }
+@media (max-width: 720px) {
+  .gb-facts { width: 100%; margin: 0; } .gb-when { justify-content: flex-start; width: 100%; }
+  .gb-row, .gb-back .gb-row { grid-template-columns: 42px 90px minmax(0, 1fr) auto; padding: 10px 14px; } .gb-row > .gv-name { grid-column: 2 / 4; } .gb-row > .gv-step { grid-column: 1 / 3; grid-row: 2; grid-template-columns: 44px 54px 44px; justify-self: start; } .gb-row > .gb-enough { grid-column: 3 / 5; grid-row: 2; } .gb-row > .gb-x { grid-column: 4; grid-row: 1; width: 44px; height: 44px; } .gb-row > .gb-qty { grid-column: 4; grid-row: 1; }
+  .gb-m { display: block; } .gb-enough .gb-m { text-align: left; } .gb-row > .gb-m { grid-column: 3 / 5; grid-row: 2; } .gb-enough > span { flex-wrap: wrap; gap: 0 8px; } .gb-enough i { margin-top: 4px; }
+  .gb-back .gb-row > .gv-seg { grid-column: 1 / -1; grid-row: 2; justify-self: start; } .gb-cap { min-height: 34px; } .gb-cap small:nth-child(n + 2) { display: none; }
+  .gb-price { grid-template-columns: repeat(2, minmax(0, 1fr)); } .gb-price label { grid-column: 1 / -1; } .gv .gb-price input { max-width: none; }
+  .gb-inside > div { padding: 18px 16px; } .gb-inside .gv-go { width: 100%; }
+}
+
+/* Under a basket on the sales invoice */
+.gb-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; font-size: 13.5px; color: var(--sub); }
+.gb-line .bad { color: var(--bad); }
+.gb-line button { min-height: 28px; height: auto; padding: 0; border: 0; background: none; color: var(--link); font: inherit; font-weight: 500; cursor: pointer; }
+.gb-line button:hover { text-decoration: underline; }
+.gb-more { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.gb-more button { min-height: 34px; padding: 0 14px; border-radius: 7px; background: var(--ink); color: var(--surface); }
+.gb-more button:hover:not(:disabled):not([class]) { text-decoration: none; background: color-mix(in srgb, var(--ink) 86%, var(--surface)); }
+.gb-line button:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }

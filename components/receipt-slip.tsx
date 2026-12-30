@@ -25,6 +25,7 @@ export function ReceiptSlip({ data: r, config: c, identity: id, paper, logoUrl, 
   logoUrl?: string | null; sample?: boolean;
 }) {
   const tr = useTranslations("receiptSlip");
+  const tg = useTranslations("giftBaskets");
   const imei = (s: string) => (c.product.imeiMode === "masked" ? maskImei(s) : s);
   const name = c.identity.displayName || id.companyName;
   const cls = [
@@ -69,6 +70,7 @@ export function ReceiptSlip({ data: r, config: c, identity: id, paper, logoUrl, 
     <>
       {p.showVariant && l.variant && <div className="rc-sub">{l.variant}</div>}
       {p.showImei && l.imeis.map((s) => <div key={s} className="rc-sub rc-imei">IMEI {imei(s)}</div>)}
+      {l.inside && <div className="rc-sub">{tg("contents", { what: l.inside })}</div>}
       {c.warranty.show && l.warrantyMonths ? (
         <div className="rc-sub">
           {c.warranty.showPeriod && <>{tr("warrantyMonths", { n: l.warrantyMonths })}</>}

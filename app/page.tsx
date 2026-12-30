@@ -34,6 +34,7 @@ const TYPE_MARK: Record<string, { short: string; tint: string }> = {
   SUPPLIER_REFUND: { short: "SRF", tint: "#3F8F66" },
   STOCK_TRANSFER: { short: "TR", tint: "var(--muted)" },
   STOCK_ADJUSTMENT: { short: "ADJ", tint: "var(--muted)" }, FREE_GOODS: { short: "FREE", tint: "var(--muted)" },
+  BASKET_MADE: { short: "GB", tint: "var(--muted)" }, BASKET_OPENED: { short: "GU", tint: "var(--muted)" },
 };
 
 const since = (at: string | null, on: string,
@@ -49,7 +50,7 @@ const since = (at: string | null, on: string,
 
 /** The document types the dashboard names; anything else is said as its code. */
 const DOC_TYPES = new Set(["GOODS_RECEIPT", "PURCHASE_ORDER", "PURCHASE_INVOICE", "SUPPLIER_PAYMENT",
-  "SALES_ORDER", "DELIVERY", "SALES_INVOICE", "CUSTOMER_RECEIPT", "STOCK_TRANSFER", "STOCK_ADJUSTMENT", "FREE_GOODS"]);
+  "SALES_ORDER", "DELIVERY", "SALES_INVOICE", "CUSTOMER_RECEIPT", "STOCK_TRANSFER", "STOCK_ADJUSTMENT", "FREE_GOODS", "BASKET_MADE", "BASKET_OPENED"]);
 
 const MODEL_TINT = ["#7C70D8", "#A99FEA", "#8CC5A6", "#EFC9A4", "#E4E1DA"];
 

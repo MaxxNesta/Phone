@@ -320,6 +320,8 @@ export type ReceiptData = {
     freeReason: string | null;
     /** Offer and member tier taken off this line (0271), if any. */
     perks?: string | null;
+    /** A gift basket: what is inside, when the invoice asked for the list. */
+    inside?: string;
   }>;
   paid: Array<{ name: string; amount: number }>;
   onAccount: number;

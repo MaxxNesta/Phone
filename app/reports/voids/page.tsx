@@ -16,6 +16,7 @@ const TYPE: Record<string, string> = {
   CREDIT_NOTE: "Credit note", DEBIT_NOTE: "Debit note", STOCK_ADJUSTMENT: "Stock adjustment",
   STOCK_TRANSFER: "Stock transfer", LANDED_COST: "Landed cost", PURCHASE_ORDER: "Purchase order",
   SALES_ORDER: "Sales order", ADVANCE_APPLICATION: "Advance applied",
+  BASKET_MADE: "Gift baskets bundled", BASKET_OPENED: "Gift baskets unbundled",
 };
 const typeLabel = (t: string) => TYPE[t] ?? t.toLowerCase().replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
 // Shown in the shop's zone, as every other time in the app (lib/format DISPLAY_TZ).

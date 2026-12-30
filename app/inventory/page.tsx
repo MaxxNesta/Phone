@@ -29,7 +29,7 @@ export async function generateMetadata() {
 const TYPE: Record<string, [string, string]> = {
   GOODS_RECEIPT: ["GR", "ok"], SALES_INVOICE: ["Sale", "posted"], DELIVERY: ["Sale", "posted"],
   STOCK_TRANSFER: ["Transfer", "draft"], STOCK_ADJUSTMENT: ["Adjustment", "warn"],
-  SALES_RETURN: ["Return", "warn"], PURCHASE_RETURN: ["To supplier", "warn"],
+  SALES_RETURN: ["Return", "warn"], PURCHASE_RETURN: ["To supplier", "warn"], BASKET_MADE: ["Bundled", "draft"], BASKET_OPENED: ["Unbundled", "draft"],
 };
 
 type Search = Record<string, string | undefined>;
@@ -138,7 +138,7 @@ export default async function InventorySummary({ searchParams }: { searchParams:
          group by je.id),
       -- Moved between the places shown is not stock coming in: a transfer adds only what crossed over.
       agg as (
-        select mon, sum(inv_net) as inv_net, sum(case when source_type = 'STOCK_TRANSFER' then greatest(inv_net, 0) else inv_in end) as inv_in, sum(cogs) as cogs
+        select mon, sum(inv_net) as inv_net, sum(case when source_type in ('STOCK_TRANSFER', 'BASKET_MADE', 'BASKET_OPENED') then greatest(inv_net, 0) else inv_in end) as inv_in, sum(cogs) as cogs
           from entry group by mon),
       base as (select coalesce(sum(inv_net), 0) as b from agg where mon < (select min(m) from months))
       select to_char(months.m, 'YYYY-MM') as month,

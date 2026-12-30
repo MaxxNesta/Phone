@@ -9,6 +9,7 @@ import { PrintableDocument, type PrintableDoc } from "@/components/printable-doc
 import { PrintButton } from "@/components/print-button";
 import { requireUser, can, permissionForDocument } from "@/lib/auth";
 import { seenLocations } from "@/lib/branch-scope";
+import { insideSold, insideText } from "@/lib/gift-baskets";
 import { getTranslations } from "next-intl/server";
 
 /**
@@ -36,6 +37,8 @@ const SIGNATURES: Record<string, string[]> = {
   FREE_GOODS: ["deliveredBy", "receivedBy", "approvedBy"],
   STOCK_TRANSFER: ["sentBy", "receivedBy", "approvedBy"],
   STOCK_ADJUSTMENT: ["countedBy", "approvedBy"],
+  BASKET_MADE: ["preparedBy", "approvedBy"],
+  BASKET_OPENED: ["preparedBy", "approvedBy"],
   CUSTOMER_RECEIPT: ["receivedBy", "approvedBy"],
   CUSTOMER_REFUND: ["paidBy", "receivedByCustomer"],
   SUPPLIER_REFUND: ["paidBySupplier", "receivedBy"],
@@ -85,7 +88,7 @@ export default async function DocumentPrint({
   // only record of it there is.
   const hasLines = lines.length > 0;
   // Deliveries, transfers and adjustments are valued at cost.
-  const hideValue = ["DELIVERY", "STOCK_TRANSFER", "STOCK_ADJUSTMENT"].includes(d.doc_type)
+  const hideValue = ["DELIVERY", "STOCK_TRANSFER", "STOCK_ADJUSTMENT", "BASKET_MADE", "BASKET_OPENED"].includes(d.doc_type)
     && !can(user, "cost.view");
 
   /* A sales invoice on paper reads like the screen (2026-12-13): each line at
@@ -168,6 +171,10 @@ export default async function DocumentPrint({
     );
   }
 
+  // Gift baskets, when the invoice asked for the list.
+  const inside = d.print_contents ? await insideSold(id) : null;
+  const tg = await getTranslations("giftBaskets");
+
   const printable: PrintableDoc = {
     company: { name: company.name, nameMy: company.name_my, currency: company.base_currency },
     title,
@@ -194,14 +201,15 @@ export default async function DocumentPrint({
       unitPrice: hideValue || l.unit_price == null ? null : Number(l.unit_price),
       ...(asBill ? {
         // A free unit: a 0 line saying why, and which offer earned it.
-        note: l.foc_reason ? `FOC · ${[l.foc_reason, l.promotion_name].filter(Boolean).join(" · ")}` : null,
+        note: [l.foc_reason ? `FOC · ${[l.foc_reason, l.promotion_name].filter(Boolean).join(" · ")}` : null,
+          inside?.has(l.item_id) ? tg("contents", { what: insideText(inside.get(l.item_id)!) }) : null].filter(Boolean).join(" · ") || null,
         discount: ownOf(l),
         discountNote: [
           n(l.offer_discount_amount) > 0.005 ? (l.promotion_name ?? tb("offerDiscount")) : null,
           n(l.member_discount_amount) > 0.005 ? tb("memberPct", { pct: +n(l.member_discount_pct).toFixed(2) }) : null,
         ].filter(Boolean).join(" · ") || null,
         amount: n(l.entered_qty) * n(l.unit_price) - ownOf(l),
-      } : { amount: hideValue ? null : Number(l.net_amount ?? 0) }),
+      } : { amount: hideValue ? null : Number(l.net_amount ?? 0), note: d.doc_type === "BASKET_OPENED" ? l.foc_reason : null }),
     })) : undefined,
     discountLabel: tb("colDiscount"),
     entries: hasLines ? undefined : journal.map((j) => ({

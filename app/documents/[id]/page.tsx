@@ -718,7 +718,9 @@ export default async function DocumentPage({
   // that "Price" reads as a bill the customer never received — and a
   // free-of-charge line, which must carry a zero price, would then look like
   // it cost the company nothing to give away.
-  const valuedAtCost = doc.doc_type === "DELIVERY" || doc.doc_type === "STOCK_TRANSFER";
+  // Gift baskets (0303): what went in and what came out cancel, so the lines have no total of their own.
+  const basketWork = doc.doc_type === "BASKET_MADE" || doc.doc_type === "BASKET_OPENED";
+  const valuedAtCost = doc.doc_type === "DELIVERY" || doc.doc_type === "STOCK_TRANSFER" || basketWork;
   const valueLabel = valuedAtCost ? tx("cost") : tx("price");
   // An adjustment's lines are at cost too. Without cost.view those figures
   // are left blank rather than sent.
@@ -2246,7 +2248,7 @@ export default async function DocumentPage({
                       );
                     })}
                   </tbody>
-                  {!hideValue && <tfoot><tr><td colSpan={4}>{bill ? tx("invoiceTotal") : tx("subtotal")}</td><td className="r">{money(bill ? bill.total : linesNet)}</td>
+                  {!hideValue && !basketWork && <tfoot><tr><td colSpan={4}>{bill ? tx("invoiceTotal") : tx("subtotal")}</td><td className="r">{money(bill ? bill.total : linesNet)}</td>
                     {anyDisc && <td className="r">– {money(bill!.item + bill!.offers + bill!.member)}</td>}</tr></tfoot>}
                 </table>
               </div>
@@ -2274,7 +2276,7 @@ export default async function DocumentPage({
                 </DocSection>
               );
             })()}
-            {!bill && !hideValue && docTotal > 0 && (
+            {!bill && !hideValue && !basketWork && docTotal > 0 && (
               <DocSection title={isInvoice ? tx("invoice") : tx("totalsTitle")}>
                 <dl className="dl-sum">
                   <div><dt>{tx("subtotal")}</dt><dd>{tx("nItems", { n: lines.length })}</dd><dd>{money(linesNet)} {base}</dd></div>

@@ -34,6 +34,7 @@
 .gv-step button { display: grid; place-items: center; width: 100%; min-height: 42px; height: 100%; padding: 0; border: 0; background: none; color: var(--ink); cursor: pointer; } .gv-step button:disabled { color: #B4B3BA; cursor: default; opacity: 1; }
 .gv-step label { display: grid; justify-items: center; line-height: 1.15; } .gv .gv-step input { width: 100%; min-height: 0; height: 20px; padding: 0; border: 0; border-radius: 4px; background: none; box-shadow: none; color: var(--ink); font: inherit; font-size: 15px; font-weight: 500; text-align: center; } .gv-step small { color: var(--ink) !important; }
 .gv-step:focus-within { border-color: var(--blue); }
+.gv .gv-step button:hover:not(:disabled):not([class]) { background: color-mix(in srgb, var(--ink) 7%, var(--surface)); }
 .gv-serial { grid-column: 2 / -1; padding: 4px 0 6px; }
 .gv-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 12px 18px; border-top: 1px solid var(--line-soft); }
 .gv-add { position: relative; display: block; } .gv-add > svg { position: absolute; right: 12px; top: 50%; translate: 0 -50%; pointer-events: none; }
@@ -45,7 +46,7 @@
 .gv-panel dl { display: grid; gap: 10px; margin: 8px 0 18px; font-size: 14px; } .gv-panel dl > div { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 10px; } .gv-panel dt { color: var(--sub); } .gv-panel dd { margin: 0; overflow-wrap: anywhere; }
 .gv .gv-go { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 48px; height: auto; border: 0; border-radius: 7px; background: var(--ink); color: var(--surface); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; } .gv .gv-go:disabled { opacity: .4; cursor: default; }
 
-.gv-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px 24px; padding: 16px 18px; } .gv-stats small { display: block; } .gv-stats b { font-size: 24px; font-weight: 400; letter-spacing: -.02em; font-variant-numeric: tabular-nums; } .gv-stats b span { margin-left: 4px; font-size: 13px; letter-spacing: 0; }
+.gv-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(170px, 42%), 1fr)); gap: 12px 24px; padding: 16px 18px; } .gv-stats small { display: block; } .gv-stats b { font-size: 24px; font-weight: 400; letter-spacing: -.02em; font-variant-numeric: tabular-nums; } .gv-stats b span { margin-left: 4px; font-size: 13px; letter-spacing: 0; }
 .gv-tabs { display: flex; gap: 22px; overflow-x: auto; padding: 0 18px; border-bottom: 1px solid var(--line-soft); } .gv-tabs a { padding: 10px 0; border-bottom: 2px solid transparent; color: var(--sub); font-size: 15px; white-space: nowrap; text-decoration: none; } .gv-tabs a.on { border-color: var(--ink); color: var(--ink); font-weight: 500; } .gv-tabs span { margin-left: 4px; }
 .gv-table td b { display: block; font-weight: 500; } .gv-table td small { display: block; }
 .gv-set { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 380px); gap: 12px; align-items: center; padding-top: 12px; border-top: 1px solid var(--line-soft); }

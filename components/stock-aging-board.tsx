@@ -33,6 +33,7 @@ const HOW: Record<string, string> = {
   SALES_RETURN: "Customer return", STOCK_ADJUSTMENT: "Stock count", OPENING_STOCK: "Opening stock",
   LANDED_COST: "Landed cost · re-costed, age kept from its receipt",
   DELIVERY: "Put back from a delivery · age kept from its receipt",
+  BASKET_MADE: "Bundled here", BASKET_OPENED: "Out of a gift basket · age kept from its receipt",
 };
 const n0 = (v: number) => Math.round(v).toLocaleString("en-US");
 

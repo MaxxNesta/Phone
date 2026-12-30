@@ -34,7 +34,7 @@ type Search = {
 };
 const asDate = (v: string | undefined) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
 const PAGE = 100;
-const KCLASS: Record<MoveKind, string> = { received: "k-in", sold: "k-out", returned: "k-ret", transfer: "k-tr", free: "k-adj", counted: "k-adj", cost: "k-cost" };
+const KCLASS: Record<MoveKind, string> = { received: "k-in", sold: "k-out", returned: "k-ret", transfer: "k-tr", baskets: "k-tr", free: "k-adj", counted: "k-adj", cost: "k-cost" };
 const monthName = (ym: string) => new Date(`${ym}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
 const dayName = (d: string, year = true) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "long", ...(year ? { year: "numeric" } : {}), timeZone: "UTC" });
 const lastDay = (ym: string) => new Date(Date.UTC(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)), 0)).toISOString().slice(0, 10);
@@ -55,7 +55,7 @@ export default async function StockMovements({ searchParams }: { searchParams: P
   const tl = await getTranslations("stockLedger");
   const byItem = sp.view === "item";
   const KIND_LABEL: Record<MoveKind, string> = {
-    received: tx("kindReceived"), sold: tx("kindSold"), returned: tx("kindReturned"), transfer: tx("kindTransfer"), free: tx("kindFree"), counted: tx("kindCounted"), cost: tx("kindCost"),
+    received: tx("kindReceived"), sold: tx("kindSold"), returned: tx("kindReturned"), transfer: tx("kindTransfer"), baskets: tx("kindBaskets"), free: tx("kindFree"), counted: tx("kindCounted"), cost: tx("kindCost"),
   };
   const company = await getCompany();
   const seeCost = can(await requireUser(), "cost.view");
@@ -171,7 +171,7 @@ export default async function StockMovements({ searchParams }: { searchParams: P
   const byKind = Object.fromEntries(KINDS.map((k) => [k, { inn: 0, out: 0, n: 0 }])) as Record<MoveKind, { inn: number; out: number; n: number }>;
   for (const r of flow) {
     const k = byKind[r.kind]; k.inn += r.inn; k.out += r.out; k.n += r.n;
-    if (r.kind === "transfer" || r.kind === "cost") continue;
+    if (r.kind === "transfer" || r.kind === "baskets" || r.kind === "cost") continue;
     const b = flows.get(r.at); if (b) { b.inn += r.inn; b.out += r.out; }
   }
   const max = Math.max(1, ...[...flows.values()].map((b) => Math.max(b.inn, b.out)));
@@ -182,6 +182,7 @@ export default async function StockMovements({ searchParams }: { searchParams: P
     { k: "sold", n: byKind.sold.out - byKind.sold.inn, note: byKind.sold.inn ? tx("noteOutVoided", { n: units(byKind.sold.inn) }) : tx("noteOut") },
     { k: "returned", n: byKind.returned.inn + byKind.returned.out, note: tx("noteReturned", { back: units(byKind.returned.inn), out: units(byKind.returned.out) }) },
     { k: "transfer", n: byKind.transfer.inn, note: tx("noteTransfer") },
+    ...(byKind.baskets.n ? [{ k: "baskets" as const, n: byKind.baskets.n, note: tx("noteBaskets") }] : []),
     { k: "free", n: byKind.free.inn - byKind.free.out, note: tx("noteFree") },
     { k: "counted", n: byKind.counted.inn - byKind.counted.out, note: tx("noteCounted") },
   ];

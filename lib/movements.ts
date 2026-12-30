@@ -9,10 +9,10 @@ import { earnedSales, notDelivered } from "./earned-sales";
  * years of movements there are.
  */
 
-export const KINDS = ["received", "sold", "returned", "transfer", "free", "counted", "cost"] as const;
+export const KINDS = ["received", "sold", "returned", "transfer", "baskets", "free", "counted", "cost"] as const;
 export type MoveKind = (typeof KINDS)[number];
 export const KIND_LABEL: Record<MoveKind, string> = {
-  received: "Received", sold: "Sold", returned: "Returned", transfer: "Transferred", free: "Given or used", counted: "Counted", cost: "Cost changes",
+  received: "Received", sold: "Sold", returned: "Returned", transfer: "Transferred", baskets: "Gift baskets", free: "Given or used", counted: "Counted", cost: "Cost changes",
 };
 
 /** What kind of movement a row is. A row that moves value and no units (landed cost, a bill at a different price) is a cost change. */
@@ -28,6 +28,7 @@ const kindOf = sql`case
   when d.doc_type in ('DELIVERY', 'SALES_INVOICE', 'CONSIGNMENT_SETTLEMENT') then 'sold'
   when d.doc_type in ('SALES_RETURN', 'PURCHASE_RETURN') then 'returned'
   when d.doc_type = 'STOCK_TRANSFER' then 'transfer'
+  when d.doc_type in ('BASKET_MADE', 'BASKET_OPENED') then 'baskets'
   else 'counted' end`;
 
 export type MoveFilter = {

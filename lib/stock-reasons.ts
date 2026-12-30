@@ -47,10 +47,15 @@ function rule(m: Movement, dir: "in" | "out", roles: { cogsId: string | null; he
       PURCHASE_RETURN: ["voided supplier return", "voided supplier returns", "A return to a supplier was undone, so the goods are back in stock."],
       SALES_RETURN: ["voided customer return", "voided customer returns", "A customer return was undone, so the goods left stock again."],
       STOCK_ADJUSTMENT: ["voided stock adjustment", "voided stock adjustments", "A count adjustment was undone."],
+      BASKET_OPENED: ["voided unbundling", "voided unbundlings", "Unbundling gift baskets was undone, so what was marked broken is back inside them."],
     } as Record<string, [string, string, string]>)[t];
     return what
       ? { key: `void-${t}`, label: (k) => many(k, what[0], what[1]), detail: what[2], attention: true }
       : { key: `void-${t}`, label: (k) => many(k, "voided document", "voided documents"), detail: "Undone documents.", attention: true };
+  }
+  // Gift baskets taken apart: the goods went back on the shelf, and this is the rest.
+  if (t === "BASKET_OPENED" && dir === "out") {
+    return { key: "basket-loss", label: () => "Broken or thrown away when gift baskets were unbundled", detail: "What was broken inside the baskets, and packing that could not be used again." };
   }
   // Out to an expense account that is not cost of sales: a standalone giveaway
   // or sample. Checked before the document type, because a giveaway leaves on

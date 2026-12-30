@@ -2659,7 +2659,7 @@ async function adjustReceiptCost(
       const q = Number(d.qty);
       if (d.to_lot_id) {
         split.push({ lotId: d.to_lot_id as string, qty: q });
-      } else if (d.doc_type === "STOCK_TRANSFER" && d.document_id) {
+      } else if (["STOCK_TRANSFER", "BASKET_MADE", "BASKET_OPENED"].includes(d.doc_type as string) && d.document_id) {
         moved.push({ documentId: d.document_id as string, qty: q });
       } else {
         sold = round4(sold + q);
@@ -2695,6 +2695,31 @@ async function adjustReceiptCost(
       await placeOnLot(m.lotId, round4(m.qty * perUnit), depth + 1);
     }
     for (const m of moved) {
+      // Goods put in a basket are part of what the basket cost (0303), and a
+      // basket opened gives its cost back to them: shared by what each came
+      // back at, and what was broken or thrown away takes its share to the
+      // account that bore it.
+      const parts = await tx`
+        select sl.id as lot, null::uuid as account, sm.total_cost::float as v, sm.qty::float as q, sm.item_id
+          from stock_movement sm join document d on d.id = sm.document_id and d.doc_type in ('BASKET_MADE', 'BASKET_OPENED')
+          join stock_lot sl on sl.stock_movement_id = sm.id
+         where sm.document_id = ${m.documentId} and sm.qty > 0
+        union all
+        select null, r.account_id, dl.net_amount::float, dl.base_qty::float, dl.item_id
+          from document_line dl join foc_reason r on r.id = dl.foc_reason_id
+          join document d on d.id = dl.document_id and d.doc_type = 'BASKET_OPENED'
+         where dl.document_id = ${m.documentId}`;
+      if (parts.length) {
+        const by = parts.some((p) => p.v > 0) ? "v" : "q", whole = parts.reduce((t, p) => t + Number(p[by]), 0), share = round4(m.qty * perUnit);
+        let left = share;
+        for (const [i, p] of parts.entries()) {
+          const part = i === parts.length - 1 ? left : round4(share * Number(p[by]) / whole);
+          left = round4(left - part);
+          if (p.lot) await placeOnLot(p.lot as string, part, depth + 1);
+          else addExpense(p.account as string, p.item_id as string, part);
+        }
+        continue;
+      }
       // The lot that transfer created at the other end. One inbound movement
       // per transfer line, so one lot — and this source lot may be only part
       // of what filled it, which is why the value carried is this lot's share
@@ -2906,6 +2931,8 @@ async function estimateCurrentCost(
  */
 type ReturnLayer = {
   qty: number; unitCost: number;
+  /** The batch it left from: goods that come back are still that batch, with its own expiry. */
+  batchNo?: string | null; expiryDate?: string | null;
   /** Still waiting in 1090 for an invoice: the slice it left on. */
   heldConsumptionId?: string;
 };
@@ -2922,7 +2949,7 @@ async function resolveReturnLayers(
   if (!deliveryId) return null;
 
   const consumed = await tx`
-    select c.qty, c.unit_cost
+    select c.qty, c.unit_cost, l.batch_no, to_char(l.expiry_date, 'YYYY-MM-DD') as expiry_date
       from stock_movement sm
       join stock_lot_consumption c on c.stock_movement_id = sm.id
       join stock_lot l on l.id = c.lot_id
@@ -2948,7 +2975,7 @@ async function resolveReturnLayers(
     }
 
     const take = Math.min(available, left);
-    layers.push({ qty: take, unitCost: Number(c.unit_cost) });
+    layers.push({ qty: take, unitCost: Number(c.unit_cost), batchNo: c.batch_no, expiryDate: c.expiry_date });
     left = round4(left - take);
   }
 
@@ -2978,7 +3005,8 @@ async function returnLayersFor(
     return resolveReturnLayers(tx, companyId, sourceDocumentId, itemId, qty, alreadyReturned);
   }
   const waiting = await tx`
-    select v.consumption_id, v.qty_unclaimed::float as qty, v.unit_cost::float as unit_cost
+    select v.consumption_id, v.qty_unclaimed::float as qty, v.unit_cost::float as unit_cost,
+           l.batch_no, to_char(l.expiry_date, 'YYYY-MM-DD') as expiry_date
       from v_delivery_cost_unclaimed v
       join stock_lot_consumption c on c.id = v.consumption_id
       join stock_lot l on l.id = c.lot_id
@@ -2986,11 +3014,11 @@ async function returnLayersFor(
      order by l.received_date, l.created_at, l.id, c.id`;
   const out: ReturnLayer[] = [];
   let left = round4(qty);
-  for (const w of waiting as unknown as Array<{ consumption_id: string; qty: number; unit_cost: number }>) {
+  for (const w of waiting as unknown as Array<{ consumption_id: string; qty: number; unit_cost: number; batch_no: string | null; expiry_date: string | null }>) {
     if (left <= 1e-9) break;
     const take = round4(Math.min(left, w.qty));
     if (take <= 0) continue;
-    out.push({ qty: take, unitCost: w.unit_cost, heldConsumptionId: w.consumption_id });
+    out.push({ qty: take, unitCost: w.unit_cost, batchNo: w.batch_no, expiryDate: w.expiry_date, heldConsumptionId: w.consumption_id });
     left = round4(left - take);
   }
   if (left <= 1e-9) return out;
@@ -7687,6 +7715,253 @@ export async function postStockAdjustment(input: AdjustmentInput, outer?: Transa
 }
 
 // =========================================================================
+// Gift baskets (0303)
+// =========================================================================
+//
+// Several goods made into one product, and taken apart again. Stock changes
+// shape, not value: the baskets are worth what went into them. Both are their
+// own document, so the stock ledger and the inventory account move together
+// and either can be undone while nothing has been built on it.
+
+type BasketDoc = { companyId: string; locationId: string; docDate: string; basketItemId: string; qty: number };
+
+async function basketDocument(tx: TransactionSql, type: "BASKET_MADE" | "BASKET_OPENED", input: BasketDoc) {
+  const { companyId, locationId, docDate } = input;
+  if (!Number.isInteger(input.qty) || input.qty < 1) throw new Error("Enter how many baskets, as a whole number.");
+  assertAmount(input.qty, "The number of baskets");
+  const [place] = await tx`
+    select 1 from location where id = ${locationId} and company_id = ${companyId} and is_stock_location and not is_quarantine and not is_transit`;
+  if (!place) throw new Error("Baskets are bundled and unbundled at a shop or a warehouse. Choose one of those.");
+  const [basket] = await tx`
+    select i.id, i.code, i.name, i.base_uom_id from item i join gift_basket g on g.id = i.id
+     where i.id = ${input.basketItemId} and i.company_id = ${companyId} and i.is_stocked for update of i`;
+  if (!basket) throw new Error("That gift basket no longer exists. Reload the page.");
+  const [{ fy, no }] = await tx`
+    select fn_fiscal_year_for(${companyId}, ${docDate}::date) as fy, fn_next_document_no(${companyId}, ${type}, ${docDate}::date) as no`;
+  if (!fy) throw new Error(`No fiscal year covers ${docDate}. Set one up before posting.`);
+  const [doc] = await tx`
+    insert into document (company_id, doc_type, doc_no, fiscal_year_id, doc_date, posting_date, location_id,
+                          currency, exchange_rate, status, net_total, tax_total, gross_total, posted_at)
+    values (${companyId}, ${type}, ${no}, ${fy}, ${docDate}::date, ${docDate}::date, ${locationId}, 'MMK', 1, 'POSTED', 0, 0, 0, now())
+    returning id`;
+  return { id: doc.id as string, docNo: no as string, basket: basket as unknown as { id: string; code: string; name: string; base_uom_id: string } };
+}
+
+/** The batches to take so that nothing in a basket goes off too soon. Undefined when everything here is fresh enough: then the usual order decides. */
+async function freshBatches(tx: TransactionSql, companyId: string, item: { id: string; name: string }, locationId: string, qty: number, until: string): Promise<BatchPick[] | undefined> {
+  const lots = await tx`
+    select batch_no, to_char(expiry_date, 'YYYY-MM-DD') as expiry_date, sum(qty_remaining)::float as qty,
+           coalesce(expiry_date >= ${until}::date, true) as fresh
+      from v_stock_lot_open where company_id = ${companyId} and item_id = ${item.id} and location_id = ${locationId}
+     group by batch_no, expiry_date order by expiry_date nulls first, batch_no`;
+  if (lots.every((l) => l.fresh)) return undefined;
+  const picks: BatchPick[] = [];
+  let left = qty;
+  for (const l of lots) {
+    const take = l.fresh ? round4(Math.min(left, l.qty)) : 0;
+    if (take > 0) picks.push({ batchNo: l.batch_no, expiryDate: l.expiry_date, qty: take });
+    left = round4(left - take);
+  }
+  if (left > 0) throw new Error(`Only ${round4(qty - left)} of ${item.name} stay good long enough, and ${qty} are needed. Lower the number of baskets, or change the date they sell until.`);
+  return picks;
+}
+
+/**
+ *   Dr Inventory (baskets) / Cr Inventory (goods) / Cr Inventory (packing)
+ *
+ * One layer of baskets, at what the goods in them cost, with this making's
+ * number as its batch and the first expiry inside it as its own.
+ */
+export async function postBasketsMade(input: BasketDoc & {
+  /** Goods that expire before this day stay out. */
+  freshUntil?: string | null;
+  /** What goes in one basket, in the unit it was typed in. */
+  lines: { itemId: string; qty: number; uomId?: string | null; isPacking?: boolean }[];
+}, outer?: TransactionSql) {
+  assertLines(input.lines);
+  if (!input.lines.some((l) => !l.isPacking)) throw new Error("Add at least one thing to put in the basket.");
+  if (new Set(input.lines.map((l) => l.itemId)).size !== input.lines.length) throw new Error("The same item is in the list twice. Put it on one line.");
+  return inTransaction(outer, async (tx) => {
+    const { companyId, locationId, docDate } = input;
+    const doc = await basketDocument(tx, "BASKET_MADE", input);
+    const journal: JournalLine[] = [];
+    let total = 0, expiry: string | null = null;
+
+    for (const [i, line] of input.lines.entries()) {
+      const [item] = await tx`
+        select id, code, name, is_stocked, identity, base_uom_id, fn_qty_on_hand(company_id, id, ${locationId})::float as on_hand
+          from item where id = ${line.itemId} and company_id = ${companyId}`;
+      if (!item) throw new Error("Something in this basket is no longer in Products. Take it out of the list.");
+      if (item.id === doc.basket.id) throw new Error("A basket cannot be put inside itself.");
+      if (!item.is_stocked) throw new Error(`${item.name} is a service, not goods on a shelf, so it cannot go in a basket.`);
+      if (item.identity !== "NONE") throw new Error(`${item.name} is sold by its IMEI or serial number, so it cannot go in a basket. Sell it on its own line beside the basket.`);
+      const pack = await packFactor(tx, item.id, line.uomId, item.base_uom_id);
+      const qty = round4(line.qty * pack.factor * input.qty);
+      if (item.on_hand < qty) throw new Error(`Not enough ${item.name}: ${qty} needed, ${item.on_hand} here. Lower the number of baskets, or receive the goods first.`);
+      const picks = input.freshUntil ? await freshBatches(tx, companyId, item as never, locationId, qty, input.freshUntil) : undefined;
+      const plan = await planFifoConsumption(tx, companyId, item.id, locationId, qty, false, undefined, picks);
+      total = round4(total + plan.totalCost);
+      const [docLine] = await tx`
+        insert into document_line (company_id, document_id, line_no, item_id, location_id, entered_qty, entered_uom_id, conversion_factor,
+                                   base_qty, unit_price, net_amount, gross_amount, is_packing)
+        values (${companyId}, ${doc.id}, ${i + 2}, ${item.id}, ${locationId}, ${-round4(line.qty * input.qty)}, ${pack.uomId}, ${pack.factor},
+                ${-qty}, ${plan.unitCost}, ${-plan.totalCost}, ${-plan.totalCost}, ${!!line.isPacking})
+        returning id`;
+      const [out] = await tx`
+        insert into stock_movement (company_id, item_id, location_id, movement_date, qty, unit_cost, total_cost, document_id, document_line_id)
+        values (${companyId}, ${item.id}, ${locationId}, ${docDate}::date, ${-qty}, ${plan.unitCost}, ${-plan.totalCost}, ${doc.id}, ${docLine.id})
+        returning id`;
+      // No expense: the goods are still ours, inside the basket.
+      await recordFifoConsumption(tx, companyId, out.id, plan);
+      for (const c of await stockCredits(tx, companyId, item.id, locationId, plan)) {
+        journal.push({ accountId: c.accountId, amount: -c.amount, locationId, memo: line.isPacking ? "Packing" : "Goods" });
+      }
+      const [first] = await tx`select to_char(min(expiry_date), 'YYYY-MM-DD') as d from stock_lot where id = any(${plan.draws.map((d) => d.lotId)})`;
+      if (first.d && (!expiry || first.d < expiry)) expiry = first.d as string;
+    }
+
+    const each = round4(total / input.qty), { basket } = doc;
+    const [docLine] = await tx`
+      insert into document_line (company_id, document_id, line_no, item_id, location_id, entered_qty, entered_uom_id, base_qty, unit_price, net_amount, gross_amount, batch_no, expiry_date)
+      values (${companyId}, ${doc.id}, 1, ${basket.id}, ${locationId}, ${input.qty}, ${basket.base_uom_id}, ${input.qty}, ${each}, ${total}, ${total}, ${doc.docNo}, ${expiry})
+      returning id`;
+    const [made] = await tx`
+      insert into stock_movement (company_id, item_id, location_id, movement_date, qty, unit_cost, total_cost, document_id, document_line_id, batch_no, expiry_date)
+      values (${companyId}, ${basket.id}, ${locationId}, ${docDate}::date, ${input.qty}, ${each}, ${total}, ${doc.id}, ${docLine.id}, ${doc.docNo}, ${expiry})
+      returning id`;
+    await createFifoLot(tx, companyId, basket.id, locationId, docDate, each, input.qty, made.id, { batchNo: doc.docNo, expiryDate: expiry });
+    // Something inside expires, so the basket does: the expiry pages read this.
+    if (expiry) await tx`update item set tracks_expiry = true where id = ${basket.id} and not tracks_expiry`;
+    const [acct] = await tx`select fn_stock_account(${companyId}, ${basket.id}, ${locationId}) as a`;
+    journal.unshift({ accountId: acct.a, amount: total, locationId, memo: "Gift baskets" });
+    const entryId = await writeJournal(tx, companyId, docDate, "BASKET_MADE", doc.id, `${doc.docNo} gift baskets bundled`, journal, locationId);
+    await tx`update document set journal_entry_id = ${entryId}, net_total = ${total}, gross_total = ${total} where id = ${doc.id}`;
+    return { id: doc.id, docNo: doc.docNo, total, expiry };
+  });
+}
+
+/**
+ *   Dr Inventory (what comes back) / Dr damage, packing / Cr Inventory (baskets)
+ *
+ * What is inside is read from the making the baskets carry as their batch, never
+ * from today's list, so a list changed since then changes nothing here. Each
+ * thing comes back as the batch it was, with its own expiry and the day it was
+ * first received. The baskets' cost is shared by what each thing left at, so a
+ * bill that corrected it in between is carried back with the goods.
+ */
+export async function postBasketsOpened(input: BasketDoc & {
+  /** Which making: the baskets' batch. */
+  batchNo: string;
+  /** Broken goods, and packing thrown away, in the item's own unit. */
+  lost?: { itemId: string; qty: number }[];
+}, outer?: TransactionSql) {
+  return inTransaction(outer, async (tx) => {
+    const { companyId, locationId, docDate, qty } = input;
+    const doc = await basketDocument(tx, "BASKET_OPENED", input), { basket } = doc;
+    const [making] = await tx`
+      select d.id, b.base_qty::float as made from document d join document_line b on b.document_id = d.id and b.item_id = ${basket.id} and b.base_qty > 0
+       where d.company_id = ${companyId} and d.doc_type = 'BASKET_MADE' and d.doc_no = ${input.batchNo} and d.reverses_document_id is null`;
+    if (!making) throw new Error(`What is inside ${input.batchNo || "these baskets"} was not recorded, because they were not bundled here. Take them out with a stock adjustment, and put the goods back with another.`);
+    const [here] = await tx`
+      select to_char(expiry_date, 'YYYY-MM-DD') as expiry_date, sum(qty_remaining)::float as qty from v_stock_lot_open
+       where company_id = ${companyId} and item_id = ${basket.id} and location_id = ${locationId} and batch_no = ${input.batchNo} group by expiry_date`;
+    if (!here || here.qty < qty) throw new Error(`${here?.qty ?? 0} baskets of ${input.batchNo} are here, not ${qty}. Lower the number.`);
+    const plan = await planFifoConsumption(tx, companyId, basket.id, locationId, qty, false, undefined, [{ batchNo: input.batchNo, expiryDate: here.expiry_date, qty }]);
+
+    const inside = await tx`
+      select l.id, l.item_id, l.is_packing, -l.base_qty::float as qty, -l.net_amount::float as value, i.name, i.base_uom_id,
+             coalesce((select sum(o.base_qty) from document_line o join document od on od.id = o.document_id and od.status = 'POSTED' and od.doc_type = 'BASKET_OPENED'
+                        where o.source_line_id = l.id), 0)::float as opened
+        from document_line l join item i on i.id = l.item_id where l.document_id = ${making.id} and l.base_qty < 0 order by l.line_no`;
+    const lost = new Map<string, number>();
+    for (const l of input.lost ?? []) {
+      if (!(l.qty >= 0)) throw new Error("Enter what is broken as a number.");
+      if (!inside.some((c) => c.item_id === l.itemId)) throw new Error("Something marked broken is not in these baskets. Reload the page.");
+      lost.set(l.itemId, round4(l.qty));
+    }
+
+    type Piece = { qty: number; cost: number; received: string; batchNo: string | null; expiryDate: string | null; lost: boolean; value: number };
+    const back: { line: (typeof inside)[number]; pieces: Piece[] }[] = [];
+    for (const line of inside) {
+      let need = round4(line.qty / making.made * qty), skip = line.opened as number;
+      const all = need, broken = lost.get(line.item_id) ?? 0;
+      if (broken > all) throw new Error(`${all} ${line.name} are in these baskets, so ${broken} cannot be broken.`);
+      const slices = await tx`
+        select c.qty::float as qty, l.received_date, l.batch_no, to_char(l.expiry_date, 'YYYY-MM-DD') as expiry_date
+          from stock_movement m join stock_lot_consumption c on c.stock_movement_id = m.id join stock_lot l on l.id = c.lot_id
+         where m.document_line_id = ${line.id} order by l.expiry_date nulls first, l.received_date, l.created_at, l.id`;
+      const pieces: Piece[] = [];
+      // Baskets of one making are alike, so what each batch gave comes back in the order it went in.
+      for (const s of slices) {
+        const past = Math.min(skip, s.qty); skip = round4(skip - past);
+        let take = round4(Math.min(need, s.qty - past)); need = round4(need - take);
+        if (take <= 0) continue;
+        // Each worth its product's average in that making: which basket got the dearer ones is not known.
+        const at = { cost: line.value / line.qty, received: new Date(s.received_date).toISOString(), batchNo: s.batch_no, expiryDate: s.expiry_date, value: 0 };
+        // The last ones are the broken ones.
+        const good = round4(Math.min(take, Math.max(0, all - broken - pieces.reduce((t, p) => t + (p.lost ? 0 : p.qty), 0))));
+        if (good > 0) pieces.push({ ...at, qty: good, lost: false });
+        take = round4(take - good);
+        if (take > 0) pieces.push({ ...at, qty: take, lost: true });
+      }
+      if (need > 0.0001) throw new Error(`More of ${input.batchNo} would be unbundled than was bundled. Reload the page.`);
+      back.push({ line, pieces });
+    }
+
+    // Shared by what each went in at; by count when none of it cost anything.
+    const every = back.flatMap((b) => b.pieces), worth = every.reduce((t, p) => t + p.qty * p.cost, 0);
+    const whole = worth || every.reduce((t, p) => t + p.qty, 0);
+    let left = plan.totalCost;
+    every.forEach((p, i) => { p.value = i === every.length - 1 ? left : round4(plan.totalCost * p.qty * (worth ? p.cost : 1) / whole); left = round4(left - p.value); });
+
+    const [docLine] = await tx`
+      insert into document_line (company_id, document_id, line_no, item_id, location_id, entered_qty, entered_uom_id, base_qty, unit_price, net_amount, gross_amount, batch_no, expiry_date)
+      values (${companyId}, ${doc.id}, 1, ${basket.id}, ${locationId}, ${-qty}, ${basket.base_uom_id}, ${-qty}, ${plan.unitCost}, ${-plan.totalCost}, ${-plan.totalCost}, ${input.batchNo}, ${here.expiry_date})
+      returning id`;
+    const [out] = await tx`
+      insert into stock_movement (company_id, item_id, location_id, movement_date, qty, unit_cost, total_cost, document_id, document_line_id)
+      values (${companyId}, ${basket.id}, ${locationId}, ${docDate}::date, ${-qty}, ${plan.unitCost}, ${-plan.totalCost}, ${doc.id}, ${docLine.id})
+      returning id`;
+    await recordFifoConsumption(tx, companyId, out.id, plan);
+    const journal: JournalLine[] = [];
+    const reasons = await tx`select id, code, account_id from foc_reason where company_id = ${companyId} and code in ('DAMAGED', 'PACKING')`;
+    let lineNo = 1, loss = 0;
+    for (const { line, pieces } of back) {
+      const sum = (gone: boolean) => pieces.filter((p) => p.lost === gone).reduce((t, p) => ({ qty: round4(t.qty + p.qty), value: round4(t.value + p.value) }), { qty: 0, value: 0 });
+      const write = async (s: { qty: number; value: number }, reason: string | null) => (await tx`
+        insert into document_line (company_id, document_id, line_no, item_id, location_id, entered_qty, entered_uom_id, base_qty, unit_price, net_amount, gross_amount, source_line_id, foc_reason_id, is_packing)
+        values (${companyId}, ${doc.id}, ${++lineNo}, ${line.item_id}, ${locationId}, ${s.qty}, ${line.base_uom_id}, ${s.qty}, ${reason ? 0 : round4(s.value / s.qty)}, ${s.value}, ${s.value}, ${line.id}, ${reason}, ${line.is_packing})
+        returning id`)[0].id as string;
+      const good = sum(false), gone = sum(true);
+      if (good.qty > 0) {
+        const id = await write(good, null);
+        for (const p of pieces.filter((x) => !x.lost)) {
+          const each = round4(p.value / p.qty);
+          const [m] = await tx`
+            insert into stock_movement (company_id, item_id, location_id, movement_date, qty, unit_cost, total_cost, document_id, document_line_id, batch_no, expiry_date)
+            values (${companyId}, ${line.item_id}, ${locationId}, ${docDate}::date, ${p.qty}, ${each}, ${p.value}, ${doc.id}, ${id}, ${p.batchNo}, ${p.expiryDate})
+            returning id`;
+          await createFifoLot(tx, companyId, line.item_id, locationId, p.received, each, p.qty, m.id, p);
+        }
+        const [acct] = await tx`select fn_stock_account(${companyId}, ${line.item_id}, ${locationId}) as a`;
+        journal.push({ accountId: acct.a, amount: good.value, locationId, memo: line.is_packing ? "Packing" : "Goods" });
+      }
+      if (gone.qty > 0) {
+        const reason = reasons.find((r) => r.code === (line.is_packing ? "PACKING" : "DAMAGED"));
+        if (!reason) throw new Error("No account is set for broken goods or packing. Set it on Stock adjustment, Setup.");
+        await write(gone, reason.id as string);
+        journal.push({ accountId: reason.account_id, amount: gone.value, locationId, memo: line.is_packing ? "Packing thrown away" : "Broken" });
+        loss = round4(loss + gone.value);
+      }
+    }
+    for (const c of await stockCredits(tx, companyId, basket.id, locationId, plan)) journal.push({ accountId: c.accountId, amount: -c.amount, locationId, memo: "Gift baskets" });
+    const entryId = await writeJournal(tx, companyId, docDate, "BASKET_OPENED", doc.id, `${doc.docNo} gift baskets unbundled`, journal, locationId);
+    await tx`update document set journal_entry_id = ${entryId}, net_total = ${plan.totalCost}, gross_total = ${plan.totalCost} where id = ${doc.id}`;
+    return { id: doc.id, docNo: doc.docNo, total: plan.totalCost, loss };
+  });
+}
+
+// =========================================================================
 // Stock transfers
 // =========================================================================
 //
@@ -8684,14 +8959,15 @@ export async function postSalesReturn(input: ReturnInput, outer?: TransactionSql
           const [movement] = await tx`
             insert into stock_movement
               (company_id, item_id, location_id, movement_date, qty, unit_cost, total_cost,
-               document_id, document_line_id)
+               document_id, document_line_id, batch_no, expiry_date)
             values
               (${companyId}, ${line.itemId}, ${locationId}, ${docDate}::date,
-               ${slice.qty}, ${slice.unitCost}, ${sliceCost}, ${doc.id}, ${docLine.id})
+               ${slice.qty}, ${slice.unitCost}, ${sliceCost}, ${doc.id}, ${docLine.id},
+               ${slice.batchNo ?? null}, ${slice.expiryDate ?? null})
             returning id`;
           const lotId = await createFifoLot(
             tx, companyId, line.itemId, locationId, receivedAt,
-            slice.unitCost, slice.qty, movement.id
+            slice.unitCost, slice.qty, movement.id, slice
           );
           if (units) {
             await moveSerialsTo(tx, companyId, [units[si].serialId], lotId,
@@ -11336,7 +11612,9 @@ async function voidDocumentIn(
              currency, amount as fc_amount, memo
         from journal_line where journal_entry_id = ${doc.journal_entry_id}
        order by line_no`;
-    if (lines.length === 0 && !doc.ar_on_handover && doc.doc_type !== "FREE_GOODS") {
+    // Baskets of goods that cost nothing post nothing either (0303).
+    const mayPostNothing = !!doc.ar_on_handover || ["FREE_GOODS", "BASKET_MADE", "BASKET_OPENED"].includes(doc.doc_type as string);
+    if (lines.length === 0 && !mayPostNothing) {
       // planVoidIn refuses this above, in words that say why. Kept as the
       // last line of defence for a caller that reaches this function some
       // other way, and deliberately the same sentence the plan uses, so the
@@ -11378,7 +11656,7 @@ async function voidDocumentIn(
     // re-running the posting rules would follow today's rules, and those may
     // have been edited since — the point is to undo what was actually posted.
     // A COD invoice nobody took posted nothing (0233): its void posts nothing either.
-    const entryId = (lines as unknown[]).length === 0 && (doc.ar_on_handover || doc.doc_type === "FREE_GOODS") ? null : await writeJournal(
+    const entryId = (lines as unknown[]).length === 0 && mayPostNothing ? null : await writeJournal(
       tx, doc.company_id, plan.reversalDate, doc.doc_type, reversal.id,
       `${reversalNo} void of ${doc.doc_no}`,
       (lines as unknown as {
@@ -11559,7 +11837,7 @@ async function voidDocumentIn(
     // A counter sale's invoice issued its own stock (postRetailSale), so it is
     // undone the way a delivery is. An invoice with no movements finds no
     // slices and does nothing here.
-    if (doc.doc_type === "DELIVERY" || doc.doc_type === "SALES_INVOICE") {
+    if (["DELIVERY", "SALES_INVOICE", "BASKET_MADE", "BASKET_OPENED"].includes(doc.doc_type as string)) {
       // received_date comes too: the layer goes back where it was in the
       // queue, not to the back of it. For a counter sale undone in the same
       // breath the difference was immaterial, which is why this used the
@@ -11570,6 +11848,7 @@ async function voidDocumentIn(
       // issued in between; this keeps the queue honest for everything after.
       const consumed = await tx`
         select c.id, c.qty, c.unit_cost, c.expense_account_id, l.item_id, l.location_id, l.received_date,
+               l.batch_no, to_char(l.expiry_date, 'YYYY-MM-DD') as expiry_date,
                (select si.serial_id from stock_serial_issue si
                  where si.consumption_id = c.id limit 1) as serial_id
           from stock_lot_consumption c
@@ -11586,6 +11865,7 @@ async function voidDocumentIn(
       for (const slice of consumed as unknown as {
         id: string; qty: string; unit_cost: string; expense_account_id: string | null;
         item_id: string; location_id: string; received_date: string; serial_id: string | null;
+        batch_no: string | null; expiry_date: string | null;
       }[]) {
         const qty = Number(slice.qty);
         const landedTotal = slice.serial_id ? await landedOn(tx, slice.id) : 0;
@@ -11609,16 +11889,16 @@ async function voidDocumentIn(
         const [back] = await tx`
           insert into stock_movement
             (company_id, item_id, location_id, movement_date, qty, unit_cost,
-             total_cost, document_id)
+             total_cost, document_id, batch_no, expiry_date)
           values
             (${doc.company_id}, ${slice.item_id}, ${slice.location_id},
-             ${plan.reversalDate}::date, ${qty}, ${unitCost}, ${cost}, ${reversal.id})
+             ${plan.reversalDate}::date, ${qty}, ${unitCost}, ${cost}, ${reversal.id}, ${slice.batch_no}, ${slice.expiry_date})
           returning id`;
 
         const lotId = await createFifoLot(tx, doc.company_id as string, slice.item_id,
                             slice.location_id,
                             new Date(slice.received_date).toISOString(),
-                            unitCost, qty, back.id as string);
+                            unitCost, qty, back.id as string, { batchNo: slice.batch_no, expiryDate: slice.expiry_date });
         // The handset that left on this slice is the one that comes back on it.
         if (slice.serial_id) {
           await moveSerialsTo(tx, doc.company_id as string, [slice.serial_id], lotId,
@@ -11631,7 +11911,7 @@ async function voidDocumentIn(
       }
     }
 
-    if (doc.doc_type === "GOODS_RECEIPT" || (input.openingUndo && doc.doc_type === "OPENING_BALANCE")) {
+    if (["GOODS_RECEIPT", "BASKET_MADE", "BASKET_OPENED"].includes(doc.doc_type as string) || (input.openingUndo && doc.doc_type === "OPENING_BALANCE")) {
       const lots = await tx`
         select l.id, l.item_id, l.location_id, l.qty_received, l.unit_cost
           from stock_lot l
@@ -11830,7 +12110,8 @@ export async function amendDocumentIn<T>(tx: TransactionSql, input: AmendInput<T
 
     await tx`
       update document
-         set supersedes_document_id = ${orig.id}
+         set supersedes_document_id = ${orig.id},
+             print_contents = (select o.print_contents from document o where o.id = ${orig.id})
        where id = ${replacement.id}`;
     await tx`
       update document

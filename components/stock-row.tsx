@@ -82,7 +82,7 @@ const EXPIRING_DAYS = 90;
 const DOC: Record<string, string> = {
   GOODS_RECEIPT: "Goods receipt", SALES_INVOICE: "Sale", DELIVERY: "Delivery", STOCK_TRANSFER: "Transfer",
   STOCK_ADJUSTMENT: "Adjustment", SALES_RETURN: "Customer return", PURCHASE_RETURN: "Return to supplier",
-  OPENING_BALANCE: "Opening balance",
+  OPENING_BALANCE: "Opening balance", BASKET_MADE: "Gift baskets bundled", BASKET_OPENED: "Gift baskets unbundled",
 };
 
 export function StockStatus({ s }: { s: StockRowItem["status"] }) {

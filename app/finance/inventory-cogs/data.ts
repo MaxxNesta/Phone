@@ -143,9 +143,9 @@ export async function getInventoryCogsData({ from, to, branch }: Params) {
     writeOffs: papers.filter((x) => !x.manual && !x.mirror && x.out > 0), journals: papers.filter((x) => x.manual && !x.undone && r4(x.net) !== 0),
     // Free items that went out with a sale, and what giveaways were charged to.
     freeWithSales: r4(recon.consumption.filter((c) => c.free && !c.reversed && c.account_id === recon.cogsId).reduce((t, c) => t + n(c.value), 0)),
-    givenTo: mv.filter((m) => m.account_type === "EXPENSE" && !m.voided && n(m.out_of_stock) > 0).map((m) => ({ name: m.name ?? "", value: n(m.out_of_stock) })),
+    givenTo: mv.filter((m) => m.account_type === "EXPENSE" && m.source_type !== "BASKET_OPENED" && !m.voided && n(m.out_of_stock) > 0).map((m) => ({ name: m.name ?? "", value: n(m.out_of_stock) })),
     // Write-offs charged to a cost account of their own: the Income Statement adds them to cost of sales.
-    otherCost: r4(mv.filter((m) => m.account_type === "COGS" && m.account_id !== recon.cogsId && m.source_type === "STOCK_ADJUSTMENT").reduce((t, m) => t + n(m.out_of_stock) - n(m.into_stock), 0)),
+    otherCost: r4(mv.filter((m) => m.account_type === "COGS" && m.account_id !== recon.cogsId && ["STOCK_ADJUSTMENT", "BASKET_OPENED"].includes(m.source_type)).reduce((t, m) => t + n(m.out_of_stock) - n(m.into_stock), 0)),
     // Carriage inward still sitting in expense for the period, not spread onto any goods.
     carriage: recon.carriage ? { code: recon.carriage.code, name: recon.carriage.name, net: r4(n(recon.carriage.net)) } : null,
     // Cost of sales as the general ledger has it, for the reconciliation line.

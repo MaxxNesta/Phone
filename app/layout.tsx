@@ -19,6 +19,7 @@ import "./stock-count.css";
 import "./consignment.css";
 import "./unit-space.css";
 import "./give-out.css";
+import "./gift-baskets.css";
 import "./stock-ledger.css";
 import "./cash-reminder.css";
 import Link from "next/link";

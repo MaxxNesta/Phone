@@ -27,6 +27,7 @@ const LABEL: Record<string, string> = {
   STOCK_ADJUSTMENT: "Stock adjustment", FREE_GOODS: "Give free", STOCK_TRANSFER: "Stock transfer", LANDED_COST: "Landed cost",
   JOURNAL_VOUCHER: "Journal voucher", CASH_VOUCHER: "Cash voucher",
   BANK_VOUCHER: "Bank voucher", OPENING_BALANCE: "Opening balance",
+  BASKET_MADE: "Gift baskets bundled", BASKET_OPENED: "Gift baskets unbundled",
 };
 
 export default async function JournalEntryDetail({

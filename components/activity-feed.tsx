@@ -19,6 +19,7 @@ const ICON: Record<string, React.ComponentType<{ size?: number }>> = {
   SUPPLIER_PAYMENT: Wallet,
   STOCK_ADJUSTMENT: ArrowLeftRight, FREE_GOODS: Gift,
   STOCK_TRANSFER: ArrowLeftRight,
+  BASKET_MADE: Gift, BASKET_OPENED: Gift,
 };
 
 const label = (t: string) => t.replace(/_/g, " ").toLowerCase();

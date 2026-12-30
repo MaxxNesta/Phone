@@ -90,7 +90,8 @@ export function buildNav({ company, user, linked, t, en }: {
       key: "inventory", label: t("inventory"), en: en("inventory"), icon: "inventory", match: ["/inventory", "/items/stock"],
       groups: [
         group(null, [it("summary", "/inventory", true), it("stock", "/items/stock"), when(serials, it("imeiTracking", "/inventory/phones")),
-          it("stockMovements", "/inventory/movements"), when(unitPacksOn(company), it("openPack", "/inventory/open-pack"))]),
+          it("stockMovements", "/inventory/movements"), when(unitPacksOn(company), it("openPack", "/inventory/open-pack")),
+          it("giftBaskets", "/inventory/baskets")]),
         // One warehouse too: its faulty stock moves into its quarantine bin and out again.
         group("stockWork", [when(may("inventory.manage") && (company?.warehouses ?? 0) > 0, it("stockTransfers", "/inventory/transfer")),
           when(may("inventory.count"), it("stockCounts", "/inventory/counts")),

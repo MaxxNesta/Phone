@@ -209,4 +209,13 @@ export const HOWTO: GuideSection[] = [
     "Forgot to receive cash? A number beside Driver cash in the menu counts drivers with cash from before today, and beside Courier cash couriers with cash from 7 days ago or earlier. The dashboard shows the same. It clears by itself once the cash is received.",
     "Cash stolen from the shop itself is an ordinary cash voucher: debit Cash Loss, credit the cash account. Money insurance or the police return later goes back to Cash Loss.",
   ]),
+  sec("h29", "Gift baskets", "Gift baskets: bundle several products into one basket sold under its own item code, hampers, take a basket apart (unbundle), what is inside, print the contents on the invoice, sell a basket, packing cost", [
+    "1. Stock > Gift baskets, New basket: name, item code, then add what goes in one basket, each with its quantity and unit. Add packing is for the basket itself, ribbon and wrapping: they are part of the cost but are not named to the customer. Phones sold by IMEI cannot go in.",
+    "2. Give it a selling price, choose the warehouse and how many, then Bundle. The goods leave stock and that many baskets come in, at the cost of what went in. The page says how many can be made and which product runs out first.",
+    "3. Selling is ordinary selling: choose the basket like any product on the sales invoice, a sales order or the POS. Deliveries, returns, discounts and reports work as for any product.",
+    "4. On the sales invoice, Show what is inside opens the list; tick Print this list on the invoice to print it under the basket. Too few ready? Bundle more is on the same line when the goods are here.",
+    "5. Take one apart: Gift baskets, choose it, Unbundle, say how many, mark anything broken, and choose Keep or Throw away for the packing. The goods go back to stock at the cost they went in with; what is broken or thrown away becomes an expense.",
+    "6. Changing what goes in a basket is for the next ones; baskets already made keep what they were made with. A basket sells until the earliest expiry date inside it.",
+    "Made by mistake: History on the same page, open the document and void it, while the baskets are still here.",
+  ]),
 ];

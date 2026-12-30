@@ -171,6 +171,8 @@ export async function scaffoldCompany(input: SetupInput) {
     }
     // The reasons goods leave with no sale: reward, event, donation, staff (0299).
     await tx`select fn_seed_free_goods(${co.id})`;
+    // Packing thrown away when a gift basket is opened (0303).
+    await tx`select fn_seed_gift_baskets(${co.id})`;
 
     // How customers pay; cash and bank channels map to the chart just made.
     await tx`select fn_seed_payment_channels(${co.id})`;

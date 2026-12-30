@@ -36,7 +36,7 @@ function PickOne({ value, options, onPick, label }: { value: string; options: { 
 }
 
 /** The branch, then its warehouse, as Branches & warehouses has them. A shop with one of each is asked nothing. */
-function TakeFrom({ places, value, onPick }: { places: Place[]; value: string; onPick: (id: string) => void }) {
+export function TakeFrom({ places, value, onPick }: { places: Place[]; value: string; onPick: (id: string) => void }) {
   const t = useTranslations("giveOut");
   const now = places.find((p) => p.id === value);
   if (places.length < 2 || !now) return null;

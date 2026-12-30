@@ -318,11 +318,24 @@ export async function planVoidIn(db: Db, documentId: string,
       join stock_lot_consumption c on c.lot_id = l.id
      where sm.document_id = ${documentId}`;
   const consumedQty = Number((consumed as unknown as { qty: string }[])[0]?.qty ?? 0);
+  // Baskets bundled by mistake can always be unbundled, whatever stops the void (0303).
+  const [basket] = doc.doc_type === "BASKET_MADE" ? await db`select item_id from document_line where document_id = ${documentId} and base_qty > 0` : [];
+  const unbundle = basket ? { fix: { label: "Unbundle them instead", href: `/inventory/baskets?item=${basket.item_id}&view=unbundle` } } : {};
   if (consumedQty > 0) {
     blockers.push({
-      reason: `${consumedQty} unit${consumedQty === 1 ? "" : "s"} received on this document ` +
+      reason: basket ? `${consumedQty} of these baskets have been sold, moved or unbundled since.`
+        : `${consumedQty} unit${consumedQty === 1 ? "" : "s"} received on this document ` +
               `have since been issued. Void whatever took them first.`,
+      ...unbundle,
     });
+  }
+  // A bill since then changed what the goods cost, and the baskets with them:
+  // undoing the bundling would put them back at the price before it.
+  if (["BASKET_MADE", "BASKET_OPENED"].includes(doc.doc_type)) {
+    const [corrected] = await db`
+      select 1 from stock_lot_adjustment a join stock_lot l on l.id = a.lot_id join stock_movement m on m.id = l.stock_movement_id
+       where m.document_id = ${documentId} limit 1`;
+    if (corrected) blockers.push({ reason: "What these goods cost was corrected by a later bill.", ...unbundle });
   }
 
   // ---- goods this document revalued, since issued --------------------------
@@ -440,7 +453,10 @@ export async function planVoidIn(db: Db, documentId: string,
                                              from costs group by item_id, location_id) g), 0)::int as kinds`;
 
     if (Number(later?.n ?? 0) > 0 && Number(later?.kinds ?? 0) > 1) {
-      blockers.push({
+      blockers.push(basket ? {
+        reason: `Since ${doc.doc_no}, some of the goods inside were sold or moved from stock bought at a different price, so putting these back now would change what those sales cost.`,
+        ...unbundle,
+      } : {
         reason:
           `Since ${doc.doc_no}, the same product has been sold or moved again from stock `
           + `bought at a different price. Cancelling it now would change what those later `

@@ -65,6 +65,7 @@ import {
 import { postOnce, alreadyPosted } from "./idempotency";
 import { serverT } from "./i18n-server";
 import { priceFacts, priceProblem, withVoucher } from "./price-guard";
+import { priceFromToday } from "./item-price";
 import { managesPriceLists, notMyPriceLists } from "./price-rights";
 import { openingPriceChanges, openingPriceTargets, saveOpeningPrices, type PriceChange, type PriceTo, type SheetPrice } from "./opening-prices";
 import { earnPoints } from "./members";
@@ -1745,32 +1746,6 @@ export async function setItemPrice(_prev: unknown, fd: FormData): Promise<Action
   redirectWithToast("/items/prices", await m("priceSet"));
 }
 
-/**
- * A selling price from today (0236): a new dated row, so the price before it
- * stays what it was on the days it applied. The same price again adds nothing;
- * set twice in one day, the later one wins. No level means the default level
- * (fn_default_price_level); no unit, the stock unit. A null price removes it
- * from today (0237): one more dated row, the history before it untouched.
- */
-async function priceFromToday(db: typeof sql | import("postgres").TransactionSql, co: string, itemId: string,
-                              levelId: string | null, uomId: string | null, price: number | null): Promise<number> {
-  const r = await db`
-    insert into item_price (company_id, item_id, price_level_id, uom_id, currency, price, valid_from)
-    select ${co}, i.id, lv.id, coalesce(${uomId}::uuid, i.base_uom_id), 'MMK', ${price}, fn_shop_today()
-      from item i
-      cross join lateral (select coalesce(${levelId}::uuid, fn_default_price_level(${co})) as id) lv
-     where i.id = ${itemId} and i.company_id = ${co} and lv.id is not null
-       and ${price}::numeric is distinct from (
-             select ip.price from item_price ip
-              where ip.item_id = i.id and ip.price_level_id = lv.id
-                and ip.uom_id = coalesce(${uomId}::uuid, i.base_uom_id)
-                and ip.valid_from <= fn_shop_today()
-              order by ip.valid_from desc limit 1)
-    on conflict (company_id, item_id, price_level_id, uom_id, currency, valid_from)
-    do update set price = excluded.price`;
-  return r.count;
-}
-
 /** Back to "no price": every price this item had at this level goes, so the cell reads Set again. */
 export async function clearItemPrice(_prev: unknown, fd: FormData): Promise<ActionResult> {
   const user = await requirePermission("items.manage");
@@ -2705,6 +2680,8 @@ export async function createSalesInvoice(_prev: unknown, fd: FormData): Promise<
     const byUs = fulfil === "send" && !cod && !atCost && !deliveryId && !toDeliver && Boolean(driverId || courierId)
       && !lines.some((l) => l.source === "CONSIGNMENT");
     const userId = (await requireUser()).id;
+    // Gift baskets: what is inside is printed under them.
+    const printContents = str(fd, "print_contents") === "1";
     const result = await postOnce(co, attemptKey(fd), async (tx) => {
       // Leaving now or billed to go later: only what is here and nobody else holds, and the order's own goods on the order's own line.
       const held = deliveryId ? null : await reservedProblem(tx, co, input.locationId, lines);
@@ -2720,6 +2697,7 @@ export async function createSalesInvoice(_prev: unknown, fd: FormData): Promise<
       };
       if (cod) {
         const inv = await postSalesInvoice({ ...input, toDeliver: true, codOnHandover: true, cashIn: 0, cashAccountId: null }, tx);
+        if (printContents) await tx`update document set print_contents = true where id = ${inv.id}`;
         if (fulfil === "send") await sendOut(inv);
         return inv;
       }
@@ -2758,6 +2736,7 @@ export async function createSalesInvoice(_prev: unknown, fd: FormData): Promise<
           update document d set payment_type = 'CREDIT' from v_open_item o
            where d.id = ${posted.id} and o.document_id = d.id and o.outstanding > 0.005`;
       }
+      if (printContents) await tx`update document set print_contents = true where id = ${posted.id}`;
       // The customer took it at the counter, or on their own transport: its delivery was a handover, so it says delivered (0233).
       if ((fulfil === "counter" || (fulfil === "send" && carrier === "PICKUP")) && !retail && !deliveryId && !toDeliver) {
         await tx`

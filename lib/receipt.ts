@@ -1,5 +1,6 @@
 import { sql } from "./db";
 import { can, type SessionUser } from "./auth-core";
+import { insideSold, insideText } from "./gift-baskets";
 import {
   sanitizeConfig, defaultConfig, type Paper, type ReceiptConfig, type ReceiptData, type ReceiptIdentity,
 } from "./receipt-config";
@@ -31,7 +32,7 @@ export async function getReceipt(companyId: string, id: string, locs: string[] |
     select d.id, d.doc_no, d.version, d.posting_date::text as posting_date,
            to_char(d.posted_at at time zone coalesce(c.timezone, 'Asia/Yangon'), 'HH24:MI') as posted_time,
            d.net_total::float as net_total, d.tax_total::float as tax_total, d.gross_total::float as gross_total,
-           d.status, d.memo, d.at_cost, bp.name as customer, bp.phone as customer_phone, bp.address as customer_address, sm.name as salesman, u.name as cashier
+           d.status, d.memo, d.at_cost, d.print_contents, bp.name as customer, bp.phone as customer_phone, bp.address as customer_address, sm.name as salesman, u.name as cashier
       from document d
       join company c on c.id = d.company_id
       left join business_partner bp on bp.id = d.partner_id
@@ -43,7 +44,7 @@ export async function getReceipt(companyId: string, id: string, locs: string[] |
 
   const [lines, paid] = await Promise.all([
     sql`
-      select dl.line_no, i.name as item_name, coalesce(pi.name, i.name) as product_name,
+      select dl.line_no, dl.item_id, i.name as item_name, coalesce(pi.name, i.name) as product_name,
              (select string_agg(o.name, ' · ' order by a.sort_order, o.sort_order)
                 from item_variant_option iv join variant_option o on o.id = iv.option_id
                 join variant_attribute a on a.id = o.attribute_id
@@ -84,6 +85,8 @@ export async function getReceipt(companyId: string, id: string, locs: string[] |
        where pa.invoice_id = ${id}`,
   ]);
 
+  // Gift baskets, when the invoice asked for the list.
+  const inside = doc.print_contents ? await insideSold(id) : null;
   const paidTotal = paid.reduce((s, p) => s + Number(p.amount), 0);
   const onAccount = Math.max(0, Number(doc.gross_total) - paidTotal);
   // Before discount, the charged lines only; free lines are counted apart.
@@ -113,6 +116,7 @@ export async function getReceipt(companyId: string, id: string, locs: string[] |
       lineNo: l.line_no, productName: l.product_name, itemName: l.item_name, variant: l.variant ?? null,
       qty: Number(l.qty), unitPrice: Number(l.price), discountPct: Number(l.discount_pct), amount: Number(l.amount),
       imeis: (l.imeis as string[]) ?? [],
+      ...(inside?.has(l.item_id) ? { inside: insideText(inside.get(l.item_id)!) } : {}),
       warrantyMonths: l.warranty_months ?? null,
       // Starts the day the customer bought it; only where the sale carried one.
       warrantyEnd: l.warranty_months ? addMonths(doc.posting_date, Number(l.warranty_months)) : null,

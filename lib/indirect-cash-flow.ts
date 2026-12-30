@@ -305,6 +305,7 @@ const KIND_LABEL: Record<string, string> = {
   SUPPLIER_PAYMENT: "Supplier payment", GOODS_RECEIPT: "Goods receipt", SALES_RETURN: "Sales return",
   PURCHASE_RETURN: "Supplier return", STOCK_ADJUSTMENT: "Stock adjustment", FREE_GOODS: "Give free", STOCK_TRANSFER: "Stock transfer", LANDED_COST: "Landed cost",
   JOURNAL: "Journal", OPENING_BALANCE: "Opening balance", DELIVERY: "Delivery",
+  BASKET_MADE: "Gift baskets bundled", BASKET_OPENED: "Gift baskets unbundled",
 };
 
 export async function getIndirectDrill(

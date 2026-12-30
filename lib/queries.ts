@@ -1929,6 +1929,8 @@ const REL_LABEL: Record<string, string> = {
   CUSTOMER_REFUND: "Customer refund",
   SUPPLIER_REFUND: "Supplier refund",
   FREE_GOODS: "Goods given free",
+  BASKET_MADE: "Gift baskets bundled",
+  BASKET_OPENED: "Gift baskets unbundled",
   SALES_RETURN: "Customer return",
   PURCHASE_ORDER: "Purchase order",
   GOODS_RECEIPT: "Goods receipt",
@@ -7361,10 +7363,11 @@ export async function getInventoryCogsReconciliation(
                bool_or(d.reverses_document_id is not null) as voided,
                sum(jl.base_amount) as net,
                -- A transfer counts only for what crossed into or out of the places reported: goods sent
-               -- and counted in at the shop's own warehouses are not new stock, nor stock gone.
-               case when je.source_type = 'STOCK_TRANSFER' then greatest(sum(jl.base_amount), 0)
+               -- and counted in at the shop's own warehouses are not new stock, nor stock gone. Goods put in
+               -- a gift basket, or taken out of one, are the same: only what broke has gone.
+               case when je.source_type in ('STOCK_TRANSFER', 'BASKET_MADE', 'BASKET_OPENED') then greatest(sum(jl.base_amount), 0)
                     else sum(case when jl.base_amount > 0 then jl.base_amount else 0 end) end as into_stock,
-               case when je.source_type = 'STOCK_TRANSFER' then greatest(-sum(jl.base_amount), 0)
+               case when je.source_type in ('STOCK_TRANSFER', 'BASKET_MADE', 'BASKET_OPENED') then greatest(-sum(jl.base_amount), 0)
                     else sum(case when jl.base_amount < 0 then -jl.base_amount else 0 end) end as out_of_stock
           from journal_line jl
           join journal_entry je on je.id = jl.journal_entry_id

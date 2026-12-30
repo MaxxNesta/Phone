@@ -16,9 +16,9 @@ import { getTranslations } from "next-intl/server";
 export default async function NewSalesInvoice({
   searchParams,
 }: {
-  searchParams: Promise<{ delivery_id?: string; draft?: string; order?: string; customer?: string }>;
+  searchParams: Promise<{ delivery_id?: string; draft?: string; order?: string; customer?: string; item?: string }>;
 }) {
-  const { delivery_id, draft: draftId, order: orderId, customer: customerId } = await searchParams;
+  const { delivery_id, draft: draftId, order: orderId, customer: customerId, item: itemId } = await searchParams;
   const t = await getTranslations("salesNew");
   const ti = await getTranslations("inventory");
   const d = await getFormData();
@@ -99,6 +99,8 @@ export default async function NewSalesInvoice({
         fulfilment={ordersAndDeliveriesOn(co as { retail_mode?: boolean })}
         initialOrderId={orderId ?? null}
         initialCustomerId={customerId ?? null}
+        initialItemId={itemId ?? null}
+        baskets={(await sql`select id from gift_basket where company_id = ${co.id}`).map((b) => b.id as string)}
         action={createSalesInvoice}
         saveDraft={saveInvoiceDraft}
         draft={draft}
