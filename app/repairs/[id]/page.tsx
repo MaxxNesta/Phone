@@ -17,5 +17,5 @@ export default async function RepairPage({ params }: { params: Promise<{ id: str
   if (!ticket) notFound();
   const mine = await allowedLocations(user), work = can(user, "pos.sell") && (!mine || mine.has(ticket.locationId));
   const [channels, parts] = work ? await Promise.all([channelsAt(user.companyId, ticket.locationId), ticket.invoice || ticket.state === "DONE" ? [] : partsHere(user.companyId, ticket.locationId)]) : [[], []];
-  return <><TrailEnd steps={[{ label: ticket.no }]} /><RepairView ticket={ticket} channels={channels.filter((c) => c.accountId)} parts={parts} work={work} canVoid={can(user, "documents.void")} today={todayLocal()} /></>;
+  return <><TrailEnd steps={[{ label: ticket.no }]} /><RepairView ticket={ticket} channels={channels.filter((c) => c.accountId)} parts={parts} work={work} mayRefund={can(user, "sales.return")} canVoid={can(user, "documents.void")} today={todayLocal()} /></>;
 }

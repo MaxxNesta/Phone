@@ -119,6 +119,8 @@ export async function settleRepairAction(input: SettleForm): Promise<{ no: strin
     if (!isUuid(input.key)) return { error: RELOAD };
     const at = await mine(u, input.ticketId);
     const tenders = readTenders(input.tenders), back = input.back ? readTenders([input.back])[0] ?? null : null;
+    // Money out of the drawer is a refund here too, whoever takes the deposits.
+    if (back && !can(u, "sales.return")) return { error: (await serverT("repairs"))("askRefund") };
     const charge = input.charge && readCharge(input.charge);
     const due = input.dueDate || null;
     if (due && (!/^\d{4}-\d{2}-\d{2}$/.test(due) || Number.isNaN(Date.parse(due)))) return { error: RELOAD };

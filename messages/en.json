@@ -8101,6 +8101,7 @@
     "takeMoneyHand": "Take the money",
     "giveBack": "Give money back",
     "giveBackHand": "Give back and hand over",
+    "askRefund": "Money is given back by someone who may give refunds, such as a manager.",
     "customerTook": "Customer took the phone",
     "handed": "Phone handed over",
     "undoOut": "Not picked up yet",

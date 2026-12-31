@@ -19,8 +19,8 @@ const fmt = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 2 
 type Mode = "FINISH" | "NOT_REPAIRED" | "PAY" | "DEPOSIT";
 
 /** One repair: what it costs, what is paid, and the next step. */
-export function RepairView({ ticket: r, channels, parts: shelf, work, canVoid, today }: {
-  ticket: RepairTicket; channels: Channel[]; parts: { id: string; code: string; name: string }[]; work: boolean; canVoid: boolean; today: string;
+export function RepairView({ ticket: r, channels, parts: shelf, work, canVoid, mayRefund, today }: {
+  ticket: RepairTicket; channels: Channel[]; parts: { id: string; code: string; name: string }[]; work: boolean; canVoid: boolean; mayRefund: boolean; today: string;
 }) {
   const t = useTranslations("repairs");
   const router = useRouter();
@@ -134,9 +134,10 @@ export function RepairView({ ticket: r, channels, parts: shelf, work, canVoid, t
             <button type="button" className="gb-second" disabled={busy} onClick={() => setMode("DEPOSIT")}>{t("takeDeposit")}</button>
             <button type="button" className="gv-link" disabled={busy} onClick={() => setMode("NOT_REPAIRED")}>{t("couldNot")}</button></>}
           {r.finished && (r.left > 0.005 || (r.state !== "DONE" && left > 0.005)) && <button type="button" className="gv-go" disabled={busy} onClick={() => setMode("PAY")}>{t(r.state === "DONE" ? "takeMoney" : "takeMoneyHand")}</button>}
-          {r.state === "READY_PAID" && left <= 0.005 && (r.back > 0.005 ? <button type="button" className="gv-go" disabled={busy} onClick={() => setMode("PAY")}>{t("giveBackHand")}</button>
+          {r.state === "READY_PAID" && left <= 0.005 && (r.back > 0.005 && mayRefund ? <button type="button" className="gv-go" disabled={busy} onClick={() => setMode("PAY")}>{t("giveBackHand")}</button>
             : <button type="button" className="gv-go" disabled={busy} onClick={() => send({ take: true, tenders: [] }, () => t("handed"))}>{busy && <Loader2 size={16} className="usp-spin" aria-hidden="true" />}{t("customerTook")}</button>)}
-          {r.state === "DONE" && r.back > 0.005 && <button type="button" className="gv-go" disabled={busy} onClick={() => setMode("PAY")}>{t("giveBack")}</button>}
+          {r.back > 0.005 && !mayRefund && <p className="gv-hint">{t("askRefund")}</p>}
+          {r.state === "DONE" && r.back > 0.005 && mayRefund && <button type="button" className="gv-go" disabled={busy} onClick={() => setMode("PAY")}>{t("giveBack")}</button>}
           {r.invoice && <Link className="gb-sell rp-wide" href={`/pos/receipt/${r.invoice.id}?print=1`}>{t("printReceipt")}</Link>}
           {r.finished && <button type="button" className="gv-link" disabled={busy} onClick={undo}>{t(r.state === "DONE" ? "undoOut" : "undoFinished")}</button>}
         </div>}
@@ -144,13 +145,13 @@ export function RepairView({ ticket: r, channels, parts: shelf, work, canVoid, t
     </div>
 
     {editing && <EditPhone id={r.id} was={{ device: r.device, colour: r.colour, imei: r.imei, damage: r.damage, problem: r.problem, leftWith: r.leftWith, warranty: r.warranty, note: r.note }} onClose={() => setEditing(false)} />}
-    {mode && <SettleBox mode={mode} ticket={r} total={mode === "NOT_REPAIRED" ? 0 : total} channels={channels} today={today} busy={busy} error={stop} onClose={() => { setMode(null); setStop(null); }} onSend={send} />}
+    {mode && <SettleBox mode={mode} ticket={r} total={mode === "NOT_REPAIRED" ? 0 : total} channels={channels} mayRefund={mayRefund} today={today} busy={busy} error={stop} onClose={() => { setMode(null); setStop(null); }} onSend={send} />}
   </div>;
 }
 
 /** Finishing, paying and handing over, in one window: most customers are waiting for the phone. */
-function SettleBox({ mode, ticket: r, total, channels, today, busy, error, onClose, onSend }: {
-  mode: Mode; ticket: RepairTicket; total: number; channels: Channel[]; today: string; busy: boolean; error: Refused | null; onClose: () => void;
+function SettleBox({ mode, ticket: r, total, channels, mayRefund, today, busy, error, onClose, onSend }: {
+  mode: Mode; ticket: RepairTicket; total: number; channels: Channel[]; mayRefund: boolean; today: string; busy: boolean; error: Refused | null; onClose: () => void;
   onSend: (form: Omit<SettleForm, "key" | "ticketId" | "charge">, ok: (no: string | null) => string, after?: () => void) => void;
 }) {
   const t = useTranslations("repairs");
@@ -161,14 +162,14 @@ function SettleBox({ mode, ticket: r, total, channels, today, busy, error, onClo
   const m = repairMoney({ charge: total, held: r.held, owed: r.invoice ? r.left + r.held - r.back : null, finished: true, notRepaired: mode === "NOT_REPAIRED" || r.notRepaired });
   const take = !deposit && !gone && takes;
   // Waiting for the phone, they pay what is left. Leaving it here, they pay when they come back unless something is typed.
-  const pay = usePay(channels, !deposit && (take || gone) ? m.left : 0), back = usePay(channels, take || gone ? m.back : 0);
+  const pay = usePay(channels, !deposit && (take || gone) ? m.left : 0), back = usePay(channels, mayRefund && (take || gone) ? m.back : 0);
   const owing = deposit ? 0 : Math.max(0, Math.round((m.left - pay.total) * 100) / 100), over = !deposit && pay.total > m.left + 0.005;
   const sold = !deposit && !r.invoice && mode !== "NOT_REPAIRED" && !r.notRepaired && total > 0 && (take || owing < 0.005);
   const needsDay = take && owing > 0.005 && !r.invoice;
   const off = busy || over || pay.missing || back.missing || back.total > m.back + 0.005 || (needsDay && !due) || (deposit && !pay.total) || (gone && !pay.total && !back.total);
   const submit = () => onSend({
     finish: !deposit && !r.finished, notRepaired: mode === "NOT_REPAIRED", take, tenders: m.left > 0 || deposit ? pay.tenders : [],
-    back: m.back > 0 ? back.tenders[0] ?? null : null, dueDate: needsDay ? due : null,
+    back: m.back > 0 && mayRefund ? back.tenders[0] ?? null : null, dueDate: needsDay ? due : null,
   }, (no) => (no && sold ? t("savedInvoice", { no }) : deposit ? t("savedDeposit") : take ? t("handed") : t("savedFinished")), () => ref.current?.close());
   const title = t(`box.${mode === "PAY" && m.left <= 0.005 ? "BACK" : mode}`);
   const says = deposit ? t("says.deposit") : sold ? t(owing > 0.005 ? "says.owes" : "says.invoice", { n: fmt(owing) }) : r.invoice || total <= 0 ? "" : t("says.later");
@@ -189,7 +190,7 @@ function SettleBox({ mode, ticket: r, total, channels, today, busy, error, onClo
       </div>
       <div className="rp-boxright">
         {(deposit || m.left > 0) && <PayRows pay={pay} label={t("amountNow")} />}
-        {m.back > 0 && !deposit && <PayRows pay={back} label={t("giveBackNow")} single />}
+        {m.back > 0 && !deposit && (mayRefund ? <PayRows pay={back} label={t("giveBackNow")} single /> : <p className="gv-use">{t("askRefund")}</p>)}
         {!deposit && m.left <= 0 && m.back <= 0 && <p className={mode === "FINISH" && total <= 0 ? "gv-use" : "gv-hint"}>{t(mode === "FINISH" && total <= 0 ? "noPriceYet" : "nothingToPay")}</p>}
         {over && <p className="gv-use" role="alert">{t("tooMuch", { n: fmt(m.left) })}</p>}
         {needsDay && <label>{t("payBy", { n: fmt(owing) })}<input type="date" min={today} value={due} onChange={(e) => setDue(e.target.value)} /></label>}
