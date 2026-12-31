@@ -7954,8 +7954,6 @@
   "repairs": {
     "title": "Repairs",
     "help": "Phones customers leave for repair. The invoice is made when the repair is finished and paid, even if the phone is still here. Money paid before that is kept as a deposit.",
-    "switchTitle": "Repairs",
-    "switchNote": "Take in phones for repair, print the slip, charge for the work and the parts, and hand the phone back. Shown in the menu for people who sell.",
     "takeIn": "Take in a phone",
     "allHere": "All here",
     "show": "Show",

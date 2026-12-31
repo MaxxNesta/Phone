@@ -9,10 +9,13 @@
 //   npx tsx --env-file=.env scripts/set-package.mjs --plan STANDARD
 //   npx tsx --env-file=.env scripts/set-package.mjs --addons hr,equity,fixed_assets
 //   npx tsx --env-file=.env scripts/set-package.mjs --seats ENTERPRISE=0,BUSINESS=2,STARTER=0 --module-seats sales=1,purchases=0,inventory=0
-//   npx tsx --env-file=.env scripts/set-package.mjs --features serial=off,orders=on      (serial=default clears one)
+//   npx tsx --env-file=.env scripts/set-package.mjs --features serial=off,repairs=on     (serial=default clears one)
+//
+// Features: serial (IMEI) | orders | consignment | units (packs) | repairs | wht | hundi. Only here: no shop can set one itself.
 //
 // Packages: ESSENTIAL | STANDARD | ADVANCED (stored as STARTER | BUSINESS | ENTERPRISE).
 import postgres from "postgres";
+import { unitPacksOn } from "../lib/features.ts";
 
 const args = process.argv.slice(2);
 const opt = (k) => { const i = args.indexOf(`--${k}`); return i >= 0 ? args[i + 1] : undefined; };
@@ -29,7 +32,7 @@ const pairs = (s) => Object.fromEntries((s ?? "").split(",").filter(Boolean).map
 
 const sql = postgres(url, { max: 1, prepare: false });
 try {
-  const [c] = await sql`select id, plan from company order by created_at limit 1`;
+  const [c] = await sql`select id, plan, retail_mode from company order by created_at limit 1`;
   if (!c) throw new Error("No company");
   const plan = opt("plan") ? PLAN[opt("plan").toUpperCase()] : undefined;
   if (opt("plan") && !plan) throw new Error("Package must be ESSENTIAL, STANDARD or ADVANCED");
@@ -52,12 +55,17 @@ try {
   if (opt("features")) {
     // Company feature switches (0200). on / off sets one; default removes it,
     // so the app's built-in default applies again.
-    const KEY = { serial: "serial_tracking", orders: "orders_deliveries", consignment: "consignment" };
+    const KEY = { serial: "serial_tracking", orders: "orders_deliveries", consignment: "consignment", units: "unit_packs", repairs: "repairs", wht: "wht", hundi: "hundi" };
     const [cur] = await sql`select features from company where id = ${c.id}`;
     const next = { ...(cur.features ?? {}) };
     for (const [k, v] of Object.entries(Object.fromEntries((opt("features") ?? "").split(",").filter(Boolean).map((p) => p.split("=").map((x) => x.trim()))))) {
-      if (!KEY[k] || !["on", "off", "default"].includes(v)) throw new Error(`Feature must be serial|orders|consignment = on|off|default (got ${k}=${v})`);
+      if (!KEY[k] || !["on", "off", "default"].includes(v)) throw new Error(`Feature must be ${Object.keys(KEY).join("|")} = on|off|default (got ${k}=${v})`);
       if (v === "default") delete next[KEY[k]]; else next[KEY[k]] = v === "on";
+    }
+    // Lines of a product that still has packs would go on offering them.
+    if (unitPacksOn({ ...c, ...cur }) && !unitPacksOn({ ...c, features: next })) {
+      const [used] = await sql`select count(distinct i.id)::int as n from item_uom iu join item i on i.id = iu.item_id where iu.company_id = ${c.id} and i.is_active`;
+      if (used.n) throw new Error(`${used.n} product(s) still have packs. Remove their packs first, or leave units on.`);
     }
     await sql`update company set features = ${sql.json(next)} where id = ${c.id}`;
   }

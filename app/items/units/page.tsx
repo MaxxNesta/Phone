@@ -1,9 +1,7 @@
 import { getCompany } from "@/lib/queries";
 import { sql } from "@/lib/db";
-import { createUnit, updateUnit, deactivateUnit, activateUnit, deleteUnit, addStandardUnits, setUnitPacks } from "@/lib/actions";
+import { createUnit, updateUnit, deactivateUnit, activateUnit, deleteUnit, addStandardUnits } from "@/lib/actions";
 import { unitPacksOn } from "@/lib/features";
-import { UnitPacksSwitch } from "@/components/unit-packs-switch";
-import { can, currentUser } from "@/lib/auth";
 import { AddUnitForm } from "@/components/unit-form";
 import { UnitRow } from "@/components/unit-row";
 import { DataTable, type DataRow } from "@/components/data-table";
@@ -21,7 +19,6 @@ export default async function Units() {
   const tx = await getTranslations("itemsUnits");
   if (!co) return <div className="empty">{c("noCompany")}</div>;
   const packsOn = unitPacksOn(co);
-  const canSwitch = can((await currentUser())!, "settings.manage");
 
   const units = (await sql`
     select u.id, u.code, u.name, u.name_my, u.is_active, u.ref_uom_id, u.ref_qty::float as ref_qty, u.whole_numbers,
@@ -108,7 +105,6 @@ export default async function Units() {
         <p className="page-sub">{t("sub")}</p>
       </div>
 
-      {canSwitch && <UnitPacksSwitch on={packsOn} action={setUnitPacks} />}
       <AddUnitForm action={createUnit} rulesFrom={packsOn ? units : undefined} standardAction={packsOn ? addStandardUnits : undefined} />
 
       <section>

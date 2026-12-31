@@ -52,7 +52,7 @@ export async function convertUnitsAction(input: {
   try {
     const { id, itemId, locationId, kind, qty } = input;
     if (![id, itemId, locationId].every(isUuid) || (kind !== "OPEN" && kind !== "PACK")) return { error: "Close this and open it again." };
-    if (!unitPacksOn(await getCompany())) return { error: "This shop does not trade in packs. Turn them on under Settings → Units." };
+    if (!unitPacksOn(await getCompany())) return { error: "Packs are not set up for this shop. Ask your provider." };
     if (!Number.isInteger(qty) || qty < 1) return { error: "Type how many, as a whole number." };
     const [here] = await sql`
       select 1 from item i join location l on l.company_id = i.company_id

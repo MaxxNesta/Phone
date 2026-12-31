@@ -2009,8 +2009,8 @@ export async function createBrandInline(
  * equals in a reference unit, and whole numbers only. One level of reference:
  * the reference has none of its own, and a unit others refer to takes none.
  */
-/** Packs and unit relations wait for the shop's switch (Settings → Units, lib/features.ts). */
-const PACKS_OFF = "Packs and unit conversion are off. Turn them on under Settings → Units first.";
+/** Packs and unit relations wait for the provider's switch (lib/features.ts). */
+const PACKS_OFF = "Packs and unit conversion are not set up for this shop. Ask your provider.";
 async function packsAllowed(co: string) {
   const [c] = await sql`select retail_mode, features from company where id = ${co}`;
   return unitPacksOn(c);
@@ -2100,66 +2100,6 @@ export async function updateUnit(_prev: unknown, fd: FormData): Promise<ActionRe
   redirectWithToast("/items/units", await m("unitUpdated"));
 }
 
-/**
- * The usual measures in one click (0214): length from M, volume from L,
- * weight from KG, and pieces whole. A code the shop already has is left as
- * it is, apart from gaining its reference if it had none.
- */
-/**
- * The shop's switch for packs and unit conversion. Off is refused while a
- * product still has packs: its lines would go on offering them.
- */
-export async function setUnitPacks(_prev: unknown, fd: FormData): Promise<ActionResult> {
-  await requirePermission("settings.manage");
-  const on = fd.get("on") === "1";
-  try {
-    const co = await companyId();
-    if (!on) {
-      const used = await sql`select distinct i.code from item_uom iu join item i on i.id = iu.item_id
-                              where iu.company_id = ${co} and i.is_active order by i.code limit 6`;
-      if (used.length) {
-        return { error: `${used.length > 5 ? "More than 5 products have" : used.length === 1 ? "1 product has" : `${used.length} products have`} packs `
-          + `(${used.slice(0, 5).map((u) => u.code).join(", ")}). Remove their packs first, or keep this on.` };
-      }
-    }
-    await sql`update company set features = coalesce(features, '{}'::jsonb) || jsonb_build_object('unit_packs', ${on}::boolean)
-               where id = ${co}`;
-    revalidatePath("/items", "layout");
-    return { ok: true };
-  } catch (e) {
-    return { error: e instanceof Error ? e.message : "Could not save." };
-  }
-}
-
-/** The shop's switch for withholding tax on Receive payment (0292). Off only hides the box; receipts already posted keep theirs. */
-export async function setWht(_prev: unknown, fd: FormData): Promise<ActionResult> {
-  await requirePermission("settings.manage");
-  try {
-    const co = await companyId();
-    await sql`update company set features = coalesce(features, '{}'::jsonb) || jsonb_build_object('wht', ${fd.get("on") === "1"}::boolean)
-               where id = ${co}`;
-    revalidatePath("/settings/tax-codes");
-    revalidatePath("/receivables/receive");
-    return { ok: true };
-  } catch (e) {
-    return { error: e instanceof Error ? e.message : "Could not save." };
-  }
-}
-
-/** The shop's switch for Repairs (0304). Off only hides them; what was taken in stays as it is. */
-export async function setRepairs(_prev: unknown, fd: FormData): Promise<ActionResult> {
-  await requirePermission("settings.manage");
-  try {
-    const co = await companyId();
-    await sql`update company set features = coalesce(features, '{}'::jsonb) || jsonb_build_object('repairs', ${fd.get("on") === "1"}::boolean)
-               where id = ${co}`;
-    revalidatePath("/", "layout");
-    return { ok: true };
-  } catch (e) {
-    return { error: e instanceof Error ? e.message : "Could not save." };
-  }
-}
-
 /** Which branches take phones in, and the warehouse each one's parts come from (0305). None ticked: every branch, from its own shelf. */
 export async function setRepairPlaces(_prev: unknown, fd: FormData): Promise<ActionResult> {
   const user = await requirePermission("settings.manage");
@@ -2178,6 +2118,11 @@ export async function setRepairPlaces(_prev: unknown, fd: FormData): Promise<Act
   }
 }
 
+/**
+ * The usual measures in one click (0214): length from M, volume from L,
+ * weight from KG, and pieces whole. A code the shop already has is left as
+ * it is, apart from gaining its reference if it had none.
+ */
 export async function addStandardUnits(_prev: unknown, _fd: FormData): Promise<ActionResult> {
   await requirePermission("items.manage");
   const STD: [string, string, string | null, number | null, boolean][] = [
@@ -3616,7 +3561,7 @@ async function settle(
   if (withheld > 0) {
     // The form hides WHT when the shop's switch is off; the server must refuse it too.
     const [c] = await sql`select features from company where id = ${co}`;
-    if (!whtOn(c)) throw new Error("Withholding tax is off for this shop. Turn it on under Settings → Tax codes first.");
+    if (!whtOn(c)) throw new Error("Withholding tax is not set up for this shop. Ask your provider.");
   }
   await assertMyBranch(str(fd, "location_id"));
 

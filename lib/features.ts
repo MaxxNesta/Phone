@@ -1,8 +1,9 @@
 /**
  * What a company has switched on (0200: company.features). Set per company by
  * the provider — scripts/set-package.mjs now, the console later — never a
- * constant here, so one codebase serves phone shops, counter shops and
- * distributors alike.
+ * constant here and never by the shop itself: they are extras it pays for
+ * (owner, 2026-12-31), so no screen or action sets one. One codebase serves
+ * phone shops, counter shops and distributors alike.
  *
  *   serialTracking    IMEI and serial numbers. Absent means on: every shop so
  *                     far sells phones. Off hides the IMEI menus, the product
@@ -24,8 +25,7 @@ export function serialTrackingOn(company: HasFeatures) {
    for every company; a phone shop simply leaves them empty. */
 
 /**
- * Packs and unit conversion (2026-11-24): the shop's own choice, under
- * Settings → Units, not the console's. Absent: on for a wholesale company,
+ * Packs and unit conversion (2026-11-24). Absent: on for a wholesale company,
  * off at retail. A product that already has packs shows them either way.
  */
 export function unitPacksOn(company: HasFeatures) {
@@ -75,13 +75,13 @@ export function hundiOn(company: HasFeatures) {
 /**
  * Withholding tax a customer keeps back (0292). Off by default (owner,
  * 2026-12-22): most shops are never paid with tax withheld, so Receive
- * payment shows no such box until the shop turns it on (Settings > Tax codes).
+ * payment shows no such box until the provider turns it on for the shop.
  */
 export function whtOn(company: HasFeatures) {
   return company?.features?.wht === true;
 }
 
-/** Repairs (0304): phones taken in, repaired and handed back. Off until a shop with a service counter turns it on (Settings > Branches & warehouses). */
+/** Repairs (0304): phones taken in, repaired and handed back. Off until the provider turns it on for a shop with a service counter. */
 export function repairsOn(company: HasFeatures) {
   return company?.features?.repairs === true;
 }

@@ -1,9 +1,8 @@
 import { getCompany, getLocations } from "@/lib/queries";
-import { createLocation, updateLocation, deleteLocation, deactivateLocation, activateLocation, setRepairPlaces, setRepairs } from "@/lib/actions";
+import { createLocation, updateLocation, deleteLocation, deactivateLocation, activateLocation, setRepairPlaces } from "@/lib/actions";
 import { AddLocationForm } from "@/components/location-form";
 import { LocationTree, type TreeLocation } from "@/components/location-tree";
 import { HelpHint } from "@/components/help-hint";
-import { FeatureSwitch } from "@/components/feature-switch";
 import { can, currentUser } from "@/lib/auth";
 import { repairsOn, type CompanyFeatures } from "@/lib/features";
 import { outPlaces } from "@/lib/give-out";
@@ -21,7 +20,6 @@ export default async function Warehouses() {
   const company = await getCompany();
   const l = await getTranslations("locations");
   const c = await getTranslations("common");
-  const r = await getTranslations("repairs");
   if (!company) return <div className="empty">{c("noCompany")}</div>;
 
   const [locations, levels] = await Promise.all([
@@ -50,9 +48,6 @@ export default async function Warehouses() {
 
       <AddLocationForm action={createLocation} locations={offices} initialKind="office" />
 
-      {canSet && (
-        <FeatureSwitch on={repairsOn(company)} action={setRepairs} title={r("switchTitle")}>{r("switchNote")}</FeatureSwitch>
-      )}
       {new Set(counters.map((p) => p.branchId)).size > 1 && <RepairPlaces places={counters} at={(company.features as CompanyFeatures | null)?.repairs_at ?? {}} action={setRepairPlaces} />}
 
       <LocationTree locations={locations} levels={levels}

@@ -195,8 +195,8 @@ export async function scaffoldCompany(input: SetupInput) {
     // The shop sells Apple: the brand is there from the start.
     await tx`insert into brand (company_id, code, name) values (${co.id}, 'APPLE', 'Apple')`;
 
-    // Pieces only, counted whole. Boxes, cartons and measures come when the shop
-    // turns on Packs and unit conversion (Settings → Units) and adds them.
+    // Pieces only, counted whole. Boxes, cartons and measures come when the provider
+    // turns on packs (scripts/set-package.mjs) and the shop adds them.
     await tx`
       insert into uom (company_id, code, name, name_my, whole_numbers)
       values (${co.id}, 'PCS', 'Piece', 'ခု', true)`;

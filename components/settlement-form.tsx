@@ -95,7 +95,7 @@ export function SettlementForm({
   channels?: Channel[];
   /** Agents who can pay a kyat bill for the shop (0282). */
   hundiAgents?: { id: string; name: string; held: number; owed: number }[];
-  /** The shop takes withholding tax on receipts (0292, switched on in Settings > Tax codes). */
+  /** The shop takes withholding tax on receipts (0292, switched on by the provider). */
   wht?: boolean;
   /** Currencies and latest rates: a bill owed in yuan is paid in yuan. */
   fx?: { base: string; options: FxOption[] };

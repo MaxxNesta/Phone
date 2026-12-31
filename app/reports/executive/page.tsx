@@ -78,7 +78,7 @@ export default async function Executive({ searchParams }: { searchParams: Promis
     <main className="hrx-main"><section className="hrx-hello"><div><h1>Executive</h1><p className="ex-sub">{text}</p></div></section></main>
   </>);
   if (!hasModule(company, "management")) {
-    return notice("Management Reports is an add-on for the Standard and Advanced packages. Turn it on under Settings, Package and modules.");
+    return notice("Management Reports is an add-on for the Standard and Advanced packages. Ask your provider.");
   }
   // Company totals are everyone's figures: shown only to someone who sees every branch.
   if (await seenLocations()) return notice("This page covers the whole company, so it needs access to every branch.");
