@@ -79,11 +79,16 @@ work is touched.
    branch, `npm run dev`, open a few invoices and the trial balance.
 6. **From a pg_dump file instead** (the off-Neon copy): create an empty
    branch or database, then
-   `pg_restore --no-owner --dbname="<empty db url>" erp-YYYY-MM-DD.dump`, and
-   run the same check with `RESTORE_POINT` set to the dump's time.
+   `pg_restore --no-owner --dbname="<empty db url>" erp-YYYY-MM-DD.dump`, then
+   `alter database <name> set timezone = 'Asia/Yangon'` (the file does not
+   carry it, and without it "today" is wrong until 06:30), and run the same check with `RESTORE_POINT` set to the dump's time.
 7. **Delete the test branch** when done, and note the date and the result.
 
 If any check fails, the backup is not trusted until the reason is found.
+
+| Drill | Backup | Result |
+|---|---|---|
+| 2027-01-01 | erp-2027-01-01.dump from R2, into a local PostgreSQL 18 | Restored in 6 s without errors; 193 tables and 40,100 rows, the same as the live shop |
 
 ## 3. A real restore
 

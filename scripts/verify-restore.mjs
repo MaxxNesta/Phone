@@ -45,8 +45,13 @@ try {
 
   for (const t of KEY) {
     const [{ n }] = await R`select count(*)::int as n from ${R(t)}`;
-    check(t === "app_user" || n > 0, `${t} has rows`, n.toLocaleString("en-US"));
+    // A shop that has not sold yet has no sales cost.
+    check(t === "app_user" || t === "sales_cost_allocation" || n > 0, `${t} has rows`, n.toLocaleString("en-US"));
   }
+
+  // A pg_dump file leaves this setting behind (0192); without it "today" is wrong until 06:30.
+  const [tz] = await R`select current_setting('TimeZone') as db, (select timezone from company limit 1) as shop`;
+  check(tz.db === tz.shop, "database keeps the shop's day", tz.db === tz.shop ? tz.db : `is ${tz.db}; run: alter database <name> set timezone = '${tz.shop}'`);
 
   // Lines carry a signed amount: debits positive, credits negative, so a whole ledger sums to nought.
   const [tb] = await R`select coalesce(sum(amount), 0)::text as net, coalesce(sum(abs(amount)), 0)::text as moved from journal_line`;
