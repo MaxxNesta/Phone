@@ -53,6 +53,8 @@ function Mark({ letter, size, mood = "idle", still }: { letter: string; size?: "
  */
 function screenText(path: string) {
   const main = document.querySelector("main") ?? document.body;
+  // Titles and headings here are people: staff names never leave, and a customer's page names only the customer.
+  const people = /^\/(hr|crm|partners|logistics)(\/|$)/.test(path), staff = /^\/(hr|logistics)(\/|$)/.test(path);
   const seen = (el: Element) => !el.closest(".asst, .topbar, [hidden]") && el.getClientRects().length > 0;
   const say = (el: Element | null | undefined) => (el?.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 200);
   const box = [...document.querySelectorAll('[role="dialog"], [role="menu"], dialog[open]')].filter(seen).at(-1);
@@ -79,9 +81,9 @@ function screenText(path: string) {
   const uniq = (xs: string[], n: number) => [...new Set(xs.filter(Boolean))].slice(0, n);
   const list = (name: string, xs: string[], n: number) => { const u = uniq(xs, n); return u.length ? [`${name}: ${u.join(" | ")}`] : []; };
   const lines = [
-    `Page: ${say(main.querySelector("h1")) || document.title} (${path})`,
-    ...list("About", all(".page-sub").map(say), 1),
-    ...(box ? [`Open window in front: ${box.getAttribute("aria-label") || say(box.querySelector("h1, h2, h3")) || "menu"}`] : []),
+    `Page: ${staff ? "" : say(main.querySelector("h1")) || document.title} (${path})`,
+    ...(people ? [] : list("About", all(".page-sub").map(say), 1)),
+    ...(box ? [`Open window in front: ${(!people && (box.getAttribute("aria-label") || say(box.querySelector("h1, h2, h3")))) || "yes"}`] : []),
     ...uniq(all('[role="radio"][aria-checked="true"], [aria-pressed="true"], [role="tab"][aria-selected="true"]').filter(own).map((el) => {
       const group = el.closest('[role="radiogroup"], [role="tablist"], fieldset');
       const g = group?.getAttribute("aria-label") || say(group?.querySelector("legend"));
@@ -91,9 +93,9 @@ function screenText(path: string) {
     ...uniq(all("button[disabled]").map((el) => say(el)).filter((t) => t.length > 2).map((t) => `Greyed out: ${t}`), 5),
     ...uniq(all("input:invalid, select:invalid, textarea:invalid").map(named).filter(Boolean).map((t) => `Required, empty or not valid: ${t}`), 8),
     ...list("Status", all(".pill").filter(own).map(say), 6),
-    ...list("Headings", all("h2, h3, legend").filter(own).map(say), 20),
+    ...(people ? [] : list("Headings", all("h2, h3, legend").filter(own).map(say), 20)),
     ...list("Buttons", words(all('button, a.btn, [role="menuitem"], summary').filter((el) => own(el) && !card(el))), 45),
-    ...list("Links", words(all("a[href]:not(.btn, [role=menuitem])").filter((el) => own(el) && !card(el))), 25),
+    ...list("Links", words(all("a[href]:not(.btn, [role=menuitem], [href^=tel], [href^=mailto])").filter((el) => own(el) && !card(el))), 25),
     ...list("Boxes", all('input:not([type="hidden"], [type="radio"], [type="checkbox"]), select, textarea').filter(own)
       .map((el) => { const n = named(el); return n && `${n} (${(el as HTMLInputElement).value ? "filled" : "empty"})`; }), 35),
     ...list("Tick boxes", all('input[type="checkbox"], input[type="radio"], [role="switch"]').filter(own)

@@ -4,7 +4,7 @@
 //   npx tsx scripts/test-assistant-guide.mts
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { GUIDE, guideForScreen } from "../lib/assistant-guide.ts";
+import { GUIDE, guideForScreen, noContacts } from "../lib/assistant-guide.ts";
 import { HOWTO_MORE } from "../lib/assistant-howto-more.ts";
 
 let failed = 0;
@@ -50,6 +50,10 @@ const menu = ["Dashboard (/)", "အရောင်း [Sales History] > လက�
 const at = (path: string) => guideForScreen(`Page: x (${path})\nButtons: y`, menu).join();
 check("a page finds its own sections", [["/sales/promotions", "h42"], ["/sales/orders/12", "h33"]].filter(([p, id]) => !at(p).split(",").includes(id)).map(([p]) => `${p}: ${at(p)}`));
 check("an unknown page finds none", ["/nowhere", "/"].filter((p) => at(p)));
+
+check("phones, emails and NRC numbers are taken out", ["09 420 123 456", "09-420123456", "+959420123456", "959420123456", "၀၉၄၂၀၁၂၃၄၅၆", "aye.aye@shop.com", "12/KaMaNa(N)123456", "၁၂/ကမန(နိုင်)၁၂၃၄၅၆"]
+  .filter((x) => !/^Call \[(phone|email|NRC)\] now$/.test(noContacts(`Call ${x} now`))));
+check("document numbers, IMEIs, dates and money stay", ["DS20261228002", "356789104567892", "2026-09-28", "12,450,000 MMK", "Invoice 0912"].filter((x) => noContacts(x) !== x));
 
 console.log(failed ? `${failed} FAILED` : "All passed");
 process.exit(failed ? 1 : 0);

@@ -62,3 +62,9 @@ export function guideForScreen(screen: string, menu: string[]) {
   }).sort((a, b) => b.href.length - a.href.length);
   return pages.length ? GUIDE.filter((s) => s.text.includes(pages[0].name)).map((s) => s.id) : [];
 }
+
+/** The screen text without phone numbers, emails or NRC numbers, wherever on a page they came from. */
+export const noContacts = (screen: string) => screen
+  .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, "[email]")
+  .replace(/[\d\u1040-\u1049]{1,2}\/[^\s()\/]{2,20}\s?\([^\s()]{1,12}\)\s?[\d\u1040-\u1049]{5,6}/g, "[NRC]")
+  .replace(/(?<![\dA-Za-z])(?:\+\d{1,3}|959|09|\u1040\u1049)[\d\u1040-\u1049\s-]{6,14}[\d\u1040-\u1049](?!\d)/g, "[phone]");
