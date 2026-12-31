@@ -4,16 +4,16 @@ import { useActionState, useEffect, useState } from "react";
 import { tillForget } from "@/lib/till-store";
 import { Eye, EyeOff } from "lucide-react";
 import { signIn, createFirstAdmin } from "@/lib/auth-actions";
-import { useNotice } from "@/components/toast";
 
 export function LoginForm({ firstRun, next }: { firstRun: boolean; next: string }) {
   const [state, action, pending] = useActionState(firstRun ? createFirstAdmin : signIn, null);
-  useNotice(state);
   // Signed out or timed out: the till's offline copy of the shop goes with the session.
   useEffect(() => { void tillForget(); }, []);
   // Typing a password on a phone keyboard blind is where most failed sign-ins
   // come from; showing it is the person's choice and never the default.
   const [reveal, setReveal] = useState(false);
+  // Held here because the form empties itself after a refused try: only the password is typed again.
+  const [who, setWho] = useState("");
 
   return (
     <form action={action} className="form login-form">
@@ -41,7 +41,8 @@ export function LoginForm({ firstRun, next }: { firstRun: boolean; next: string 
       <div className="field">
         <label htmlFor="email">Sign-in name</label>
         <input id="email" name="email" type="text" required autoComplete="username" autoFocus
-          placeholder="cashier1 or name@company.com" inputMode="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} />
+          value={who} onChange={(e) => setWho(e.target.value)}
+          placeholder="cashier1" inputMode="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} />
       </div>
       <div className="field">
         <label htmlFor="password">Password</label>
