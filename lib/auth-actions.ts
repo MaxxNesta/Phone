@@ -267,10 +267,12 @@ export async function setUserPassword(_prev: Result, fd: FormData): Promise<Resu
   catch (e) { return { error: (e as Error).message }; }
   if (id === admin.id) {
     const { ip } = await requestFrom();
-    if (await tooManyFailures(sql, was.email, ip)) return { error: `Too many wrong passwords. Wait ${LOGIN_LIMITS.windowMinutes} minutes and try again.` };
+    // Counted by account, not email: an administrator can change their own email and start the count again.
+    const tries = `user:${id}`;
+    if (await tooManyFailures(sql, tries, ip)) return { error: `Too many wrong passwords. Wait ${LOGIN_LIMITS.windowMinutes} minutes and try again.` };
     const current = String(fd.get("current") ?? "");
     if (current.length > MAX_PASSWORD || !verifyPassword(current, was.password_hash)) {
-      await recordFailure(sql, was.email, ip);
+      await recordFailure(sql, tries, ip);
       return { error: "Your current password is not right." };
     }
   }
@@ -284,7 +286,7 @@ export async function setUserPassword(_prev: Result, fd: FormData): Promise<Resu
     // Phones paired by QR (0254) open new sessions with their own key, no password asked.
     await tx`update crm_device set revoked_at = now() where user_id = ${id} and revoked_at is null`;
     await tx`update crm_pair_code set expires_at = now() where user_id = ${id} and used_at is null and expires_at > now()`;
-    await tx`delete from login_failure where email = ${was.email}`;
+    await tx`delete from login_failure where email in (${was.email}, ${`user:${id}`})`;
   });
   revalidatePath("/settings/users");
   return { ok: `Password changed for ${was.name}` };
