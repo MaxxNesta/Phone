@@ -1,4 +1,5 @@
 /* Repairs (0304): the look of Give free, with a line of three steps. */
+.sx-hint a { color: var(--link); }
 .rp-list .pl-table td small { display: block; color: var(--ink-soft); }
 .rp-state { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; } .rp-state::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--ink-soft); }
 .rp-state.REPAIRING::before { background: var(--blue); } .rp-state.READY_PAID::before { background: var(--ok); } .rp-state.READY_UNPAID::before { background: #E3A008; }
@@ -27,6 +28,10 @@
 .gv .gv-body textarea { width: 100%; min-height: 64px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); color: var(--ink); font: inherit; font-size: 15px; resize: vertical; }
 .rp-chips { display: flex; flex-wrap: wrap; gap: 8px; } .gv .rp-chips button { min-height: 40px; height: auto; padding: 0 15px; border: 1px solid var(--line); border-radius: 20px; background: var(--surface); color: var(--ink); font: inherit; font-size: 15px; font-weight: 400; cursor: pointer; transition: background .15s, border-color .15s; } .gv .rp-chips button:hover { border-color: var(--sub); } .gv .rp-chips button.on { border-color: var(--blue); background: color-mix(in srgb, var(--blue) 10%, var(--surface)); }
 .rp-known { display: flex; align-items: center; gap: 10px; min-height: 42px; margin: 0; } .rp-known b { font-size: 16px; font-weight: 600; }
+
+.gv .rp-chips input { flex: 1 1 160px; max-width: 260px; min-height: 40px; }
+.rp-places .card-body { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 6px; } .rp-places ul { display: grid; gap: 4px; width: 100%; margin: 8px 0; padding: 0; list-style: none; }
+.rp-places li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; min-height: 56px; padding: 6px 0; border-top: 1px solid var(--line-soft); } .rp-places label { display: inline-flex; align-items: center; gap: 10px; margin: 0; font-size: 15px; } .rp-places li > label:first-child { min-width: 220px; } .rp-places .rp-from { white-space: nowrap; } .rp-places .rp-from { min-width: 0; max-width: 100%; } .rp-places .rp-from select { min-width: 0; }
 
 .rp-pay { display: grid; gap: 12px; justify-items: start; } .rp-payrow { position: relative; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; width: 100%; } .rp-payrow:has(> .gb-x) { padding-right: 36px; } .gv .rp-payrow > .gb-x { position: absolute; right: 0; top: 27px; } .rp-payrow input.money-in { text-align: right; font-variant-numeric: tabular-nums; }
 .gv-panel .rp-payrow { grid-template-columns: minmax(0, 1fr); }

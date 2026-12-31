@@ -143,6 +143,8 @@ export type InvoiceInput = {
 
 export type SalesInvoiceInput = InvoiceInput & {
   salesmanId?: string | null;
+  /** Numbered on its own series, SV, instead of the shop's DS (a repair, 0305). */
+  numbering?: "REPAIR_INVOICE";
   /**
    * The voucher discount on the whole sale (2026-12-02), as a rate or an
    * amount; the amount wins when both are given. Spread over the lines after
@@ -1182,7 +1184,7 @@ async function claimVoidSeries(tx: TransactionSql, documentId: string, alsoOn: s
   const today = todayLocal();
   const series = await tx`
     with recursive composed as (
-      select id, company_id, doc_type, voucher_direction, posting_date
+      select id, company_id, case when repair_id is not null and doc_type = 'SALES_INVOICE' then 'REPAIR_INVOICE' else doc_type end as doc_type, voucher_direction, posting_date
         from document where id = ${documentId}
       union all
       select d.id, d.company_id, d.doc_type, d.voucher_direction, d.posting_date
@@ -1217,6 +1219,9 @@ async function claimVoidSeries(tx: TransactionSql, documentId: string, alsoOn: s
      order by ns.series_date, ns.document_type
        for update of ns`;
 }
+
+/** The series a document is numbered on: a repair's invoice has its own (0305). */
+const numberedAs = (d: { doc_type?: unknown; repair_id?: unknown }) => (d.doc_type === "SALES_INVOICE" && d.repair_id ? "REPAIR_INVOICE" : d.doc_type as string);
 
 async function documentNumberFor(
   tx: TransactionSql,
@@ -4559,13 +4564,13 @@ async function _postSalesInvoice(
   // A cash receipt and a consignor's bill are numbered after this invoice's
   // journal entry: their series are claimed first, so the journal's is last.
   await claimNumberSeries(tx, companyId, docDate, [
-    "SALES_INVOICE",
+    input.numbering ?? "SALES_INVOICE",
     ...(cashIn > 0 ? ["CUSTOMER_RECEIPT"] : []),
     ...(input.deliveryId ? ["PURCHASE_INVOICE"] : []),
   ]);
 
   const { docNo, version } = await documentNumberFor(
-    tx, companyId, "SALES_INVOICE", docDate, input.amendOf);
+    tx, companyId, input.numbering ?? "SALES_INVOICE", docDate, input.amendOf);
 
   // Priced here rather than trusting figures the browser worked out. The
   // bands are company data, the arithmetic is the same pure function the
@@ -11552,7 +11557,7 @@ async function voidDocumentIn(
       select id, company_id, doc_type, doc_no, partner_id, location_id, currency,
              exchange_rate, net_total, tax_total, gross_total, journal_entry_id,
              status, reversed_by_document_id, fiscal_year_id, voucher_direction,
-             lifecycle_owner_id, ar_on_handover, driver_id,
+             lifecycle_owner_id, ar_on_handover, driver_id, repair_id,
              to_char(doc_date, 'YYYY-MM-DD') as doc_date,
              to_char(posting_date, 'YYYY-MM-DD') as posting_date
         from document where id = ${documentId} for update`;
@@ -11659,7 +11664,7 @@ async function voidDocumentIn(
     // counter on the prefix, so this can no longer collide either way — but
     // passing it keeps the reversal filed where a reader would look for it.
     const docNoRows = await tx`
-      select fn_next_document_no(${doc.company_id}, ${doc.doc_type},
+      select fn_next_document_no(${doc.company_id}, ${numberedAs(doc)},
                                  ${plan.reversalDate}::date,
                                  ${doc.voucher_direction ?? null}) as no`;
     const reversalNo = docNoRows[0].no;

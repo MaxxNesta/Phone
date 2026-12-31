@@ -1,14 +1,15 @@
+import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import { DataTable, type DataRow } from "@/components/data-table";
 import { RankBars, RoundBars, type BRow } from "@/components/sales-report-charts";
 import { money } from "@/lib/format";
-import type { ServiceRow } from "@/lib/queries";
+import type { ServiceSales as Sales } from "@/lib/queries";
 import { DAMAGE } from "@/lib/repair-rules";
 
 /** The sales report's By service tab: what was repaired and which services were sold, with the parts they used. */
-export async function ServiceSales({ rows, seeCost, currency, when, file }: { rows: ServiceRow[]; seeCost: boolean; currency: string; when: string; file: string }) {
+export async function ServiceSales({ data, seeCost, currency, when, file }: { data: Sales; seeCost: boolean; currency: string; when: string; file: string }) {
   const [t, d] = await Promise.all([getTranslations("serviceSales"), getTranslations("repairs.damage")]);
-  const list = rows.map((r) => {
+  const list = data.rows.map((r) => {
     const total = r.fee + r.parts, profit = total - r.cost;
     return { ...r, title: r.name ?? (DAMAGE.filter((x) => r.kinds.includes(x)).map((x) => d(x)).join(", ") || t("otherRepair")), total, profit, margin: total > 0 ? (profit / total) * 100 : null };
   });
@@ -32,11 +33,23 @@ export async function ServiceSales({ rows, seeCost, currency, when, file }: { ro
   const right = { sortable: true, align: "r" as const };
   return <>
     <section className="sx-kpis">
-      <div className="pl-dark sx-hero"><span className="sx-hk">{t("fees")}</span><b>{money(sum("fee"))}<small>{currency}</small></b><span className="sx-hs">{t("timesSold", { n: money(sum("times")) })}</span></div>
+      <div className="pl-dark sx-hero"><span className="sx-hk">{t("fees")}</span><b>{money(sum("fee"))}<small>{currency}</small></b><span className="sx-hs">{t("timesSold", { n: money(sum("times")), count: sum("times") })}</span></div>
       <div className="sx-k"><small>{t("parts")}</small><b>{money(sum("parts"))}</b><span>{t("partsNote")}</span><RoundBars v={top("parts")} /></div>
       {seeCost && <><div className="sx-k"><small>{t("cost")}</small><b>{money(sum("cost"))}</b><span>{t("costNote")}</span><RoundBars v={top("cost")} /></div>
         <div className="sx-k"><small>{t("profit")}</small><b>{money(sum("profit"))}</b><span>{t("profitNote")}</span><RoundBars v={top("profit")} /></div></>}
     </section>
+    {data.shared.map((s) => {
+      const phone = s.phone ?? t("otherShop"), service = s.service, earned = s.fee + s.parts - s.owed - (s.cost - s.phoneCost), extra = earned - s.fee;
+      return <section key={service} className="sx-card">
+        <div className="sx-cardhead"><div><h2>{t("between", { phone, service })}</h2><p>{t("betweenNote")}</p></div></div>
+        <div className="sx-kpis eq">
+          <div className="sx-k"><small>{t("owes", { phone, service })}</small><b>{money(s.owed)}</b><span>{t("owesNote", { phone })}</span></div>
+          {seeCost && <><div className="sx-k"><small>{t("earned", { shop: phone })}</small><b>{money(s.owed - s.phoneCost)}</b><span>{t("phoneNote", { n: money(s.owed), cost: money(s.phoneCost) })}</span></div>
+            <div className="sx-k"><small>{t("earned", { shop: service })}</small><b>{money(earned)}</b><span>{t(extra < 0 ? "serviceLess" : "serviceNote", { fee: money(s.fee), extra: money(Math.abs(extra)) })}</span></div></>}
+        </div>
+        {s.unpriced > 0 && <p className="sx-hint">{t("unpriced", { n: money(s.unpriced), phone })} <Link href="/items/prices">{t("priceLevels")}</Link></p>}
+      </section>;
+    })}
     {list.length > 1 && <RankBars rows={bars} title={t("most")} seeCost={seeCost} note={when} />}
     <section className="sx-card">
       <div className="sx-cardhead"><div><h2>{t("every")}</h2><p>{t("where")}</p></div></div>
@@ -44,5 +57,13 @@ export async function ServiceSales({ rows, seeCost, currency, when, file }: { ro
         columns={[{ key: "name", label: t("service"), sortable: true }, { key: "times", label: t("times"), ...right }, { key: "fee", label: t("fee"), ...right }, { key: "parts", label: t("partsCol"), ...right }, { key: "total", label: t("total"), ...right },
           ...(seeCost ? [{ key: "cost", label: t("cost"), ...right }, { key: "profit", label: t("profit"), ...right }, { key: "margin", label: t("margin"), ...right }] : [])]} />
     </section>
+    {data.people.some((p) => p.name) && <section className="sx-card">
+      <div className="sx-cardhead"><div><h2>{t("who")}</h2></div></div>
+      <DataTable tableClassName="pl-table sx-table" emptyLabel={t("empty")} searchPlaceholder={t("searchWho")} defaultSort={{ key: "fee", dir: "desc" }} csvFilename={file.replace(/\.csv$/, "-technicians.csv")}
+        rows={data.people.map((p) => ({ key: p.name ?? "", searchText: (p.name ?? "").toLowerCase(), sort: { name: (p.name ?? "").toLowerCase(), times: p.times, fee: p.fee, parts: p.parts, total: p.fee + p.parts },
+          csv: { name: p.name ?? t("noName"), times: p.times, fee: p.fee, parts: p.parts, total: p.fee + p.parts },
+          node: <tr><td className="wrap salesname">{p.name ?? t("noName")}</td><td className="r">{money(p.times)}</td><td className="r">{money(p.fee)}</td><td className="r sx-sub">{p.parts ? money(p.parts) : "—"}</td><td className="r"><strong>{money(p.fee + p.parts)}</strong></td></tr> }))}
+        columns={[{ key: "name", label: t("technician"), sortable: true }, { key: "times", label: t("phones"), ...right }, { key: "fee", label: t("repairFees"), ...right }, { key: "parts", label: t("partsCol"), ...right }, { key: "total", label: t("total"), ...right }]} />
+    </section>}
   </>;
 }

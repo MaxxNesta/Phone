@@ -58,8 +58,8 @@ export function PayRows({ pay, label, single }: { pay: Pay; label: string; singl
 
 // ------------------------------------------------------------- the phone --
 
-export type Details = { device: string; colour: string; imei: string; damage: string[]; problem: string; leftWith: string[]; warranty: Warranty; note: string };
-const BLANK: Details = { device: "", colour: "", imei: "", damage: [], problem: "", leftWith: [], warranty: "NO", note: "" };
+export type Details = { device: string; colour: string; imei: string; damage: string[]; problem: string; leftWith: string[]; warranty: Warranty; note: string; technician: string };
+const BLANK: Details = { device: "", colour: "", imei: "", damage: [], problem: "", leftWith: [], warranty: "NO", note: "", technician: "" };
 
 function Chips({ all, on, label, name, onPick }: { all: readonly string[]; on: string[]; label: string; name: (x: string) => string; onPick: (v: string[]) => void }) {
   return <div role="group" aria-label={label}><small className="gv-lab">{label}</small><div className="rp-chips">
@@ -67,7 +67,18 @@ function Chips({ all, on, label, name, onPick }: { all: readonly string[]; on: s
   </div></div>;
 }
 
-function PhoneFields({ d, set }: { d: Details; set: (over: Partial<Details>) => void }) {
+/** Who repairs it: a name used before is one tap, a new one is typed once. */
+export function Technician({ names, value, onPick }: { names: string[]; value: string; onPick: (v: string) => void }) {
+  const t = useTranslations("repairs");
+  const [typing, setTyping] = useState(!names.length || (value !== "" && !names.includes(value)));
+  return <div role="group" aria-label={t("technician")}><small className="gv-lab">{t("technician")}</small><div className="rp-chips">
+    {names.map((n) => <button key={n} type="button" aria-pressed={!typing && value === n} className={!typing && value === n ? "on" : ""} onClick={() => { onPick(!typing && value === n ? "" : n); setTyping(false); }}>{n}</button>)}
+    {names.length > 0 && <button type="button" aria-pressed={typing} className={typing ? "on" : ""} onClick={() => { onPick(""); setTyping(!typing); }}>{t("newTechnician")}</button>}
+    {typing && <input value={value} maxLength={60} autoComplete="off" autoFocus={names.length > 0} aria-label={t("technicianName")} placeholder={t("technicianName")} onChange={(e) => onPick(e.target.value)} />}
+  </div></div>;
+}
+
+function PhoneFields({ d, names, set }: { d: Details; names: string[]; set: (over: Partial<Details>) => void }) {
   const t = useTranslations("repairs");
   return <>
     <div className="gv-cols rp-three">
@@ -82,11 +93,12 @@ function PhoneFields({ d, set }: { d: Details; set: (over: Partial<Details>) => 
       <div><small className="gv-lab">{t("warranty")}</small><Seg value={d.warranty} label={t("warranty")} onPick={(warranty) => set({ warranty })} options={WARRANTY.map((w) => ({ value: w, label: t(`warrantyIs.${w}`) }))} /></div>
       <label>{t("note")}<input value={d.note} maxLength={1000} onChange={(e) => set({ note: e.target.value })} /></label>
     </div>
+    <Technician names={names} value={d.technician} onPick={(technician) => set({ technician })} />
   </>;
 }
 
 /** Putting right what was written down as the phone came in. */
-export function EditPhone({ id, was, onClose }: { id: string; was: Details; onClose: () => void }) {
+export function EditPhone({ id, was, names, onClose }: { id: string; was: Details; names: string[]; onClose: () => void }) {
   const t = useTranslations("repairs");
   const router = useRouter(), ref = useRef<HTMLDialogElement>(null);
   const [d, setD] = useState(was), [busy, save] = useTransition();
@@ -98,14 +110,14 @@ export function EditPhone({ id, was, onClose }: { id: string; was: Details; onCl
   });
   return <dialog ref={ref} className="gb-inside gv" aria-labelledby="rp-edit" onClose={onClose}><div>
     <header><h2 id="rp-edit">{t("editPhone")}</h2><button type="button" className="gb-x" aria-label={t("close")} onClick={() => ref.current?.close()}><X size={18} aria-hidden="true" /></button></header>
-    <div className="gv-body rp-flush"><PhoneFields d={d} set={(o) => setD({ ...d, ...o })} /></div>
+    <div className="gv-body rp-flush"><PhoneFields d={d} names={names} set={(o) => setD({ ...d, ...o })} /></div>
     <footer><button type="button" className="gv-go" disabled={busy || !d.device.trim()} onClick={submit}>{busy && <Loader2 size={16} className="usp-spin" aria-hidden="true" />}{t("save")}</button></footer>
   </div></dialog>;
 }
 
 // ------------------------------------------------------------- taking in --
 
-export function TakeInForm({ places, channels, canAdd }: { places: Place[]; channels: Record<string, Channel[]>; canAdd: boolean }) {
+export function TakeInForm({ places, names, channels, canAdd }: { places: Place[]; names: string[]; channels: Record<string, Channel[]>; canAdd: boolean }) {
   const t = useTranslations("repairs");
   const router = useRouter();
   const [locationId, setPlace] = useState(places[0].id);
@@ -146,7 +158,7 @@ export function TakeInForm({ places, channels, canAdd }: { places: Place[]; chan
           </div>
           <p className="gv-hint" aria-live="polite">{digits < 7 ? t("phoneFirst") : known === undefined ? t("looking") : known ? t("knownCustomer") : t(canAdd ? "newCustomer" : "askToAdd")}</p></div>
         </section>
-        <section className="gv-card"><div className="gv-h"><h2>{t("thePhone")}</h2></div><div className="gv-body"><PhoneFields d={d} set={(o) => setD({ ...d, ...o })} /></div></section>
+        <section className="gv-card"><div className="gv-h"><h2>{t("thePhone")}</h2></div><div className="gv-body"><PhoneFields d={d} names={names} set={(o) => setD({ ...d, ...o })} /></div></section>
       </div>
       <aside className="gv-card gv-panel gv-body rp-side">
         <h2>{t("depositMaybe")}</h2>

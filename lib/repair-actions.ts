@@ -10,7 +10,7 @@ import { cleanNum, cleanStr, isUuid } from "./input";
 import { partnerByPhone, PhoneTaken } from "./new-customer";
 import type { TenderIn } from "./payment-channels";
 import { priceFacts, priceProblem } from "./price-guard";
-import { chargeOf, editRepair, once, partFor, RepairStop, sameCharge, saveCharge, settleRepair, takeIn, undoStep, type PartLine, type RepairDetails } from "./repairs";
+import { chargeOf, editRepair, once, partFor, repairPlaces, RepairStop, sameCharge, saveCharge, settleRepair, takeIn, undoStep, type PartLine, type RepairDetails } from "./repairs";
 import { DAMAGE, LEFT_WITH, WARRANTY, type RepairCharge } from "./repair-rules";
 
 const RELOAD = "Could not read this. Reload the page and try again.";
@@ -34,7 +34,7 @@ async function mine(u: SessionUser, ticketId: string): Promise<{ partnerId: stri
 const chosen = (given: unknown, from: readonly string[]) => (Array.isArray(given) ? from.filter((x) => given.includes(x)) : []);
 const readDetails = (d: RepairDetails): RepairDetails => ({
   device: cleanStr(d.device, "The phone", 120), colour: cleanStr(d.colour, "The colour", 60), imei: cleanStr(d.imei, "The IMEI", 40), damage: chosen(d.damage, DAMAGE),
-  problem: cleanStr(d.problem, "What is wrong", 1000), leftWith: chosen(d.leftWith, LEFT_WITH), warranty: WARRANTY.find((w) => w === d.warranty) ?? "NO", note: cleanStr(d.note, "The note", 1000),
+  problem: cleanStr(d.problem, "What is wrong", 1000), leftWith: chosen(d.leftWith, LEFT_WITH), warranty: WARRANTY.find((w) => w === d.warranty) ?? "NO", note: cleanStr(d.note, "The note", 1000), technician: cleanStr(d.technician, "The technician", 60),
 });
 function readTenders(given: unknown): TenderIn[] {
   if (!Array.isArray(given) || given.length > 10) throw new Error(RELOAD);
@@ -64,9 +64,7 @@ export async function takeInAction(input: TakeInForm): Promise<{ id: string; no:
   try {
     if (!isUuid(input.id) || !isUuid(input.locationId) || (input.partnerId && !isUuid(input.partnerId))) return { error: RELOAD };
     if (input.customer && !can(u, "partners.manage")) return { error: "Only someone who may add customers can save a new one. Ask them, or use a customer you already have." };
-    await assertMyBranch(input.locationId);
-    const [place] = await sql`select 1 from location where id = ${input.locationId} and company_id = ${u.companyId} and is_active and is_stock_location and not is_quarantine and not is_transit`;
-    if (!place) return { error: RELOAD };
+    if (!(await repairPlaces(u)).some((p) => p.id === input.locationId)) return { error: "Phones are not taken in at this branch. Reload the page, or ask an administrator (Settings, Branches & warehouses)." };
     const tr = await serverT("pos"), tenders = readTenders(input.tenders);
     const made = await sql.begin((tx) => takeIn(tx, u, {
       ...readDetails(input), id: input.id, locationId: input.locationId, partnerId: input.partnerId, tenders,
@@ -109,7 +107,7 @@ export type SettleForm = {
   key: string; ticketId: string;
   /** What the page has as the price, saved first when it changed. Null leaves it. */
   charge: RepairCharge | null;
-  finish?: boolean; notRepaired?: boolean; take?: boolean; tenders: TenderIn[]; back?: TenderIn | null; dueDate?: string | null;
+  finish?: boolean; notRepaired?: boolean; technician?: string; take?: boolean; tenders: TenderIn[]; back?: TenderIn | null; dueDate?: string | null;
 };
 
 /** Everything the counter does to a repair after taking it in: its price, finishing it, money either way, handing it over. */
@@ -129,7 +127,7 @@ export async function settleRepairAction(input: SettleForm): Promise<{ no: strin
     const tr = await serverT("pos");
     const r = await once(u.companyId, input.key, async (tx) => {
       if (charge) await saveCharge(tx, u.companyId, input.ticketId, charge);
-      return settleRepair(tx, u, { ticketId: input.ticketId, finish: !!input.finish, notRepaired: !!input.notRepaired, take: !!input.take, tenders, back, dueDate: due }, tr);
+      return settleRepair(tx, u, { ticketId: input.ticketId, finish: !!input.finish, notRepaired: !!input.notRepaired, technician: input.technician === undefined ? undefined : cleanStr(input.technician, "The technician", 60), take: !!input.take, tenders, back, dueDate: due }, tr);
     });
     refresh();
     return r ? { no: r.no, invoice: r.invoice } : { done: true };

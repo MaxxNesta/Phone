@@ -11,7 +11,7 @@ import type { PartLine, RepairTicket } from "@/lib/repairs";
 import type { Channel } from "@/lib/payment-channels";
 import { dateTime } from "@/lib/format";
 import { MoneyInput } from "./money-input";
-import { EditPhone, PayRows, usePay } from "./repair-form";
+import { EditPhone, PayRows, Technician, usePay } from "./repair-form";
 import { SearchSelect } from "./search-select";
 import { notify } from "./toast";
 
@@ -19,8 +19,8 @@ const fmt = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 2 
 type Mode = "FINISH" | "NOT_REPAIRED" | "PAY" | "DEPOSIT";
 
 /** One repair: what it costs, what is paid, and the next step. */
-export function RepairView({ ticket: r, channels, parts: shelf, work, canVoid, mayRefund, today }: {
-  ticket: RepairTicket; channels: Channel[]; parts: { id: string; code: string; name: string }[]; work: boolean; canVoid: boolean; mayRefund: boolean; today: string;
+export function RepairView({ ticket: r, names, channels, parts: shelf, work, canVoid, mayRefund, today }: {
+  ticket: RepairTicket; names: string[]; channels: Channel[]; parts: { id: string; code: string; name: string; at: string | null }[]; work: boolean; canVoid: boolean; mayRefund: boolean; today: string;
 }) {
   const t = useTranslations("repairs");
   const router = useRouter();
@@ -35,11 +35,13 @@ export function RepairView({ ticket: r, channels, parts: shelf, work, canVoid, m
   const changed = open && JSON.stringify([charge.fee, charge.parts.map((p) => [p.itemId, p.qty, p.price])]) !== stored;
   const total = open ? chargeTotal(charge) : r.total;
   const left = open ? repairMoney({ charge: total, held: r.held, owed: null, finished: r.finished, notRepaired: false }).left : r.left;
+  /** The most of a part this repair can have: all from this shelf, or all from the shop its parts come from. */
+  const most = (p: PartLine) => Math.max(p.free ?? 0, p.there);
   const patch = (id: string, over: Partial<PartLine>) => setParts((x) => x.map((p) => (p.itemId === id ? { ...p, ...over } : p)));
   const add = (id: string) => { if (!id) return; run(async () => {
     const p = await repairPart(r.id, id).catch(() => null);
     if (!p) return notify("error", t("notSaved"));
-    if (!p.free) return notify("warning", t("noneFree", { name: p.name }));
+    if (!most(p)) return notify("warning", t("noneFree", { name: p.name }));
     setParts((x) => (x.some((y) => y.itemId === id) ? x : [...x, p]));
   }); };
   /** Sends one press, and says what came of it. Answered, the next press is a new one; not answered, the same one again. */
@@ -89,17 +91,18 @@ export function RepairView({ ticket: r, channels, parts: shelf, work, canVoid, m
             <div className="rp-line"><span className="gv-name"><b>{t("fee")}</b></span>
               {open ? <MoneyInput aria-label={t("fee")} min="0" value={fee} placeholder="0" onChange={(e) => setFee(e.target.value)} /> : <strong>{fmt(r.fee)}</strong>}</div>
             {parts.map((p) => <div key={p.itemId} className="rp-line part">
-              <span className="gv-name"><b>{p.name}</b><small className={open && p.free !== null && p.qty > p.free ? "bad" : ""}>{open && p.free !== null ? t("canHave", { n: fmt(p.free), unit: p.unit }) : p.code}</small></span>
+              <span className="gv-name"><b>{p.name}</b><small className={open && p.free !== null && p.qty > most(p) ? "bad" : ""}>{!open || p.free === null ? p.code : p.qty > p.free && p.there > p.free ? t("canHaveAt", { shop: r.partsFrom ?? "", n: fmt(p.there), unit: p.unit }) : t("canHave", { n: fmt(p.free), unit: p.unit })}</small>
+                {r.partsFrom && p.free !== null && <small>{p.phonePrice === null ? t("noPhonePrice", { shop: r.partsFrom }) : t("phonePrice", { shop: r.partsFrom, n: fmt(p.phonePrice) })}{p.phonePrice !== null && p.price > p.phonePrice && <> · {t("extra", { n: fmt(p.price - p.phonePrice) })}</>}</small>}</span>
               {open ? <><span className="gv-step">
                 <button type="button" aria-label={t("less", { name: p.name })} disabled={p.qty <= 1} onClick={() => patch(p.itemId, { qty: p.qty - 1 })}><Minus size={13} aria-hidden="true" /></button>
                 <label><input inputMode="numeric" value={p.qty} aria-label={`${p.name}, ${p.unit}`} onFocus={(e) => e.target.select()} onChange={(e) => patch(p.itemId, { qty: Math.max(1, Number(e.target.value.replace(/\D/g, "")) || 1) })} /><small>{p.unit}</small></label>
-                <button type="button" aria-label={t("more", { name: p.name })} disabled={p.free !== null && p.qty >= p.free} onClick={() => patch(p.itemId, { qty: p.qty + 1 })}><Plus size={13} aria-hidden="true" /></button></span>
+                <button type="button" aria-label={t("more", { name: p.name })} disabled={p.free !== null && p.qty >= most(p)} onClick={() => patch(p.itemId, { qty: p.qty + 1 })}><Plus size={13} aria-hidden="true" /></button></span>
                 <MoneyInput aria-label={t("priceOf", { name: p.name })} min="0" value={p.price || ""} placeholder="0" onChange={(e) => patch(p.itemId, { price: Number(e.target.value) || 0 })} />
                 <button type="button" className="gb-x" aria-label={t("remove", { name: p.name })} onClick={() => setParts((x) => x.filter((y) => y.itemId !== p.itemId))}><X size={16} aria-hidden="true" /></button></>
                 : <><span>{fmt(p.qty)} {p.unit}</span><strong>{fmt(p.qty * p.price)}</strong></>}
             </div>)}
             {open && <div className="gv-foot"><span className="gv-add"><SearchSelect key={parts.length} value="" aria-label={t("addPart")} placeholder={t("searchPart")} onChange={(e) => add(e.target.value)}>
-              <option value="">{t("addPart")}</option>{shelf.filter((s) => !parts.some((p) => p.itemId === s.id)).map((s) => <option key={s.id} value={s.id}>{s.code} · {s.name}</option>)}</SearchSelect><ChevronDown size={16} aria-hidden="true" /></span>
+              <option value="">{t("addPart")}</option>{shelf.filter((s) => !parts.some((p) => p.itemId === s.id)).map((s) => <option key={s.id} value={s.id}>{s.code} · {s.name}{s.at && ` · ${s.at}`}</option>)}</SearchSelect><ChevronDown size={16} aria-hidden="true" /></span>
               <span className="gv-hint">{t("partsKept")}</span></div>}
             {r.invoice && <div className="gv-foot"><span className="gv-hint">{t("onInvoice")} <Link href={`/documents/${r.invoice.id}`}>{r.invoice.no}</Link></span></div>}
           </>}
@@ -108,7 +111,7 @@ export function RepairView({ ticket: r, channels, parts: shelf, work, canVoid, m
         <section className="gv-card">
           <div className="gv-h"><h2>{t("thePhone")}</h2>{work && <button type="button" className="gv-link" onClick={() => setEditing(true)}>{t("change")}</button>}</div>
           <dl className="rp-facts">
-            {([[t("wrong"), [wrong, r.problem].filter(Boolean).join(". ")], [t("colour"), r.colour], [t("imei"), r.imei], [t("leftWith"), r.leftWith.map((x) => t(`left.${x}`)).join(", ")], [t("warranty"), t(`warrantyIs.${r.warranty}`)], [t("note"), r.note], [t("place"), r.place]] as [string, string][])
+            {([[t("wrong"), [wrong, r.problem].filter(Boolean).join(". ")], [t("colour"), r.colour], [t("imei"), r.imei], [t("leftWith"), r.leftWith.map((x) => t(`left.${x}`)).join(", ")], [t("warranty"), t(`warrantyIs.${r.warranty}`)], [t("note"), r.note], [t("technician"), r.technician], [t("place"), r.place]] as [string, string][])
               .filter(([, v]) => v).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
           </dl>
         </section>
@@ -144,21 +147,22 @@ export function RepairView({ ticket: r, channels, parts: shelf, work, canVoid, m
       </aside>
     </div>
 
-    {editing && <EditPhone id={r.id} was={{ device: r.device, colour: r.colour, imei: r.imei, damage: r.damage, problem: r.problem, leftWith: r.leftWith, warranty: r.warranty, note: r.note }} onClose={() => setEditing(false)} />}
-    {mode && <SettleBox mode={mode} ticket={r} total={mode === "NOT_REPAIRED" ? 0 : total} channels={channels} mayRefund={mayRefund} today={today} busy={busy} error={stop} onClose={() => { setMode(null); setStop(null); }} onSend={send} />}
+    {editing && <EditPhone id={r.id} names={names} was={{ device: r.device, colour: r.colour, imei: r.imei, damage: r.damage, problem: r.problem, leftWith: r.leftWith, warranty: r.warranty, note: r.note, technician: r.technician }} onClose={() => setEditing(false)} />}
+    {mode && <SettleBox mode={mode} ticket={r} names={names} total={mode === "NOT_REPAIRED" ? 0 : total} channels={channels} mayRefund={mayRefund} today={today} busy={busy} error={stop} onClose={() => { setMode(null); setStop(null); }} onSend={send} />}
   </div>;
 }
 
 /** Finishing, paying and handing over, in one window: most customers are waiting for the phone. */
-function SettleBox({ mode, ticket: r, total, channels, mayRefund, today, busy, error, onClose, onSend }: {
-  mode: Mode; ticket: RepairTicket; total: number; channels: Channel[]; mayRefund: boolean; today: string; busy: boolean; error: Refused | null; onClose: () => void;
+function SettleBox({ mode, ticket: r, names, total, channels, mayRefund, today, busy, error, onClose, onSend }: {
+  mode: Mode; ticket: RepairTicket; names: string[]; total: number; channels: Channel[]; mayRefund: boolean; today: string; busy: boolean; error: Refused | null; onClose: () => void;
   onSend: (form: Omit<SettleForm, "key" | "ticketId" | "charge">, ok: (no: string | null) => string, after?: () => void) => void;
 }) {
   const t = useTranslations("repairs");
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => { ref.current?.showModal(); }, []);
   const gone = r.state === "DONE", deposit = mode === "DEPOSIT";
-  const [takes, setTakes] = useState(true), [due, setDue] = useState("");
+  const [takes, setTakes] = useState(true), [due, setDue] = useState(""), [technician, setTechnician] = useState(r.technician);
+  const finishing = !deposit && !r.finished;
   const m = repairMoney({ charge: total, held: r.held, owed: r.invoice ? r.left + r.held - r.back : null, finished: true, notRepaired: mode === "NOT_REPAIRED" || r.notRepaired });
   const take = !deposit && !gone && takes;
   // Waiting for the phone, they pay what is left. Leaving it here, they pay when they come back unless something is typed.
@@ -168,7 +172,7 @@ function SettleBox({ mode, ticket: r, total, channels, mayRefund, today, busy, e
   const needsDay = take && owing > 0.005 && !r.invoice;
   const off = busy || over || pay.missing || back.missing || back.total > m.back + 0.005 || (needsDay && !due) || (deposit && !pay.total) || (gone && !pay.total && !back.total);
   const submit = () => onSend({
-    finish: !deposit && !r.finished, notRepaired: mode === "NOT_REPAIRED", take, tenders: m.left > 0 || deposit ? pay.tenders : [],
+    finish: finishing, notRepaired: mode === "NOT_REPAIRED", ...(finishing ? { technician } : {}), take, tenders: m.left > 0 || deposit ? pay.tenders : [],
     back: m.back > 0 && mayRefund ? back.tenders[0] ?? null : null, dueDate: needsDay ? due : null,
   }, (no) => (no && sold ? t("savedInvoice", { no }) : deposit ? t("savedDeposit") : take ? t("handed") : t("savedFinished")), () => ref.current?.close());
   const title = t(`box.${mode === "PAY" && m.left <= 0.005 ? "BACK" : mode}`);
@@ -183,6 +187,7 @@ function SettleBox({ mode, ticket: r, total, channels, mayRefund, today, busy, e
           {(r.invoice ? r.paid : r.held) > 0 && <div><dt>{t(r.invoice ? "paid" : "deposit")}</dt><dd>{fmt(r.invoice ? r.paid : r.held)}</dd></div>}
           {!deposit && <div className="sum"><dt>{t(m.back > 0 ? "toGiveBack" : "leftToPay")}</dt><dd>{fmt(m.back > 0 ? m.back : m.left)}</dd></div>}
         </dl>
+        {finishing && <Technician names={names} value={technician} onPick={setTechnician} />}
         {!deposit && !gone && <div className="gv-cards rp-two" role="group" aria-label={t("whereNow")}>
           <button type="button" aria-pressed={takes} className={takes ? "on" : ""} onClick={() => setTakes(true)}><b>{t("takesNow")}</b><small>{t("takesNote")}</small></button>
           <button type="button" aria-pressed={!takes} className={takes ? "" : "on"} onClick={() => setTakes(false)}><b>{t("staysHere")}</b><small>{t("staysNote")}</small></button>

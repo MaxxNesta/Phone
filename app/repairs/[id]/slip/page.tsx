@@ -47,7 +47,7 @@ export default async function RepairSlip({ params, searchParams }: { params: Pro
       <dl className="rc-meta">{rows.filter(([, v]) => v).map(([k, v]) => <div key={k} style={{ display: "contents" }}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
       <hr className="rc-rule" />
       <dl className="rc-meta rp-sign">
-        <dt>လက်ခံသူလက်မှတ်</dt><dd>{r.takenBy ?? ""}</dd><dt>ပြုပြင်သူလက်မှတ်</dt><dd /><dt>Customer Sign</dt><dd /><dt>Sign Date</dt><dd />
+        <dt>လက်ခံသူလက်မှတ်</dt><dd>{r.takenBy ?? ""}</dd><dt>ပြုပြင်သူလက်မှတ်</dt><dd>{r.technician}</dd><dt>Customer Sign</dt><dd /><dt>Sign Date</dt><dd />
       </dl>
       <hr className="rc-rule" />
       <p className="rc-policy">Remark: Customer များ Service Center သို့ ပစ္စည်းလာအပ်သည့်နေ့မှစ၍ (၁)လအတွင်း မိမိပစ္စည်းကို လာယူပါ။ (၁)လကျော်လျှင် တာဝန်မယူပါ။</p>

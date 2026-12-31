@@ -5,6 +5,9 @@ import { takesReserved } from "./available";
 import { isUuid } from "./input";
 import { getOpenOrdersAwaitingGoods, getReservedQty } from "./queries";
 
+/** One at a time for what is free at a warehouse, until the transaction ends. */
+export const lockFree = (tx: TransactionSql, companyId: string, locationId: string) => tx`select pg_advisory_xact_lock(hashtextextended('reserved:' || ${companyId} || ':' || ${locationId}, 0))`;
+
 type Line = { itemId: string; qty: number; uomId?: string | null; sourceLineId?: string | null; source?: string };
 
 /**
@@ -25,7 +28,7 @@ export async function reservedProblem(tx: TransactionSql, companyId: string, war
     .map((l) => ({ ...l, itemId: l.itemId.toLowerCase(), uomId: l.uomId?.toLowerCase(), sourceLineId: l.sourceLineId?.toLowerCase() }));
   const ids = [...new Set(lines.map((l) => l.itemId))];
   if (!ids.length) return null;
-  await tx`select pg_advisory_xact_lock(hashtextextended('reserved:' || ${companyId} || ':' || ${locationId}, 0))`;
+  await lockFree(tx, companyId, locationId);
   const reserved = new Map((await getReservedQty(companyId, ids, tx, repair)).filter((r) => r.location_id === locationId).map((r) => [r.item_id as string, Number(r.reserved_qty)]));
   const named = lines.flatMap((l) => (l.sourceLineId ? [l.sourceLineId] : []));
   const items = await tx`

@@ -13,7 +13,7 @@
  *                     Off: every invoice hands the goods over itself. Both post
  *                     correctly (0178; scripts/check-delivery-entries.mjs).
  */
-export type CompanyFeatures = { serial_tracking?: boolean; orders_deliveries?: boolean; unit_packs?: boolean; hr_only?: boolean; crm_only?: boolean; consignment?: boolean; hundi?: boolean; wht?: boolean; repairs?: boolean };
+export type CompanyFeatures = { serial_tracking?: boolean; orders_deliveries?: boolean; unit_packs?: boolean; hr_only?: boolean; crm_only?: boolean; consignment?: boolean; hundi?: boolean; wht?: boolean; repairs?: boolean; repairs_at?: Record<string, string | null> };
 type HasFeatures = { retail_mode?: boolean | null; features?: CompanyFeatures | null } | null | undefined;
 
 export function serialTrackingOn(company: HasFeatures) {
@@ -84,6 +84,15 @@ export function whtOn(company: HasFeatures) {
 /** Repairs (0304): phones taken in, repaired and handed back. Off until a shop with a service counter turns it on (Settings > Branches & warehouses). */
 export function repairsOn(company: HasFeatures) {
   return company?.features?.repairs === true;
+}
+/**
+ * Whether this branch takes phones in (0305). `repairs_at` names the branches that do, each with the
+ * warehouse its parts come from (null: only its own shelf). None named: every branch. No branch asked
+ * about: a person who works across all of them.
+ */
+export function repairsHere(company: HasFeatures, branchId: string | null | undefined) {
+  const at = company?.features?.repairs_at;
+  return repairsOn(company) && (!branchId || !at || !Object.keys(at).length || branchId in at);
 }
 
 export function ordersAndDeliveriesOn(company: HasFeatures) {

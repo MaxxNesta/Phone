@@ -11,16 +11,19 @@
 import type { TransactionSql } from "postgres";
 import { sql } from "./db";
 import type { SessionUser } from "./auth";
+import type { CompanyFeatures } from "./features";
+import { repairsHere } from "./features";
+import { outPlaces } from "./give-out";
 import { newCustomer } from "./new-customer";
 import { earnPoints } from "./members";
 import { resolveTenders, stampReceipt, type Tender, type TenderIn } from "./payment-channels";
 import { postMoreTenders } from "./pos-sale";
-import { applyWithInvoice, postCustomerReceipt, postRetailSale, round4 } from "./posting";
+import { applyWithInvoice, claimNumberSeries, postCustomerReceipt, postRetailSale, postStockTransfer, round4 } from "./posting";
 import { getReservedQty, owedOn } from "./queries";
 import { refundReturn } from "./refund";
 import { chargeTotal, money, repairMoney, repairState, type RepairCharge, type RepairState, type Warranty } from "./repair-rules";
 import { priceFacts } from "./price-guard";
-import { reservedProblem } from "./reserved-guard";
+import { lockFree, reservedProblem } from "./reserved-guard";
 
 type Tr = (key: string, values?: Record<string, string | number>) => string;
 type Who = Pick<SessionUser, "companyId" | "id">;
@@ -86,7 +89,7 @@ async function takeDeposits(tx: TransactionSql, u: Who, t: { id: string; ticket_
 
 // ------------------------------------------------------------- taking in --
 
-export type RepairDetails = { device: string; colour: string; imei: string; damage: string[]; problem: string; leftWith: string[]; warranty: Warranty; note: string };
+export type RepairDetails = { device: string; colour: string; imei: string; damage: string[]; problem: string; leftWith: string[]; warranty: Warranty; note: string; /** Who repairs it. */ technician: string };
 export type TakeIn = RepairDetails & {
   /** Made by the page, so pressing twice takes one phone in. */
   id: string; locationId: string; partnerId: string | null; customer: { name: string; phone: string } | null; tenders: TenderIn[];
@@ -94,7 +97,7 @@ export type TakeIn = RepairDetails & {
 
 const details = (d: RepairDetails) => ({
   device: d.device, colour: d.colour || null, imei: d.imei || null, damage: d.damage, problem: d.problem || null,
-  left_with: d.leftWith, warranty: d.warranty, note: d.note || null,
+  left_with: d.leftWith, warranty: d.warranty, note: d.note || null, technician: d.technician || null,
 });
 
 export async function takeIn(tx: TransactionSql, u: Who, input: TakeIn, tr: Tr): Promise<{ id: string; no: string }> {
@@ -176,11 +179,32 @@ export async function saveCharge(tx: TransactionSql, companyId: string, ticketId
     if (i.identity !== "NONE") throw new Error(`${i.name} is sold by its IMEI or serial number, so it cannot be a repair part. Sell it on a sales invoice.`);
     if (i.purchase_only) throw new Error(`${i.name} is something the shop buys, not something it sells.`);
   }
-  const held = await reservedProblem(tx, companyId, t.location_id, c.parts, { repair: ticketId });
-  if (held) throw new Error(held);
+  // The counter's own shelf first, then the shop its parts come from. What that shop charges stays as it was the day the part was put on.
+  const from = await partsFrom(tx, companyId, t.location_id), ids = c.parts.map((p) => p.itemId);
+  if (ids.length) for (const place of [t.location_id, ...(from ? [from.id] : [])]) await lockFree(tx, companyId, place);
+  const here = await freeParts(companyId, t.location_id, ids, ticketId, tx), there = from ? await freeParts(companyId, from.id, ids, ticketId, tx) : here;
+  const at = (p: { itemId: string; qty: number }) => (from && p.qty > here.get(p.itemId)! && there.get(p.itemId)! > here.get(p.itemId)! ? from.id : null);
+  for (const place of [null, ...(from ? [from.id] : [])]) {
+    const held = await reservedProblem(tx, companyId, place ?? t.location_id, c.parts.filter((p) => at(p) === place), { repair: ticketId });
+    if (held) throw new Error(place ? `At ${from!.name}: ${held}` : held);
+  }
+  const was = new Map((await tx`select item_id, phone_price::float as price from repair_line where ticket_id = ${ticketId}`).map((r) => [r.item_id as string, r.price as number | null]));
+  const facts = from ? await priceFacts(companyId, ids, null, from.id) : null;
   await tx`delete from repair_line where ticket_id = ${ticketId}`;
-  const lines = [...(c.fee > 0 ? [{ itemId: await feeItem(tx, companyId), qty: 1, price: c.fee }] : []), ...c.parts];
-  if (lines.length) await tx`insert into repair_line ${tx(lines.map((l, n) => ({ ticket_id: ticketId, line_no: n + 1, item_id: l.itemId, qty: round4(l.qty), price: round4(l.price) })))}`;
+  const lines = [...(c.fee > 0 ? [{ itemId: await feeItem(tx, companyId), qty: 1, price: c.fee, from_location_id: null, phone_price: null }] : []),
+    ...c.parts.map((p) => ({ ...p, from_location_id: at(p), phone_price: was.get(p.itemId) ?? facts?.get(p.itemId)?.price ?? null }))];
+  if (lines.length) await tx`insert into repair_line ${tx(lines.map(({ itemId, ...l }, n) => ({ ...l, ticket_id: ticketId, line_no: n + 1, item_id: itemId, qty: round4(l.qty), price: round4(l.price) })))}`;
+}
+
+/** Parts kept at the other shop come over just before they are sold: at cost, because one company does not sell to itself (0305). */
+async function bringParts(tx: TransactionSql, u: Who, t: { id: string; ticket_no: string; device: string; location_id: string }, docDate: string) {
+  const rows = await tx`select from_location_id as at, item_id as "itemId", qty::float as qty from repair_line where ticket_id = ${t.id} and from_location_id is not null order by line_no`;
+  for (const at of new Set(rows.map((r) => r.at as string))) {
+    const moved = await postStockTransfer({ companyId: u.companyId, fromLocationId: at, toLocationId: t.location_id, docDate, memo: `Parts for repair ${t.ticket_no}, ${t.device}`, reference: t.ticket_no,
+      lines: rows.filter((r) => r.at === at).map((r) => ({ itemId: r.itemId, qty: r.qty })) }, tx) as { id: string };
+    await tx`update document set created_by_id = ${u.id}, posted_by_id = ${u.id} where id = ${moved.id}`;
+  }
+  await tx`update repair_line set from_location_id = null where ticket_id = ${t.id}`;
 }
 
 // ------------------------------------------ finishing, paying, handing over --
@@ -189,6 +213,8 @@ export type Settle = {
   ticketId: string;
   /** The repair is done: with `notRepaired`, nothing is charged. */
   finish?: boolean; notRepaired?: boolean;
+  /** Who repaired it, said as it is finished. Left out: as it is on the ticket. */
+  technician?: string;
   /** The customer takes the phone now. */
   take?: boolean;
   tenders: TenderIn[];
@@ -203,7 +229,7 @@ export async function settleRepair(tx: TransactionSql, u: Who, s: Settle, tr: Tr
   const t = await lockTicket(tx, u.companyId, s.ticketId);
   const co = u.companyId, day = await today(tx);
   if (s.finish && !t.finished_at) {
-    await tx`update repair_ticket set finished_at = now(), finished_by = ${u.id}, not_repaired = ${!!s.notRepaired} where id = ${t.id}`;
+    await tx`update repair_ticket set finished_at = now(), finished_by = ${u.id}, not_repaired = ${!!s.notRepaired}, technician = ${s.technician === undefined ? t.technician : s.technician || null} where id = ${t.id}`;
     t.finished_at = new Date(); t.not_repaired = !!s.notRepaired;
   }
   if (s.take && !t.finished_at) throw new Error("Mark the repair finished first, then hand the phone over.");
@@ -235,12 +261,15 @@ export async function settleRepair(tx: TransactionSql, u: Who, s: Settle, tr: Tr
     // Finished and paid, or finished and going home: this is the sale.
     const owing = money(left - paid), [first, ...rest] = tenders, onDeposit = Math.min(held, total);
     if (owing > 0.005 && !s.dueDate) throw new Error("Choose the day they will pay the rest.");
+    // Every number this draws, locked before the first journal entry takes one.
+    await claimNumberSeries(tx, co, day, ["STOCK_TRANSFER", "REPAIR_INVOICE", "CUSTOMER_RECEIPT", "ADVANCE_APPLICATION"]);
+    await bringParts(tx, u, t as never, day);
     const sale = await postRetailSale({
       companyId: co, partnerId: t.partner_id, locationId: t.location_id, docDate: day, dueDate: owing > 0.005 ? s.dueDate! : day,
       paymentType: tenders.length === 1 && paid >= total - 0.005 ? "CASH" : "CREDIT",
       // The customer was told this price: tax is inside it, and no discount or offer changes it.
       priceIncludesTax: true, agreedPrices: true,
-      memo: `Repair ${t.ticket_no}, ${t.device}`, reference: t.ticket_no,
+      numbering: "REPAIR_INVOICE", memo: `Repair ${t.ticket_no}, ${t.device}`, reference: t.ticket_no,
       lines: (await tx`select item_id as "itemId", qty::float as qty, price::float as "unitPrice" from repair_line where ticket_id = ${t.id} order by line_no`) as never,
       cashIn: first?.amount ?? 0, cashAccountId: first?.channel.accountId ?? null,
       paidBesides: money(rest.reduce((n, p) => n + p.amount, 0) + onDeposit),
@@ -293,7 +322,7 @@ export async function undoStep(tx: TransactionSql, companyId: string, ticketId: 
 
 export type RepairRow = {
   id: string; no: string; state: RepairState; partnerId: string; customer: string; code: string; phone: string | null; device: string; damage: string[]; problem: string | null;
-  takenIn: string; days: number; charge: number; left: number; back: number; notRepaired: boolean; place: string; owedAfter: boolean;
+  takenIn: string; days: number; charge: number; left: number; back: number; notRepaired: boolean; place: string; owedAfter: boolean; technician: string | null;
 };
 
 /**
@@ -310,7 +339,7 @@ export async function repairList(companyId: string, locs: string[] | null): Prom
       select d.repair_id, sum(v.available)::float as v from v_partner_advance v join document d on d.id = v.payment_id
        where v.company_id = ${companyId} and d.repair_id is not null group by 1
     )
-    select t.id, t.ticket_no as no, t.partner_id, p.name as customer, p.code, p.phone, t.device, t.damage, t.problem, t.not_repaired,
+    select t.id, t.ticket_no as no, t.partner_id, p.name as customer, p.code, p.phone, t.device, t.damage, t.problem, t.not_repaired, t.technician,
            t.finished_at is not null as finished, t.collected_at is not null as collected, ${iso(sql`t.taken_in_at`)} as taken_in,
            greatest(0, extract(day from now() - coalesce(t.finished_at, t.taken_in_at)))::int as days,
            coalesce(b.name, l.name) as place, coalesce(h.v, 0) as held, inv.id as invoice_id, inv.total as billed,
@@ -323,15 +352,18 @@ export async function repairList(companyId: string, locs: string[] | null): Prom
   return rows.map((r) => {
     const m = repairMoney({ charge: r.charge, held: r.held, owed: r.invoice_id ? owed.get(r.invoice_id) ?? 0 : null, finished: r.finished, notRepaired: r.not_repaired });
     return { id: r.id, no: r.no, partnerId: r.partner_id, customer: r.customer, code: r.code, phone: r.phone, device: r.device, damage: r.damage, problem: r.problem, takenIn: r.taken_in, days: r.days,
-      charge: r.not_repaired ? 0 : r.billed ?? r.charge, ...m, notRepaired: r.not_repaired, place: r.place, owedAfter: r.collected && m.left > 0.005,
+      charge: r.not_repaired ? 0 : r.billed ?? r.charge, ...m, notRepaired: r.not_repaired, place: r.place, technician: r.technician, owedAfter: r.collected && m.left > 0.005,
       state: repairState({ finished: r.finished, collected: r.collected, left: m.left }) };
   });
 }
 
 export type RepairEvent = { at: string; by: string | null; kind: "TAKEN_IN" | "DEPOSIT" | "FINISHED" | "NOT_REPAIRED" | "INVOICE" | "PAYMENT" | "GIVEN_BACK" | "COLLECTED"; amount?: number; how?: string | null; doc?: { id: string; no: string } };
-export type PartLine = { itemId: string; code: string; name: string; unit: string; qty: number; price: number; /** How many it can have here; null for a service. */ free: number | null };
+export type PartLine = { itemId: string; code: string; name: string; unit: string; qty: number; price: number; /** How many it can have here; null for a service. */ free: number | null;
+  /** How many the shop its parts come from can give, and what an outside customer pays there. */ there: number; phonePrice: number | null };
 export type RepairTicket = RepairDetails & {
   id: string; no: string; state: RepairState; finished: boolean; notRepaired: boolean; takenIn: string; takenBy: string | null; locationId: string; place: string; branchId: string;
+  /** The shop this counter's parts come from, or null: only its own shelf. */
+  partsFrom: string | null;
   customer: { id: string; code: string; name: string; phone: string | null };
   fee: number; parts: PartLine[]; total: number; invoice: { id: string; no: string } | null; paid: number; held: number; left: number; back: number; events: RepairEvent[];
 };
@@ -344,12 +376,13 @@ export async function getRepair(companyId: string, ticketId: string, locs: strin
       left join app_user u1 on u1.id = t.taken_in_by left join app_user u2 on u2.id = t.finished_by left join app_user u3 on u3.id = t.collected_by
      where t.id = ${ticketId} and t.company_id = ${companyId} ${locs ? sql`and t.location_id = any(${locs}::uuid[])` : sql``}`;
   if (!t) return null;
-  const bill = await invoiceOf(sql, ticketId);
+  const [bill, from] = await Promise.all([invoiceOf(sql, ticketId), partsFrom(sql, companyId, t.location_id)]);
   const [lines, deposits, docs] = await Promise.all([
     // Once billed, the invoice is what counts: it may have been corrected since.
-    bill ? sql`select i.id as "itemId", i.code, i.name, u.code as unit, i.is_stocked as stocked, sum(l.base_qty)::float as qty, (sum(l.gross_amount) / nullif(sum(l.base_qty), 0))::float as price
+    bill ? sql`select i.id as "itemId", i.code, i.name, u.code as unit, i.is_stocked as stocked, sum(l.base_qty)::float as qty, (sum(l.gross_amount) / nullif(sum(l.base_qty), 0))::float as price,
+                      (select min(x.phone_price) from repair_line x where x.ticket_id = ${ticketId} and x.item_id = i.id)::float as "phonePrice"
                  from document_line l join item i on i.id = l.item_id join uom u on u.id = i.base_uom_id where l.document_id = ${bill.id} group by i.id, i.code, i.name, u.code, i.is_stocked order by min(l.line_no)`
-         : sql`select i.id as "itemId", i.code, i.name, u.code as unit, i.is_stocked as stocked, l.qty::float as qty, l.price::float as price
+         : sql`select i.id as "itemId", i.code, i.name, u.code as unit, i.is_stocked as stocked, l.qty::float as qty, l.price::float as price, l.phone_price::float as "phonePrice"
                  from repair_line l join item i on i.id = l.item_id join uom u on u.id = i.base_uom_id where l.ticket_id = ${ticketId} order by l.line_no`,
     depositsOf(sql, ticketId),
     // A payment shows what it paid of this invoice, not all it was for.
@@ -360,7 +393,7 @@ export async function getRepair(companyId: string, ticketId: string, locs: strin
          order by d.posted_at, d.doc_no`,
   ]);
   const parts = lines.filter((l) => l.code !== FEE_CODE), ids = parts.filter((p) => p.stocked).map((p) => p.itemId as string);
-  const free = bill || !ids.length ? new Map<string, number>() : await freeParts(companyId, t.location_id, ids, ticketId);
+  const [free, there] = await Promise.all([t.location_id, from?.id].map((at) => (bill || !ids.length || !at ? new Map<string, number>() : freeParts(companyId, at, ids, ticketId))));
   const fee = lines.find((l) => l.code === FEE_CODE)?.price ?? 0;
   const total = bill ? bill.total : t.not_repaired ? 0 : chargeTotal({ fee, parts: parts as never });
   const held = money(deposits.reduce((n, d) => n + d.amount, 0));
@@ -377,18 +410,39 @@ export async function getRepair(companyId: string, ticketId: string, locs: strin
   events.sort((a, b) => a.at.localeCompare(b.at) || order.indexOf(a.kind) - order.indexOf(b.kind));
   return {
     id: t.id, no: t.ticket_no, state: repairState({ finished: !!t.finished_at, collected: !!t.collected_at, left: m.left }), finished: !!t.finished_at, notRepaired: t.not_repaired,
-    device: t.device, colour: t.colour ?? "", imei: t.imei ?? "", damage: t.damage, problem: t.problem ?? "", leftWith: t.left_with, warranty: t.warranty, note: t.note ?? "",
-    takenIn: t.taken_at, takenBy: t.in_by, locationId: t.location_id, place: t.place, branchId: t.branch_id, customer: { id: t.partner_id, code: t.code, name: t.name, phone: t.phone },
-    fee, parts: parts.map((p) => ({ itemId: p.itemId, code: p.code, name: p.name, unit: p.unit, qty: p.qty, price: money(p.price), free: p.stocked ? free.get(p.itemId) ?? 0 : null })),
+    device: t.device, colour: t.colour ?? "", imei: t.imei ?? "", damage: t.damage, problem: t.problem ?? "", leftWith: t.left_with, warranty: t.warranty, note: t.note ?? "", technician: t.technician ?? "",
+    takenIn: t.taken_at, takenBy: t.in_by, locationId: t.location_id, place: t.place, branchId: t.branch_id, partsFrom: from?.name ?? null, customer: { id: t.partner_id, code: t.code, name: t.name, phone: t.phone },
+    fee, parts: parts.map((p) => ({ itemId: p.itemId, code: p.code, name: p.name, unit: p.unit, qty: p.qty, price: money(p.price), free: p.stocked ? free.get(p.itemId) ?? 0 : null, there: there.get(p.itemId) ?? 0, phonePrice: p.phonePrice })),
     total, invoice: bill && { id: bill.id, no: bill.no }, held, ...m, paid: money(bill ? bill.total - bill.owed : held), events,
   };
 }
 
-/** How many of these this ticket can have where it is: on hand less what others hold. */
-async function freeParts(companyId: string, locationId: string, ids: string[], ticketId: string): Promise<Map<string, number>> {
+/** The other branch's warehouse this counter's parts come from (Settings, Branches & warehouses), or null: only its own shelf. */
+async function partsFrom(db: Db, companyId: string, locationId: string): Promise<{ id: string; name: string } | null> {
+  const [f] = await db`
+    select f.id, coalesce(b.name, f.name) as name from location l join company c on c.id = l.company_id
+      join location f on f.id = (c.features #>> array['repairs_at', coalesce(l.parent_id, l.id)::text])::uuid and f.company_id = c.id and f.is_active
+      left join location b on b.id = f.parent_id
+     where l.id = ${locationId} and c.id = ${companyId}`;
+  return (f as unknown as { id: string; name: string }) ?? null;
+}
+
+/** Where this person may take phones in: the warehouses of the branches that repair (0305). */
+export async function repairPlaces(user: SessionUser) {
+  const [places, [c]] = await Promise.all([outPlaces(user), sql`select features from company where id = ${user.companyId}`]);
+  return places.filter((p) => repairsHere(c as { features: CompanyFeatures }, p.branchId));
+}
+
+/** Names of whoever repaired phones here lately, to pick from instead of typing. */
+export async function technicians(companyId: string): Promise<string[]> {
+  return (await sql`select technician as name from repair_ticket where company_id = ${companyId} and technician is not null group by 1 order by max(taken_in_at) desc limit 8`).map((r) => r.name as string);
+}
+
+/** How many of these this ticket can have at a warehouse: on hand less what others hold. */
+async function freeParts(companyId: string, locationId: string, ids: string[], ticketId: string, db: Db = sql): Promise<Map<string, number>> {
   const [stock, held] = await Promise.all([
-    sql`select id, fn_qty_on_hand(${companyId}, id, ${locationId})::float as n from item where id = any(${ids}::uuid[])`,
-    getReservedQty(companyId, ids, sql, ticketId),
+    db`select id, fn_qty_on_hand(${companyId}, id, ${locationId})::float as n from item where id = any(${ids}::uuid[])`,
+    getReservedQty(companyId, ids, db as typeof sql, ticketId),
   ]);
   return new Map(stock.map((s) => [s.id as string, Math.max(0, s.n - held.filter((h) => h.location_id === locationId && h.item_id === s.id).reduce((n, h) => n + Number(h.reserved_qty), 0))]));
 }
@@ -407,12 +461,13 @@ export async function lastPlace(companyId: string, userId: string | null): Promi
   return t?.location_id ?? null;
 }
 
-/** What can be fitted from here: counted goods with some on the shelf, never a phone sold by its IMEI. */
-export async function partsHere(companyId: string, locationId: string): Promise<{ id: string; code: string; name: string }[]> {
+/** What can be fitted: counted goods on this shelf, and on the shelf its parts come from (`at` says whose). Never a phone sold by its IMEI. */
+export async function partsHere(companyId: string, locationId: string): Promise<{ id: string; code: string; name: string; at: string | null }[]> {
+  const from = await partsFrom(sql, companyId, locationId);
   return (await sql`
-    select i.id, i.code, i.name from v_stock_on_hand s join item i on i.id = s.item_id
-     where s.company_id = ${companyId} and s.location_id = ${locationId} and s.qty_on_hand > 0 and i.is_active and i.identity = 'NONE'
-     order by i.name, i.code`) as unknown as { id: string; code: string; name: string }[];
+    select i.id, i.code, i.name, case when not bool_or(s.location_id = ${locationId}) then ${from?.name ?? null}::text end as at from v_stock_on_hand s join item i on i.id = s.item_id
+     where s.company_id = ${companyId} and s.location_id = any(${[locationId, ...(from ? [from.id] : [])]}::uuid[]) and s.qty_on_hand > 0 and i.is_active and i.identity = 'NONE'
+     group by i.id, i.code, i.name order by i.name, i.code`) as unknown as { id: string; code: string; name: string; at: string | null }[];
 }
 
 /** One part for the list: what it sells for to this customer here, and how many this repair can have. */
@@ -420,6 +475,8 @@ export async function partFor(companyId: string, ticketId: string, itemId: strin
   const [t] = await sql`select location_id, partner_id from repair_ticket where id = ${ticketId} and company_id = ${companyId}`;
   const [i] = t ? await sql`select i.id, i.code, i.name, u.code as unit from item i join uom u on u.id = i.base_uom_id where i.id = ${itemId} and i.company_id = ${companyId} and i.is_stocked and i.identity = 'NONE'` : [];
   if (!i) return null;
-  const [free, facts] = await Promise.all([freeParts(companyId, t.location_id, [itemId], ticketId), priceFacts(companyId, [itemId], t.partner_id, t.location_id)]);
-  return { itemId, code: i.code, name: i.name, unit: i.unit, qty: 1, price: facts.get(itemId)?.price ?? 0, free: free.get(itemId) ?? 0 };
+  const from = await partsFrom(sql, companyId, t.location_id);
+  const [free, facts, there, shop] = await Promise.all([freeParts(companyId, t.location_id, [itemId], ticketId), priceFacts(companyId, [itemId], t.partner_id, t.location_id),
+    from ? freeParts(companyId, from.id, [itemId], ticketId) : null, from ? priceFacts(companyId, [itemId], null, from.id) : null]);
+  return { itemId, code: i.code, name: i.name, unit: i.unit, qty: 1, price: facts.get(itemId)?.price ?? 0, free: free.get(itemId) ?? 0, there: there?.get(itemId) ?? 0, phonePrice: shop?.get(itemId)?.price ?? null };
 }

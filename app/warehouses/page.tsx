@@ -1,11 +1,13 @@
 import { getCompany, getLocations } from "@/lib/queries";
-import { createLocation, updateLocation, deleteLocation, deactivateLocation, activateLocation, setRepairs } from "@/lib/actions";
+import { createLocation, updateLocation, deleteLocation, deactivateLocation, activateLocation, setRepairPlaces, setRepairs } from "@/lib/actions";
 import { AddLocationForm } from "@/components/location-form";
 import { LocationTree, type TreeLocation } from "@/components/location-tree";
 import { HelpHint } from "@/components/help-hint";
 import { FeatureSwitch } from "@/components/feature-switch";
 import { can, currentUser } from "@/lib/auth";
-import { repairsOn } from "@/lib/features";
+import { repairsOn, type CompanyFeatures } from "@/lib/features";
+import { outPlaces } from "@/lib/give-out";
+import { RepairPlaces } from "@/components/repair-places";
 import { getTranslations } from "next-intl/server";
 import { sql } from "@/lib/db";
 
@@ -28,7 +30,8 @@ export default async function Warehouses() {
     sql`select id, name from price_level where company_id = ${company.id}
          order by (code = 'RETAIL') desc, sort_order, code` as unknown as Promise<{ id: string; name: string }[]>,
   ]);
-  const canSet = can(await currentUser(), "settings.manage");
+  const user = await currentUser(), canSet = can(user, "settings.manage");
+  const counters = user && canSet && repairsOn(company) ? await outPlaces(user) : [];
   const offices = locations.filter((x) => !x.is_stock_location).map((x) => ({ ...x, depth: 0 }));
 
   return (
@@ -50,6 +53,7 @@ export default async function Warehouses() {
       {canSet && (
         <FeatureSwitch on={repairsOn(company)} action={setRepairs} title={r("switchTitle")}>{r("switchNote")}</FeatureSwitch>
       )}
+      {new Set(counters.map((p) => p.branchId)).size > 1 && <RepairPlaces places={counters} at={(company.features as CompanyFeatures | null)?.repairs_at ?? {}} action={setRepairPlaces} />}
 
       <LocationTree locations={locations} levels={levels}
         actions={{ create: createLocation, update: updateLocation, remove: deleteLocation, deactivate: deactivateLocation, activate: activateLocation }} />

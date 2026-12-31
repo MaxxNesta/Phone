@@ -7931,32 +7931,66 @@ export type ServiceRow = {
   kinds: string[];
   times: number; fee: number; parts: number; cost: number;
 };
+export type ServiceSales = {
+  rows: ServiceRow[];
+  /** Repairs by who did them; null where nobody was named. */
+  people: { name: string | null; times: number; fee: number; parts: number }[];
+  /**
+   * A Service branch whose parts come from another shop (0305): `owed` is those parts at that shop's own price,
+   * `phoneCost` what they cost it. The two shops' earnings add up to the profit on the repairs.
+   * `unpriced` parts had no price at that shop, so nothing is owed for them.
+   */
+  shared: { service: string; phone: string | null; owed: number; phoneCost: number; unpriced: number; fee: number; parts: number; cost: number }[];
+};
 
 /**
  * What was done for customers: repairs by what was wrong with the phone, with
  * the parts they used, and every other service by its name. The same rows as
  * the rest of the sales report, so the fees and the parts are in its totals.
  */
-export async function getServiceSales(companyId: string, from: string, to: string, branchId?: string | null): Promise<ServiceRow[]> {
-  const rows = await sql`
+export async function getServiceSales(companyId: string, from: string, to: string, branchId?: string | null): Promise<ServiceSales> {
+  const all = await sql`
     select case when rt.id is null then i.id::text else 'repair:' || k.kinds end as key, case when rt.id is null then i.name end as name, k.kinds,
+           rt.id is not null as repair, rt.technician, rt.branch, rt.service, rt.phone,
            (coalesce(sum(e.qty) filter (where rt.id is null and not e.free), 0) + count(distinct rt.id) filter (where e.sold)
              -- A repair voided after its month closed is taken off the month of the void.
              - count(distinct rt.id) filter (where e.by_id is not null and e.revenue < 0 and d.doc_type = 'SALES_INVOICE'))::float as times,
            coalesce(sum(e.revenue) filter (where not i.is_stocked), 0)::float as fee,
-           coalesce(sum(e.revenue) filter (where i.is_stocked), 0)::float as parts, sum(e.cost)::float as cost
+           coalesce(sum(e.revenue) filter (where i.is_stocked), 0)::float as parts, sum(e.cost)::float as cost,
+           -- shortcut: a shop that charges tax inside its prices has it in the other shop's price too; take it out here when a repair shop does.
+           coalesce(sum(e.qty * rl.phone_price), 0)::float as owed, coalesce(sum(e.cost) filter (where rl.phone_price is not null), 0)::float as phone_cost,
+           coalesce(sum(e.qty) filter (where i.is_stocked and rl.phone_price is null and rt.phone is not null), 0)::float as unpriced
       from ${earnedSales(companyId, sql`${from}::date`, sql`${to}::date`)} e
       join document_line dl on dl.id = e.line_id
       join document d on d.id = e.invoice_id
       join item i on i.id = dl.item_id
       -- A return or a credit note belongs to the repair of its invoice.
       left join document src on src.id = d.source_document_id
-      left join repair_ticket rt on rt.id = coalesce(d.repair_id, src.repair_id)
+      left join lateral (
+        select t.id, t.damage, t.technician, coalesce(b.id, l.id) as branch, coalesce(b.name, l.name) as service, coalesce(fb.name, f.name) as phone
+          from repair_ticket t join company c on c.id = t.company_id join location l on l.id = t.location_id left join location b on b.id = l.parent_id
+          left join location f on f.id = (c.features #>> array['repairs_at', coalesce(b.id, l.id)::text])::uuid left join location fb on fb.id = f.parent_id
+         where t.id = coalesce(d.repair_id, src.repair_id)) rt on true
+      left join repair_line rl on rl.ticket_id = rt.id and rl.item_id = i.id
       left join lateral (select coalesce(string_agg(x, ',' order by x), '') as kinds from unnest(rt.damage) x) k on rt.id is not null
      where (rt.id is not null or not i.is_stocked) and not d.at_cost ${salesBranch(sql`d.location_id`, branchId)}
-     group by 1, 2, 3` as unknown as (Omit<ServiceRow, "kinds"> & { kinds: string | null })[];
-  return rows.map((r) => ({ ...r, kinds: r.kinds ? r.kinds.split(",") : [] }))
-    .filter((r) => r.times || r.fee || r.parts || r.cost).sort((a, b) => b.fee + b.parts - a.fee - a.parts);
+     group by 1, 2, 3, 4, 5, 6, 7, 8` as unknown as { key: string; name: string | null; kinds: string | null; repair: boolean; technician: string | null; branch: string; service: string; phone: string | null;
+       times: number; fee: number; parts: number; cost: number; owed: number; phone_cost: number; unpriced: number }[];
+  type Row = (typeof all)[number];
+  const by = (rows: Row[], key: (r: Row) => string | null) => {
+    const m = new Map<string | null, Row>();
+    for (const r of rows) {
+      const s = m.get(key(r));
+      if (!s) m.set(key(r), { ...r }); else for (const k of ["times", "fee", "parts", "cost", "owed", "phone_cost", "unpriced"] as const) s[k] += r[k];
+    }
+    return [...m.values()].filter((r) => r.times || r.fee || r.parts || r.cost).sort((a, b) => b.fee + b.parts - a.fee - a.parts);
+  };
+  const repairs = all.filter((r) => r.repair);
+  return {
+    rows: by(all, (r) => r.key).map(({ key, name, kinds, times, fee, parts, cost }) => ({ key, name, kinds: kinds ? kinds.split(",") : [], times, fee, parts, cost })),
+    people: by(repairs, (r) => r.technician).map(({ technician, times, fee, parts }) => ({ name: technician, times, fee, parts })),
+    shared: by(repairs, (r) => r.branch).filter((r) => Math.abs(r.owed) > 0.005 || r.unpriced > 0).map(({ service, phone, owed, phone_cost, unpriced, fee, parts, cost }) => ({ service, phone, owed, phoneCost: phone_cost, unpriced, fee, parts, cost })),
+  };
 }
 
 /** Whether the shop sells anything that is not goods. */

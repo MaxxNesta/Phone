@@ -5,6 +5,7 @@ import { currentUser } from "./auth";
 import { str, num, isUuid, cleanStr, cleanNum } from "./input";
 import { todayLocal } from "@/lib/format";
 import { ordersAndDeliveriesOn, serialTrackingOn, unitPacksOn, whtOn } from "./features";
+import { outPlaces } from "./give-out";
 
 import { revalidatePath } from "next/cache";
 import { sanitizeAxes } from "./supplier-metrics";
@@ -2152,6 +2153,24 @@ export async function setRepairs(_prev: unknown, fd: FormData): Promise<ActionRe
     const co = await companyId();
     await sql`update company set features = coalesce(features, '{}'::jsonb) || jsonb_build_object('repairs', ${fd.get("on") === "1"}::boolean)
                where id = ${co}`;
+    revalidatePath("/", "layout");
+    return { ok: true };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "Could not save." };
+  }
+}
+
+/** Which branches take phones in, and the warehouse each one's parts come from (0305). None ticked: every branch, from its own shelf. */
+export async function setRepairPlaces(_prev: unknown, fd: FormData): Promise<ActionResult> {
+  const user = await requirePermission("settings.manage");
+  try {
+    const places = await outPlaces(user), at: Record<string, string | null> = {};
+    for (const b of fd.getAll("at").map(String)) {
+      const from = str(fd, `from:${b}`) || null;
+      if (!places.some((p) => p.branchId === b) || (from && !places.some((p) => p.id === from && p.branchId !== b))) return { error: "Could not read this. Reload the page and try again." };
+      at[b] = from;
+    }
+    await sql`update company set features = coalesce(features, '{}'::jsonb) || jsonb_build_object('repairs_at', ${sql.json(at)}::jsonb) where id = ${user.companyId}`;
     revalidatePath("/", "layout");
     return { ok: true };
   } catch (e) {

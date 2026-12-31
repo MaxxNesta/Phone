@@ -245,7 +245,7 @@ export default async function SalesReports({ searchParams }: {
       {facts ? (
         <SalesPivot facts={facts.slice(0, PIVOT_CAP)} truncated={facts.length > PIVOT_CAP} currency={company.base_currency} />
       ) : done ? (
-        <ServiceSales rows={done} seeCost={seeCost} currency={company.base_currency} when={`${shortDate(range.from)} – ${shortDate(range.to)}`} file={`${file("service")}.csv`} />
+        <ServiceSales data={done} seeCost={seeCost} currency={company.base_currency} when={`${shortDate(range.from)} – ${shortDate(range.to)}`} file={`${file("service")}.csv`} />
       ) : now && before && daily ? (
         <>
           <section className="sx-kpis eq">

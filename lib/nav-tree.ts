@@ -1,6 +1,6 @@
 import { can, permissionForPath, seesMainDashboard, type Permission, type SessionUser } from "./auth-core";
 import { hasModule, pathRefusal, planIncludes, type Plan } from "./plans";
-import { consignmentOn, hundiOn, ordersAndDeliveriesOn, serialTrackingOn, switchRefusal, unitPacksOn } from "./features";
+import { consignmentOn, hundiOn, ordersAndDeliveriesOn, repairsHere, serialTrackingOn, switchRefusal, unitPacksOn } from "./features";
 import type { getCompany } from "./queries";
 
 /**
@@ -64,8 +64,8 @@ export function buildNav({ company, user, linked, t, en }: {
     seesMainDashboard(user) ? { key: "dashboard", label: t("dashboard"), en: en("dashboard"), icon: "dashboard", href: "/", match: [], groups: [] } : null,
     may("pos.sell") && mod("sales") ? { key: "counterSale", label: t("counterSale"), en: en("counterSale"), icon: "till", href: "/pos", match: [], groups: [] } : null,
 
-    // A phone shop's service counter (0304): its own place, like the POS.
-    may("sales.view") && mod("sales") ? { key: "repairs", label: t("repairs"), en: en("repairs"), icon: "repairs", href: "/repairs", matchPrefix: "/repairs", match: [], groups: [] } : null,
+    // A phone shop's service counter (0304): its own place, like the POS, and only for the branch that has one (0305).
+    may("sales.view") && mod("sales") && repairsHere(company, user?.seesAllBranches ? null : user?.branchId) ? { key: "repairs", label: t("repairs"), en: en("repairs"), icon: "repairs", href: "/repairs", matchPrefix: "/repairs", match: [], groups: [] } : null,
 
     may("sales.view") && mod("sales") ? {
       key: "sales", label: t("salesHistory"), en: en("salesHistory"), icon: "sales", match: ["/sales", "/receivables"],
