@@ -13,9 +13,10 @@ type Line = { itemId: string; qty: number; uomId?: string | null; sourceLineId?:
  * transaction, one posting at a time for the warehouse, so two people cannot
  * both be told that the last free piece is theirs. `from` is the order or
  * invoice a delivery is for: what that document holds is its own to take.
+ * `repair` is the repair the parts are for, the same way.
  */
 export async function reservedProblem(tx: TransactionSql, companyId: string, warehouse: string, given: Line[],
-  { from: source = null, pos = false, move = false }: { from?: string | null; pos?: boolean; move?: boolean } = {}): Promise<string | null> {
+  { from: source = null, repair = null, pos = false, move = false }: { from?: string | null; repair?: string | null; pos?: boolean; move?: boolean } = {}): Promise<string | null> {
   // Ids as the database writes them: it reads capitals, braces and missing dashes as the same id, the lookups below would not find them and let the line through.
   if ([warehouse, source, ...given.flatMap((l) => [l.itemId, l.uomId, l.sourceLineId])].some((id) => id && !isUuid(id))) throw new Error("Could not read the lines. Reload the page and try again.");
   const locationId = warehouse.toLowerCase(), from = source?.toLowerCase() ?? null;
@@ -25,7 +26,7 @@ export async function reservedProblem(tx: TransactionSql, companyId: string, war
   const ids = [...new Set(lines.map((l) => l.itemId))];
   if (!ids.length) return null;
   await tx`select pg_advisory_xact_lock(hashtextextended('reserved:' || ${companyId} || ':' || ${locationId}, 0))`;
-  const reserved = new Map((await getReservedQty(companyId, ids, tx)).filter((r) => r.location_id === locationId).map((r) => [r.item_id as string, Number(r.reserved_qty)]));
+  const reserved = new Map((await getReservedQty(companyId, ids, tx, repair)).filter((r) => r.location_id === locationId).map((r) => [r.item_id as string, Number(r.reserved_qty)]));
   const named = lines.flatMap((l) => (l.sourceLineId ? [l.sourceLineId] : []));
   const items = await tx`
     select i.id, i.name, u.code as uom, fn_qty_on_hand(${companyId}, i.id, ${locationId})::float as on_hand,
@@ -39,7 +40,7 @@ export async function reservedProblem(tx: TransactionSql, companyId: string, war
   const absent = [...need].filter(([id, q]) => q > item.get(id)!.on_hand + 0.0001);
   if (absent.length) return absent.map(([id, q]) => `Not enough ${item.get(id)!.name}: ${n(q)} ${item.get(id)!.uom} needed, ${n(Math.max(0, item.get(id)!.on_hand))} on hand here.`).join(" ")
     + (move ? " Lower the quantity, or receive the goods first." : " Lower the quantity, receive the goods first, or transfer them here from another warehouse.")
-    + (pos || move || from ? "" : " To promise goods that have not come yet, make a sales order.");
+    + (pos || move || from || repair ? "" : " To promise goods that have not come yet, make a sales order.");
   // Enough here that nobody holds: whose order it is for makes no difference, and the open orders need not be read.
   if (![...need].some(([id, q]) => q > item.get(id)!.on_hand - (reserved.get(id) ?? 0) + 0.0001)) return null;
   const orders = await getOpenOrdersAwaitingGoods(companyId, "SALES_ORDER", tx) as unknown as { order_id: string; item_id: string; doc_no: string; location_id: string | null; outstanding: number }[];
@@ -61,7 +62,7 @@ export async function reservedProblem(tx: TransactionSql, companyId: string, war
     ...billed.map((b) => [`${b.document_id}:${b.item_id}`, Number(b.qty)] as const)]);
   const sourceOf = (l: Line) => (l.sourceLineId && of.get(l.sourceLineId)) || from;
 
-  // Billed and still on this shelf: whatever of it has gone, with a driver or to the customer, has moved out of here.
+  // Billed and still on this shelf: whatever of it has gone, with a driver or to the customer, has moved out of here. Parts on a repair too: the phone has them.
   const waiting = await tx`
     select d.doc_no, l.item_id, (sum(l.base_qty) + coalesce((select sum(m.qty) from stock_movement m join document g on g.id = m.document_id
               where g.source_document_id = d.id and g.status = 'POSTED' and m.item_id = l.item_id and m.location_id = ${locationId}), 0))::float as qty from document d join document_line l on l.document_id = d.id
@@ -70,7 +71,10 @@ export async function reservedProblem(tx: TransactionSql, companyId: string, war
      group by d.id, d.doc_no, l.item_id
     having sum(l.base_qty) > coalesce((select -sum(m.qty) from stock_movement m join document g on g.id = m.document_id
               where g.source_document_id = d.id and g.status = 'POSTED' and m.item_id = l.item_id and m.location_id = ${locationId}), 0)
-     order by d.doc_no`;
+     union all
+    select h.ticket_no, h.item_id, h.qty::float from v_repair_part_held h
+     where h.company_id = ${companyId} and h.location_id = ${locationId} and h.item_id = any(${ids}::uuid[]) and h.ticket_id is distinct from ${repair}::uuid
+     order by 1`;
   const short = takesReserved(stocked.map((l) => { const doc = sourceOf(l); return { itemId: l.itemId, need: pieces(l), orderLineId: doc && `${doc}:${l.itemId}` }; }),
     own, (id) => ({ onHand: item.get(id)!.on_hand, reserved: reserved.get(id) ?? 0 }));
   // An order may have been promised more than there is. What another customer was already billed is not there for it either.
@@ -85,6 +89,6 @@ export async function reservedProblem(tx: TransactionSql, companyId: string, war
     return `${i.name}: ${n(s.required)} ${i.uom} needed, ${n(s.available)} free here. The rest is reserved${by.length ? ` for ${by.slice(0, 5).join(", ")}${by.length > 5 ? ` and ${by.length - 5} more` : ""}` : ""}.`;
   }).join(" ") + (pos ? " Lower the quantity. If it is for this customer's order, sell it on a sales invoice with that order chosen."
     : move ? " Lower the quantity, or close the order first."
-    : from ? " Lower the quantity, or close the order that holds the rest first."
+    : from || repair ? " Lower the quantity, or close the one that holds the rest first."
     : " If this is for one of them, choose it on the form. If not, lower the quantity or close the order first.");
 }

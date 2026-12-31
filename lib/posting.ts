@@ -157,6 +157,8 @@ export type SalesInvoiceInput = InvoiceInput & {
    * is every import, amendment and older screen, nothing is repriced.
    */
   retailPerks?: boolean;
+  /** The prices were agreed with the customer before posting (a repair, 0304): no quantity discount on top. */
+  agreedPrices?: boolean;
   /** With retailPerks: priced as for a customer with no tier, because the till
    *  sold offline and could not see one, and the receipt is what was paid. */
   memberTierUnknown?: boolean;
@@ -4573,7 +4575,7 @@ async function _postSalesInvoice(
   // Free-of-charge lines are left out of it entirely: they carry no revenue
   // to discount, and letting them count towards an invoice-total band would
   // have a giveaway earning the customer a discount on everything else.
-  const bands = input.atCost ? [] : await tx`
+  const bands = input.atCost || input.agreedPrices ? [] : await tx`
     select id, code, name, basis, item_id, item_group_id,
            min_value, max_value, discount_pct
       from volume_discount
@@ -10162,6 +10164,27 @@ export async function postCustomerReceipt(input: SettlementInput, tx?: Transacti
   return postSettlement(input, "CUSTOMER_RECEIPT", tx);
 }
 
+type RefundSource = { id: string; company_id: string; partner_id: string; doc_no: string;
+                      location_id: string | null; invoice_id: string | null; total: number };
+
+/**
+ * Deposits put against an invoice as it posts, up to what it still owes. They
+ * belong to it: voiding the invoice puts them back on account by itself (a
+ * repair, 0304).
+ */
+export async function applyWithInvoice(tx: TransactionSql, to: { companyId: string; invoiceId: string; docDate: string }, deposits: { id: string; amount: number }[]) {
+  const [o] = await tx`select outstanding::float as left from v_open_item where document_id = ${to.invoiceId}`;
+  let left = round4(Number(o?.left ?? 0));
+  const allocations = deposits.flatMap((d) => {
+    const amount = Math.min(d.amount, left);
+    left = round4(left - amount);
+    return amount > 0.0001 ? [{ paymentId: d.id, amount }] : [];
+  });
+  if (!allocations.length) return;
+  const a = await applyAdvance({ ...to, allocations }, tx);
+  await tx`update document set lifecycle_owner_id = ${to.invoiceId} where id = ${a.id}`;
+}
+
 /**
  * What a sales return still lets the customer be paid back: the credit it
  * left, less refunds already raised from it. Against an invoice the credit is
@@ -10177,6 +10200,11 @@ export async function refundableOnReturn(tx: TransactionSql, returnId: string) {
                       where f.source_document_id = d.id and f.doc_type = 'CUSTOMER_REFUND'
                         and f.status = 'POSTED'), 0)::float as refunded
       from document d where d.id = ${returnId}`;
+  // Money taken ahead and not used (a repair's deposit, 0304): what is still left of that receipt.
+  if (r?.doc_type === "CUSTOMER_RECEIPT") {
+    const [a] = await tx`select available::float as left from v_partner_advance where payment_id = ${returnId}`;
+    return { returnDoc: { ...r, invoice_id: null } as unknown as RefundSource, refundable: round4(Number(a?.left ?? 0)) };
+  }
   // A return, or a credit note that took a paid invoice below zero.
   if (!r || !["SALES_RETURN", "CREDIT_NOTE"].includes(r.doc_type)) throw new Error("A refund pays out a customer return or credit note");
   if (r.status !== "POSTED") throw new Error(`${r.doc_no} is ${String(r.status).toLowerCase()} and cannot be refunded`);
@@ -10193,8 +10221,7 @@ export async function refundableOnReturn(tx: TransactionSql, returnId: string) {
     owed = Math.max(0, Number(a?.held ?? 0));
   }
   return {
-    returnDoc: r as { id: string; company_id: string; partner_id: string; doc_no: string;
-                      location_id: string | null; invoice_id: string | null; total: number },
+    returnDoc: r as unknown as RefundSource,
     refundable: round4(Math.max(0, Math.min(Number(r.total) - Number(r.refunded), owed))),
   };
 }
@@ -10288,6 +10315,7 @@ export async function postSupplierRefund(input: {
  *                        (allocated as minus the amount: the invoice comes
  *                        back up from below zero)
  *   On account:          Dr Customer Advances  / Cr cash or bank
+ *                        (a return with no invoice, or an unused deposit)
  *
  * The account is whatever the payment channel resolved to; nothing here names
  * a provider. Revenue is not touched — the return already reversed it.
@@ -10306,7 +10334,7 @@ export async function postCustomerRefund(input: {
     if (amount > refundable + 0.005) {
       throw new Error(refundable > 0
         ? `${r.doc_no} can be refunded up to ${refundable}; ${amount} was entered`
-        : `${r.doc_no} leaves nothing to pay back: the customer owes more than it took off`);
+        : `${r.doc_no} leaves nothing to pay back`);
     }
     const [cash] = await tx`
       select 1 from account where id = ${input.cashAccountId} and company_id = ${input.companyId}
@@ -12112,7 +12140,8 @@ export async function amendDocumentIn<T>(tx: TransactionSql, input: AmendInput<T
     await tx`
       update document
          set supersedes_document_id = ${orig.id},
-             print_contents = (select o.print_contents from document o where o.id = ${orig.id})
+             print_contents = (select o.print_contents from document o where o.id = ${orig.id}),
+             repair_id = (select o.repair_id from document o where o.id = ${orig.id})
        where id = ${replacement.id}`;
     await tx`
       update document
@@ -13122,6 +13151,11 @@ async function amendInvoiceIn(db: TransactionSql, input: Parameters<typeof amend
      where sm.document_id = ${owned.id} order by s.serial_no`) as unknown as { item_id: string; serial_no: string }[] : [];
   // Read before the void takes it away.
   const paid = await carryPaidAtOnce(db, input.documentId);
+  // A repair's deposits (0304) go back on account with the void, and against the new version after it.
+  const deposits = await db`
+    select pa.payment_id as id, sum(pa.amount)::float as amount from payment_allocation pa
+      join document a on a.id = pa.applied_by_document_id and a.lifecycle_owner_id = ${input.documentId} and a.status = 'POSTED'
+     where pa.invoice_id = ${input.documentId} group by pa.payment_id` as unknown as { id: string; amount: number }[];
   input = { ...input, invoice: withPaidAtOnce(input.invoice, paid) };
   input = { ...input, invoice: { ...input.invoice,
     lines: await withBatchesSold(db, (owned?.id as string) ?? input.documentId, input.invoice.lines ?? []) } };
@@ -13143,6 +13177,7 @@ async function amendInvoiceIn(db: TransactionSql, input: Parameters<typeof amend
     repost: async (tx, identity) => {
       const r = await repostInvoice(tx, identity);
       await stampPaidAtOnce(tx, r.id, paid);
+      if (deposits.length) await applyWithInvoice(tx, { companyId: input.companyId, invoiceId: r.id, docDate: input.invoice.docDate }, deposits);
       if (kept.length) await tx`update document set lifecycle_owner_id = ${r.id} where id = any(${kept.map((k) => k.id as string)})`;
       return r;
     },

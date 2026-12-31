@@ -12,6 +12,7 @@ import { outPlaces } from "./give-out";
 import { postOnce } from "./idempotency";
 import { isUuid } from "./input";
 import { byShelf, shelfEvents } from "./item-packs";
+import { newCustomer, PhoneTaken } from "./new-customer";
 import { heldUnits, shelfUnits, type PackSize } from "./pack-split";
 import { costOfGoing, postFreeGoods, postStockAdjustment } from "./posting";
 import { getCompany, getReservedQty } from "./queries";
@@ -110,30 +111,6 @@ export async function rewardInvoices(partnerId: string): Promise<RewardInvoice[]
      where company_id = ${u.companyId} and partner_id = ${partnerId} and doc_type = 'SALES_INVOICE' and status = 'POSTED' and reverses_document_id is null
        ${locs ? sql`and location_id = any(${locs})` : sql``}
      order by doc_date desc, created_at desc limit 30` as unknown as RewardInvoice[];
-}
-
-class PhoneTaken extends Error { constructor(readonly use: { id: string; name: string }, phone: string) { super(`${phone} already belongs to ${use.name}. Use that customer, or type another number.`); } }
-
-/** A new customer from their name and phone. A number another customer has is refused, so nobody is saved twice. */
-async function newCustomer(tx: TransactionSql, companyId: string, name: string, phone: string, address: string | null): Promise<string> {
-  if (!name) throw new Error("Type the customer's name.");
-  const digits = phone.replace(/\D/g, "");
-  if (digits.length < 6) throw new Error("Type the customer's phone number, so you find them next time.");
-  // One at a time, so two people cannot save the same person, or the same code, at once.
-  await tx`select pg_advisory_xact_lock(hashtextextended('customer:' || ${companyId}, 0))`;
-  // 09 400…, 9 400… and +95 9 400… are one number.
-  const [same] = await tx`
-    select id, name from business_partner
-     where company_id = ${companyId} and phone is not null
-       and regexp_replace(regexp_replace(phone, '\\D', '', 'g'), '^(95)?0?', '') = regexp_replace(${digits}::text, '^(95)?0?', '')
-     order by is_customer desc, is_active desc limit 1`;
-  if (same) throw new PhoneTaken({ id: same.id as string, name: same.name as string }, phone);
-  const [p] = await tx`
-    insert into business_partner (company_id, code, name, is_customer, phone, address)
-    select ${companyId}, 'C' || lpad((coalesce(max(substring(code from '^C([0-9]{1,8})$')::int), 0) + 1)::text, 4, '0'), ${name.slice(0, 120)}, true, ${phone}, ${address}
-      from business_partner where company_id = ${companyId}
-    returning id`;
-  return p.id as string;
 }
 
 /** The reason and the warehouse, checked: a live reason of this shop's, and a shelf this person may take from. */

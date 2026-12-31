@@ -21,7 +21,7 @@ import { splitTsv } from "./import-purchase-invoices";
 import { xlsxToRows, type UploadFormat } from "./read-spreadsheet";
 import { planVoucherImport, voucherColumns, type VoucherMasterData, type VoucherKind }
   from "./import-vouchers";
-import { getImportMasterData, getVoucherImportMasterData, getPendingDeliveryLines, getBrandsInUse, advAppliedByInvoice, getCompany, getNotForSaleAccounts, settlementMoneySide, uncarried } from "./queries";
+import { getImportMasterData, getVoucherImportMasterData, getPendingDeliveryLines, getBrandsInUse, advAppliedByInvoice, getCompany, getNotForSaleAccounts, settlementMoneySide, uncarried, notForRepair } from "./queries";
 import { checkTripGoods } from "./logistics";
 import { correctedUnit } from "./pack-split";
 import { goodsMovedFor } from "./item-packs";
@@ -2145,6 +2145,20 @@ export async function setWht(_prev: unknown, fd: FormData): Promise<ActionResult
   }
 }
 
+/** The shop's switch for Repairs (0304). Off only hides them; what was taken in stays as it is. */
+export async function setRepairs(_prev: unknown, fd: FormData): Promise<ActionResult> {
+  await requirePermission("settings.manage");
+  try {
+    const co = await companyId();
+    await sql`update company set features = coalesce(features, '{}'::jsonb) || jsonb_build_object('repairs', ${fd.get("on") === "1"}::boolean)
+               where id = ${co}`;
+    revalidatePath("/", "layout");
+    return { ok: true };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "Could not save." };
+  }
+}
+
 export async function addStandardUnits(_prev: unknown, _fd: FormData): Promise<ActionResult> {
   await requirePermission("items.manage");
   const STD: [string, string, string | null, number | null, boolean][] = [
@@ -3546,7 +3560,7 @@ async function useAdvanceOnAccount(tx: import("postgres").TransactionSql, co: st
   const pool = await tx`
     select payment_id, available::float as left from v_partner_advance
      where company_id = ${co} and partner_id = ${partnerId} and currency = 'MMK' and available > 0.005
-       and doc_type = ${kind === "pay" ? "SUPPLIER_PAYMENT" : "CUSTOMER_RECEIPT"}
+       and doc_type = ${kind === "pay" ? "SUPPLIER_PAYMENT" : "CUSTOMER_RECEIPT"} and ${notForRepair(tx as never)}
      order by doc_date, doc_no`;
   let need = Number(inv.owed);
   const allocations: { paymentId: string; amount: number }[] = [];
@@ -3668,7 +3682,7 @@ async function settle(
         select payment_id, (case when currency = 'MMK' then available else fc_available end)::float as left
           from v_partner_advance
          where company_id = ${co} and partner_id = ${input.partnerId} and currency = ${cur}
-           and doc_type = ${kind === "pay" ? "SUPPLIER_PAYMENT" : "CUSTOMER_RECEIPT"}
+           and doc_type = ${kind === "pay" ? "SUPPLIER_PAYMENT" : "CUSTOMER_RECEIPT"} and ${notForRepair(tx as never)}
          order by doc_date, doc_no`) as unknown as { payment_id: string; left: number }[];
       // ponytail: one application document per bill, each a few round trips
       // inside this transaction — fine for the dozens of bills a payment
@@ -3803,7 +3817,7 @@ export async function getSettlementData(kind: "pay" | "receive") {
     select payment_id, partner_id, doc_no, to_char(doc_date, 'YYYY-MM-DD') as doc_date, currency,
            (case when currency = 'MMK' then available else fc_available end)::float as available
       from v_partner_advance
-     where company_id = ${co} and doc_type = ${kind === "pay" ? "SUPPLIER_PAYMENT" : "CUSTOMER_RECEIPT"}
+     where company_id = ${co} and doc_type = ${kind === "pay" ? "SUPPLIER_PAYMENT" : "CUSTOMER_RECEIPT"} and ${notForRepair(sql)}
        ${locs ? sql`and location_id = any(${locs})` : sql``}
      order by doc_date, doc_no`;
 

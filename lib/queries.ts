@@ -3623,8 +3623,8 @@ const orderInvoiced = (companyId: string, invoice: "SALES_INVOICE" | "PURCHASE_I
    where inv.company_id = ${companyId} and inv.doc_type = ${invoice} and inv.status = 'POSTED'
    group by 1`;
 
-/** Reserved stock, one rule for every shop: open sales orders, invoices waiting to go out, and phones held by IMEI. `itemIds` keeps it to those items (one product's page) instead of the whole catalogue. */
-export async function getReservedQty(companyId: string, itemIds: string[] | null = null, db: Sql = sql) {
+/** Reserved stock, one rule for every shop: open sales orders, invoices waiting to go out, parts on a repair (all but `notRepair`), and phones held by IMEI. `itemIds` keeps it to those items (one product's page) instead of the whole catalogue. */
+export async function getReservedQty(companyId: string, itemIds: string[] | null = null, db: Sql = sql, notRepair: string | null = null) {
   return db`
     -- The last word on each order that was ever closed, as v_order_outstanding reads it.
     with closed as (
@@ -3727,6 +3727,8 @@ export async function getReservedQty(companyId: string, itemIds: string[] | null
     select item_id, location_id, sum(qty) as reserved_qty
       from (select item_id, location_id, qty from so_remaining union all select * from invoice_pending
             union all select item_id, location_id, qty from invoice_on_road
+            union all select item_id, location_id, qty from v_repair_part_held
+                       where company_id = ${companyId} and ticket_id is distinct from ${notRepair}::uuid
             -- A phone put aside for somebody, or in repair: nobody else can be sold it.
             -- Put aside for a customer whose order already holds it, it is one phone, not two.
             union all select h.item_id, h.location_id,
@@ -5884,13 +5886,17 @@ export async function getAdvanceLedger(
       left join location l on l.id = d.location_id
       left join payment_channel pc on pc.id = d.payment_channel_id
       left join (
-            select pa.payment_id, sum(pa.amount) as applied
-              from payment_allocation pa
-              join document inv on inv.id = pa.invoice_id
-              left join document app on app.id = pa.applied_by_document_id
-             where inv.status = 'POSTED'
-               and (pa.applied_by_document_id is null or app.status = 'POSTED')
-             group by pa.payment_id
+            select x.payment_id, sum(x.amount) as applied
+              from (select pa.payment_id, pa.amount
+                      from payment_allocation pa
+                      join document inv on inv.id = pa.invoice_id
+                      left join document app on app.id = pa.applied_by_document_id
+                     where inv.status = 'POSTED'
+                       and (pa.applied_by_document_id is null or app.status = 'POSTED')
+                     -- Paid back to the customer (0304).
+                     union all select f.source_document_id, f.gross_total from document f
+                      where f.company_id = ${companyId} and f.doc_type = 'CUSTOMER_REFUND' and f.status = 'POSTED' and f.reverses_document_id is null) x
+             group by x.payment_id
       ) a on a.payment_id = d.id
      where d.id in (${advances})
      order by d.doc_date desc, d.doc_no desc`;
@@ -5912,7 +5918,12 @@ export async function getAdvanceLedger(
        and pa.payment_id in (${advances})
        and inv.status = 'POSTED'
        and (pa.applied_by_document_id is null or app.status = 'POSTED')
-     order by 6, app.doc_no, inv.doc_no`;
+     union all
+    select f.source_document_id, f.id, f.doc_no, null, f.id, 'Paid back', to_char(f.doc_date, 'YYYY-MM-DD'), f.gross_total::float
+      from document f
+     where f.company_id = ${companyId} and f.doc_type = 'CUSTOMER_REFUND' and f.status = 'POSTED' and f.reverses_document_id is null
+       and f.source_document_id in (${advances})
+     order by 7, 6, 3`;
 
   const byPayment = new Map<string, AdvanceApplication[]>();
   for (const a of applied as unknown as (AdvanceApplication & { payment_id: string })[]) {
@@ -7912,6 +7923,49 @@ export async function getSalesBreakdown(
   }).sort((a, b) => b.revenue - a.revenue || b.cost - a.cost);
 }
 
+export type ServiceRow = {
+  key: string;
+  /** The service's name; null for repairs, which are named by `kinds`. */
+  name: string | null;
+  /** What was wrong with the phones, as DAMAGE codes. */
+  kinds: string[];
+  times: number; fee: number; parts: number; cost: number;
+};
+
+/**
+ * What was done for customers: repairs by what was wrong with the phone, with
+ * the parts they used, and every other service by its name. The same rows as
+ * the rest of the sales report, so the fees and the parts are in its totals.
+ */
+export async function getServiceSales(companyId: string, from: string, to: string, branchId?: string | null): Promise<ServiceRow[]> {
+  const rows = await sql`
+    select case when rt.id is null then i.id::text else 'repair:' || k.kinds end as key, case when rt.id is null then i.name end as name, k.kinds,
+           (coalesce(sum(e.qty) filter (where rt.id is null and not e.free), 0) + count(distinct rt.id) filter (where e.sold)
+             -- A repair voided after its month closed is taken off the month of the void.
+             - count(distinct rt.id) filter (where e.by_id is not null and e.revenue < 0 and d.doc_type = 'SALES_INVOICE'))::float as times,
+           coalesce(sum(e.revenue) filter (where not i.is_stocked), 0)::float as fee,
+           coalesce(sum(e.revenue) filter (where i.is_stocked), 0)::float as parts, sum(e.cost)::float as cost
+      from ${earnedSales(companyId, sql`${from}::date`, sql`${to}::date`)} e
+      join document_line dl on dl.id = e.line_id
+      join document d on d.id = e.invoice_id
+      join item i on i.id = dl.item_id
+      -- A return or a credit note belongs to the repair of its invoice.
+      left join document src on src.id = d.source_document_id
+      left join repair_ticket rt on rt.id = coalesce(d.repair_id, src.repair_id)
+      left join lateral (select coalesce(string_agg(x, ',' order by x), '') as kinds from unnest(rt.damage) x) k on rt.id is not null
+     where (rt.id is not null or not i.is_stocked) and not d.at_cost ${salesBranch(sql`d.location_id`, branchId)}
+     group by 1, 2, 3` as unknown as (Omit<ServiceRow, "kinds"> & { kinds: string | null })[];
+  return rows.map((r) => ({ ...r, kinds: r.kinds ? r.kinds.split(",") : [] }))
+    .filter((r) => r.times || r.fee || r.parts || r.cost).sort((a, b) => b.fee + b.parts - a.fee - a.parts);
+}
+
+/** Whether the shop sells anything that is not goods. */
+export async function sellsServices(companyId: string): Promise<boolean> {
+  const [r] = await sql`select exists (select 1 from item i join item_group g on g.id = i.item_group_id
+    where i.company_id = ${companyId} and not i.is_stocked and not g.purchase_only and i.is_active) as yes`;
+  return r.yes;
+}
+
 /**
  * Sales for a period against the period before it.
  *
@@ -8466,6 +8520,10 @@ export async function salesLast30(companyId: string, locs: string[] | null) {
   };
 }
 
+/** A deposit for a phone still with us is that repair's (0304): no other invoice is offered it. Reads `payment_id` of the advance. */
+export const notForRepair = (db: Sql) => db`not exists (
+  select 1 from document rd join repair_ticket rt on rt.id = rd.repair_id where rd.id = payment_id and rt.collected_at is null)`;
+
 /**
  * Kyat each partner has paid in advance and not yet used, by partner: the
  * figure the invoice forms offer on posting (2026-11-25). One read of the
@@ -8474,7 +8532,7 @@ export async function salesLast30(companyId: string, locs: string[] | null) {
 export async function getAdvanceTotals(companyId: string, docType: "CUSTOMER_RECEIPT" | "SUPPLIER_PAYMENT") {
   const rows = await sql`
     select partner_id, sum(available)::float as amount from v_partner_advance
-     where company_id = ${companyId} and doc_type = ${docType} and currency = 'MMK' and available > 0.005
+     where company_id = ${companyId} and doc_type = ${docType} and currency = 'MMK' and available > 0.005 and ${notForRepair(sql)}
      group by partner_id`;
   return Object.fromEntries(rows.map((r) => [r.partner_id as string, Number(r.amount)])) as Record<string, number>;
 }

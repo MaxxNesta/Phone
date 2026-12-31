@@ -13,7 +13,7 @@
  *                     Off: every invoice hands the goods over itself. Both post
  *                     correctly (0178; scripts/check-delivery-entries.mjs).
  */
-export type CompanyFeatures = { serial_tracking?: boolean; orders_deliveries?: boolean; unit_packs?: boolean; hr_only?: boolean; crm_only?: boolean; consignment?: boolean; hundi?: boolean; wht?: boolean };
+export type CompanyFeatures = { serial_tracking?: boolean; orders_deliveries?: boolean; unit_packs?: boolean; hr_only?: boolean; crm_only?: boolean; consignment?: boolean; hundi?: boolean; wht?: boolean; repairs?: boolean };
 type HasFeatures = { retail_mode?: boolean | null; features?: CompanyFeatures | null } | null | undefined;
 
 export function serialTrackingOn(company: HasFeatures) {
@@ -81,6 +81,11 @@ export function whtOn(company: HasFeatures) {
   return company?.features?.wht === true;
 }
 
+/** Repairs (0304): phones taken in, repaired and handed back. Off until a shop with a service counter turns it on (Settings > Branches & warehouses). */
+export function repairsOn(company: HasFeatures) {
+  return company?.features?.repairs === true;
+}
+
 export function ordersAndDeliveriesOn(company: HasFeatures) {
   return company?.features?.orders_deliveries ?? !company?.retail_mode;
 }
@@ -128,6 +133,7 @@ const SWITCHED: { prefix: string; on: (c: HasFeatures) => boolean; home: string 
   { prefix: "/inventory/consignment", on: consignmentOn, home: "/inventory" },
   { prefix: "/payables/hundi", on: hundiOn, home: "/payables" },
   { prefix: "/inventory/open-pack", on: unitPacksOn, home: "/inventory" },
+  { prefix: "/repairs", on: repairsOn, home: "/sales" },
 ];
 export function switchRefusal(path: string, company: HasFeatures): string | null {
   if (crmOnly(company) && !CRM_ONLY_OPEN.some((p) => path === p || path.startsWith(p + "/"))) return "/crm";

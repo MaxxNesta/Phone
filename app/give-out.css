@@ -20,7 +20,8 @@
 .gv-box { display: grid; gap: 8px; padding: 14px; border: 1px solid var(--blue); border-radius: 7px; } .gv-boxh { display: flex; align-items: center; justify-content: space-between; gap: 12px; } .gv-boxh b { font-size: 15px; font-weight: 600; }
 .gv-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .gv-body label { display: grid; gap: 4px; font-size: 13px; color: var(--sub); }
-.gv .gv-body input:not([type="checkbox"]), .gv .gv-body select:not(.ssel-native), .gv .gv-from select { width: 100%; min-height: 42px; padding: 0 12px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); color: var(--ink); font: inherit; font-size: 15px; }
+.gv .gv-body input:not([type="checkbox"]), .gv .gv-body select:not(.ssel-native), .gv .gv-from select { width: 100%; min-height: 42px; padding: 0 12px; border: 1px solid var(--line); border-radius: 7px; background-color: var(--surface); color: var(--ink); font: inherit; font-size: 15px; }
+.gv .gv-body select:not(.ssel-native), .gv .gv-from select { padding-right: 34px; text-overflow: ellipsis; }
 .gv .gv-from select { width: auto; max-width: 260px; }
 .gv-how { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 14px; align-items: end; } .gv-how > div { display: grid; gap: 4px; justify-items: start; } .gv-lab { display: block; margin-bottom: 4px; } .gv-how .gv-lab { margin: 0; }
 .gv .gv-link, .gv-hint a { min-height: 24px; height: auto; padding: 0; border: 0; background: none; color: var(--link); font: inherit; font-size: 14px; font-weight: 400; cursor: pointer; } .gv .gv-link:hover { text-decoration: underline; } .gv-hint a { text-decoration: underline; text-underline-offset: 2px; }

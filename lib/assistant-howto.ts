@@ -218,4 +218,15 @@ export const HOWTO: GuideSection[] = [
     "6. Changing what goes in a basket is for the next ones; baskets already made keep what they were made with. A basket sells until the earliest expiry date inside it, and the Stock expiry report names what inside expires first.",
     "Made by mistake: History on the same page, open the document and void it, while the baskets are still here.",
   ]),
+  sec("h30", "Repairs", "Repairs: take in a phone for repair, service, repair ticket, print the slip, repair fee, parts used, deposit for a repair, repair finished, phone not picked up, not repaired", [
+    "1. Switch it on once in Settings > Branches & warehouses, Repairs. Then Repairs is in the menu for people who sell.",
+    "2. Take in a phone: type the phone number first, a customer you know is found by it. Write the phone and what is wrong, tick what was left with it, add a deposit if they pay one, then Take in and print slip.",
+    "3. Open the repair to set the price: the repair fee and any parts. Parts added there are kept for this phone and cannot be sold to someone else.",
+    "4. Repair finished: one window takes the money and hands the phone over. Choose Customer takes it now, or Phone stays here if they come later.",
+    "5. It counts as income when the repair is finished and paid, even if the phone is never picked up. A deposit paid before that is money kept for the customer, not income. If the customer takes the phone and pays later, it is on their account as money they owe.",
+    "6. Phones that are finished but still here are under Ready, paid and Ready, not paid on the Repairs page.",
+    "7. In Profit and Loss, repair fees are one line, Service Income (Repairs); the parts are in Sales and Cost of Goods Sold. What was repaired, how often and what it earned: Sales report, By service.",
+    "8. Could not be repaired: nothing is charged and a deposit is given back in the same window.",
+    "Pressed by mistake: Not picked up yet and Not finished yet on the repair go one step back. When the invoice is already made, void the invoice first.",
+  ]),
 ];

@@ -9,7 +9,7 @@ import { Info } from "lucide-react";
 import { getTranslations } from "next-intl/server";
 import {
   getCompany, getBranches, getSalesBreakdown, getSalesOverview, getBrandsInUse, getSalesPivotFacts, PIVOT_CAP, UNASSIGNED_BRANCH,
-  getSalesSeries, salesScope, getSalesTrend, getModelVariants,
+  getSalesSeries, salesScope, getSalesTrend, getModelVariants, getServiceSales, sellsServices,
   type SalesBreakdownBy, type SalesBreakdownRow,
 } from "@/lib/queries";
 import { requireUser, can } from "@/lib/auth";
@@ -21,6 +21,7 @@ import { atCostSales } from "@/lib/phone";
 import { earnedSales } from "@/lib/earned-sales";
 import { ordersAndDeliveriesOn } from "@/lib/features";
 import { SalesPivot } from "@/components/sales-pivot";
+import { ServiceSales } from "@/components/service-sales";
 import { RegionMap } from "@/components/region-map";
 import {
   SxDefs, DotGrid, RoundBars, SegBar, Spark, OverviewCard, WeekHeat, PeriodList,
@@ -36,10 +37,10 @@ import {
  * one parallel round, after the few lookups that decide what to read.
  */
 
-type Tab = SalesBreakdownBy | "overview" | "pivot";
+type Tab = SalesBreakdownBy | "overview" | "pivot" | "service";
 
 // The tabs, in order; their names and hints are under salesReports.tab / tabHint.
-const TAB_IDS: Tab[] = ["overview", "item", "model", "brand", "customer", "region", "category", "pivot"];
+const TAB_IDS: Tab[] = ["overview", "item", "model", "brand", "customer", "region", "category", "service", "pivot"];
 
 const qty = (v: number) => v.toLocaleString("en-US", { maximumFractionDigits: 4 });
 const pct = (v: number | null) => (v === null ? "—" : `${v.toFixed(1)}%`);
@@ -61,15 +62,16 @@ export default async function SalesReports({ searchParams }: {
 
   // The lookups that decide what to read, together: the customer asked for, the brands, the branches.
   const wantCustomer = p.customer && /^[0-9a-f-]{36}$/i.test(p.customer) ? p.customer : null;
-  const [[customer], brands, allBranches] = await Promise.all([
+  const [[customer], brands, allBranches, services] = await Promise.all([
     wantCustomer ? sql`select id, name from business_partner where id = ${wantCustomer} and company_id = ${company.id}` as unknown as Promise<{ id: string; name: string }[]> : Promise.resolve([] as { id: string; name: string }[]),
     getBrandsInUse(company.id),
     getBranches(company.id),
+    sellsServices(company.id),
   ]);
   const multiBrand = brands.length > 1;
-  const tabs = TABS.filter(([k]) => (k !== "brand" || multiBrand) && (!customer || ["item", "model", "brand", "category"].includes(k)));
+  const tabs = TABS.filter(([k]) => (k !== "brand" || multiBrand) && (k !== "service" || services) && (!customer || ["item", "model", "brand", "category"].includes(k)));
   const tab = (tabs.find(([k]) => k === p.by)?.[0] ?? (customer ? "item" : "overview")) as Tab;
-  const by = (tab === "overview" || tab === "pivot" ? "item" : tab) as SalesBreakdownBy;
+  const by = (tab === "overview" || tab === "pivot" || tab === "service" ? "item" : tab) as SalesBreakdownBy;
   const today = todayLocal();
   const range = { from: isDay(p.from) ?? `${today.slice(0, 4)}-01-01`, to: isDay(p.to) ?? today };
   const cmp = p.cmp !== "off";
@@ -84,10 +86,10 @@ export default async function SalesReports({ searchParams }: {
   const prevTo = addDays(range.from, -1), prevFrom = addDays(prevTo, -span);
 
   /* Only what the open tab needs, in one parallel round. */
-  const breakdown = tab !== "overview" && tab !== "pivot";
-  const [overview, daily, prevDaily, buyers, facts, rows, townRows, trend, variants, atCost] = await Promise.all([
+  const breakdown = tab !== "overview" && tab !== "pivot" && tab !== "service";
+  const [overview, daily, prevDaily, buyers, facts, rows, townRows, trend, variants, atCost, done] = await Promise.all([
     tab === "overview" ? getSalesOverview(company.id, range.from, range.to, branchId) : Promise.resolve(null),
-    tab !== "pivot" ? getSalesSeries(company.id, range.from, range.to, scope) : Promise.resolve(null),
+    tab !== "pivot" && tab !== "service" ? getSalesSeries(company.id, range.from, range.to, scope) : Promise.resolve(null),
     tab === "overview" && cmp ? getSalesSeries(company.id, prevFrom, prevTo, scope) : Promise.resolve(null),
     tab === "overview" ? sql`
       select (select count(distinct d.partner_id) from ${earnedSales(company.id, sql`${range.from}::date`, sql`${range.to}::date`)} e
@@ -101,6 +103,7 @@ export default async function SalesReports({ searchParams }: {
     by === "model" && breakdown ? getModelVariants(company.id, range.from, range.to, branchId, customer?.id) : Promise.resolve(new Map()),
     // One customer's report counts everything they bought, so there is nothing to say apart.
     customer ? null : atCostSales(company.id, range.from, range.to, scope as never),
+    tab === "service" ? getServiceSales(company.id, range.from, range.to, branchId) : null,
   ]);
 
   const link = (over: Record<string, string | undefined>) => {
@@ -241,6 +244,8 @@ export default async function SalesReports({ searchParams }: {
 
       {facts ? (
         <SalesPivot facts={facts.slice(0, PIVOT_CAP)} truncated={facts.length > PIVOT_CAP} currency={company.base_currency} />
+      ) : done ? (
+        <ServiceSales rows={done} seeCost={seeCost} currency={company.base_currency} when={`${shortDate(range.from)} – ${shortDate(range.to)}`} file={`${file("service")}.csv`} />
       ) : now && before && daily ? (
         <>
           <section className="sx-kpis eq">

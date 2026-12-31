@@ -328,6 +328,8 @@ export const PATH_PERMISSIONS: Array<[string, Permission]> = [
   ["/sales/reports", "reports.view"],
   ["/sales/deliver/carriers", "partners.manage"],
   ["/sales", "sales.view"],
+  ["/repairs/new", "pos.sell"],
+  ["/repairs", "sales.view"],
   ["/receivables", "sales.view"],
   // Any posted sale's receipt or voucher prints from its invoice: the page itself checks sales.view.
   ["/pos/receipt", "sales.view"],

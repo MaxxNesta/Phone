@@ -18,7 +18,7 @@
 
 const ROOTS = [
   "document", "journal_entry", "stock_movement", "stock_lot",
-  "opening_batch", "negative_stock", "bank_statement", "delivery_trip", "pick_list",
+  "opening_batch", "negative_stock", "bank_statement", "delivery_trip", "pick_list", "repair_ticket",
   // Not documents, but not master data either: a consignment agreement and
   // a delivery beat are standing arrangements that point at items and
   // partners. A suite that replaces the item catalogue cannot delete a row

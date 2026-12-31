@@ -64,6 +64,9 @@ export function buildNav({ company, user, linked, t, en }: {
     seesMainDashboard(user) ? { key: "dashboard", label: t("dashboard"), en: en("dashboard"), icon: "dashboard", href: "/", match: [], groups: [] } : null,
     may("pos.sell") && mod("sales") ? { key: "counterSale", label: t("counterSale"), en: en("counterSale"), icon: "till", href: "/pos", match: [], groups: [] } : null,
 
+    // A phone shop's service counter (0304): its own place, like the POS.
+    may("sales.view") && mod("sales") ? { key: "repairs", label: t("repairs"), en: en("repairs"), icon: "repairs", href: "/repairs", matchPrefix: "/repairs", match: [], groups: [] } : null,
+
     may("sales.view") && mod("sales") ? {
       key: "sales", label: t("salesHistory"), en: en("salesHistory"), icon: "sales", match: ["/sales", "/receivables"],
       except: ["/sales/discounts-given", "/sales/reports", "/sales/deliver", "/receivables/drivers", "/receivables/couriers", "/receivables/other"],
@@ -210,6 +213,7 @@ export function buildNav({ company, user, linked, t, en }: {
     A(...k("counterSale"), "/pos", "sales"),
     A("New sales invoice", "New sales invoice", "/sales/new", "sales"),
     A("New sales order", "New sales order", "/sales/orders/new", "sales"),
+    A(...k("takeInRepair"), "/repairs/new", "repairs"),
     A(...k("receivePayment"), "/receivables/receive", "sales"),
     A("New customer return", "New customer return", "/sales/returns/new", "sales"),
     ...(serials ? [A(...k("tradeIn"), "/sales/trade-in/new", "sales")] : []),

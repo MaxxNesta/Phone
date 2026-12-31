@@ -1,8 +1,11 @@
 import { getCompany, getLocations } from "@/lib/queries";
-import { createLocation, updateLocation, deleteLocation, deactivateLocation, activateLocation } from "@/lib/actions";
+import { createLocation, updateLocation, deleteLocation, deactivateLocation, activateLocation, setRepairs } from "@/lib/actions";
 import { AddLocationForm } from "@/components/location-form";
 import { LocationTree, type TreeLocation } from "@/components/location-tree";
 import { HelpHint } from "@/components/help-hint";
+import { FeatureSwitch } from "@/components/feature-switch";
+import { can, currentUser } from "@/lib/auth";
+import { repairsOn } from "@/lib/features";
 import { getTranslations } from "next-intl/server";
 import { sql } from "@/lib/db";
 
@@ -16,6 +19,7 @@ export default async function Warehouses() {
   const company = await getCompany();
   const l = await getTranslations("locations");
   const c = await getTranslations("common");
+  const r = await getTranslations("repairs");
   if (!company) return <div className="empty">{c("noCompany")}</div>;
 
   const [locations, levels] = await Promise.all([
@@ -24,6 +28,7 @@ export default async function Warehouses() {
     sql`select id, name from price_level where company_id = ${company.id}
          order by (code = 'RETAIL') desc, sort_order, code` as unknown as Promise<{ id: string; name: string }[]>,
   ]);
+  const canSet = can(await currentUser(), "settings.manage");
   const offices = locations.filter((x) => !x.is_stock_location).map((x) => ({ ...x, depth: 0 }));
 
   return (
@@ -41,6 +46,10 @@ export default async function Warehouses() {
       </div>
 
       <AddLocationForm action={createLocation} locations={offices} initialKind="office" />
+
+      {canSet && (
+        <FeatureSwitch on={repairsOn(company)} action={setRepairs} title={r("switchTitle")}>{r("switchNote")}</FeatureSwitch>
+      )}
 
       <LocationTree locations={locations} levels={levels}
         actions={{ create: createLocation, update: updateLocation, remove: deleteLocation, deactivate: deactivateLocation, activate: activateLocation }} />

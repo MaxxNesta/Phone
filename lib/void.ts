@@ -276,6 +276,8 @@ export async function planVoidIn(db: Db, documentId: string,
      where pa.invoice_id = ${documentId} and d.status = 'POSTED'
        and (pa.applied_by_document_id is null or app.status = 'POSTED')
        and (d.lifecycle_owner_id is null or d.lifecycle_owner_id <> ${documentId})
+       -- A deposit this invoice put to itself as it posted (a repair, 0304) goes back on account with it.
+       and (app.id is null or app.lifecycle_owner_id is distinct from ${documentId})
      group by d.id, d.doc_no`;
   for (const a of allocations as unknown as { id: string; doc_no: string; amount: string }[]) {
     blockers.push({
