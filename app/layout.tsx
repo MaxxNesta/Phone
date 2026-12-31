@@ -136,7 +136,10 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const clocksIn = Boolean(linked && linked.clock_in !== "NONE");
   // The interface language: English, or Myanmar laid over it (i18n/request.ts).
   const locale = await getLocale();
-  const messages = await getMessages();
+  const words = await getMessages();
+  // Sign-in sends only the words it draws (components/toast.tsx, app/error.tsx). All of
+  // them made it a 350 KB page: on a phone React began before the end of it had come, and drew it twice.
+  const messages = path === "/login" ? { common: words.common, error: words.error } : words;
   const n = await getTranslations("nav");
   const nEn = await getTranslations({ locale: "en", namespace: "nav" });
   const sh = await getTranslations("shell");

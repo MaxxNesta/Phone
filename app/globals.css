@@ -4245,6 +4245,8 @@ main.bare { min-height: var(--full-h); display: grid; place-items: center; paddi
    whatever the device theme, and at full size: the app's 85% scale is for work screens. */
 :root:has(.moat) { --ui-zoom: 1; zoom: 1; }
 main.bare:has(> .moat) { padding: 0; display: block; place-items: normal; }
+/* The loading sketch is of a work screen; a page without the menu waits blank. */
+main.bare > .skel-page { display: none; }
 .moat {
   --field: 48px; --pt: 26px; --pb: 22px; --mb: 20px; --gap: 14px;
   --u: max(calc(100vw / 1152), calc(100vh / 720));
