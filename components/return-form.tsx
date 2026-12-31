@@ -376,7 +376,7 @@ export function ReturnForm({
               </label>
               <select id="source_document_id" name="source_document_id" value={sourceDocumentId}
                 onChange={(e) => setSourceDocumentId(e.target.value)} disabled={!partnerId}>
-                <option value="">
+                <option value="" data-hint>
                   {!partnerId
                     ? (isSales ? tx("chooseCustomerFirst") : tx("chooseSupplierFirst"))
                     : isSales

@@ -73,7 +73,7 @@ export function CodRemitForm({ action, couriers, parcels, branches, accounts, in
               <select key={courierId} id="location_id" name="location_id" required={branches.length > 1}
                 defaultValue={branches.length === 1 ? branches[0].id
                   : branches.find((b) => b.id === mine[0]?.branchId)?.id ?? ""}>
-                {branches.length > 1 && <option value="">{t("chooseBranch")}</option>}
+                {branches.length > 1 && <option value="" data-hint>{t("chooseBranch")}</option>}
                 {branches.map((b) => <option key={b.id} value={b.id}>{b.label}</option>)}
               </select>
             </div>

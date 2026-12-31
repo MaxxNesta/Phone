@@ -1,7 +1,5 @@
 "use server";
-import { SEATS, seatAllows, PLAN_ORDER, PLAN_NAME, planRank, packageSeatsAt, type Seat, type Plan } from "./plans";
-
-import { str, personName } from "./input";
+import { str, personName, initialsOf } from "./input";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { headers, cookies } from "next/headers";
@@ -12,14 +10,11 @@ import { sql } from "./db";
 import { tooManyFailures, recordFailure, clearFailures, logSignInProblem, deviceOf, LOGIN_LIMITS } from "./login-throttle";
 import {
   createSession, endSession, hashPassword, requestFrom, verifyPassword, verifySignIn, needsRehash, MAX_PASSWORD, requirePermission,
-  ROLES, ROLE_LABEL, ALL_BRANCH_ROLES, type Role,
+  ALL_BRANCH_ROLES, type Role,
 } from "./auth";
-import { SESSION_COOKIE, tokenHash, userChangeRefused } from "./auth-core";
+import { SESSION_COOKIE, tokenHash, userChangeRefused, noSeatFree } from "./auth-core";
 
 type Result = { error: string } | { ok: string } | null;
-
-const initialsOf = (name: string) =>
-  name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("") || "?";
 
 /**
  * Only a path on this site, so ?next= cannot send someone elsewhere. Resolved
@@ -87,8 +82,8 @@ export async function signOut() {
 
 /**
  * The first administrator, on a database with a company and nobody who can
- * sign in. Refused the moment anyone can — after that, people are added by
- * an administrator from Settings → Users.
+ * sign in. Refused the moment anyone can — after that, the provider adds
+ * people (scripts/set-package.mjs --add).
  *
  * Not open to whoever arrives first: it needs the one-time setup code set as
  * SETUP_TOKEN on the deployment, compared in constant time. With no
@@ -136,32 +131,31 @@ export async function createFirstAdmin(_prev: Result, fd: FormData): Promise<Res
   redirect("/");
 }
 
+/**
+ * What a shop may change about a person: name, email, branch, whether they sign
+ * in, and a first password. Accounts, roles and seats are the provider's
+ * (scripts/set-package.mjs --add and --role), so they are read from the
+ * account, never from the form (owner, 2026-12-31).
+ */
 export async function saveUser(_prev: Result, fd: FormData): Promise<Result> {
   const admin = await requirePermission("users.manage");
   const id = str(fd, "id");
-  let name = str(fd, "name");
+  if (!id) return { error: "Your provider creates accounts. Ask them to add this person." };
   const email = str(fd, "email").toLowerCase();
-  const role = str(fd, "role") as Role;
   const password = String(fd.get("password") ?? "");
   const active = fd.get("is_active") !== null;
   let branchId = str(fd, "branch_id") || null;
-  const seat = (str(fd, "seat") || "package") as Seat;
-  const level = seat === "package" ? (str(fd, "seat_plan") || null) : null;
-  if (level && !PLAN_ORDER.includes(level as Plan)) return { error: "Choose a package level." };
-  if (!SEATS.some((s) => s.key === seat)) return { error: "Choose a seat." };
-  if (!seatAllows(seat, role)) {
-    const s = SEATS.find((x) => x.key === seat)!;
-    return { error: `A ${s.name.toLowerCase()} can only be ${s.roles!.map((r) => ROLE_LABEL[r as Role]).join(" or ")}. Move this person to a package seat, or buy the module for this role.` };
-  }
 
-  const who = personName(name);
+  const who = personName(fd.get("name"));
   if ("error" in who) return { error: who.error };
-  name = who.name;
+  const name = who.name;
   if (!email.includes("@")) return { error: "Enter an email address." };
-  if (!ROLES.includes(role)) return { error: "Choose a role." };
-  if (id === admin.id && (role !== "ADMIN" || !active)) {
-    return { error: "You cannot remove your own administrator access." };
-  }
+  const [was] = await sql`
+    select role, seat, seat_plan, is_active, is_owner, branch_id, sees_all_branches, password_hash is not null as has_password from app_user
+     where id = ${id} and company_id = ${admin.companyId}`;
+  if (!was) return { error: "That account no longer exists." };
+  const role = was.role as Role;
+  if (id === admin.id && !active) return { error: "You cannot remove your own administrator access." };
   // A person works at one branch. Only an administrator or a manager may be
   // left without one, which means every branch.
   const branches = await sql`
@@ -172,77 +166,36 @@ export async function saveUser(_prev: Result, fd: FormData): Promise<Result> {
   }
   // With one branch, an administrator or a manager works company-wide: the form sends the branch anyway.
   if (branches.length <= 1 && ALL_BRANCH_ROLES.includes(role)) branchId = null;
-  const [was] = id ? await sql`
-    select role, is_owner, branch_id, sees_all_branches, password_hash is not null as has_password from app_user
-     where id = ${id} and company_id = ${admin.companyId}` : [];
-  if (id && !was) return { error: "That account no longer exists." };
   // Edit gives a first password only: changing one has its own checks in setUserPassword.
-  if (password && was?.has_password) return { error: "Use Change password for that." };
-  const refused = userChangeRefused(admin, was ? { id, role: was.role, isOwner: was.is_owner, branchId: was.branch_id ?? null } : null, { role, branchId });
+  if (password && was.has_password) return { error: "Use Change password for that." };
+  const refused = userChangeRefused(admin, { id, role, isOwner: was.is_owner, branchId: was.branch_id ?? null }, { role, branchId });
   if (refused) return { error: refused };
   // Seeing every branch is a company admin's to grant; a branch admin's form keeps what was there.
-  const seesAll = admin.branchId ? Boolean(was?.sees_all_branches) : fd.get("sees_all_branches") !== null;
-
-  // Seats: the package's included user plus those bought. Only adding a
-  // person, or reactivating one, needs a free seat; editing never does.
-  const [room] = await sql`
-    select c.plan, c.package_seats, c.module_seats,
-           (select is_active from app_user u where u.id = ${id || null}::uuid) as was_active,
-           (select seat from app_user u where u.id = ${id || null}::uuid) as was_seat,
-           (select coalesce(seat_plan, c.plan) from app_user u where u.id = ${id || null}::uuid) as was_level
-      from company c where c.id = ${admin.companyId}`;
-  const companyPlan = room.plan as Plan;
-  const myLevel = (level ?? companyPlan) as Plan;
-  // A seat's level never rises above the company's package.
-  if (seat === "package" && planRank(myLevel) > planRank(companyPlan)) {
-    return { error: `The company is on ${PLAN_NAME[companyPlan]}. Upgrade the company to ${PLAN_NAME[myLevel]} first, then add ${PLAN_NAME[myLevel]} seats.` };
-  }
-  const [{ others }] = await sql`
-    select count(*)::int as others from app_user u
-     where u.company_id = ${admin.companyId} and u.is_active and u.seat = ${seat} and u.password_hash is not null
-       and (${seat} <> 'package' or coalesce(u.seat_plan, ${companyPlan}) = ${myLevel})
-       and (${id || null}::uuid is null or u.id <> ${id || null}::uuid)`;
-  // A seat is needed by someone new, someone reactivated, or someone moved to another seat or level.
-  const needsSeat = active && (!id || room?.was_active === false || room?.was_seat !== seat
-    || (seat === "package" && room?.was_level !== myLevel));
-  if (needsSeat) {
-    const limit = seat === "package" ? packageSeatsAt(myLevel, companyPlan, room.package_seats)
-      : Number((room.module_seats as Record<string, number> | null)?.[seat] ?? 0);
-    if (others + 1 > limit) {
-      const s = SEATS.find((x) => x.key === seat)!;
-      const what = seat === "package" ? `${PLAN_NAME[myLevel]} package seat` : s.name.toLowerCase();
-      return { error: limit === 0
-        ? (seat === "package" ? `No ${what}s are bought. Add one in Settings → Package, or choose another level.`
-            : `No ${what}s are bought. Buy the ${s.name.replace(" seat", "")} module, or use a package seat.`)
-        : `All ${limit} ${what}${limit === 1 ? "" : "s"} are in use. Add a seat, or deactivate someone first.` };
-    }
+  const seesAll = admin.branchId ? Boolean(was.sees_all_branches) : fd.get("sees_all_branches") !== null;
+  // Switching someone back on takes a seat again.
+  if (active && !was.is_active) {
+    const full = await noSeatFree(sql, admin.companyId, was.seat, was.seat_plan, id);
+    if (full) return { error: `${full} Ask your provider for another, or switch someone else off first.` };
   }
 
   try {
     const hash = password ? hashPassword(password) : null;
-    if (id) {
-      await sql`
-        update app_user set name = ${name}, initials = ${initialsOf(name)}, email = ${email},
-               role = ${role}, is_active = ${active}, seat = ${seat}, seat_plan = ${level === companyPlan ? null : level}, branch_id = ${branchId}, sees_all_branches = ${seesAll},
-               password_hash = coalesce(${hash}, password_hash)
-         where id = ${id} and company_id = ${admin.companyId}`;
-      // A deactivated account or a changed password ends its sessions now.
-      if (!active || hash) await sql`
-        with gone as (delete from user_session where user_id = ${id} returning sign_in_id)
-        update user_sign_in l set signed_out_at = now(), ended_by = 'REVOKED'
-          from gone g where l.id = g.sign_in_id and l.signed_out_at is null`;
-    } else {
-      if (!hash) return { error: "A new account needs a password." };
-      await sql`
-        insert into app_user (company_id, name, initials, email, password_hash, role, is_active, branch_id, sees_all_branches, seat, seat_plan)
-        values (${admin.companyId}, ${name}, ${initialsOf(name)}, ${email}, ${hash}, ${role}, ${active}, ${branchId}, ${seesAll}, ${seat}, ${level === companyPlan ? null : level})`;
-    }
+    await sql`
+      update app_user set name = ${name}, initials = ${initialsOf(name)}, email = ${email},
+             is_active = ${active}, branch_id = ${branchId}, sees_all_branches = ${seesAll},
+             password_hash = coalesce(${hash}, password_hash)
+       where id = ${id} and company_id = ${admin.companyId}`;
+    // A deactivated account or a changed password ends its sessions now.
+    if (!active || hash) await sql`
+      with gone as (delete from user_session where user_id = ${id} returning sign_in_id)
+      update user_sign_in l set signed_out_at = now(), ended_by = 'REVOKED'
+        from gone g where l.id = g.sign_in_id and l.signed_out_at is null`;
   } catch (e) {
     const msg = (e as Error).message;
     return { error: /unique|duplicate/i.test(msg) ? "Another account already uses that name or email." : msg };
   }
   revalidatePath("/settings/users");
-  return { ok: id ? "Account updated" : "Account created" };
+  return { ok: "Account updated" };
 }
 
 /**

@@ -179,7 +179,7 @@ export function AccountRow({
                   <div className="field">
                     <label>Cash flow</label>
                     <select name="cash_flow" defaultValue={fits ? current : ""} key={type} required>
-                      {!fits && <option value="">Choose… (now: {labelOf(account.cash_flow_class, account.indirect_role)})</option>}
+                      {!fits && <option value="" data-hint>Choose… (now: {labelOf(account.cash_flow_class, account.indirect_role)})</option>}
                       {options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                     </select>
                     <span className="hint">

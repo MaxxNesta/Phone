@@ -51,13 +51,13 @@ export function CashLost({ kind, id, name, held, collections = [], branches, tod
       <DateField today={today} />
       {branches.length > 1 && (
         <div className="field cod-wide"><label htmlFor={`cl-b-${id}`}>{t("branch")}</label>
-          <select id={`cl-b-${id}`} name="location_id" required defaultValue={branch}><option value="">{t("chooseBranch")}</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.label}</option>)}</select></div>
+          <select id={`cl-b-${id}`} name="location_id" required defaultValue={branch}><option value="" data-hint>{t("chooseBranch")}</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.label}</option>)}</select></div>
       )}
       {branches.length === 1 && <input type="hidden" name="location_id" value={branch} />}
       {kind === "DRIVER" && (
         <div className="field cod-wide"><label htmlFor={`cl-w-${id}`}>{t("whoPays")}</label>
           <select id={`cl-w-${id}`} name="bearer" required value={bearer} onChange={(e) => setBearer(e.target.value)}>
-            <option value="">{t("chooseWho")}</option><option value="SHOP">{t("company")}</option><option value="CARRIER">{t("holder", { name: who })}</option></select></div>
+            <option value="" data-hint>{t("chooseWho")}</option><option value="SHOP">{t("company")}</option><option value="CARRIER">{t("holder", { name: who })}</option></select></div>
       )}
       <div className="field cod-wide"><label htmlFor={`cl-r-${id}`}>{t("what")}</label><input id={`cl-r-${id}`} name="reason" required placeholder={t("whatHint")} /></div>
       <p className="cod-wide cl-then" role="status">{!bearer ? t("thenPick") : t(bearer === "SHOP" ? "thenCompany" : "thenHolder", { name: who, amount: fmt(gone), left: fmt(Math.max(0, held - gone)) })}

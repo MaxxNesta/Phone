@@ -52,7 +52,7 @@ export function SupplierItemForm({
             <label htmlFor="si_supplier">{pu("supplier")}</label>
             <select id="si_supplier" name="supplier_id" required
                     value={supplierId} onChange={(e) => setSupplierId(e.target.value)}>
-              <option value="">{pu("choose")}</option>
+              <option value="" data-hint>{pu("choose")}</option>
               {suppliers.map((s) => (
                 <option key={s.id} value={s.id}>{s.code} · {s.name}</option>
               ))}
@@ -68,7 +68,7 @@ export function SupplierItemForm({
           <div className="field" style={{ flex: "2 1 16rem" }}>
             <label htmlFor="si_item">{pu("item")}</label>
             <select id="si_item" name="item_id" required defaultValue="">
-              <option value="">{pu("choose")}</option>
+              <option value="" data-hint>{pu("choose")}</option>
               {items.map((i) => (
                 <option key={i.id} value={i.id}>{i.code} · {i.name}</option>
               ))}

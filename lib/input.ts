@@ -103,3 +103,7 @@ export function personName(value: unknown): { name: string } | { error: string }
   if (s.length > PERSON_NAME_MAX) return { error: `A name can be at most ${PERSON_NAME_MAX} characters.` };
   return { name: s };
 }
+
+/** "Aye Aye" -> "AA", for the round badge. */
+export const initialsOf = (name: string) =>
+  name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("") || "?";

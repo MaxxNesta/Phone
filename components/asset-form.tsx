@@ -159,7 +159,7 @@ export function AssetForm({ action, value, categories, branches, pinned, company
                 // A subcategory belongs to one category: changing the category clears it unless it still fits.
                 if (cat && cat.heading !== e.target.value) setV({ ...v, category_id: "" });
               }} required {...lock}>
-                <option value="">Choose…</option>
+                <option value="" data-hint>Choose…</option>
                 {headings.map((h) => <option key={h} value={h}>{h}</option>)}
               </select></label>
             <label className="ie-field"><span>Subcategory</span>
@@ -168,12 +168,12 @@ export function AssetForm({ action, value, categories, branches, pinned, company
                 setV({ ...v, category_id: e.target.value,
                        useful_life_months: v.useful_life_months || (c?.default_life_months ? String(c.default_life_months) : "") });
               }} required disabled={!group || pinned} title={lock.title}>
-                <option value="">{group ? "Choose…" : "Choose a category first"}</option>
+                <option value="" data-hint>{group ? "Choose…" : "Choose a category first"}</option>
                 {categories.filter((c) => c.heading === group).map((c) => <option key={c.id} value={c.id}>{c.name}{c.asset_class === "INTANGIBLE" ? " (amortised)" : ""}</option>)}
               </select></label>
             <label className="ie-field"><span>Used at (assigned branch)</span>
               <select name="branch_id" value={v.branch_id} onChange={set("branch_id")} required {...lock}>
-                <option value="">Choose…</option>
+                <option value="" data-hint>Choose…</option>
                 {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
               </select></label>
           </div>

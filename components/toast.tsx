@@ -3,22 +3,24 @@
 import { Suspense, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { CheckCircle2, XCircle, AlertTriangle, Info, X } from "lucide-react";
-import { isBusyText } from "@/lib/busy-text";
+import { CheckCircle2, XCircle, AlertTriangle, Info, Trash2, X } from "lucide-react";
+import { isBusyText, isGoneText } from "@/lib/busy-text";
 
-export type Tone = "success" | "error" | "warning" | "info";
+/** gone: it worked, and something was taken away. */
+export type Tone = "success" | "gone" | "error" | "warning" | "info";
+const worked = (tone: Tone, text: string): Tone => (tone === "success" && isGoneText(text) ? "gone" : tone);
 type Note = { id: number; tone: Tone; text: string; title?: string; leaving?: boolean };
 
 const EVENT = "app:notice";
 // How long each stays: a success is read at a glance, a problem needs reading.
-const LIFE: Record<Tone, number> = { success: 3500, info: 4500, warning: 7000, error: 9000 };
+const LIFE: Record<Tone, number> = { success: 3500, gone: 3500, info: 4500, warning: 7000, error: 9000 };
 const FADE_MS = 280;
 const MOST = 4;
-const ICON = { success: CheckCircle2, error: XCircle, warning: AlertTriangle, info: Info };
+const ICON = { success: CheckCircle2, gone: Trash2, error: XCircle, warning: AlertTriangle, info: Info };
 
 /** Shows a notice from anywhere on the client: a form, a button, a hook. */
 export function notify(tone: Tone, text: string, title?: string) {
-  window.dispatchEvent(new CustomEvent(EVENT, { detail: { tone, text, title } }));
+  window.dispatchEvent(new CustomEvent(EVENT, { detail: { tone: worked(tone, text), text, title } }));
 }
 
 /**
@@ -82,7 +84,7 @@ function Notices() {
   // After a redirect: ?toast=…, taken off the address so a refresh does not replay it.
   useEffect(() => {
     if (!toastParam) return;
-    add("success", toastParam);
+    add(worked("success", toastParam), toastParam);
     const params = new URLSearchParams(searchParams);
     params.delete("toast");
     const qs = params.toString();
@@ -90,7 +92,7 @@ function Notices() {
   }, [toastParam, pathname, router, searchParams]);
 
   if (!notes.length) return null;
-  const titles: Record<Tone, string | null> = { success: null, info: null, error: t("noticeError"), warning: t("noticeWarning") };
+  const titles: Record<Tone, string | null> = { success: null, gone: null, info: null, error: t("noticeError"), warning: t("noticeWarning") };
 
   return (
     <div className="notices" aria-live="polite">

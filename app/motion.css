@@ -1,0 +1,31 @@
+/* The app's small movements (components/motion.tsx puts the marks on and takes them off). */
+[data-glide-row] > * { position: relative; z-index: 1; }
+[data-glide-row] > [data-glide] { z-index: 0; isolation: isolate; overflow: visible !important; }
+[data-glide="pill"] { background: transparent !important; box-shadow: none !important; }
+[data-glide="line"] { border-bottom-color: transparent !important; }
+[data-glide]::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--gl); pointer-events: none; }
+[data-glide="pill"]::before { border-radius: var(--gl-r); box-shadow: var(--gl-s); }
+[data-glide="line"]::before { top: auto; bottom: calc(var(--gl-h) * -1); height: var(--gl-h); }
+
+/* Working: the turning ring takes the icon's place. Late by a moment, so a quick save does not flicker. */
+[data-busy]::before { content: ""; flex: none; display: inline-block; vertical-align: -.12em; box-sizing: border-box; width: 1em; height: 1em; margin-inline-end: .15em; border-radius: 50%;
+  border: 2px solid color-mix(in srgb, currentColor 30%, transparent); border-top-color: currentColor; animation: motion-turn 700ms linear infinite, motion-fade 160ms 120ms backwards; }
+[data-busy] > svg:first-child { display: none; }
+/* One press is enough: some plain forms never lock their button. */
+[data-busy] { pointer-events: none; }
+
+/* Done: a tick over the button for a moment. A solid button turns green, a quiet one only shows the tick; red when something was deleted. */
+[data-done] { --done: var(--ok); color: transparent !important; opacity: 1 !important; }
+[data-done~="gone"] { --done: var(--bad); }
+[data-done] > * { visibility: hidden; }
+[data-done~="solid"] { background: var(--done) !important; border-color: var(--done) !important; }
+[data-done]::after { content: ""; position: absolute; inset: 0; margin: auto; width: 20px; height: 20px; background: var(--done); animation: motion-tick 340ms 60ms cubic-bezier(.2, .9, .25, 1) backwards;
+  -webkit-mask: var(--motion-tick) center / contain no-repeat; mask: var(--motion-tick) center / contain no-repeat;
+  --motion-tick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E"); }
+[data-done~="solid"]::after { background: var(--surface); }
+
+@keyframes motion-turn { to { transform: rotate(360deg); } }
+@keyframes motion-fade { from { opacity: 0; } }
+@keyframes motion-tick { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+@media (prefers-reduced-motion: no-preference) { dialog::backdrop { animation: motion-fade 200ms ease-out; } }
+@media (prefers-reduced-motion: reduce) { [data-busy]::before { animation-duration: 2.4s, 1ms; } }

@@ -231,14 +231,14 @@ export function GiveFreeForm({ products, customers, places, no, seeCost, canSend
                   : canAdd && <button type="button" className="gv-link" onClick={() => setFresh({ name: "", phone: "" })}>{t("newCustomer")}</button>}</div>
               {customer ? <small>{[customer.code, customer.phone].filter(Boolean).join(" · ")}</small>
                 : <SearchSelect value="" aria-label={t("whichCustomer")} placeholder={t("searchCustomer")} onChange={(e) => choose(e.target.value)}>
-                  <option value="">{t("chooseCustomer")}</option>
+                  <option value="" data-hint>{t("chooseCustomer")}</option>
                   {customers.map((c) => <option key={c.id} value={c.id}>{c.name}{c.phone ? ` · ${c.phone}` : ""}</option>)}
                 </SearchSelect>}
             </div>}
           {who === "CUSTOMER" && <div><small className="gv-lab">{t("whyLabel")}</small>
             <Choices value={why} label={t("whyLabel")} onPick={setWhy} options={whys.map((w) => ({ value: w, label: t(`why.${w}`), note: t(`note.${w}`) }))} /></div>}
           {why === "REWARD" && <label className="gv-field">{t("rewardFor")}<select value={invoiceNo} onChange={(e) => setInvoice(e.target.value)}>
-            <option value="">{t("chooseInvoice")}</option>
+            <option value="" data-hint>{t("chooseInvoice")}</option>
             {invoices.map((i) => <option key={i.no} value={i.no}>{i.no} · {i.date === today ? t("today") : `${i.date.slice(8)}/${i.date.slice(5, 7)}/${i.date.slice(0, 4)}`}{i.amount === null ? "" : ` · ${fmt(i.amount)} MMK`}</option>)}
           </select></label>}
           {canSend && <div className="gv-how">

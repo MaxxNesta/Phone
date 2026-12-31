@@ -145,7 +145,7 @@ export function ConsignmentSaleForm({
                               const opts = byItem.get(e.target.value) ?? [];
                               setLine(r.line.key, { itemId: e.target.value, batchKey: opts[0] ? batchKey(opts[0]) : "", qty: "" });
                             }}>
-                      <option value="">{t("chooseItem")}</option>
+                      <option value="" data-hint>{t("chooseItem")}</option>
                       {items.map((it) => <option key={it.id} value={it.id}>{it.code} · {it.name}</option>)}
                     </select>
                   </div>

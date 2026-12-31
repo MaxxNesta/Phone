@@ -38,14 +38,10 @@ const ok = (who, was, next) => userChangeRefused(who, was, next) === null;
 
 try {
   console.log("\n  Who may change whom\n");
-  check("owner adds an administrator", ok(owner, null, { role: "ADMIN", branchId: null }));
   check("owner changes a branch admin", ok(owner, acct("x", "ADMIN", A), { role: "ADMIN", branchId: B }));
   check("owner edits themselves", ok(owner, acct("o", "ADMIN", null, true), { role: "ADMIN", branchId: null }));
   check("owner cannot put themselves at a branch", !ok(owner, acct("o", "ADMIN", null, true), { role: "ADMIN", branchId: A }));
 
-  check("company admin adds a cashier anywhere", ok(coAdmin, null, { role: "CASHIER", branchId: B }));
-  check("company admin adds a company-wide manager", ok(coAdmin, null, { role: "MANAGER", branchId: null }));
-  check("company admin cannot add an administrator", !ok(coAdmin, null, { role: "ADMIN", branchId: null }));
   check("owner cannot change a cashier into an accountant", !ok(owner, acct("y", "CASHIER", A), { role: "ACCOUNTANT", branchId: A }));
   check("company admin cannot change a cashier into an accountant", !ok(coAdmin, acct("y", "CASHIER", A), { role: "ACCOUNTANT", branchId: A }));
   check("company admin moves a cashier to another branch", ok(coAdmin, acct("y", "CASHIER", A), { role: "CASHIER", branchId: B }));
@@ -55,13 +51,8 @@ try {
   check("company admin edits themselves", ok(coAdmin, acct("c", "ADMIN", null), { role: "ADMIN", branchId: null }));
   check("company admin cannot move themselves to a branch", !ok(coAdmin, acct("c", "ADMIN", null), { role: "ADMIN", branchId: A }));
 
-  check("branch admin adds a cashier at their branch", ok(brAdmin, null, { role: "CASHIER", branchId: A }));
-  check("branch admin adds a manager at their branch", ok(brAdmin, null, { role: "MANAGER", branchId: A }));
-  check("branch admin cannot add someone at another branch", !ok(brAdmin, null, { role: "CASHIER", branchId: B }));
-  check("branch admin cannot add a company-wide manager", !ok(brAdmin, null, { role: "MANAGER", branchId: null }));
   check("branch admin cannot take someone from another branch", !ok(brAdmin, acct("y", "CASHIER", B), { role: "CASHIER", branchId: A }));
   check("branch admin cannot send their cashier to another branch", !ok(brAdmin, acct("y", "CASHIER", A), { role: "CASHIER", branchId: B }));
-  check("branch admin cannot add an administrator", !ok(brAdmin, null, { role: "ADMIN", branchId: A }));
   check("branch admin cannot widen themselves to every branch", !ok(brAdmin, acct("b", "ADMIN", A), { role: "ADMIN", branchId: null }));
   check("branch admin edits themselves at their branch", ok(brAdmin, acct("b", "ADMIN", A), { role: "ADMIN", branchId: A }));
 

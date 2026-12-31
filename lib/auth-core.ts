@@ -12,6 +12,7 @@ import { sql } from "./db";
 
 import { ROLES, ROLE_LABEL, type Role } from "./roles";
 import { SIGN_IN_REQUIRED } from "./features";
+import { capPlan, packageSeatsAt, PLAN_NAME, type Plan, type Seat } from "./plans";
 export { ROLES, ROLE_LABEL, type Role };
 
 export type Permission =
@@ -129,20 +130,34 @@ export function can(user: (Pick<SessionUser, "role"> & { branchId?: string | nul
  */
 export function userChangeRefused(
   admin: Pick<SessionUser, "id" | "branchId" | "isOwner">,
-  was: { id: string; role: string; isOwner: boolean; branchId: string | null } | null,
+  was: { id: string; role: string; isOwner: boolean; branchId: string | null },
   next: { role: string; branchId: string | null },
 ): string | null {
-  const self = was?.id === admin.id;
-  if (was?.isOwner && !self) return "Only the owner can change the owner's account.";
-  if (was && was.role !== next.role) return "Roles are set by your provider. Ask them to change this person's role.";
+  const self = was.id === admin.id;
+  if (was.isOwner && !self) return "Only the owner can change the owner's account.";
+  if (was.role !== next.role) return "Roles are set by your provider. Ask them to change this person's role.";
   if (self && admin.isOwner && next.branchId) return "The owner works across every branch.";
   if (admin.isOwner) return null;
-  if (!self && (was?.role === "ADMIN" || next.role === "ADMIN")) return "Only the owner can add or change administrators.";
-  if (self && next.branchId !== (was?.branchId ?? null)) return "Only the owner can move an administrator to another branch.";
-  if (admin.branchId && !self && (next.branchId !== admin.branchId || (was && was.branchId !== admin.branchId))) {
+  if (!self && was.role === "ADMIN") return "Only the owner can change administrators.";
+  if (self && next.branchId !== was.branchId) return "Only the owner can move an administrator to another branch.";
+  if (admin.branchId && !self && (next.branchId !== admin.branchId || was.branchId !== admin.branchId)) {
     return "You manage the people of your own branch only.";
   }
   return null;
+}
+
+/** Why this seat cannot take one more person, or null when it can. A seat's level never counts above the company's. */
+export async function noSeatFree(db: typeof sql, companyId: string, seat: Seat, seatPlan: Plan | null, exceptId: string | null = null): Promise<string | null> {
+  const [c] = await db`select plan, package_seats, module_seats from company where id = ${companyId}`;
+  const level = capPlan(seatPlan, c.plan);
+  const [{ taken }] = await db`
+    select count(*)::int as taken from app_user u
+     where u.company_id = ${companyId} and u.is_active and u.seat = ${seat} and u.password_hash is not null
+       and (${seat} <> 'package' or coalesce(u.seat_plan, ${c.plan}) = ${level})
+       and u.id is distinct from ${exceptId}::uuid`;
+  const limit = seat === "package" ? packageSeatsAt(level, c.plan, c.package_seats) : Number(c.module_seats?.[seat] ?? 0);
+  const what = seat === "package" ? `${PLAN_NAME[level]} package seat` : `${seat} seat`;
+  return taken < limit ? null : `No ${what} is free.`;
 }
 
 /** The whole-business dashboard is the owner's and manager's; everyone else starts on their own overview. */

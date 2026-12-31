@@ -953,7 +953,7 @@ export function InvoiceForm({
                 <select id="goods_receipt_id" name="goods_receipt_id" value={matchedGrId}
                   onChange={(e) => matchGoodsReceipt(e.target.value)}
                   disabled={!partnerId} required>
-                  <option value="">{tx("chooseReceipt")}</option>
+                  <option value="" data-hint>{tx("chooseReceipt")}</option>
                   {openReceipts.map((d) => (
                     <option key={d.id} value={d.id}>
                       {d.doc_no} · {String(d.doc_date).slice(0, 10)} · {tx("lines", { n: d.lines.length })}
@@ -1526,7 +1526,7 @@ export function InvoiceForm({
                 <select id="cash_account_id" name="cash_account_id" value={cashAccountId}
                   onChange={(e) => setCashAccountId(e.target.value)}
                   disabled={!Number(cashOut)}>
-                  <option value="">{tx("choose")}</option>
+                  <option value="" data-hint>{tx("choose")}</option>
                   {(cashAccounts ?? []).map((a) => (
                     <option key={a.id} value={a.id}>{a.code} · {a.name}</option>
                   ))}

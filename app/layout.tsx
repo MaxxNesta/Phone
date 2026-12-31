@@ -23,6 +23,8 @@ import "./gift-baskets.css";
 import "./repairs.css";
 import "./stock-ledger.css";
 import "./cash-reminder.css";
+import "./motion.css";
+import "./user-edit.css";
 import Link from "next/link";
 import { getCompany } from "@/lib/queries";
 import { hasModule } from "@/lib/plans";
@@ -44,6 +46,7 @@ import { currentUser } from "@/lib/auth";
 import { DatePickerFix } from "@/components/date-picker-fix";
 import { NavTracker } from "@/components/back-link";
 import { NavWake } from "@/components/nav-wake";
+import { Motion } from "@/components/motion";
 import { Analytics } from "@vercel/analytics/next";
 
 // One face for the whole product, chosen for the thing an ERP does most:
@@ -149,7 +152,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   if (bare) {
     return (
       <html lang={locale} className={`${geist.variable} ${notoMyanmar.variable}`}>
-        <body><NextIntlClientProvider locale={locale} messages={messages}><main className="bare">{children}</main><Toast /></NextIntlClientProvider><NavWake /><Analytics /></body>
+        <body><NextIntlClientProvider locale={locale} messages={messages}><main className="bare">{children}</main><Toast /></NextIntlClientProvider><NavWake /><Motion /><Analytics /></body>
       </html>
     );
   }
@@ -174,6 +177,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           }}
         />
         <DatePickerFix />
+        <Motion />
         <NavTracker />
         <div className="shell">
           <MobileNav

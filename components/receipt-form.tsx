@@ -648,7 +648,7 @@ export function ReceiptForm({
                   is nothing to ask, so the invoice itself is what shows, and
                   arriving without one moves to the bottom where a deliberate
                   answer belongs. */}
-              {!partnerId && <option value="">{tx("chooseSupplierFirst")}</option>}
+              {!partnerId && <option value="" data-hint>{tx("chooseSupplierFirst")}</option>}
               {partnerId && openInvoices.length === 0 && (
                 <option value="">{tx("noInvoiceWaiting")}</option>
               )}

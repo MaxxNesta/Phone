@@ -241,7 +241,7 @@ export function ConsignmentHub({
                     <label style={{ display: "block", fontSize: "var(--erp-text-xs)", color: "var(--erp-fg-muted)" }}>{t("item")}</label>
                     <select name="item_id" required value={newItemId}
                             onChange={(e) => setNewItemId(e.target.value)}>
-                      <option value="">{t("cons.choose")}</option>
+                      <option value="" data-hint>{t("cons.choose")}</option>
                       {allItems.map((it) => <option key={it.id} value={it.id}>{it.code} · {it.name}</option>)}
                     </select>
                     <button type="button" className="erp-btn"
@@ -284,14 +284,14 @@ export function ConsignmentHub({
                     <div>
                       <label style={{ display: "block", fontSize: "var(--erp-text-xs)", color: "var(--erp-fg-muted)" }}>{c("category")}</label>
                       <SearchSelect value={itemGroupId} onChange={(e) => setItemGroupId(e.target.value)}>
-                        <option value="">{t("cons.choose")}</option>
+                        <option value="" data-hint>{t("cons.choose")}</option>
                         {categories.map((g) => <option key={g.id} value={g.id}>{g.code} · {g.name}</option>)}
                       </SearchSelect>
                     </div>
                     <div>
                       <label style={{ display: "block", fontSize: "var(--erp-text-xs)", color: "var(--erp-fg-muted)" }}>{c("unit")}</label>
                       <select value={itemUomId} onChange={(e) => setItemUomId(e.target.value)}>
-                        <option value="">{t("cons.choose")}</option>
+                        <option value="" data-hint>{t("cons.choose")}</option>
                         {uoms.map((u) => <option key={u.id} value={u.id}>{u.code}</option>)}
                       </select>
                     </div>

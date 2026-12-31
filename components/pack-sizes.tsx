@@ -131,7 +131,7 @@ export function PackSizes({
             {packs.map((p) => (
               <div key={p.key} className="pk3-row" role="row">
                 <select value={p.uomId} onChange={(e) => set(p.key, { uomId: e.target.value })} aria-label={px("packUnit")}>
-                  <option value="">{px("choose")}</option>
+                  <option value="" data-hint>{px("choose")}</option>
                   {available.map((u) => <option key={u.id} value={u.id}>{u.code}</option>)}
                 </select>
                 <input type="number" min="0" step="any" value={p.factor} onChange={(e) => set(p.key, { factor: e.target.value })} aria-label={px("holds")} />
@@ -177,7 +177,7 @@ export function PackSizes({
           {packs.map((p) => (
             <div key={p.key} className="packgrid-row" role="row">
               <select value={p.uomId} onChange={(e) => set(p.key, { uomId: e.target.value })} aria-label={px("packUnit")}>
-                <option value="">{pk("chooseUnit")}</option>
+                <option value="" data-hint>{pk("chooseUnit")}</option>
                 {available.map((u) => <option key={u.id} value={u.id}>{unitLabel(u)}</option>)}
               </select>
               {holds(p)}
@@ -199,7 +199,7 @@ export function PackSizes({
           {packs.map((p) => (
             <div key={p.key} className="packgrid-row" role="row">
               <select value={p.uomId} onChange={(e) => set(p.key, { uomId: e.target.value })} aria-label={px("packUnit")}>
-                <option value="">{pk("chooseUnit")}</option>
+                <option value="" data-hint>{pk("chooseUnit")}</option>
                 {available.map((u) => <option key={u.id} value={u.id}>{u.code} · {u.name}</option>)}
               </select>
               {holds(p)}
@@ -220,7 +220,7 @@ export function PackSizes({
         packs.map((p) => (
           <div key={p.key} className="packrow">
             <select value={p.uomId} onChange={(e) => set(p.key, { uomId: e.target.value })}>
-              <option value="">{pk("chooseUnit")}</option>
+              <option value="" data-hint>{pk("chooseUnit")}</option>
               {available.map((u) => (
                 <option key={u.id} value={u.id}>{u.code} · {u.name}</option>
               ))}

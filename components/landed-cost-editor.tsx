@@ -196,7 +196,7 @@ export function LandedCostEditor(props: {
                         set(c.key, { costTypeId: e.target.value, method: t?.method ?? c.method,
                           partnerId: c.partnerId || t?.partnerId || "", clearingAccountId: c.clearingAccountId || t?.accountId || "" });
                       }}>
-                      <option value="">Choose…</option>
+                      <option value="" data-hint>Choose…</option>
                       {props.types.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
                     </select>
                   </div>

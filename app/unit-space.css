@@ -21,7 +21,6 @@
 .usp-conv > div > small { display: block; margin-bottom: 8px; color: #B9B8BF; }
 .usp-q > span { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; } .usp-q .csg-chips { flex: none; gap: 6px; } .usp-q .csg-chips button { min-height: 46px; }
 .usp .usp-q input { width: 96px; min-height: 46px; padding: 0 10px; border: 0; border-radius: 99px; background: #fff; color: #111113; font: inherit; font-size: 21px; text-align: center; }
-.usp .usp-q input::placeholder { color: #A5A4AB; opacity: 1; }
 .usp-a > span { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 20px; min-height: 46px; font-size: 15px; } .usp-a .usp-roll { font-size: 34px; font-weight: 300; } .usp-a .zero { color: #8E8D95; }
 .usp-tip { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 62px; padding: 10px 10px 10px 20px; border-radius: 22px; background: #1C1C1F; }
 .usp-tip p { margin: 0; font-size: 13.5px; line-height: 1.45; color: #B9B8BF; } .usp-tip p b { display: block; font-size: 15px; font-weight: 500; color: #fff; } .usp-tip .csg-pill { flex: none; }

@@ -158,7 +158,7 @@ export function FaImport({ categories, branches, existing, convention, defaultBr
           <div className="fai-controls">
             <label className="ie-field"><span>Branch for every row</span>
               <select value={branchId ?? ""} onChange={(e) => setBranchId(e.target.value || null)}>
-                <option value="">Choose…</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                <option value="" data-hint>Choose…</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
               </select></label>
             {p.hasMonths && (
               <label className="ie-field"><span>File&apos;s NBV is as of</span>
@@ -309,7 +309,7 @@ function RowEditor({ row, categories, headings, branches, onChange, onDone }: {
       <label className="ie-field fai-wide"><span>Asset name</span><input value={row.name} onChange={(e) => onChange({ name: e.target.value })} /></label>
       <label className="ie-field"><span>Subcategory</span>
         <select value={row.category?.id ?? ""} onChange={(e) => onChange({ categoryId: e.target.value || null })}>
-          <option value="">Choose…</option>
+          <option value="" data-hint>Choose…</option>
           {headings.map((h) => <optgroup key={h} label={h}>{categories.filter((c) => (c.group ?? "Other") === h).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</optgroup>)}
         </select></label>
       <label className="ie-field"><span>Branch</span>

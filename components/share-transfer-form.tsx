@@ -85,7 +85,7 @@ export function ShareTransferForm({ action, holders, holdings, nextIssueNo, equi
               <label htmlFor="from_shareholder_id"><User size={13} aria-hidden="true" /> From shareholder</label>
               <select id="from_shareholder_id" name="from_shareholder_id" value={fromId} required
                 onChange={(e) => { setFromId(e.target.value); setFromNo(null); }}>
-                <option value="">{givers.length ? "Choose who gives the shares…" : `Nobody holds ${shareType.toLowerCase()} shares yet`}</option>
+                <option value="" data-hint>{givers.length ? "Choose who gives the shares…" : `Nobody holds ${shareType.toLowerCase()} shares yet`}</option>
                 {givers.map((h) => <option key={h.id} value={h.id}>{h.name} · {h.folio_no}</option>)}
               </select>
               {giver && <span className="hint">Folio {folio(fromId)} · holds {fmt(giver.shares)} ({ranges(giver.ranges)})</span>}
@@ -95,7 +95,7 @@ export function ShareTransferForm({ action, holders, holdings, nextIssueNo, equi
             <div className="field">
               <label htmlFor="to_shareholder_id"><User size={13} aria-hidden="true" /> To shareholder</label>
               <select id="to_shareholder_id" name="to_shareholder_id" value={toId} required onChange={(e) => setToId(e.target.value)}>
-                <option value="">Choose who receives the shares…</option>
+                <option value="" data-hint>Choose who receives the shares…</option>
                 {holders.filter((h) => h.is_active && h.id !== fromId).map((h) => <option key={h.id} value={h.id}>{h.name}{h.folio_no ? ` · ${h.folio_no}` : ""}</option>)}
               </select>
               {toId && <span className="hint">{folio(toId) ? `Folio ${folio(toId)}` : "First shares — a folio number is given on posting"}</span>}
@@ -150,7 +150,7 @@ export function ShareTransferForm({ action, holders, holdings, nextIssueNo, equi
             <div className="field">
               <label htmlFor="asset_account_id"><Landmark size={13} aria-hidden="true" /> {type === "ISSUE" ? "Money received into" : "Money paid from"}</label>
               <select id="asset_account_id" name="asset_account_id" required defaultValue="">
-                <option value="">Choose the cash or bank account…</option>
+                <option value="" data-hint>Choose the cash or bank account…</option>
                 {assetAccounts.map((a) => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}
               </select>
             </div>

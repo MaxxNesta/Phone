@@ -162,7 +162,7 @@ export function NoteForm({
             <label htmlFor="category">What kind of correction</label>
             <select id="category" name="category" required
                     value={category} onChange={(e) => { setCategory(e.target.value); stale(); }}>
-              <option value="">Choose one…</option>
+              <option value="" data-hint>Choose one…</option>
               <option value="BILLING_ERROR">
                 {isCredit
                   ? "Billing error — overcharge, wrong price, billed twice"

@@ -43,11 +43,11 @@ export function FaSettingsForm({ action, value, revenue, expense }: {
           </select></label>
         <label className="ie-field"><span>Gain on disposal</span>
           <select name="gain_account_id" defaultValue={value.gain_account_id ?? ""}>
-            <option value="">Choose…</option>{revenue.map((a) => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}
+            <option value="" data-hint>Choose…</option>{revenue.map((a) => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}
           </select></label>
         <label className="ie-field"><span>Loss on disposal</span>
           <select name="loss_account_id" defaultValue={value.loss_account_id ?? ""}>
-            <option value="">Choose…</option>{expense.map((a) => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}
+            <option value="" data-hint>Choose…</option>{expense.map((a) => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}
           </select></label>
       </div>
       <p className="ie-note">The first-month rule applies to assets that do not set their own; it never changes months already posted.</p>
@@ -75,7 +75,7 @@ export function FaCategoryForm({ action, value, assets, expenses, used }: {
   };
   const pick = (field: string, list: Acct[], v: string) => (
     <select name={field} defaultValue={v || (value.id ? "" : "__new")} required disabled={used} title={used ? "Journals already carry this category's assets" : undefined}>
-      <option value="">Choose…</option>
+      <option value="" data-hint>Choose…</option>
       {!value.id && <option value="__new">{fresh[field]}</option>}
       {list.map((a) => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}
     </select>

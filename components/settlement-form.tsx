@@ -370,7 +370,7 @@ export function SettlementForm({
                   id="location_id" name="location_id" defaultValue=""
                   required={purpose === "advance"}
                 >
-                  <option value="">
+                  <option value="" data-hint>
                     {purpose === "advance" ? "Choose a branch…" : "Follow the invoices"}
                   </option>
                   {branches.map((b) => (

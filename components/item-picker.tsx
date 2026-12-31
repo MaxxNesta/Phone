@@ -336,7 +336,7 @@ export function NewItemForm({ name, categories, uoms, mode, onDone, onCancel }: 
               const id = e.target.value;
               setChain(id ? [...chain.slice(0, s.depth), id] : chain.slice(0, s.depth));
             }}>
-            <option value="">{s.depth === 0 ? pk("choose") : pk("fileHere")}</option>
+            <option value="" data-hint>{s.depth === 0 ? pk("choose") : pk("fileHere")}</option>
             {s.options.map((o) => <option key={o.id} value={o.id}>{o.segment} · {o.name}</option>)}
           </select>
         </div>

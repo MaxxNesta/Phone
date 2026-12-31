@@ -143,7 +143,7 @@ export function OpeningForm({
                 <tr key={r.key}>
                   <td style={{ minWidth: 280 }}>
                     <select value={r.accountId} onChange={(e) => setRow(r.key, { accountId: e.target.value })}>
-                      <option value="">Choose an account…</option>
+                      <option value="" data-hint>Choose an account…</option>
                       {/* Under the same headings, in the same order, as the
                           chart under Master data. Someone who has just set the
                           chart up should not have to re-learn its shape here.

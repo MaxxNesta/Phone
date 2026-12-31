@@ -215,7 +215,7 @@ export function PurchaseImport({ side = "purchase" }: { side?: "purchase" | "sal
                 <div className="field">
                   <label htmlFor="pay-account">{T.money}</label>
                   <select id="pay-account" value={mapping.payAccount ?? ""} onChange={(e) => { setPostings({}); setMapping((m) => ({ ...m, payAccount: e.target.value || null })); }}>
-                    <option value="">Choose the cash or bank account…</option>
+                    <option value="" data-hint>Choose the cash or bank account…</option>
                     {preview.payAccounts.map((a) => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}
                   </select>
                   <span className="hint">{T.moneyHint}</span>
@@ -237,7 +237,7 @@ export function PurchaseImport({ side = "purchase" }: { side?: "purchase" | "sal
                       <span className="pimp-src"><span className="subline">{label}</span> {m.source || "—"}</span>
                       <ChevronRight size={14} aria-hidden="true" />
                       <select aria-label={`${label} for ${m.source}`} value={id} onChange={(e) => choose(kind, m.source, e.target.value)}>
-                        <option value="">{m.how === "guess" ? `Choose… (suggested: ${list.find((x) => x.id === m.id)?.name})` : "Choose…"}</option>
+                        <option value="" data-hint>{m.how === "guess" ? `Choose… (suggested: ${list.find((x) => x.id === m.id)?.name})` : "Choose…"}</option>
                         {list.map((x) => <option key={x.id} value={x.id}>{x.name} · {x.code}</option>)}
                       </select>
                       {m.how === "guess" && !id && (

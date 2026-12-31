@@ -11,14 +11,21 @@
 //   npx tsx --env-file=.env scripts/set-package.mjs --seats ENTERPRISE=0,BUSINESS=2,STARTER=0 --module-seats sales=1,purchases=0,inventory=0
 //   npx tsx --env-file=.env scripts/set-package.mjs --features serial=off,repairs=on     (serial=default clears one)
 //
-//   npx tsx --env-file=.env scripts/set-package.mjs --role someone@shop.com=ACCOUNTANT     (a shop cannot change a role itself)
+//   npx tsx --env-file=.env scripts/set-package.mjs --role someone@shop.com=ACCOUNTANT     (a shop cannot change a role itself; =ACCOUNTANT:package moves the seat too)
+//
+//   npx tsx --env-file=.env scripts/set-package.mjs --add "Aye Aye" --email aye@shop.com --as CASHIER --branch NTW
+//     New account; prints a first password. Also: --seat sales|purchases|inventory|accounting (else a package seat),
+//     --level ESSENTIAL|STANDARD|ADVANCED, --sees-all. A shop cannot add anyone itself. ADMIN and MANAGER need no --branch.
 //
 // Features: serial (IMEI) | orders | consignment | units (packs) | repairs | wht | hundi. Only here: no shop can set one itself.
 //
 // Packages: ESSENTIAL | STANDARD | ADVANCED (stored as STARTER | BUSINESS | ENTERPRISE).
+import { randomInt } from "node:crypto";
 import postgres from "postgres";
+import { hashPassword, noSeatFree } from "../lib/auth-core.ts";
+import { initialsOf, personName } from "../lib/input.ts";
 import { unitPacksOn } from "../lib/features.ts";
-import { seatAllows } from "../lib/plans.ts";
+import { PLAN_NAME, planRank, seatAllows } from "../lib/plans.ts";
 import { ROLES } from "../lib/roles.ts";
 
 const args = process.argv.slice(2);
@@ -74,14 +81,41 @@ try {
     await sql`update company set features = ${sql.json(next)} where id = ${c.id}`;
   }
   if (opt("role")) {
-    const [email, role] = opt("role").split("=").map((s) => s.trim());
+    const [email, to = ""] = opt("role").split("=").map((s) => s.trim());
+    const [role, toSeat] = to.split(":");
     if (!ROLES.includes(role)) throw new Error(`Role must be ${ROLES.join(", ")}`);
     const [u] = await sql`select id, name, role, seat, branch_id from app_user where company_id = ${c.id} and lower(email) = ${email.toLowerCase()}`;
     if (!u) throw new Error(`Nobody signs in with ${email}`);
-    if (!seatAllows(u.seat, role)) throw new Error(`${u.name} holds a ${u.seat} seat, which cannot be ${role}. Move them to a package seat first (Settings > Users > Edit).`);
+    const seat = toSeat ?? u.seat;
+    if (!seatAllows(seat, role)) throw new Error(`A ${seat} seat cannot be ${role}. Name the seat too: ${email}=${role}:package`);
     if (!u.branch_id && !["ADMIN", "MANAGER"].includes(role)) throw new Error(`${u.name} works across all branches. Choose their branch first (Settings > Users > Edit).`);
-    await sql`update app_user set role = ${role} where id = ${u.id}`;
-    console.log(`${u.name}: ${u.role} -> ${role}`);
+    await sql`update app_user set role = ${role}, seat = ${seat}, seat_plan = case when seat = ${seat} then seat_plan end where id = ${u.id}`;
+    console.log(`${u.name}: ${u.role} (${u.seat}) -> ${role} (${seat})`);
+  }
+  if (opt("add")) {
+    const who = personName(opt("add")), email = (opt("email") ?? "").trim().toLowerCase(), role = opt("as"), seat = opt("seat") ?? "package";
+    if (who.error) throw new Error(who.error);
+    if (!email.includes("@")) throw new Error("Say which email they sign in with: --email someone@shop.com");
+    if (!ROLES.includes(role)) throw new Error(`Say the role: --as ${ROLES.join("|")}`);
+    if (!seatAllows(seat, role)) throw new Error(`The ${seat} seat cannot hold ${role}`);
+    const level = opt("level") ? PLAN[opt("level").toUpperCase()] : null;
+    if (opt("level") && !level) throw new Error("Level must be ESSENTIAL, STANDARD or ADVANCED");
+    const now = plan ?? c.plan;
+    if (level && planRank(level) > planRank(now)) throw new Error(`The company is on ${PLAN_NAME[now]}; a seat cannot be above it`);
+    const places = await sql`select id, code, name from location where company_id = ${c.id} and parent_id is null and is_active order by code`;
+    const across = ["ADMIN", "MANAGER"].includes(role);
+    const branch = opt("branch") ? places.find((b) => b.code.toLowerCase() === opt("branch").toLowerCase()) : across ? null : places.length === 1 ? places[0] : undefined;
+    if (branch === undefined) throw new Error(`Say the branch: --branch ${places.map((b) => b.code).join("|")}`);
+    const full = await noSeatFree(sql, c.id, seat, level);
+    if (full) throw new Error(`${full} Add one with --seats or --module-seats first.`);
+    // Nothing that reads alike (0/o, 1/l): it is told to the person and typed by hand.
+    const letters = "abcdefghjkmnpqrstuvwxyz23456789";
+    const password = Array.from({ length: 12 }, () => letters[randomInt(letters.length)]).join("").replace(/(.{4})(?=.)/g, "$1-");
+    await sql`
+      insert into app_user (company_id, name, initials, email, password_hash, role, branch_id, sees_all_branches, seat, seat_plan)
+      values (${c.id}, ${who.name}, ${initialsOf(who.name)}, ${email}, ${hashPassword(password)}, ${role}, ${branch?.id ?? null}, ${args.includes("--sees-all")}, ${seat}, ${level === now ? null : level})`
+      .catch((e) => { throw new Error(/unique|duplicate/i.test(e.message) ? "Another account already uses that name or email." : e.message); });
+    console.log(`Added ${who.name} (${role}, ${branch?.name ?? "all branches"}). First password: ${password}`);
   }
   const [now] = await sql`select plan, modules, package_seats, module_seats, features,
     (select count(*)::int from app_user u where u.company_id = c.id and u.is_active and u.password_hash is not null) as signing_in

@@ -1,0 +1,24 @@
+/* Settings > Users > Edit: one wide window, a plain section for each question (owner, 2026-12-31). */
+.pe { width: min(940px, calc(100vw - 32px)); max-width: none; max-height: calc(var(--full-dh) - 48px); padding: 0; border: 0; border-radius: 14px; background: var(--surface); color: var(--ink); box-shadow: 0 24px 70px rgb(0 0 0 / .24); }
+.pe:not([open]) { display: none; } .pe::backdrop { background: rgb(18 22 26 / .42); }
+.pe form { display: flex; flex-direction: column; }
+.pe header { display: flex; align-items: center; gap: 14px; padding: 20px 28px; border-bottom: 1px solid var(--line-soft); }
+.pe header > div { flex: 1; min-width: 0; } .pe h2 { margin: 0; font-size: 20px; font-weight: 600; overflow-wrap: anywhere; }
+.pe .pe-x { flex: none; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--ink); } .pe .pe-x:hover { background: var(--line-soft); }
+.pe-body { padding: 0 28px; }
+.pe-row { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 12px 32px; padding: 20px 0; } .pe-row + .pe-row { border-top: 1px solid var(--line-soft); }
+.pe-row h3 { margin: 0; font-size: 15px; font-weight: 600; } .pe-row > div { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.pe-row > .pe-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 16px; }
+.pe-role { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 500; } .pe-note { display: block; font-size: var(--t-sm); color: color-mix(in srgb, var(--ink) 68%, var(--surface)); line-height: 1.45; }
+.pe-picks { display: flex; flex-wrap: wrap; gap: 10px; }
+.pe-pick { position: relative; display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 16px 0 12px; border: 1px solid var(--line); border-radius: 10px; font-size: 15px; cursor: pointer; transition: border-color 150ms, box-shadow 150ms; }
+.pe-pick input { appearance: none; flex: none; width: 18px; height: 18px; margin: 0; border: 1.5px solid color-mix(in srgb, var(--ink) 50%, var(--surface)); border-radius: 50%; background: none; box-shadow: none; transition: border-width 150ms, border-color 150ms; }
+.pe-pick:has(:checked) { border-color: var(--blue); box-shadow: inset 0 0 0 1px var(--blue); } .pe-pick input:checked { border: 6px solid var(--blue); }
+.pe-pick:has(:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+.pe-switch { display: flex; align-items: center; gap: 12px; min-height: 44px; font-size: 15px; cursor: pointer; } .pe-switch input { flex: none; }
+.pe-sign { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.pe-pw { display: grid; gap: 14px; max-width: 440px; } .pe-body .alert { margin: 18px 0 0; }
+.pe footer { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 12px; padding: 14px 28px; border-top: 1px solid var(--line-soft); background: var(--surface); }
+.pe footer .pe-note { flex: 1 1 200px; } .pe footer .btn { min-height: 44px; padding: 0 22px; }
+.ppl-head-actions > button.btn { height: 36px; padding: 0 .9rem; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); }
+@media (max-width: 640px) { .pe footer .pe-note { flex-basis: 100%; } .pe footer .btn { flex: 1; justify-content: center; } .pe header, .pe footer { padding-inline: 18px; } .pe-body { padding: 0 18px; } .pe-row { grid-template-columns: minmax(0, 1fr); } }

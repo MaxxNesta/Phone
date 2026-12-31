@@ -2,12 +2,12 @@ import Link from "next/link";
 import {
   ScanLine, ShoppingCart, Undo2, Percent, Package, Ship, Boxes, Smartphone, Tags, Users as UsersIcon,
   BookOpen, FileX, BarChart3, Landmark, Briefcase, Wallet, HandCoins, PieChart, Truck, Settings, UserCog, Receipt,
-  Check, Minus, Lock, Search, Plus, ChevronDown, type LucideIcon,
+  Check, Minus, Lock, Search, ChevronDown, type LucideIcon,
 } from "lucide-react";
 import { sql } from "@/lib/db";
 import { requirePermission, ROLE_LABEL, ROLE_PERMISSIONS, previewAllowed } from "@/lib/auth";
 import type { Role } from "@/lib/roles";
-import { UserForm } from "@/components/user-form";
+import { UserEdit } from "@/components/user-edit";
 import { PasswordForm } from "@/components/password-form";
 import { DetailsCloser } from "@/components/details-closer";
 import { dateTime } from "@/lib/format";
@@ -64,7 +64,7 @@ const GROUPS: { name: string; module?: Module; rows: Row[] }[] = [
   ] },
 ];
 
-export default async function Users({ searchParams }: { searchParams: Promise<{ u?: string; q?: string; new?: string }> }) {
+export default async function Users({ searchParams }: { searchParams: Promise<{ u?: string; q?: string }> }) {
   const admin = await requirePermission("users.manage");
   const sp = await searchParams;
   const [users, branches, company, [seat]] = await Promise.all([
@@ -84,8 +84,7 @@ export default async function Users({ searchParams }: { searchParams: Promise<{ 
   const manyBranches = branches.length > 1;
   const q = (sp.q ?? "").trim().toLowerCase();
   const shown = q ? people.filter((u) => `${u.name} ${u.email ?? ""} ${ROLE_LABEL[u.role as Role] ?? ""}`.toLowerCase().includes(q)) : people;
-  const adding = sp.new === "1";
-  const picked = adding ? null : people.find((u) => u.id === sp.u) ?? shown[0] ?? null;
+  const picked = people.find((u) => u.id === sp.u) ?? shown[0] ?? null;
   // The grid shows what the picked person sees: a module seat, its module only.
   const theirs = company && picked ? { ...company, seat: picked.seat ?? "package" } : company;
   const companyPlan = (seat?.plan ?? company?.company_plan ?? "STARTER") as Plan;
@@ -125,7 +124,6 @@ export default async function Users({ searchParams }: { searchParams: Promise<{ 
             <Search size={15} aria-hidden="true" />
             <input name="q" defaultValue={sp.q ?? ""} placeholder="Search people…" aria-label="Search people" />
           </form>
-          <Link href={href({ new: "1" })} className={`ppl-add${adding ? " on" : ""}`}><Plus size={15} aria-hidden="true" /> Add a person</Link>
           <ul>
             {shown.map((u) => (
               <li key={u.id}>
@@ -146,17 +144,13 @@ export default async function Users({ searchParams }: { searchParams: Promise<{ 
             ))}
             {shown.length === 0 && <li className="page-sub ppl-empty">Nobody matches.</li>}
           </ul>
+          <p className="page-sub ppl-ask">Need an account for someone new? Ask your provider.</p>
           </details>
         </aside>
 
-        {/* The selected person, or the form to add one. */}
+        {/* The selected person. */}
         <section className="card ppl-detail">
-          {adding ? (
-            <>
-              <div className="ppl-head"><div><h2>Add a person</h2><span className="page-sub">They sign in with their email and this password.</span></div></div>
-              <div className="card-body"><UserForm branches={branches as never} companyPlan={companyPlan} noAdmin={!admin.isOwner} /></div>
-            </>
-          ) : picked ? (
+          {picked ? (
             <>
               <div className="ppl-head">
                 <span className="ppl-avatar lg">{picked.initials ?? picked.name.slice(0, 2).toUpperCase()}</span>
@@ -205,12 +199,9 @@ export default async function Users({ searchParams }: { searchParams: Promise<{ 
                     <summary className="btn">Change password</summary>
                     <div className="ppl-edit-pop"><PasswordForm id={picked.id} name={picked.name} self={picked.id === admin.id} /></div>
                   </details>}
-                  {mayEdit(picked) && <details className="ppl-edit" key={`ed-${picked.id}`}>
-                    <summary className="btn">Edit</summary>
-                    <div className="ppl-edit-pop">
-                      <UserForm branches={branches as never} companyPlan={companyPlan} noAdmin={!admin.isOwner && picked.id !== admin.id} user={{ id: picked.id, name: picked.name, email: picked.email ?? "", role: picked.role, is_active: picked.is_active, has_password: picked.can_sign_in, branch_id: picked.branch_id, sees_all_branches: picked.sees_all_branches, seat: picked.seat ?? "package", seat_plan: picked.seat_plan }} />
-                    </div>
-                  </details>}
+                  {mayEdit(picked) && <UserEdit key={`ed-${picked.id}`} self={picked.id === admin.id} branches={branches as never}
+                    lastSeen={picked.last_login_at ? `Last signed in ${dateTime(picked.last_login_at)}` : "Has not signed in yet"}
+                    user={{ id: picked.id, name: picked.name, initials: picked.initials ?? picked.name.slice(0, 2).toUpperCase(), email: picked.email ?? "", role: picked.role, is_active: picked.is_active, has_password: picked.can_sign_in, branch_id: picked.branch_id, sees_all_branches: picked.sees_all_branches }} />}
                 </div>
               </div>
 
@@ -248,7 +239,7 @@ export default async function Users({ searchParams }: { searchParams: Promise<{ 
               </div>
             </>
           ) : (
-            <div className="card-body page-sub">Nobody yet. Add a person to begin.</div>
+            <div className="card-body page-sub">Nobody yet.</div>
           )}
         </section>
       </div>

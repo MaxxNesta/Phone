@@ -759,7 +759,7 @@ export function OpeningSetup({
     return (
       <select className="ob-choose" value="" aria-label={`Choose which ${what}`} title={`${opts.length} share this name: choose by code. Pasting the sheet with its Item code column needs no choosing.`}
               onChange={(e) => e.target.value && pick(e.target.value)}>
-        <option value="">Choose which {opts[0]?.name ?? what}…</option>
+        <option value="" data-hint>Choose which {opts[0]?.name ?? what}…</option>
         {opts.map((x) => (
           <option key={x.id} value={x.id}>{[x.code, x.barcode !== x.code && x.barcode, x.name, x.township, x.phone].filter(Boolean).join(" · ")}</option>
         ))}
@@ -1011,7 +1011,7 @@ export function OpeningSetup({
                 <td className="ob-wide">
                   {r.choices ? choose(r.choices, agents, "agent", (id) => update(setHundi, r.key, { partnerId: id, choices: undefined })) : (
                     <select value={r.partnerId} aria-label="Agent" onChange={(e) => update(setHundi, r.key, { partnerId: e.target.value })}>
-                      <option value="">Choose an agent…</option>
+                      <option value="" data-hint>Choose an agent…</option>
                       {agents.map((a) => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}
                     </select>
                   )}
@@ -1079,7 +1079,7 @@ export function OpeningSetup({
                 <td className="ob-wide">
                   {r.choices ? choose(r.choices, people, "person", (id) => update(setNonTrade, r.key, { partnerId: id, choices: undefined })) : (
                     <select value={r.partnerId} aria-label="Person" onChange={(e) => update(setNonTrade, r.key, { partnerId: e.target.value })}>
-                      <option value="">Choose a person…</option>
+                      <option value="" data-hint>Choose a person…</option>
                       {people.map((a) => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}
                     </select>
                   )}
@@ -1439,7 +1439,7 @@ export function OpeningSetup({
                           (id) => update(setStock, r.key, { itemId: id, choices: undefined })) :
                         r.itemId && stock.length > BIG_STOCK ? <span>{itemLabel(itemOf(r.itemId))}</span> :
                         <select value={r.itemId} aria-label="Item" onChange={(e) => update(setStock, r.key, { itemId: e.target.value })}>
-                          <option value="">Choose an item…</option>
+                          <option value="" data-hint>Choose an item…</option>
                           {stocked.map((i) => <option key={i.id} value={i.id}>{itemLabel(i)}</option>)}
                         </select>}
                       </td>
@@ -1614,7 +1614,7 @@ export function OpeningSetup({
                       <tr key={r.key}>
                         <td className="ob-wide">
                           <select value={r.accountId} aria-label="Account" onChange={(e) => update(setOthers, r.key, { accountId: e.target.value, fc: "" })}>
-                            <option value="">Choose an account…</option>
+                            <option value="" data-hint>Choose an account…</option>
                             {openable.map((a) => <option key={a.id} value={a.id}>{a.code} · {a.name}{a.currency ? ` (${a.currency})` : ""}</option>)}
                           </select>
                         </td>

@@ -123,7 +123,7 @@ export function AddReorderPointForm({
                           if (e.target.value) next[a] = e.target.value;
                           setPicked(next);
                         }}>
-                        <option value="">{t("rp.choose")}</option>
+                        <option value="" data-hint>{t("rp.choose")}</option>
                         {opts.map((o) => <option key={o} value={o}>{o}</option>)}
                       </select>
                     </div>

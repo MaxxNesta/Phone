@@ -88,7 +88,7 @@ export function DriverHandinForm({ action, driver, goods, branches, tills, today
           <label className="dv-line"><span>{t("branch")}</span>
             <select name="location_id" required={branches.length > 1}
               defaultValue={branches.length === 1 ? branches[0].id : branches.find((b) => b.id === driver.collections[0]?.branchId)?.id ?? ""}>
-              {branches.length > 1 && <option value="">{t("chooseBranch")}</option>}
+              {branches.length > 1 && <option value="" data-hint>{t("chooseBranch")}</option>}
               {branches.map((b) => <option key={b.id} value={b.id}>{b.label}</option>)}
             </select></label>
           <label className="dv-line"><span>{t("date")}</span><input name="doc_date" type="date" defaultValue={today} max={today} required /></label>

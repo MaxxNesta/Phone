@@ -24,7 +24,7 @@ export function PromotionForm({ offer, items, groups, tiers, today }: {
     offer?.bundle_items.length ? offer.bundle_items : [{ item_id: "", qty: 1 }, { item_id: "", qty: 1 }]);
   const itemSelect = (name: string, value: string | null | undefined, label: string, required = true) => (
     <select name={name} defaultValue={value ?? ""} required={required} aria-label={label}>
-      <option value="">{t("choose")}</option>
+      <option value="" data-hint>{t("choose")}</option>
       {items.map((i) => <option key={i.id} value={i.id}>{i.code ? `${i.code} · ` : ""}{i.name}</option>)}
     </select>);
 
@@ -49,7 +49,7 @@ export function PromotionForm({ offer, items, groups, tiers, today }: {
           {scope === "item" && itemSelect("item_id", offer?.item_id, t("scope.item"))}
           {scope === "group" && (
             <SearchSelect name="item_group_id" defaultValue={offer?.item_group_id ?? ""} required aria-label={t("scope.group")}>
-              <option value="">{t("choose")}</option>{groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+              <option value="" data-hint>{t("choose")}</option>{groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
             </SearchSelect>)}
         </div>)}
 
@@ -68,7 +68,7 @@ export function PromotionForm({ offer, items, groups, tiers, today }: {
             <div key={i} className="rs-brow">
               <select name="bundle_item_id" value={b.item_id} required aria-label={t("bundleItem", { n: i + 1 })}
                 onChange={(e) => setBundle((bs) => bs.map((x, j) => (j === i ? { ...x, item_id: e.target.value } : x)))}>
-                <option value="">{t("choose")}</option>{items.map((it) => <option key={it.id} value={it.id}>{it.code ? `${it.code} · ` : ""}{it.name}</option>)}
+                <option value="" data-hint>{t("choose")}</option>{items.map((it) => <option key={it.id} value={it.id}>{it.code ? `${it.code} · ` : ""}{it.name}</option>)}
               </select>
               <input name="bundle_qty" type="number" min={1} value={b.qty} aria-label={t("qty")}
                 onChange={(e) => setBundle((bs) => bs.map((x, j) => (j === i ? { ...x, qty: Number(e.target.value) || 1 } : x)))} />

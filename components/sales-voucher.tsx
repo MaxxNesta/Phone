@@ -1452,7 +1452,7 @@ export function SalesVoucher({
               <label htmlFor="delivery_id">Which delivery</label>
               <select id="delivery_id" name="delivery_id" value={matchedDeliveryId}
                 onChange={(e) => matchDelivery(e.target.value)} disabled={!customerId}>
-                <option value="">
+                <option value="" data-hint>
                   {customerId ? "Choose the delivery this bills" : "Choose a customer first"}
                 </option>
                 {openDeliveries.map((d) => (
@@ -2023,7 +2023,7 @@ export function SalesVoucher({
                   <label htmlFor="collector">Delivered by{fulfilMode === "send" ? " *" : ""}</label>
                   <select id="collector" name="collector" value={collector === "PICKUP" && !theirs ? "" : collector} onChange={(e) => setCollector(e.target.value)}
                     required={fulfilMode === "send"}>
-                    <option value="">{fulfilMode === "later" ? "Decide when sending" : "Choose…"}</option>
+                    <option value="" data-hint>{fulfilMode === "later" ? "Decide when sending" : "Choose…"}</option>
                     {drivers.length > 0 && <optgroup label="Our drivers">{drivers.map((d) => <option key={d.id} value={`D:${d.id}`}>{d.name}</option>)}</optgroup>}
                     {couriers.length > 0 && <optgroup label="Courier companies">{couriers.map((c) => <option key={c.id} value={`C:${c.id}`}>{c.name}</option>)}</optgroup>}
                     {paymentType !== "COD" && fulfilMode === "send" && <option value="PICKUP">Customer&apos;s own transport</option>}

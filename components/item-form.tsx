@@ -400,7 +400,7 @@ export function ItemForm({
                   <div className="field" key={sel.depth}>
                     <label htmlFor={`lvl-${sel.depth}`}>{sel.depth === 0 ? c("category") : c("subCategory")}<b>*</b></label>
                     <SearchSelect id={`lvl-${sel.depth}`} value={sel.value} onChange={(e) => pick(sel.depth, e.target.value)}>
-                      <option value="">{sel.depth === 0 ? tx("choose") : tx("fileHere")}</option>
+                      <option value="" data-hint>{sel.depth === 0 ? tx("choose") : tx("fileHere")}</option>
                       {sel.options.map((o) => (
                         <option key={o.id} value={o.id}>{o.segment} · {o.name}</option>
                       ))}

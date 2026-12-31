@@ -56,7 +56,7 @@ export function CourierPayForm({ action, couriers, charges, branches, accounts, 
             <div className="field">
               <label htmlFor="location_id"><Building2 size={13} aria-hidden="true" />{t("branch")}</label>
               <select id="location_id" name="location_id" defaultValue={branches.length === 1 ? branches[0].id : ""} required={branches.length > 1}>
-                {branches.length > 1 && <option value="">{t("chooseBranch")}</option>}
+                {branches.length > 1 && <option value="" data-hint>{t("chooseBranch")}</option>}
                 {branches.map((b) => <option key={b.id} value={b.id}>{b.label}</option>)}
               </select>
             </div>

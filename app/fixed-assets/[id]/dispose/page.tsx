@@ -76,7 +76,7 @@ export default async function DisposeAsset({ params, searchParams }: { params: P
               </select></label>
             {onCredit && <label className="ie-field"><span>Owed by (the buyer)</span>
               <select name="buyer" defaultValue={spBuyer ?? ""}>
-                <option value="">Choose the buyer…</option>
+                <option value="" data-hint>Choose the buyer…</option>
                 <option value="none">No name (lump sum)</option>
                 {(buyers as any[]).map((b) => <option key={b.id} value={b.id}>{b.name} · {b.code}</option>)}
               </select></label>}
