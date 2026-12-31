@@ -22,7 +22,7 @@ if (!process.env.DATABASE_URL && existsSync(join(root, ".env"))) {
 const url = process.env.DATABASE_URL;
 const sql = postgres(url, { ssl: url.includes("localhost") ? false : "require",
   prepare: !url.includes("-pooler."), onnotice: () => {}, max: 1 });
-const { userChangeRefused, can } = await import("../lib/auth-core.ts");
+const { userChangeRefused, can, noSeatFree } = await import("../lib/auth-core.ts");
 
 let bad = 0;
 const check = (label, ok, detail = "") => {
@@ -87,6 +87,23 @@ try {
   });
   await refusedBy("the owner cannot be deactivated", (tx) =>
     tx`update app_user set is_active = false where company_id = ${co.id} and is_owner`);
+  console.log("\n  Seats\n");
+  try {
+    await sql.begin(async (tx) => {
+      await tx`update app_user set is_active = false where company_id = ${co.id} and not is_owner`;
+      await tx`update app_user set password_hash = null where company_id = ${co.id}`;
+      await tx`update company set plan = 'STARTER', package_seats = '{}', module_seats = '{"sales": 1}' where id = ${co.id}`;
+      check("the package's own seat is free", (await noSeatFree(tx, co.id, "package", null)) === null);
+      const seated = (seat, level) => tx`insert into app_user (company_id, name, initials, role, branch_id, seat, seat_plan, password_hash)
+        values (${co.id}, ${"ZZSEAT " + Math.random()}, 'ZZ', 'CASHIER', ${br.id}, ${seat}, ${level}, 'x')`;
+      await seated("package", "ENTERPRISE");
+      check("someone left above a lowered package still holds a seat", (await noSeatFree(tx, co.id, "package", null)) !== null);
+      check("a bought module seat is free, then taken", (await noSeatFree(tx, co.id, "sales", null)) === null
+        && (await seated("sales", null), (await noSeatFree(tx, co.id, "sales", null)) !== null));
+      check("a module never bought has none", (await noSeatFree(tx, co.id, "accounting", null)) !== null);
+      throw new Error("ROLLBACK");
+    });
+  } catch (e) { if (e.message !== "ROLLBACK") check("seats", false, e.message); }
   // A hand-over: unset, then set, in one transaction.
   let handed = false;
   try {

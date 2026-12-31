@@ -146,15 +146,19 @@ export function userChangeRefused(
   return null;
 }
 
-/** Why this seat cannot take one more person, or null when it can. A seat's level never counts above the company's. */
+/**
+ * Why this seat cannot take one more person, or null when it can. A seat's
+ * level never counts above the company's, for them or for those already there.
+ * Holds the company row, so inside a transaction two people cannot both take the last seat.
+ */
 export async function noSeatFree(db: typeof sql, companyId: string, seat: Seat, seatPlan: Plan | null, exceptId: string | null = null): Promise<string | null> {
-  const [c] = await db`select plan, package_seats, module_seats from company where id = ${companyId}`;
+  const [c] = await db`select plan, package_seats, module_seats from company where id = ${companyId} for update`;
   const level = capPlan(seatPlan, c.plan);
-  const [{ taken }] = await db`
-    select count(*)::int as taken from app_user u
+  const holders = await db`
+    select u.seat_plan from app_user u
      where u.company_id = ${companyId} and u.is_active and u.seat = ${seat} and u.password_hash is not null
-       and (${seat} <> 'package' or coalesce(u.seat_plan, ${c.plan}) = ${level})
        and u.id is distinct from ${exceptId}::uuid`;
+  const taken = holders.filter((h) => seat !== "package" || capPlan(h.seat_plan, c.plan) === level).length;
   const limit = seat === "package" ? packageSeatsAt(level, c.plan, c.package_seats) : Number(c.module_seats?.[seat] ?? 0);
   const what = seat === "package" ? `${PLAN_NAME[level]} package seat` : `${seat} seat`;
   return taken < limit ? null : `No ${what} is free.`;

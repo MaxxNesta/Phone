@@ -172,24 +172,27 @@ export async function saveUser(_prev: Result, fd: FormData): Promise<Result> {
   if (refused) return { error: refused };
   // Seeing every branch is a company admin's to grant; a branch admin's form keeps what was there.
   const seesAll = admin.branchId ? Boolean(was.sees_all_branches) : fd.get("sees_all_branches") !== null;
-  // Switching someone back on takes a seat again.
-  if (active && !was.is_active) {
-    const full = await noSeatFree(sql, admin.companyId, was.seat, was.seat_plan, id);
-    if (full) return { error: `${full} Ask your provider for another, or switch someone else off first.` };
-  }
-
   try {
     const hash = password ? hashPassword(password) : null;
-    await sql`
-      update app_user set name = ${name}, initials = ${initialsOf(name)}, email = ${email},
-             is_active = ${active}, branch_id = ${branchId}, sees_all_branches = ${seesAll},
-             password_hash = coalesce(${hash}, password_hash)
-       where id = ${id} and company_id = ${admin.companyId}`;
-    // A deactivated account or a changed password ends its sessions now.
-    if (!active || hash) await sql`
-      with gone as (delete from user_session where user_id = ${id} returning sign_in_id)
-      update user_sign_in l set signed_out_at = now(), ended_by = 'REVOKED'
-        from gone g where l.id = g.sign_in_id and l.signed_out_at is null`;
+    const full = await sql.begin(async (tx) => {
+      // Whoever can sign in holds a seat: switched back on, or given a first password.
+      if (active && (was.has_password || hash) && !(was.is_active && was.has_password)) {
+        const none = await noSeatFree(tx as unknown as typeof sql, admin.companyId, was.seat, was.seat_plan, id);
+        if (none) return none;
+      }
+      await tx`
+        update app_user set name = ${name}, initials = ${initialsOf(name)}, email = ${email},
+               is_active = ${active}, branch_id = ${branchId}, sees_all_branches = ${seesAll},
+               password_hash = coalesce(${hash}, password_hash)
+         where id = ${id} and company_id = ${admin.companyId}`;
+      // A deactivated account or a changed password ends its sessions now.
+      if (!active || hash) await tx`
+        with gone as (delete from user_session where user_id = ${id} returning sign_in_id)
+        update user_sign_in l set signed_out_at = now(), ended_by = 'REVOKED'
+          from gone g where l.id = g.sign_in_id and l.signed_out_at is null`;
+      return null;
+    });
+    if (full) return { error: `${full} Ask your provider for another, or switch someone else off first.` };
   } catch (e) {
     const msg = (e as Error).message;
     return { error: /unique|duplicate/i.test(msg) ? "Another account already uses that name or email." : msg };
