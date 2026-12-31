@@ -17,4 +17,9 @@ assert.equal(signInRule(true, { AUTH_DISABLED: "true", VERCEL_ENV: "production" 
 // Outside production, only on purpose.
 assert.equal(signInRule(true, { AUTH_DISABLED: "true", VERCEL_ENV: "preview" }), false);
 assert.equal(signInRule(true, { AUTH_DISABLED: "true" }), false);
-console.log("PASS sign-in rule: 10 checks");
+// A sign-in name: a plain name or an email, always in small letters.
+const { signInName } = await import("../lib/input.ts");
+for (const [typed, kept] of [["Cashier1", "cashier1"], ["  KO.AUNG  ", "ko.aung"], ["Aye@Shop.com", "aye@shop.com"], ["pos-2_nantaw", "pos-2_nantaw"]])
+  assert.deepEqual(signInName(typed), { login: kept });
+for (const bad of ["", "ab", "cashier 1", "aye @shop.com", "@", "user:1", "ကောင်တာ", "a".repeat(41)]) assert.ok("error" in signInName(bad), bad);
+console.log("PASS sign-in rule: 22 checks");

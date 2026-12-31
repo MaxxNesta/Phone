@@ -11,10 +11,10 @@
 //   npx tsx --env-file=.env scripts/set-package.mjs --seats ENTERPRISE=0,BUSINESS=2,STARTER=0 --module-seats sales=1,purchases=0,inventory=0
 //   npx tsx --env-file=.env scripts/set-package.mjs --features serial=off,repairs=on     (serial=default clears one)
 //
-//   npx tsx --env-file=.env scripts/set-package.mjs --role someone@shop.com=ACCOUNTANT     (a shop cannot change a role itself; =ACCOUNTANT:package moves the seat too)
+//   npx tsx --env-file=.env scripts/set-package.mjs --role cashier1=ACCOUNTANT     (a shop cannot change a role itself; =ACCOUNTANT:package moves the seat too)
 //
-//   npx tsx --env-file=.env scripts/set-package.mjs --add "Aye Aye" --email aye@shop.com --as CASHIER --branch NTW
-//     New account; prints a first password. Also: --seat sales|purchases|inventory|accounting (else a package seat),
+//   npx tsx --env-file=.env scripts/set-package.mjs --add "Aye Aye" --login cashier1 --as CASHIER --branch NTW
+//     New account; prints a first password. --login is a plain name or an email. Also: --seat sales|purchases|inventory|accounting (else a package seat),
 //     --level ESSENTIAL|STANDARD|ADVANCED, --sees-all. A shop cannot add anyone itself. ADMIN and MANAGER need no --branch.
 //
 // Features: serial (IMEI) | orders | consignment | units (packs) | repairs | wht | hundi. Only here: no shop can set one itself.
@@ -23,7 +23,7 @@
 import { randomInt } from "node:crypto";
 import postgres from "postgres";
 import { hashPassword, noSeatFree } from "../lib/auth-core.ts";
-import { initialsOf, personName } from "../lib/input.ts";
+import { initialsOf, personName, signInName } from "../lib/input.ts";
 import { unitPacksOn } from "../lib/features.ts";
 import { PLAN_NAME, planRank, seatAllows } from "../lib/plans.ts";
 import { ROLES } from "../lib/roles.ts";
@@ -93,9 +93,10 @@ try {
     console.log(`${u.name}: ${u.role} (${u.seat}) -> ${role} (${seat})`);
   }
   if (opt("add")) {
-    const who = personName(opt("add")), email = (opt("email") ?? "").trim().toLowerCase(), role = opt("as"), seat = opt("seat") ?? "package";
+    const who = personName(opt("add")), to = signInName(opt("login") ?? opt("email")), role = opt("as"), seat = opt("seat") ?? "package";
     if (who.error) throw new Error(who.error);
-    if (!email.includes("@")) throw new Error("Say which email they sign in with: --email someone@shop.com");
+    if (to.error) throw new Error(`--login: ${to.error}`);
+    const email = to.login;
     if (!ROLES.includes(role)) throw new Error(`Say the role: --as ${ROLES.join("|")}`);
     if (!seatAllows(seat, role)) throw new Error(`The ${seat} seat cannot hold ${role}`);
     const level = opt("level") ? PLAN[opt("level").toUpperCase()] : null;
@@ -114,8 +115,8 @@ try {
     await sql`
       insert into app_user (company_id, name, initials, email, password_hash, role, branch_id, sees_all_branches, seat, seat_plan)
       values (${c.id}, ${who.name}, ${initialsOf(who.name)}, ${email}, ${hashPassword(password)}, ${role}, ${branch?.id ?? null}, ${args.includes("--sees-all")}, ${seat}, ${level === now ? null : level})`
-      .catch((e) => { throw new Error(/unique|duplicate/i.test(e.message) ? "Another account already uses that name or email." : e.message); });
-    console.log(`Added ${who.name} (${role}, ${branch?.name ?? "all branches"}). First password: ${password}`);
+      .catch((e) => { throw new Error(/unique|duplicate/i.test(e.message) ? "Another account already uses that name or sign-in name." : e.message); });
+    console.log(`Added ${who.name} (${role}, ${branch?.name ?? "all branches"}). Sign-in name: ${email}  First password: ${password}`);
   }
   const [now] = await sql`select plan, modules, package_seats, module_seats, features,
     (select count(*)::int from app_user u where u.company_id = c.id and u.is_active and u.password_hash is not null) as signing_in

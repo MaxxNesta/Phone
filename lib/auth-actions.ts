@@ -1,5 +1,5 @@
 "use server";
-import { str, personName, initialsOf } from "./input";
+import { str, personName, signInName, initialsOf } from "./input";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { headers, cookies } from "next/headers";
@@ -55,7 +55,7 @@ export async function signIn(_prev: Result, fd: FormData): Promise<Result> {
   if (!u || !u.is_active || !ok) {
     await recordFailure(sql, email, ip);
     await logSignInProblem(sql, email, "FAILED", ip, device);
-    return { error: "That email and password do not match an active account." };
+    return { error: "That sign-in name and password do not match an active account. Check big and small letters in the password." };
   }
   await clearFailures(sql, email);
   // Upgrade at sign-in: the only moment the plain password is in hand, so an
@@ -103,8 +103,9 @@ export async function createFirstAdmin(_prev: Result, fd: FormData): Promise<Res
   const who = personName(fd.get("name"));
   if ("error" in who) return { error: who.error };
   const name = who.name;
-  const email = str(fd, "email").toLowerCase();
-  if (!email.includes("@")) return { error: "Enter an email address." };
+  const to = signInName(fd.get("email"));
+  if ("error" in to) return { error: to.error };
+  const email = to.login;
   let hash: string;
   try { hash = hashPassword(String(fd.get("password") ?? "")); }
   catch (e) { return { error: (e as Error).message }; }
@@ -141,7 +142,6 @@ export async function saveUser(_prev: Result, fd: FormData): Promise<Result> {
   const admin = await requirePermission("users.manage");
   const id = str(fd, "id");
   if (!id) return { error: "Your provider creates accounts. Ask them to add this person." };
-  const email = str(fd, "email").toLowerCase();
   const password = String(fd.get("password") ?? "");
   const active = fd.get("is_active") !== null;
   let branchId = str(fd, "branch_id") || null;
@@ -149,7 +149,9 @@ export async function saveUser(_prev: Result, fd: FormData): Promise<Result> {
   const who = personName(fd.get("name"));
   if ("error" in who) return { error: who.error };
   const name = who.name;
-  if (!email.includes("@")) return { error: "Enter an email address." };
+  const to = signInName(fd.get("email"));
+  if ("error" in to) return { error: to.error };
+  const email = to.login;
   const [was] = await sql`
     select role, seat, seat_plan, is_active, is_owner, branch_id, sees_all_branches, password_hash is not null as has_password from app_user
      where id = ${id} and company_id = ${admin.companyId}`;
@@ -201,7 +203,7 @@ export async function saveUser(_prev: Result, fd: FormData): Promise<Result> {
     if (stopped) { revalidatePath("/settings/users"); return { error: stopped }; }
   } catch (e) {
     const msg = (e as Error).message;
-    return { error: /unique|duplicate/i.test(msg) ? "Another account already uses that name or email." : msg };
+    return { error: /unique|duplicate/i.test(msg) ? "Another account already uses that name or sign-in name." : msg };
   }
   revalidatePath("/settings/users");
   return { ok: "Account updated" };

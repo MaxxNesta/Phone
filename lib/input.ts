@@ -107,3 +107,17 @@ export function personName(value: unknown): { name: string } | { error: string }
 /** "Aye Aye" -> "AA", for the round badge. */
 export const initialsOf = (name: string) =>
   name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("") || "?";
+
+/**
+ * What someone types to sign in: a plain name such as cashier1, or an email.
+ * Nothing is ever sent to it. Kept in small letters, and compared that way, so
+ * Cashier1 and cashier1 are the same person.
+ */
+export function signInName(value: unknown): { login: string } | { error: string } {
+  const login = cleanStr(value, "sign-in name", 254).toLowerCase();
+  if (!login) return { error: "Enter a sign-in name." };
+  if (login.includes("@") ? !/^\S+@\S+$/.test(login) : !/^[a-z0-9][a-z0-9._-]{2,39}$/.test(login)) {
+    return { error: "A sign-in name is 3 to 40 English letters or numbers with no spaces, like cashier1. An email works too." };
+  }
+  return { login };
+}

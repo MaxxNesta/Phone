@@ -12,11 +12,11 @@ const sec = (id: string, title: string, en: string, lines: string[]): GuideSecti
 
 export const HOWTO: GuideSection[] = [
   sec("h1", "Set up a new shop", "First-day setup: create the administrator, branches, payment methods, receipt, users and roles", [
-    "1. On a new shop the sign-in page shows Create the administrator: type the setup code from the provider, then name, email and a strong password. The page closes for good once the administrator exists.",
+    "1. On a new shop the sign-in page shows Create the administrator: type the setup code from the provider, then name, sign-in name (a plain name or an email) and a strong password. The page closes for good once the administrator exists.",
     "2. Settings > Branches & warehouses: check the main branch, add other branches and their stock rooms.",
     "3. Settings > Payment methods: Cash, Bank and MMQR are there already. Wallets added here (KBZPay, WavePay) show on the till.",
     "4. Settings > Receipt Templates: shop name, address, phone and footer on receipts. On A4 or A5 paper, Design > Layout > Voucher pad prints like a shop's own voucher book: a banner picture across the top, the shop's own words (Use Myanmar words), one colour, blank rows and a signature line. Publish it and make it the default; every posted sales invoice then prints it from its Receipt button.",
-    "5. Staff accounts are created by the provider, with the role, seat and branch; ask them for each new person. In Settings > Users an administrator can then change the name, email, branch and password, or switch sign-in off. Tell each person their password in person; never share a login.",
+    "5. Staff accounts are created by the provider, with the role, seat and branch; ask them for each new person. In Settings > Users an administrator can then change the name, sign-in name, branch and password, or switch sign-in off. Tell each person their password in person; never share a login. A sign-in name is a plain name like cashier1 or an email; no email is ever sent. Big and small letters are the same in the sign-in name but matter in the password.",
     "Forgotten password: Settings > Users, pick the person, Change password, type the new one (the eye shows it), Save password. They are signed out everywhere and a lockout from wrong tries is lifted. Staff cannot change their own; only an administrator can.",
     "A person's role cannot be changed in the shop: ask the provider.",
     "6. Roles, smallest that fits: Cashier sells at the till; Salesperson sells and takes payments; Inventory clerk and Purchaser handle stock and buying; Accountant posts money and the books; Manager runs the shop; Admin also manages users and settings.",

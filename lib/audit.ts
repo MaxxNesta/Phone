@@ -59,7 +59,7 @@ const num = (v: unknown) => (typeof v === "number" ? v : typeof v === "string" &
 /** What deserves a second look, said in a few words. */
 function flagOf(e: Omit<AuditEvent, "flag">, table: string | null): string | null {
   if (e.action === "LOCKED") return "Refused while locked out";
-  if (e.action === "FAILED") return "Wrong password or unknown email";
+  if (e.action === "FAILED") return "Wrong password or unknown sign-in name";
   if (table === "system_account" || table === "account_determination") return "Posting setting changed";
   if (table === "app_user") {
     const role = e.changes.find(([k]) => k === "role");
@@ -223,7 +223,7 @@ export async function auditWatch(companyId: string, f: AuditFilter) {
        group by e.obj having count(*) >= 3
        order by n desc limit 5`,
   ]);
-  const notes = flagged.map(toEvent).filter((e) => e.flag && e.action !== "LOCKED" && e.flag !== "Wrong password or unknown email")
+  const notes = flagged.map(toEvent).filter((e) => e.flag && e.action !== "LOCKED" && e.flag !== "Wrong password or unknown sign-in name")
     .slice(0, 5).map((e) => ({ text: `${e.flag} · ${e.obj}`, id: e.id }));
   return [
     ...failures.map((x) => ({ text: `${x.n} failed sign-ins for ${x.email}${x.locked ? ", then locked out" : ""}`, id: null as string | null })),

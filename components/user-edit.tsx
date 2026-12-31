@@ -27,7 +27,7 @@ export function UserEdit({ user, branches, self, lastSeen }: { user: Person; bra
   const places = branches.length > 1;
   const typing = v.changing || !user.has_password;
   const changed = [
-    v.name !== start.name && "name", v.email !== start.email && "email", v.branch !== start.branch && "branch",
+    v.name !== start.name && "name", v.email !== start.email && "sign-in name", v.branch !== start.branch && "branch",
     v.sees !== start.sees && "what they can look at", v.active !== start.active && "signing in",
   ].filter(Boolean) as string[];
   const pw = typing && v.pw ? v.pw : "";
@@ -75,8 +75,9 @@ export function UserEdit({ user, branches, self, lastSeen }: { user: Person; bra
               <div className="pe-two">
                 <div className="field"><label htmlFor={`pn-${user.id}`}>Name</label>
                   <input id={`pn-${user.id}`} type="text" required value={v.name} onChange={(e) => set({ name: e.target.value })} /></div>
-                <div className="field"><label htmlFor={`pm-${user.id}`}>Email they sign in with</label>
-                  <input id={`pm-${user.id}`} type="email" required value={v.email} onChange={(e) => set({ email: e.target.value })} /></div>
+                <div className="field"><label htmlFor={`pm-${user.id}`}>Sign-in name</label>
+                  <input id={`pm-${user.id}`} type="text" required autoCapitalize="none" autoCorrect="off" spellCheck={false} value={v.email} onChange={(e) => set({ email: e.target.value })} />
+                  <span className="pe-note">Like cashier1, or an email. Big or small letters are the same.</span></div>
               </div>
             </section>
             <section className="pe-row">
