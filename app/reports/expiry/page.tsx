@@ -52,7 +52,7 @@ export default async function ExpiryReport({ searchParams }: { searchParams: Pro
     const pieces = `${qty(l.qty)} ${base}`;
     return {
       key: l.lot_id,
-      searchText: [l.code, l.name, l.batch_no, l.receipt_no, l.supplier, l.warehouse, ...l.bills.map((b) => b.no)].filter(Boolean).join(" ").toLowerCase(),
+      searchText: [l.code, l.name, l.batch_no, l.receipt_no, l.supplier, l.warehouse, l.first_inside, ...l.bills.map((b) => b.no)].filter(Boolean).join(" ").toLowerCase(),
       facet: { category: l.category, supplier: l.supplier ?? "", warehouse: l.warehouse },
       sort: { name: l.name, expiry: l.days_left, left: l.qty, ...(seeCost ? { value: l.value } : {}), received: l.received ?? "", supplier: l.supplier ?? "" },
       csv: {
@@ -62,7 +62,8 @@ export default async function ExpiryReport({ searchParams }: { searchParams: Pro
       },
       node: (
         <tr>
-          <td className="wrap"><Link href={`/items/${l.item_id}`}>{l.name}</Link><div className="subline">{l.code} · {l.category}</div></td>
+          <td className="wrap"><Link href={`/items/${l.item_id}`}>{l.name}</Link><div className="subline">{l.code} · {l.category}</div>
+            {l.first_inside && <div className="subline">{t("firstInside", { names: l.first_inside })}</div>}</td>
           <td>{l.batch_no ?? "—"}</td>
           <td className="nowrap"><ExpiryPill days={l.days_left} date={l.expiry_date} /></td>
           <td className="r nowrap">{inPacks ?? pieces}{inPacks && <div className="subline">= {pieces}</div>}</td>

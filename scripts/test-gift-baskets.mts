@@ -115,6 +115,10 @@ try {
   const j = await accounts(g1.id);
   check("Inventory on both sides, each named", j["Gift baskets"] === 23000 && j.Goods === -22000 && j.Packing === -1000, j);
   check("it expires now, so the expiry pages list it", (await sql`select tracks_expiry from item where id = ${basket}`)[0].tracks_expiry === true);
+  const inside = async (i: string, l = wh.id) => (await B.inBaskets(co.id)).filter((r) => r.item_id === i && r.location_id === l).reduce((s, r) => s + r.qty, 0);
+  check("the Stock page says how many are in baskets", (await inside(biscuit)) === 20 && (await inside(tea)) === 10 && (await inside(ribbon)) === 10, await B.inBaskets(co.id));
+  const firsts = async () => (await Q.getExpiringStock(co.id, null, null)).filter((l) => l.item_id === basket).map((l) => l.first_inside);
+  check("the expiry report names what expires first, on baskets only", JSON.stringify(await firsts()) === '["BISCUIT"]' && (await Q.getExpiringStock(co.id, null, null)).filter((l) => l.item_id !== basket).every((l) => l.first_inside === null), await firsts());
   await ties("bundled");
 
   console.log("\n  C  refused");
@@ -147,11 +151,13 @@ try {
   const drop = await sql`select id from document where doc_type = 'DELIVERY' and source_document_id = ${s2.id} and status = 'POSTED' and reverses_document_id is null`;
   for (const d of drop) await P.voidDocument({ documentId: d.id, reason: "test", goodsBack: true });
   check("a voided sale puts them back in their batch", JSON.stringify(await lots(basket)) === JSON.stringify([{ batch_no: g1.docNo, exp: "2029-01-01", qty: 8, cost: 2300 }]), await lots(basket));
+  check("sold baskets take their goods with them", (await inside(biscuit)) === 16, await inside(biscuit));
   await ties("sold, returned, voided");
 
   console.log("\n  E  in another warehouse");
   await P.postStockTransfer({ companyId: co.id, fromLocationId: wh.id, toLocationId: wh2.id, docDate: day, lines: [{ itemId: basket, qty: 2 }] } as never);
   const unbundle = (qty: number, more = {}) => sql.begin((tx) => B.unbundleBaskets(tx, { ...at, basketId: basket, qty, batchNo: g1.docNo, lost: [], ...more } as never));
+  check("the goods inside are counted where the baskets are", (await inside(biscuit, wh2.id)) === 4 && (await inside(biscuit)) === 12 && (await firsts()).every((f) => f === "BISCUIT"), await B.inBaskets(co.id));
   const there = await unbundle(2, { locationId: wh2.id });
   check("the goods come out where the baskets are, in their own batch", JSON.stringify(await lots(biscuit, wh2.id)) === JSON.stringify([{ batch_no: "LATE", exp: "2029-01-01", qty: 4, cost: 600 }]) && (await onHand(tea, wh2.id)) === 2 && there.loss === 0, await lots(biscuit, wh2.id));
   await ties("moved and unbundled");
@@ -161,6 +167,7 @@ try {
   const wasBiscuit = await onHand(biscuit), wasTea = await onHand(tea), wasRibbon = await onHand(ribbon);
   const o1 = await unbundle(3, { lost: [{ itemId: biscuit, qty: 1 }, { itemId: ribbon, qty: 3 }] });
   check("what is inside comes from the bundling, not from today's list", (await onHand(biscuit)) === wasBiscuit + 5 && (await onHand(tea)) === wasTea + 3 && (await onHand(ribbon)) === wasRibbon, [await onHand(biscuit), await onHand(tea)]);
+  check("3 baskets left hold what they were made with", (await inside(biscuit)) === 6 && (await inside(tea)) === 3 && (await inside(biscuit, wh2.id)) === 0, await B.inBaskets(co.id));
   const oj = await accounts(o1.id);
   check("6,900 out of baskets: 6,000 back, 600 broken, 300 packing", oj["Gift baskets"] === -6900 && oj.Goods === 6000 && oj.Broken === 600 && oj["Packing thrown away"] === 300 && o1.loss === 900, { oj, o1 });
   const received = await sql`select distinct l.received_date = g.received_date as same from stock_lot l join stock_movement m on m.id = l.stock_movement_id,

@@ -74,7 +74,7 @@ export default async function Stock({
       barcode: i.barcode, brandName: i.brand_name,
       onHand: i.onHand, consignedQty: i.consignedQty, reservedQty: i.reservedQty, available: i.available,
       quarantineQty: i.quarantineQty, quarantineInOnHand: i.quarantineInOnHand,
-      wayIn: i.wayIn, wayOut: i.wayOut, wholeCompany,
+      wayIn: i.wayIn, wayOut: i.wayOut, wholeCompany, inBaskets: i.inBaskets,
       incomingQty: i.incomingQty, projected: i.projected, valueOnHand: i.valueOnHand, showCost: seeCost,
       lastCost: seeCost ? i.last_purchase_price : null, lastCostDocNo: seeCost ? i.last_purchase_doc_no : null,
       lastCostDocId: seeCost ? i.last_purchase_document_id : null,

@@ -213,6 +213,18 @@ async function insideOf(bundles: { docId: string; made: number }[], see: boolean
     isPacking: l.is_packing, expiry: l.expiry, value: see ? l.value / b.made : null }))]));
 }
 
+/** Goods inside the baskets on hand, in pieces, by product and warehouse: beside their own on hand, never part of it. */
+export async function inBaskets(companyId: string): Promise<{ item_id: string; location_id: string; qty: number }[]> {
+  return await sql`
+    select l.item_id, s.location_id, sum(-l.base_qty * s.qty / s.made)::float as qty
+      from (select d.id, o.location_id, b.base_qty as made, sum(o.qty_remaining) as qty
+              from v_stock_lot_open o join document d on d.company_id = o.company_id and d.doc_no = o.batch_no and d.doc_type = 'BASKET_MADE' and d.reverses_document_id is null
+              join document_line b on b.document_id = d.id and b.item_id = o.item_id and b.base_qty > 0
+             where o.company_id = ${companyId} and o.item_id = any(array(select id from gift_basket where company_id = ${companyId}))
+             group by d.id, o.location_id, b.base_qty) s
+      join document_line l on l.document_id = s.id and l.base_qty < 0 group by l.item_id, s.location_id` as unknown as { item_id: string; location_id: string; qty: number }[];
+}
+
 /** Today's list as one basket holds it, for a basket with none bundled here. */
 async function insideNow(basketId: string): Promise<Inside[]> {
   return await sql`

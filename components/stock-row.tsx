@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useTranslations } from "next-intl";
 import { ChevronRight, Users } from "lucide-react";
 import { type VariantPart } from "@/components/variant-tags";
 import { stockUnits, stockMoves, stockCost, type StockUnit, type StockMove, type StockCost } from "@/lib/stock-detail";
@@ -54,6 +55,8 @@ export type StockRowItem = {
   quarantineQty?: number;
   /** On the way between warehouses (0300): coming to what is in view, and sent out from it. */
   wayIn: number; wayOut: number;
+  /** Inside gift baskets on hand, in pieces: beside onHand, never part of it. */
+  inBaskets: number;
   /** Every branch is in view, so in and out are the same goods. */
   wholeCompany: boolean;
   /** Whether onHand already includes it (all warehouses) or it sits beside it (one warehouse). */
@@ -93,6 +96,7 @@ export function StockStatus({ s }: { s: StockRowItem["status"] }) {
 
 export function StockRow({ item, columnCount, unitColumns, showExpiry, showConsigned, showStatus, canConvert }:
   { item: StockRowItem; columnCount: number; unitColumns: string[]; showExpiry: boolean; showConsigned: boolean; showStatus: boolean; canConvert: boolean }) {
+  const t = useTranslations("itemsStock");
   const quarantine = (item.quarantineQty ?? 0) > 0 && (
     <div className="subline" title="Defective units held in the quarantine bin. Not available for sale.">
       {item.quarantineInOnHand ? "incl. " : "+ "}{qty(item.quarantineQty ?? 0)} in quarantine
@@ -146,6 +150,7 @@ export function StockRow({ item, columnCount, unitColumns, showExpiry, showConsi
           {unitColumns.length === 0 ? inUnit(item.onHand)
             : item.units?.[item.uomCode] ? <>{qty(item.units[item.uomCode])} <span className="uq">{item.uomCode}</span></> : DASH}
           {quarantine}{way}
+          {item.inBaskets > 0 && <div className="subline stk-way" title={t("inBasketsHint")}>{t("inBaskets", { n: qty(item.inBaskets) })}</div>}
         </td>
         {showConsigned && (
           <td className="r">{item.consignedQty > 0

@@ -12,6 +12,7 @@ import { type VariantStockRow } from "@/components/variant-stock";
 import { loadPlan, lowStockFromPlan } from "@/lib/replenish-data";
 import { type ReorderPoint } from "@/components/reorder-point-row";
 import { waysBetween } from "@/lib/transfers";
+import { inBaskets } from "@/lib/gift-baskets";
 
 export type StockItemRow = {
   id: string; code: string; name: string; name_my: string | null; short_name: string | null;
@@ -45,7 +46,7 @@ export async function loadStockPosition(company: Company, sp: Record<string, str
   // A branch-limited reader: every figure from their own warehouses, "all" included.
   const mine = await seenLocations();
   const [items, reserved, incoming, lowPlan, reorderPoints, locations, stockByLocation, consigned,
-         batches, expiryBands, variantStock, ways] = await Promise.all([
+         batches, expiryBands, variantStock, ways, basketed] = await Promise.all([
     getItems(company.id) as unknown as Promise<Row[]>,
     getReservedQty(company.id).then((r) => seenRows(r as unknown as Record<string, unknown>[])) as unknown as Promise<Array<{ item_id: string; location_id: string; reserved_qty: string }>>,
     getIncomingQty(company.id).then((r) => seenRows(r as unknown as Record<string, unknown>[])) as unknown as Promise<Array<{ item_id: string; location_id: string; incoming_qty: string }>>,
@@ -77,6 +78,7 @@ export async function loadStockPosition(company: Company, sp: Record<string, str
     }>>,
     getVariantStock(company.id, null, mine) as unknown as Promise<VariantStockRow[]>,
     waysBetween(company.id),
+    inBaskets(company.id).then((r) => seenRows(r as unknown as Record<string, unknown>[])) as unknown as ReturnType<typeof inBaskets>,
   ]);
 
   /**
@@ -163,6 +165,7 @@ export async function loadStockPosition(company: Company, sp: Record<string, str
   const valueAt = index(stockByLocation, (r) => Number(r.value_on_hand));
   const reservedAt = index(reserved, (r) => Number(r.reserved_qty));
   const incomingAt = index(incoming, (r) => Number(r.incoming_qty));
+  const basketedAt = index(basketed, (r) => r.qty);
   // Company-wide: the sum over every warehouse. One warehouse: that one, or 0.
   const pick = (m: Map<string, Map<string, number>>, itemId: string) => {
     const per = m.get(itemId);
@@ -247,18 +250,18 @@ export async function loadStockPosition(company: Company, sp: Record<string, str
     const available = onHand - reservedQty - (allLocations ? quarantineQty : 0) - transitOf(i.id);
     const wayIn = comingIn.get(i.id) ?? 0, wayOut = goingOut.get(i.id) ?? 0;
     return { ...i, onHand, valueOnHand, reservedQty, incomingQty, consignedQty, available, quarantineQty,
-             quarantineInOnHand: allLocations, wayIn, wayOut,
+             quarantineInOnHand: allLocations, wayIn, wayOut, inBaskets: pick(basketedAt, i.id),
              projected: available + incomingQty + (landing.get(i.id) ?? 0),
              model: (i.parent_item_id && byId.get(i.parent_item_id)?.name) || i.name,
              status: (onHand <= 0 ? "OUT" : lowIds.has(i.id) ? "LOW" : "IN") as StockRowItem["status"] };
   });
-  // Held, reserved, on its way or on consignment is a position; none of them
+  // Held, reserved, on its way, in a gift basket or on consignment is a position; none of them
   // is the catalogue restated, which is a screen of its own.
   const visible = showZeros
     ? stocked
     : stocked.filter((i) =>
         i.onHand !== 0 || i.reservedQty !== 0 || i.incomingQty !== 0 || i.consignedQty !== 0
-        || i.wayIn !== 0 || i.wayOut !== 0);
+        || i.wayIn !== 0 || i.wayOut !== 0 || i.inBaskets !== 0);
 
   const totalValue = visible.reduce((s, i) => s + i.valueOnHand, 0);
   const totalOnHand = visible.reduce((s, i) => s + i.onHand, 0);

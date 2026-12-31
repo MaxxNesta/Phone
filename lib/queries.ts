@@ -4145,6 +4145,8 @@ export type ExpiringLot = {
   expiry_date: string; days_left: number; qty: number; value: number; warehouse: string;
   receipt_id: string | null; receipt_no: string | null; receipt_type: string | null; received: string | null;
   supplier: string | null; bills: { id: string; no: string }[];
+  /** On a gift basket: what inside it expires on that day. */
+  first_inside: string | null;
 };
 
 /**
@@ -4160,7 +4162,12 @@ export async function getExpiringStock(companyId: string, locs: string[] | null,
            to_char(o.expiry_date, 'YYYY-MM-DD') as expiry_date, (o.expiry_date - fn_shop_today())::int as days_left,
            o.qty_remaining::float as qty, (o.qty_remaining * o.unit_cost)::float as value, loc.name as warehouse,
            d.id as receipt_id, d.doc_no as receipt_no, d.doc_type as receipt_type, to_char(d.posting_date, 'YYYY-MM-DD') as received,
-           bp.name as supplier, coalesce(b.bills, '[]'::json) as bills
+           bp.name as supplier, coalesce(b.bills, '[]'::json) as bills,
+           case when exists (select 1 from gift_basket gb where gb.id = o.item_id) then (
+             select string_agg(distinct ci.name, ', ') from document mk join document_line cl on cl.document_id = mk.id and cl.base_qty < 0
+               join stock_movement cm on cm.document_line_id = cl.id join stock_lot_consumption cc on cc.stock_movement_id = cm.id
+               join stock_lot k on k.id = cc.lot_id and k.expiry_date = o.expiry_date join item ci on ci.id = cl.item_id
+              where mk.company_id = o.company_id and mk.doc_no = o.batch_no and mk.doc_type = 'BASKET_MADE' and mk.reverses_document_id is null) end as first_inside
       from v_stock_lot_open o
       join item i on i.id = o.item_id
       join item_group g on g.id = i.item_group_id left join item_group gp on gp.id = g.parent_id
