@@ -11,10 +11,10 @@
 # ("Run workflow") to test it.
 #
 # A new shop, two steps:
-#   1. Settings -> Environments -> New environment "backup-shopNN", allowed for
+#   1. Settings -> Environments -> New environment "backup-shopN", allowed for
 #      the branch main only, with one secret:
 #        BACKUP_DB_URL         the shop's DIRECT connection string (not -pooler)
-#   2. Add shopNN to the list below. The repository is public: codes here,
+#   2. Add shopN to the list below. The repository is public: codes here,
 #      never a customer's name.
 #
 # Shared by all shops (Settings -> Secrets and variables -> Actions):
@@ -48,7 +48,7 @@ jobs:
       fail-fast: false
       max-parallel: 5
       matrix:
-        shop: [shop01]
+        shop: [shop1]
     runs-on: ubuntu-latest
     environment: backup-${{ matrix.shop }}
     timeout-minutes: 30
@@ -67,8 +67,8 @@ jobs:
     steps:
       - name: Check the secrets are set
         env:
-          # shop01 began with the repository secret; every other shop must have its own.
-          DB_URL: ${{ secrets.BACKUP_DB_URL || (matrix.shop == 'shop01' && secrets.PROD_DATABASE_URL) || '' }}
+          # shop1 began with the repository secret; every other shop must have its own.
+          DB_URL: ${{ secrets.BACKUP_DB_URL || (matrix.shop == 'shop1' && secrets.PROD_DATABASE_URL) || '' }}
           ACCOUNT: ${{ secrets.R2_ACCOUNT_ID }}
         run: |
           missing=""
@@ -95,7 +95,7 @@ jobs:
       # backup and nobody told. The bucket remembers which shop each company is.
       - name: Check the database is this shop's
         env:
-          DB_URL: ${{ secrets.BACKUP_DB_URL || (matrix.shop == 'shop01' && secrets.PROD_DATABASE_URL) || '' }}
+          DB_URL: ${{ secrets.BACKUP_DB_URL || (matrix.shop == 'shop1' && secrets.PROD_DATABASE_URL) || '' }}
         run: |
           set -euo pipefail
           id=$("$PG/psql" "$DB_URL" -X -At -v ON_ERROR_STOP=1 -c "select id from company order by created_at limit 1")
@@ -111,7 +111,7 @@ jobs:
 
       - name: Dump
         env:
-          DB_URL: ${{ secrets.BACKUP_DB_URL || (matrix.shop == 'shop01' && secrets.PROD_DATABASE_URL) || '' }}
+          DB_URL: ${{ secrets.BACKUP_DB_URL || (matrix.shop == 'shop1' && secrets.PROD_DATABASE_URL) || '' }}
         run: |
           set -euo pipefail
           # With the time, so no copy is ever written over (and the bucket can lock them).
