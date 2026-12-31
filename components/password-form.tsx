@@ -22,6 +22,12 @@ export function PasswordForm({ id, name, self }: { id: string; name: string; sel
       onSubmit={(e) => { e.preventDefault(); const fd = new FormData(e.currentTarget); startTransition(() => action(fd)); }}>
       {state && "error" in state && <div className="alert" role="alert">{state.error}</div>}
       <input type="hidden" name="id" value={id} />
+      {self && (
+        <div className="field">
+          <label htmlFor={`cp-${id}`}>Your current password</label>
+          <input id={`cp-${id}`} name="current" type="password" required autoComplete="current-password" />
+        </div>
+      )}
       <div className="field">
         <label htmlFor={`np-${id}`}>New password for {name}</label>
         <div className="login-password">

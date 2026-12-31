@@ -11,7 +11,7 @@ import { LOCALE_COOKIE } from "@/i18n/config";
 import { sql } from "./db";
 import { tooManyFailures, recordFailure, clearFailures, logSignInProblem, deviceOf, LOGIN_LIMITS } from "./login-throttle";
 import {
-  createSession, endSession, hashPassword, verifySignIn, needsRehash, MAX_PASSWORD, requirePermission,
+  createSession, endSession, hashPassword, requestFrom, verifyPassword, verifySignIn, needsRehash, MAX_PASSWORD, requirePermission,
   ROLES, ROLE_LABEL, ALL_BRANCH_ROLES, type Role,
 } from "./auth";
 import { SESSION_COOKIE, tokenHash, userChangeRefused } from "./auth-core";
@@ -173,9 +173,11 @@ export async function saveUser(_prev: Result, fd: FormData): Promise<Result> {
   // With one branch, an administrator or a manager works company-wide: the form sends the branch anyway.
   if (branches.length <= 1 && ALL_BRANCH_ROLES.includes(role)) branchId = null;
   const [was] = id ? await sql`
-    select role, is_owner, branch_id, sees_all_branches from app_user
+    select role, is_owner, branch_id, sees_all_branches, password_hash is not null as has_password from app_user
      where id = ${id} and company_id = ${admin.companyId}` : [];
   if (id && !was) return { error: "That account no longer exists." };
+  // Edit gives a first password only: changing one has its own checks in setUserPassword.
+  if (password && was?.has_password) return { error: "Use Change password for that." };
   const refused = userChangeRefused(admin, was ? { id, role: was.role, isOwner: was.is_owner, branchId: was.branch_id ?? null } : null, { role, branchId });
   if (refused) return { error: refused };
   // Seeing every branch is a company admin's to grant; a branch admin's form keeps what was there.
@@ -248,12 +250,13 @@ export async function saveUser(_prev: Result, fd: FormData): Promise<Result> {
  * the window that asked stays, so an administrator changing their own is not
  * thrown out. Failed tries are forgotten too: whoever forgot the password has
  * usually just locked themselves out, and the new one would be refused as well.
+ * One's own needs the current one too, so a screen left open cannot be taken over.
  */
 export async function setUserPassword(_prev: Result, fd: FormData): Promise<Result> {
   const admin = await requirePermission("users.manage");
   const id = str(fd, "id");
   const [was] = await sql`
-    select name, email, role, is_owner, branch_id from app_user
+    select name, lower(email) as email, role, is_owner, branch_id, password_hash from app_user
      where id = ${id} and company_id = ${admin.companyId} and password_hash is not null`;
   if (!was) return { error: "This person has no password yet. Give them their first one under Edit." };
   const refused = userChangeRefused(admin,
@@ -262,6 +265,15 @@ export async function setUserPassword(_prev: Result, fd: FormData): Promise<Resu
   let hash: string;
   try { hash = hashPassword(String(fd.get("password") ?? "")); }
   catch (e) { return { error: (e as Error).message }; }
+  if (id === admin.id) {
+    const { ip } = await requestFrom();
+    if (await tooManyFailures(sql, was.email, ip)) return { error: `Too many wrong passwords. Wait ${LOGIN_LIMITS.windowMinutes} minutes and try again.` };
+    const current = String(fd.get("current") ?? "");
+    if (current.length > MAX_PASSWORD || !verifyPassword(current, was.password_hash)) {
+      await recordFailure(sql, was.email, ip);
+      return { error: "Your current password is not right." };
+    }
+  }
   const here = tokenHash((await cookies()).get(SESSION_COOKIE)?.value ?? "");
   await sql.begin(async (tx) => {
     await tx`update app_user set password_hash = ${hash} where id = ${id} and company_id = ${admin.companyId}`;
@@ -269,7 +281,10 @@ export async function setUserPassword(_prev: Result, fd: FormData): Promise<Resu
       with gone as (delete from user_session where user_id = ${id} and token_hash <> ${here} returning sign_in_id)
       update user_sign_in l set signed_out_at = now(), ended_by = 'REVOKED'
         from gone g where l.id = g.sign_in_id and l.signed_out_at is null`;
-    await tx`delete from login_failure where email = ${String(was.email ?? "").toLowerCase()}`;
+    // Phones paired by QR (0254) open new sessions with their own key, no password asked.
+    await tx`update crm_device set revoked_at = now() where user_id = ${id} and revoked_at is null`;
+    await tx`update crm_pair_code set expires_at = now() where user_id = ${id} and used_at is null and expires_at > now()`;
+    await tx`delete from login_failure where email = ${was.email}`;
   });
   revalidatePath("/settings/users");
   return { ok: `Password changed for ${was.name}` };
