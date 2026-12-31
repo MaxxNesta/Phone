@@ -124,6 +124,8 @@ export function can(user: (Pick<SessionUser, "role"> & { branchId?: string | nul
  * Who may change whom (0280), or why not: the owner changes anyone; a company
  * admin everyone but administrators and the owner; a branch admin only the
  * people of their own branch. `was` is the account as stored, null when new.
+ * Nobody in the shop changes an existing person's role, the owner included: the
+ * provider does, with scripts/set-package.mjs --role (owner, 2026-12-31).
  */
 export function userChangeRefused(
   admin: Pick<SessionUser, "id" | "branchId" | "isOwner">,
@@ -132,6 +134,7 @@ export function userChangeRefused(
 ): string | null {
   const self = was?.id === admin.id;
   if (was?.isOwner && !self) return "Only the owner can change the owner's account.";
+  if (was && was.role !== next.role) return "Roles are set by your provider. Ask them to change this person's role.";
   if (self && admin.isOwner && next.branchId) return "The owner works across every branch.";
   if (admin.isOwner) return null;
   if (!self && (was?.role === "ADMIN" || next.role === "ADMIN")) return "Only the owner can add or change administrators.";

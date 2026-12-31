@@ -14,7 +14,7 @@ import {
   createSession, endSession, hashPassword, verifySignIn, needsRehash, MAX_PASSWORD, requirePermission,
   ROLES, ROLE_LABEL, ALL_BRANCH_ROLES, type Role,
 } from "./auth";
-import { userChangeRefused } from "./auth-core";
+import { SESSION_COOKIE, tokenHash, userChangeRefused } from "./auth-core";
 
 type Result = { error: string } | { ok: string } | null;
 
@@ -241,6 +241,38 @@ export async function saveUser(_prev: Result, fd: FormData): Promise<Result> {
   }
   revalidatePath("/settings/users");
   return { ok: id ? "Account updated" : "Account created" };
+}
+
+/**
+ * A new password for someone who already has one. Their other sessions end now;
+ * the window that asked stays, so an administrator changing their own is not
+ * thrown out. Failed tries are forgotten too: whoever forgot the password has
+ * usually just locked themselves out, and the new one would be refused as well.
+ */
+export async function setUserPassword(_prev: Result, fd: FormData): Promise<Result> {
+  const admin = await requirePermission("users.manage");
+  const id = str(fd, "id");
+  const [was] = await sql`
+    select name, email, role, is_owner, branch_id from app_user
+     where id = ${id} and company_id = ${admin.companyId} and password_hash is not null`;
+  if (!was) return { error: "This person has no password yet. Give them their first one under Edit." };
+  const refused = userChangeRefused(admin,
+    { id, role: was.role, isOwner: was.is_owner, branchId: was.branch_id ?? null }, { role: was.role, branchId: was.branch_id ?? null });
+  if (refused) return { error: refused };
+  let hash: string;
+  try { hash = hashPassword(String(fd.get("password") ?? "")); }
+  catch (e) { return { error: (e as Error).message }; }
+  const here = tokenHash((await cookies()).get(SESSION_COOKIE)?.value ?? "");
+  await sql.begin(async (tx) => {
+    await tx`update app_user set password_hash = ${hash} where id = ${id} and company_id = ${admin.companyId}`;
+    await tx`
+      with gone as (delete from user_session where user_id = ${id} and token_hash <> ${here} returning sign_in_id)
+      update user_sign_in l set signed_out_at = now(), ended_by = 'REVOKED'
+        from gone g where l.id = g.sign_in_id and l.signed_out_at is null`;
+    await tx`delete from login_failure where email = ${String(was.email ?? "").toLowerCase()}`;
+  });
+  revalidatePath("/settings/users");
+  return { ok: `Password changed for ${was.name}` };
 }
 
 /**

@@ -46,6 +46,9 @@ try {
   check("company admin adds a cashier anywhere", ok(coAdmin, null, { role: "CASHIER", branchId: B }));
   check("company admin adds a company-wide manager", ok(coAdmin, null, { role: "MANAGER", branchId: null }));
   check("company admin cannot add an administrator", !ok(coAdmin, null, { role: "ADMIN", branchId: null }));
+  check("owner cannot change a cashier into an accountant", !ok(owner, acct("y", "CASHIER", A), { role: "ACCOUNTANT", branchId: A }));
+  check("company admin cannot change a cashier into an accountant", !ok(coAdmin, acct("y", "CASHIER", A), { role: "ACCOUNTANT", branchId: A }));
+  check("company admin moves a cashier to another branch", ok(coAdmin, acct("y", "CASHIER", A), { role: "CASHIER", branchId: B }));
   check("company admin cannot promote a manager to administrator", !ok(coAdmin, acct("m", "MANAGER", null), { role: "ADMIN", branchId: null }));
   check("company admin cannot change another administrator", !ok(coAdmin, acct("x", "ADMIN", A), { role: "MANAGER", branchId: A }));
   check("company admin cannot change the owner", !ok(coAdmin, acct("o", "ADMIN", null, true), { role: "ADMIN", branchId: null }));

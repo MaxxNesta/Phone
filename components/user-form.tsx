@@ -1,8 +1,8 @@
 "use client";
 
-import { useActionState, useEffect, useRef, useState } from "react";
+import { startTransition, useActionState, useEffect, useRef, useState } from "react";
 import { saveUser } from "@/lib/auth-actions";
-import { ROLES, ROLE_LABEL } from "@/lib/roles";
+import { ROLES, ROLE_LABEL, type Role } from "@/lib/roles";
 import { useNotice } from "@/components/toast";
 
 /** Roles that may work across every branch. Kept with ALL_BRANCH_ROLES in auth-core. */
@@ -26,14 +26,19 @@ export function UserForm({ user, branches = [], free, companyPlan = "ENTERPRISE"
   companyPlan?: string;
   /** Seats free by type, shown beside each choice. */
   free?: Record<string, number>;
-  user?: { id: string; name: string; email: string; role: string; is_active: boolean; branch_id?: string | null; sees_all_branches?: boolean; seat?: string; seat_plan?: string | null };
+  user?: { id: string; name: string; email: string; role: string; is_active: boolean; has_password: boolean; branch_id?: string | null; sees_all_branches?: boolean; seat?: string; seat_plan?: string | null };
   branches?: { id: string; code: string; name: string }[];
 }) {
   const [state, action, pending] = useActionState(saveUser, null);
   useNotice(state);
-  // Saved: fold the Edit panel away so the updated ticks show.
+  // Saved: fold the Edit panel away so the updated ticks show; the add form empties for the next person.
   const formRef = useRef<HTMLFormElement>(null);
-  useEffect(() => { if (state && "ok" in state) formRef.current?.closest("details")?.removeAttribute("open"); }, [state]);
+  const isNew = !user;
+  useEffect(() => {
+    if (!state || !("ok" in state)) return;
+    if (isNew) formRef.current?.reset();
+    formRef.current?.closest("details")?.removeAttribute("open");
+  }, [state, isNew]);
   const [role, setRole] = useState(user?.role ?? "CASHIER");
   const [seat, setSeat] = useState(user?.seat ?? "package");
   const allowed = SEAT_OPTS.find((s) => s.key === seat)?.roles ?? null;
@@ -41,7 +46,9 @@ export function UserForm({ user, branches = [], free, companyPlan = "ENTERPRISE"
   const across = ACROSS_BRANCHES.includes(role);
   const k = user?.id ?? "new";
   return (
-    <form ref={formRef} action={action} className="form" style={{ maxWidth: 420 }}>
+    // Submitted by hand: React empties a form sent through `action`, so a refusal lost what was typed.
+    <form ref={formRef} className="form" style={{ maxWidth: 420 }}
+      onSubmit={(e) => { e.preventDefault(); const fd = new FormData(e.currentTarget); startTransition(() => action(fd)); }}>
       {state && "error" in state && <div className="alert" role="alert">{state.error}</div>}
       {user && <input type="hidden" name="id" value={user.id} />}
       <div className="field">
@@ -61,7 +68,8 @@ export function UserForm({ user, branches = [], free, companyPlan = "ENTERPRISE"
                   const r = SEAT_OPTS.find((s) => s.key === next)?.roles;
                   if (r && !r.includes(role)) setRole(r[0]);
                 }}>
-          {SEAT_OPTS.map((s) => (
+          {/* The role is fixed once someone is added, so only the seats that can hold it. */}
+          {SEAT_OPTS.filter((s) => !user || !s.roles || s.roles.includes(user.role)).map((s) => (
             <option key={s.key} value={s.key}>
               {s.name}{free && s.key in free ? ` · ${free[s.key]} free` : ""}
             </option>
@@ -86,9 +94,17 @@ export function UserForm({ user, branches = [], free, companyPlan = "ENTERPRISE"
       )}
       <div className="field">
         <label htmlFor={`ur-${k}`}>Role</label>
-        <select id={`ur-${k}`} name="role" value={role} onChange={(e) => setRole(e.target.value)}>
-          {ROLES.filter((r) => (!allowed || allowed.includes(r)) && !(noAdmin && r === "ADMIN")).map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}
-        </select>
+        {user ? (
+          <>
+            <input type="hidden" name="role" value={role} />
+            <input id={`ur-${k}`} value={ROLE_LABEL[role as Role] ?? role} disabled />
+            <span className="hint">Set by your provider. Ask them to change it.</span>
+          </>
+        ) : (
+          <select id={`ur-${k}`} name="role" value={role} onChange={(e) => setRole(e.target.value)}>
+            {ROLES.filter((r) => (!allowed || allowed.includes(r)) && !(noAdmin && r === "ADMIN")).map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}
+          </select>
+        )}
         {!roleOk && <span className="hint">This seat can’t hold that role.</span>}
       </div>
       {/* Where this person works. Everyone but an administrator or a manager
@@ -114,10 +130,14 @@ export function UserForm({ user, branches = [], free, companyPlan = "ENTERPRISE"
           Can see every branch&apos;s documents and reports
         </label>
       )}
-      <div className="field">
-        <label htmlFor={`up-${k}`}>{user ? "New password (leave blank to keep)" : "Password"}</label>
-        <input id={`up-${k}`} name="password" type="password" minLength={8} required={!user} autoComplete="new-password" />
-      </div>
+      {/* The first password only; afterwards Change password has its own button. */}
+      {!user?.has_password && (
+        <div className="field">
+          <label htmlFor={`up-${k}`}>Password</label>
+          <input id={`up-${k}`} name="password" type="password" minLength={8} required={!user} autoComplete="new-password" />
+          <span className="hint">At least 8 characters</span>
+        </div>
+      )}
       <label className="pos-check">
         <input type="checkbox" name="is_active" defaultChecked={user?.is_active ?? true} /> Can sign in
       </label>

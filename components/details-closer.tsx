@@ -6,7 +6,8 @@ import { useEffect } from "react";
 export function DetailsCloser({ selector }: { selector: string }) {
   useEffect(() => {
     const all = () => [...document.querySelectorAll<HTMLDetailsElement>(selector)].filter((d) => d.open);
-    const click = (e: MouseEvent) => all().forEach((d) => { if (!d.contains(e.target as Node)) d.open = false; });
+    // composedPath, not contains(target): an icon that swaps on click has left the page by now and would count as outside.
+    const click = (e: MouseEvent) => all().forEach((d) => { if (!e.composedPath().includes(d)) d.open = false; });
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") all().forEach((d) => { d.open = false; d.querySelector("summary")?.focus(); }); };
     document.addEventListener("click", click);
     document.addEventListener("keydown", key);

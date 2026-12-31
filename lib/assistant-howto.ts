@@ -17,6 +17,8 @@ export const HOWTO: GuideSection[] = [
     "3. Settings > Payment methods: Cash, Bank and MMQR are there already. Wallets added here (KBZPay, WavePay) show on the till.",
     "4. Settings > Receipt Templates: shop name, address, phone and footer on receipts. On A4 or A5 paper, Design > Layout > Voucher pad prints like a shop's own voucher book: a banner picture across the top, the shop's own words (Use Myanmar words), one colour, blank rows and a signature line. Publish it and make it the default; every posted sales invoice then prints it from its Receipt button.",
     "5. Settings > Users > Add a person: name, email, role, branch and a first password. Tell each person their password in person; never share a login.",
+    "Forgotten password: Settings > Users, pick the person, Change password, type the new one (the eye shows it), Save password. They are signed out everywhere and a lockout from wrong tries is lifted. Staff cannot change their own; only an administrator can.",
+    "A person's role is chosen when they are added and cannot be changed in the shop afterwards: ask the provider.",
     "6. Roles, smallest that fits: Cashier sells at the till; Salesperson sells and takes payments; Inventory clerk and Purchaser handle stock and buying; Accountant posts money and the books; Manager runs the shop; Admin also manages users and settings.",
     "7. Then products (manual chapter 1), customers and suppliers (Partners > Customers / Suppliers, each with a code), then Opening balances.",
   ]),

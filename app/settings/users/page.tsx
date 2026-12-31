@@ -8,6 +8,8 @@ import { sql } from "@/lib/db";
 import { requirePermission, ROLE_LABEL, ROLE_PERMISSIONS, previewAllowed } from "@/lib/auth";
 import type { Role } from "@/lib/roles";
 import { UserForm } from "@/components/user-form";
+import { PasswordForm } from "@/components/password-form";
+import { DetailsCloser } from "@/components/details-closer";
 import { dateTime } from "@/lib/format";
 import { getCompany } from "@/lib/queries";
 import { hasModule, PLAN_NAME, PLAN_ORDER, packageSeatsAt, type Module, type Plan } from "@/lib/plans";
@@ -19,7 +21,7 @@ export const metadata = { title: "Users" };
 /**
  * What a person can do, area by area: one row per thing they might open,
  * whether they can view it and whether they can work in it. Read-only:
- * the role decides, so changing what someone can do means changing their role.
+ * the role decides, and only the provider changes a role.
  */
 type Row = { label: string; icon: LucideIcon; view: string | null; work: string | null; module?: Module };
 const GROUPS: { name: string; module?: Module; rows: Row[] }[] = [
@@ -183,6 +185,7 @@ export default async function Users({ searchParams }: { searchParams: Promise<{ 
                   </span>
                 </div>
                 <div className="ppl-head-actions">
+                  <DetailsCloser selector="details.ppl-edit" />
                   {canPreview && picked.role !== "ADMIN" && (
                     <form action={previewRole}>
                       <input type="hidden" name="role" value={picked.role} />
@@ -212,10 +215,15 @@ export default async function Users({ searchParams }: { searchParams: Promise<{ 
                       </div>
                     </details>
                   )}
-                  {mayEdit(picked) && <details className="ppl-edit">
+                  {/* Keyed by person: without it the open form kept the last person's role and seat. */}
+                  {mayEdit(picked) && picked.can_sign_in && <details className="ppl-edit" key={`pw-${picked.id}`}>
+                    <summary className="btn">Change password</summary>
+                    <div className="ppl-edit-pop"><PasswordForm id={picked.id} name={picked.name} self={picked.id === admin.id} /></div>
+                  </details>}
+                  {mayEdit(picked) && <details className="ppl-edit" key={`ed-${picked.id}`}>
                     <summary className="btn">Edit</summary>
                     <div className="ppl-edit-pop">
-                      <UserForm branches={branches as never} free={free} companyPlan={companyPlan} noAdmin={!admin.isOwner && picked.id !== admin.id} user={{ id: picked.id, name: picked.name, email: picked.email ?? "", role: picked.role, is_active: picked.is_active, branch_id: picked.branch_id, sees_all_branches: picked.sees_all_branches, seat: picked.seat ?? "package", seat_plan: picked.seat_plan }} />
+                      <UserForm branches={branches as never} free={free} companyPlan={companyPlan} noAdmin={!admin.isOwner && picked.id !== admin.id} user={{ id: picked.id, name: picked.name, email: picked.email ?? "", role: picked.role, is_active: picked.is_active, has_password: picked.can_sign_in, branch_id: picked.branch_id, sees_all_branches: picked.sees_all_branches, seat: picked.seat ?? "package", seat_plan: picked.seat_plan }} />
                     </div>
                   </details>}
                 </div>
@@ -226,7 +234,7 @@ export default async function Users({ searchParams }: { searchParams: Promise<{ 
                   <Lock size={15} aria-hidden="true" />
                   <span>
                     <strong>Set by the role. You can’t change these here.</strong>{" "}
-                    This is what {/^[AEIOU]/.test(ROLE_LABEL[picked.role as Role]) ? "an" : "a"} {ROLE_LABEL[picked.role as Role]} can do. To change what {picked.name.split(" ")[0]} can do, click Edit and choose another role.
+                    This is what {/^[AEIOU]/.test(ROLE_LABEL[picked.role as Role]) ? "an" : "a"} {ROLE_LABEL[picked.role as Role]} can do. To change what {picked.name.split(" ")[0]} can do, ask your provider for another role.
                   </span>
                 </p>
                 {GROUPS.filter((g) => !g.module || hasModule(theirs, g.module)).map((g) => {

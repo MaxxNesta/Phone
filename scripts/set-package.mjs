@@ -11,11 +11,15 @@
 //   npx tsx --env-file=.env scripts/set-package.mjs --seats ENTERPRISE=0,BUSINESS=2,STARTER=0 --module-seats sales=1,purchases=0,inventory=0
 //   npx tsx --env-file=.env scripts/set-package.mjs --features serial=off,repairs=on     (serial=default clears one)
 //
+//   npx tsx --env-file=.env scripts/set-package.mjs --role someone@shop.com=ACCOUNTANT     (a shop cannot change a role itself)
+//
 // Features: serial (IMEI) | orders | consignment | units (packs) | repairs | wht | hundi. Only here: no shop can set one itself.
 //
 // Packages: ESSENTIAL | STANDARD | ADVANCED (stored as STARTER | BUSINESS | ENTERPRISE).
 import postgres from "postgres";
 import { unitPacksOn } from "../lib/features.ts";
+import { seatAllows } from "../lib/plans.ts";
+import { ROLES } from "../lib/roles.ts";
 
 const args = process.argv.slice(2);
 const opt = (k) => { const i = args.indexOf(`--${k}`); return i >= 0 ? args[i + 1] : undefined; };
@@ -68,6 +72,16 @@ try {
       if (used.n) throw new Error(`${used.n} product(s) still have packs. Remove their packs first, or leave units on.`);
     }
     await sql`update company set features = ${sql.json(next)} where id = ${c.id}`;
+  }
+  if (opt("role")) {
+    const [email, role] = opt("role").split("=").map((s) => s.trim());
+    if (!ROLES.includes(role)) throw new Error(`Role must be ${ROLES.join(", ")}`);
+    const [u] = await sql`select id, name, role, seat, branch_id from app_user where company_id = ${c.id} and lower(email) = ${email.toLowerCase()}`;
+    if (!u) throw new Error(`Nobody signs in with ${email}`);
+    if (!seatAllows(u.seat, role)) throw new Error(`${u.name} holds a ${u.seat} seat, which cannot be ${role}. Move them to a package seat first (Settings > Users > Edit).`);
+    if (!u.branch_id && !["ADMIN", "MANAGER"].includes(role)) throw new Error(`${u.name} works across all branches. Choose their branch first (Settings > Users > Edit).`);
+    await sql`update app_user set role = ${role} where id = ${u.id}`;
+    console.log(`${u.name}: ${u.role} -> ${role}`);
   }
   const [now] = await sql`select plan, modules, package_seats, module_seats, features,
     (select count(*)::int from app_user u where u.company_id = c.id and u.is_active and u.password_hash is not null) as signing_in
