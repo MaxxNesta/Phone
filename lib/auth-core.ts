@@ -152,7 +152,7 @@ export function userChangeRefused(
  * Holds the company row, so inside a transaction two people cannot both take the last seat.
  */
 export async function noSeatFree(db: typeof sql, companyId: string, seat: Seat, seatPlan: Plan | null, exceptId: string | null = null): Promise<string | null> {
-  const [c] = await db`select plan, package_seats, module_seats from company where id = ${companyId} for update`;
+  const [c] = await db`select plan, package_seats, module_seats from company where id = ${companyId} for no key update`;
   const level = capPlan(seatPlan, c.plan);
   const holders = await db`
     select u.seat_plan from app_user u

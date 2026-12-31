@@ -174,11 +174,17 @@ export async function saveUser(_prev: Result, fd: FormData): Promise<Result> {
   const seesAll = admin.branchId ? Boolean(was.sees_all_branches) : fd.get("sees_all_branches") !== null;
   try {
     const hash = password ? hashPassword(password) : null;
-    const full = await sql.begin(async (tx) => {
+    const stopped = await sql.begin(async (tx) => {
+      // Everything above was decided on `was`: under the lock, it must still be so.
+      await tx`select 1 from company where id = ${admin.companyId} for no key update`;
+      const [now] = await tx`
+        select role, seat, seat_plan, is_active, is_owner, branch_id, sees_all_branches, password_hash is not null as has_password from app_user
+         where id = ${id} and company_id = ${admin.companyId} for update`;
+      if (!now || Object.keys(was).some((k) => now[k] !== was[k])) return "Someone else just changed this account. Close this and open it again.";
       // Whoever can sign in holds a seat: switched back on, or given a first password.
       if (active && (was.has_password || hash) && !(was.is_active && was.has_password)) {
         const none = await noSeatFree(tx as unknown as typeof sql, admin.companyId, was.seat, was.seat_plan, id);
-        if (none) return none;
+        if (none) return `${none} Ask your provider for another, or switch someone else off first.`;
       }
       await tx`
         update app_user set name = ${name}, initials = ${initialsOf(name)}, email = ${email},
@@ -192,7 +198,7 @@ export async function saveUser(_prev: Result, fd: FormData): Promise<Result> {
           from gone g where l.id = g.sign_in_id and l.signed_out_at is null`;
       return null;
     });
-    if (full) return { error: `${full} Ask your provider for another, or switch someone else off first.` };
+    if (stopped) { revalidatePath("/settings/users"); return { error: stopped }; }
   } catch (e) {
     const msg = (e as Error).message;
     return { error: /unique|duplicate/i.test(msg) ? "Another account already uses that name or email." : msg };
