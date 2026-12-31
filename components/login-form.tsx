@@ -14,8 +14,6 @@ export function LoginForm({ firstRun, next }: { firstRun: boolean; next: string 
   // Typing a password on a phone keyboard blind is where most failed sign-ins
   // come from; showing it is the person's choice and never the default.
   const [reveal, setReveal] = useState(false);
-  const [caps, setCaps] = useState(false);
-  const seeCaps = (e: React.KeyboardEvent) => setCaps(e.getModifierState("CapsLock"));
 
   return (
     <form action={action} className="form login-form">
@@ -51,7 +49,6 @@ export function LoginForm({ firstRun, next }: { firstRun: boolean; next: string 
           <input id="password" name="password" type={reveal ? "text" : "password"} required
             minLength={firstRun ? 8 : undefined}
             autoCapitalize="none" autoCorrect="off" spellCheck={false}
-            onKeyDown={seeCaps} onKeyUp={seeCaps} onBlur={() => setCaps(false)}
             autoComplete={firstRun ? "new-password" : "current-password"} />
           <button type="button" className="login-reveal" onClick={() => setReveal(!reveal)}
             aria-label={reveal ? "Hide password" : "Show password"} aria-pressed={reveal}>
@@ -60,7 +57,6 @@ export function LoginForm({ firstRun, next }: { firstRun: boolean; next: string 
           </button>
         </div>
         {firstRun && <span className="hint">At least 8 characters</span>}
-        <span className="hint" role="status">{caps ? "Caps Lock is on." : ""}</span>
       </div>
       <button className="btn login-submit" disabled={pending}>
         {pending
