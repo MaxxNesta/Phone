@@ -12,7 +12,7 @@ import { PasswordForm } from "@/components/password-form";
 import { DetailsCloser } from "@/components/details-closer";
 import { dateTime } from "@/lib/format";
 import { getCompany } from "@/lib/queries";
-import { hasModule, PLAN_NAME, PLAN_ORDER, packageSeatsAt, type Module, type Plan } from "@/lib/plans";
+import { hasModule, PLAN_NAME, type Module, type Plan } from "@/lib/plans";
 import { previewRole } from "@/lib/preview-actions";
 import { handOverOwnership } from "@/lib/auth-actions";
 
@@ -78,7 +78,7 @@ export default async function Users({ searchParams }: { searchParams: Promise<{ 
          where company_id = ${admin.companyId} and parent_id is null and is_active
            and (${admin.branchId}::uuid is null or id = ${admin.branchId}) order by code`,
     getCompany(),
-    sql`select plan, package_seats, module_seats from company where id = ${admin.companyId}`,
+    sql`select plan from company where id = ${admin.companyId}`,
   ]);
   const people = users as any[];
   const manyBranches = branches.length > 1;
@@ -90,18 +90,6 @@ export default async function Users({ searchParams }: { searchParams: Promise<{ 
   const theirs = company && picked ? { ...company, seat: picked.seat ?? "package" } : company;
   const companyPlan = (seat?.plan ?? company?.company_plan ?? "STARTER") as Plan;
   const levelOf = (u: any) => (u.seat_plan ?? companyPlan) as Plan;
-  const seats = PLAN_ORDER.reduce((t, p) => t + packageSeatsAt(p, companyPlan, seat?.package_seats), 0);
-  const active = people.filter((u) => u.is_active).length;
-  // A seat is a person who can sign in; the stand-in Owner (sign-in off) has no password and takes none.
-  const signs = (u: any) => u.is_active && u.can_sign_in;
-  const inSeat = (k: string) => people.filter((u) => signs(u) && (u.seat ?? "package") === k).length;
-  const ms = (seat?.module_seats ?? {}) as Record<string, number>;
-  const bought: Record<string, number> = { package: seats, sales: ms.sales ?? 0, purchases: ms.purchases ?? 0, inventory: ms.inventory ?? 0, accounting: ms.accounting ?? 0 };
-  const free: Record<string, number> = Object.fromEntries(Object.entries(bought).map(([k, n]) => [k, Math.max(0, n - inSeat(k))]));
-  for (const p of PLAN_ORDER) {
-    const used = people.filter((u) => signs(u) && (u.seat ?? "package") === "package" && levelOf(u) === p).length;
-    free[`pkg:${p}`] = Math.max(0, packageSeatsAt(p, companyPlan, seat?.package_seats) - used);
-  }
   const SEAT_NAME: Record<string, string> = { package: "Package seat", sales: "Sales seat", purchases: "Purchases seat", inventory: "Inventory seat", accounting: "Accounting seat" };
   const perms = picked ? (ROLE_PERMISSIONS[picked.role as Role] as string[]) : [];
   // Company settings are for company-wide administrators only (lib/auth-core can()).
@@ -123,10 +111,7 @@ export default async function Users({ searchParams }: { searchParams: Promise<{ 
       <div className="page-head hero">
         <h1>Users</h1>
         <p className="page-sub">
-          {inSeat("package")} of {seats} package seats in use
-          {(["sales", "purchases", "inventory", "accounting"] as const).filter((k) => bought[k] > 0 || inSeat(k) > 0)
-            .map((k) => ` · ${inSeat(k)} of ${bought[k]} ${SEAT_NAME[k].toLowerCase()}s`).join("")}
-          {company ? ` · ${PLAN_NAME[company.plan]} package` : ""}
+          {company ? `${PLAN_NAME[company.plan]} package` : ""}
         </p>
       </div>
 
@@ -169,7 +154,7 @@ export default async function Users({ searchParams }: { searchParams: Promise<{ 
           {adding ? (
             <>
               <div className="ppl-head"><div><h2>Add a person</h2><span className="page-sub">They sign in with their email and this password.</span></div></div>
-              <div className="card-body"><UserForm branches={branches as never} free={free} companyPlan={companyPlan} noAdmin={!admin.isOwner} /></div>
+              <div className="card-body"><UserForm branches={branches as never} companyPlan={companyPlan} noAdmin={!admin.isOwner} /></div>
             </>
           ) : picked ? (
             <>
@@ -223,7 +208,7 @@ export default async function Users({ searchParams }: { searchParams: Promise<{ 
                   {mayEdit(picked) && <details className="ppl-edit" key={`ed-${picked.id}`}>
                     <summary className="btn">Edit</summary>
                     <div className="ppl-edit-pop">
-                      <UserForm branches={branches as never} free={free} companyPlan={companyPlan} noAdmin={!admin.isOwner && picked.id !== admin.id} user={{ id: picked.id, name: picked.name, email: picked.email ?? "", role: picked.role, is_active: picked.is_active, has_password: picked.can_sign_in, branch_id: picked.branch_id, sees_all_branches: picked.sees_all_branches, seat: picked.seat ?? "package", seat_plan: picked.seat_plan }} />
+                      <UserForm branches={branches as never} companyPlan={companyPlan} noAdmin={!admin.isOwner && picked.id !== admin.id} user={{ id: picked.id, name: picked.name, email: picked.email ?? "", role: picked.role, is_active: picked.is_active, has_password: picked.can_sign_in, branch_id: picked.branch_id, sees_all_branches: picked.sees_all_branches, seat: picked.seat ?? "package", seat_plan: picked.seat_plan }} />
                     </div>
                   </details>}
                 </div>

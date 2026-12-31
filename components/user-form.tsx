@@ -19,13 +19,11 @@ const SEAT_OPTS: { key: string; name: string; roles: string[] | null }[] = [
 
 const LEVELS: [string, string][] = [["STARTER", "Essential"], ["BUSINESS", "Standard"], ["ENTERPRISE", "Advanced"]];
 
-export function UserForm({ user, branches = [], free, companyPlan = "ENTERPRISE", noAdmin = false }: {
+export function UserForm({ user, branches = [], companyPlan = "ENTERPRISE", noAdmin = false }: {
   /** Only the owner may make someone an administrator (0280). */
   noAdmin?: boolean;
   /** The company's package: no seat above it. */
   companyPlan?: string;
-  /** Seats free by type, shown beside each choice. */
-  free?: Record<string, number>;
   user?: { id: string; name: string; email: string; role: string; is_active: boolean; has_password: boolean; branch_id?: string | null; sees_all_branches?: boolean; seat?: string; seat_plan?: string | null };
   branches?: { id: string; code: string; name: string }[];
 }) {
@@ -71,7 +69,7 @@ export function UserForm({ user, branches = [], free, companyPlan = "ENTERPRISE"
           {/* The role is fixed once someone is added, so only the seats that can hold it. */}
           {SEAT_OPTS.filter((s) => !user || !s.roles || s.roles.includes(user.role)).map((s) => (
             <option key={s.key} value={s.key}>
-              {s.name}{free && s.key in free ? ` · ${free[s.key]} free` : ""}
+              {s.name}
             </option>
           ))}
         </select>
@@ -84,7 +82,7 @@ export function UserForm({ user, branches = [], free, companyPlan = "ENTERPRISE"
               const above = i > LEVELS.findIndex(([x]) => x === companyPlan);
               return (
                 <option key={v} value={v} disabled={above}>
-                  {label}{above ? " · upgrade the company first" : free && `pkg:${v}` in free ? ` · ${free[`pkg:${v}`]} free` : ""}
+                  {label}{above ? " · upgrade the company first" : ""}
                 </option>
               );
             })}
