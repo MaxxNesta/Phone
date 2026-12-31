@@ -1,5 +1,6 @@
 import { currentUser } from "@/lib/auth";
 import { getCompany } from "@/lib/queries";
+import { switchedOff } from "@/lib/features";
 import { hasModule } from "@/lib/plans";
 import { sql } from "@/lib/db";
 import { runAssistant, type ChatTurn, type Usage } from "@/lib/assistant";
@@ -10,7 +11,7 @@ import { linkedEmployee } from "@/lib/hr-shell";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-const MAX_TURNS = 12, MAX_CHARS = 2000, MAX_SCREEN = 2500;
+const MAX_TURNS = 12, MAX_CHARS = 2000, MAX_SCREEN = 5000;
 
 /**
  * The assistant panel's one call (components/assistant.tsx): the chat so far
@@ -62,7 +63,7 @@ export async function POST(req: Request) {
       const send = (e: object) => ctl.enqueue(enc.encode(JSON.stringify(e) + "\n"));
       let failed = false;
       try {
-        for await (const e of runAssistant(user, { name: company?.name ?? "the shop", plan: company?.plan ?? "ENTERPRISE" }, history, req.signal, usage, screen, menu)) send(e);
+        for await (const e of runAssistant(user, { name: company?.name ?? "the shop", plan: company?.plan ?? "ENTERPRISE", off: switchedOff(company) }, history, req.signal, usage, screen, menu)) send(e);
       } catch (e) {
         // Stopped by the person is still a question asked; the service failing is not.
         failed = !req.signal.aborted;

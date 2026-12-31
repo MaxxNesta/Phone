@@ -14,12 +14,12 @@ export const HOWTO: GuideSection[] = [
   sec("h1", "Set up a new shop", "First-day setup: create the administrator, branches, payment methods, receipt, users and roles", [
     "1. On a new shop the sign-in page shows Create the administrator: type the setup code from the provider, then name, sign-in name (a plain name or an email) and a strong password. The page closes for good once the administrator exists.",
     "2. Settings > Branches & warehouses: check the main branch, add other branches and their stock rooms.",
-    "3. Settings > Payment methods: Cash, Bank and MMQR are there already. Wallets added here (KBZPay, WavePay) show on the till.",
+    "3. Settings > Payment methods: Cash, Bank and MMQR are there already. Wallets added here (KBZPay, WavePay) show on the POS.",
     "4. Settings > Receipt Templates: shop name, address, phone and footer on receipts. On A4 or A5 paper, Design > Layout > Voucher pad prints like a shop's own voucher book: a banner picture across the top, the shop's own words (Use Myanmar words), one colour, blank rows and a signature line. Publish it and make it the default; every posted sales invoice then prints it from its Receipt button.",
     "5. Staff accounts are created by the provider, with the role, seat and branch; ask them for each new person. In Settings > Users an administrator can then change the name, sign-in name, branch and password, or switch sign-in off. Tell each person their password in person; never share a login. A sign-in name is a plain name like cashier1 or an email; no email is ever sent. Big and small letters are the same in the sign-in name but matter in the password.",
     "Forgotten password: Settings > Users, pick the person, Change password, type the new one (the eye shows it), Save password. They are signed out everywhere and a lockout from wrong tries is lifted. Staff cannot change their own; only an administrator can.",
     "A person's role cannot be changed in the shop: ask the provider.",
-    "6. Roles, smallest that fits: Cashier sells at the till; Salesperson sells and takes payments; Inventory clerk and Purchaser handle stock and buying; Accountant posts money and the books; Manager runs the shop; Admin also manages users and settings.",
+    "6. Roles, smallest that fits: Cashier sells at the POS; Salesperson sells and takes payments; Inventory clerk and Purchaser handle stock and buying; Accountant posts money and the books; Manager runs the shop; Admin also manages users and settings.",
     "7. Then products (manual chapter 1), customers and suppliers (Partners > Customers / Suppliers, each with a code), then Opening balances.",
   ]),
   sec("h2", "Opening balances", "Opening balances at the start date: stock, customers, suppliers, hundi agents, fixed assets, cash and bank; paste or upload from Excel, any column order; names shared by two records; document dated before the start date; fixed assets order; correct or undo a posted opening", [
@@ -40,7 +40,7 @@ export const HOWTO: GuideSection[] = [
     "Pasting by name: when two customers, suppliers or products share a name, the row comes in red with Choose which ...: pick the right one by its code. Post stays blocked until every such row is chosen. A branch or warehouse name shared by two is refused: paste its code instead.",
     "Phones counted at the opening show on their IMEI 360 page as Opening stock, with Before the app for supplier and purchase invoice.",
     "Correcting a posted opening: it is never edited or posted twice. Choose one:",
-    "- Whole opening: Accounting > Opening balances > Undo opening, with a reason. Allowed only while nothing is built on it.",
+    "- Whole opening: Accounting > Opening Balances > Undo opening, with a reason. Allowed only while nothing is built on it.",
     "- Undo opening voids every opening document together (kept in the history); the fixed assets stay in the register, only their opening links go.",
     "- After Undo opening, the opening screen returns with the entries filled in; correct them and post again on the same start date.",
     "- Undo opening is refused by: a paid opening invoice, a used deposit, opening stock sold or moved, depreciation posted since, or the opening month closed. The refusal lists what to clear. Posted depreciation is never undone.",
@@ -50,13 +50,13 @@ export const HOWTO: GuideSection[] = [
     "- Fixed assets document: cannot be voided on its own; post a journal voucher for the difference and link the asset's part in Fixed Assets > Journal Reconciliation.",
     "Red line \"N posted documents are dated before <start date>\" (shown on Start date, Review & post and Before you post, with links to the documents): opening figures sit on the day before the start, so anything already posted earlier would be counted twice. Post stays blocked. Choose a start date on or before the first of those documents. Reversing them does not help: a reversed document still counts.",
   ]),
-  sec("h3", "Sell at the till", "Counter sale at the till: scan, customer, payment method, split payment, complete sale", [
+  sec("h3", "Sell at the POS", "Counter sale at the POS (till): scan, customer, payment method, split payment, complete sale", [
     "1. Open Counter Sale.",
     "2. Scan the IMEI or barcode, or type in Scan IMEI or barcode, or search product. A phone needs its IMEI; an accessory only the product.",
     "3. Leave the customer as walk-in, or choose one (needed for member points or credit). A walk-in customer pays in full.",
     "4. Choose the Payment method: Cash, Bank, MMQR or a wallet. Use Split payment when one sale is paid two ways.",
     "5. Press Complete sale and print the receipt.",
-    "Office supplies and fixed assets (not-for-sale categories) never show on the till.",
+    "Office supplies and fixed assets (not-for-sale categories) never show on the POS.",
   ]),
   sec("h4", "Customer deposits and payments", "Receive a customer's payment, customer deposits and advances, who owes what", [
     "1. When a customer pays an invoice: Receive payment. Choose the customer, tick the invoices being paid, choose cash or bank, post.",
@@ -133,9 +133,9 @@ export const HOWTO: GuideSection[] = [
     "- A new asset: post the payment or purchase invoice, open it and press Register as fixed asset; cost and date come with it. Depreciation starts in the month it goes into use, for the whole month.",
     "- Every month: Fixed Assets > Overview. When a month is ready a popup offers it: check the amounts and press Post depreciation. Depreciation Calendar shows each month, posted and coming.",
     "- Automatic (Fixed Assets > Settings > Automatic): each finished month posts by itself at 01:30 Myanmar time the next morning, with the same checks as the button; its voucher memo ends 'posted automatically'. The first month after a branch's opening is never posted automatically: posting it means the opening can no longer be undone, so a person checks the opening and posts that month from the popup; after that Automatic carries on. A month it cannot post (a manual journal to link, an inactive account, a closed period) stays in the popup for a person, and it tries again each day.",
-    "- Depreciation posts only for an asset whose cost is on the books: a linked purchase or its opening balance. An asset only in the register is left out of the popup, shows Not on the books yet in the Depreciation Calendar, and posting it alone is refused. Fix: post its opening balance (Accounting > Opening balances > Fixed assets) if the shop owned it before the start date, or link its purchase in Fixed Assets > Journal Reconciliation.",
+    "- Depreciation posts only for an asset whose cost is on the books: a linked purchase or its opening balance. An asset only in the register is left out of the popup, shows Not on the books yet in the Depreciation Calendar, and posting it alone is refused. Fix: post its opening balance (Accounting > Opening Balances > Fixed assets) if the shop owned it before the start date, or link its purchase in Fixed Assets > Journal Reconciliation.",
     "- Moving an asset to another branch, selling or scrapping it: Fixed Assets > Disposals & Transfers (part of a group can move alone).",
-    "- Journal Reconciliation checks the register against the books; Reports lists cost, depreciation and book value.",
+    "- Fixed Assets > Journal Reconciliation checks the register against the books. Fixed Assets > Reports lists cost, depreciation and book value. Fixed Assets > Depreciation Calendar shows every month. Fixed Assets > IFRS guide explains the accounting rule behind each step.",
   ]),
   sec("h13", "HR setup", "HR & Payroll setup: settings, SSB, attendance branches and shifts, holidays, leave types, employees, staff app QR", [
     "HR & Payroll has its own space in the menu.",
@@ -163,7 +163,7 @@ export const HOWTO: GuideSection[] = [
   sec("h16", "Not-for-sale categories", "Not-for-sale categories (office supplies, cleaning, fixed assets): For sale / Not for sale tabs, where these items are hidden", [
     "- Settings > Categories and Settings > Sub categories have two tabs: For sale and Not for sale. Office, cleaning and fixed-asset categories sit under Not for sale.",
     "- Add category on the Not for sale tab makes the new category not for sale; its sub-categories inherit it. A category's Edit also has the Not for sale tick and the account its purchases post to.",
-    "- Products in these categories are bought, never sold: they do not show on the till, sales forms, volume discounts, offers or Print labels, and a sales document refuses them.",
+    "- Products in these categories are bought, never sold: they do not show on the POS, sales forms, volume discounts, offers or Print labels, and a sales document refuses them.",
   ]),
   sec("h17", "Price for each variant", "Set a different price for each variant (storage, colour) of a model, from the Products panel or Price levels", [
     "Every variant has its own price at every price level.",
@@ -173,7 +173,7 @@ export const HOWTO: GuideSection[] = [
     "Prices change only in Price levels, so every price keeps its date and history.",
   ]),
   sec("h18", "Hundi agents", "Hundi agents are switched on per shop (off unless the provider turns them on; when off, use Other receivables and payables). Pay suppliers through a hundi agent (ငွေလွှဲ): hand kyat to the agent, record the agent paying a supplier, money back, what each agent holds or is owed", [
-    "1. Add the agent once: Partners > new partner with Hundi agent ticked (or Purchases > Payables > Hundi agents > Add agent). No account per agent: all agents share Hundi Advance and Hundi Payable, each line under the agent's name.",
+    "1. Add the agent once: Partners > Suppliers > new partner with Hundi agent ticked (or Purchases > Hundi agents > Add agent). No account per agent: all agents share Hundi Advance and Hundi Payable, each line under the agent's name.",
     "2. Hand money over: Hundi agents > Hand money to an agent: the agent, the cash or bank account, the amount, and the part that is the agent's fee if any (Bank Charges). The supplier is not paid yet: the money is the shop's, held by the agent.",
     "3. When the agent confirms paying the supplier: Pay supplier, tick the bills, Paid by: Hundi agent, choose the agent, type the agent's slip number, post. The bill is paid out of what the agent holds; if the agent paid more than it held, the rest is owed to the agent (Hundi Payable) and the next hand-over clears it first.",
     "4. Money the agent gives back: Hundi agents > Money back from an agent (no more than it holds).",
@@ -212,7 +212,7 @@ export const HOWTO: GuideSection[] = [
     "Cash stolen from the shop itself is an ordinary cash voucher: debit Cash Loss, credit the cash account. Money insurance or the police return later goes back to Cash Loss.",
   ]),
   sec("h29", "Gift baskets", "Gift baskets: bundle several products into one basket sold under its own item code, hampers, take a basket apart (unbundle), what is inside, print the contents on the invoice, sell a basket, packing cost", [
-    "1. Stock > Gift baskets, New basket: name, item code, then add what goes in one basket, each with its quantity and unit. Add packing is for the basket itself, ribbon and wrapping: they are part of the cost but are not named to the customer. Phones sold by IMEI cannot go in.",
+    "1. Inventory > Gift baskets, New basket: name, item code, then add what goes in one basket, each with its quantity and unit. Add packing is for the basket itself, ribbon and wrapping: they are part of the cost but are not named to the customer. Phones sold by IMEI cannot go in.",
     "2. Give it a selling price, choose the warehouse and how many, then Bundle. The goods leave stock and that many baskets come in, at the cost of what went in. On the Stock page each product inside says how many are in gift baskets, beside its on hand and not part of it. The page says how many can be made and which product runs out first.",
     "3. Selling is ordinary selling: choose the basket like any product on the sales invoice, a sales order or the POS. Deliveries, returns, discounts and reports work as for any product.",
     "4. On the sales invoice, Show what is inside opens the list; tick Print this list on the invoice to print it under the basket. Too few ready? Bundle more is on the same line when the goods are here.",

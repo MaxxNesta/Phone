@@ -46,32 +46,65 @@ function Mark({ letter, size, mood = "idle", still }: { letter: string; size?: "
 
 /**
  * What the page shows, as short text lines, sent with each question so the
- * assistant can say what to do next (2026-12-11). Labels and messages only:
- * the page's title, chosen options, warnings, why a button is grey and which
- * required fields are empty; never what is typed into fields.
+ * assistant knows the screen (2026-12-11, whole screen 2026-12-31): the open
+ * window first, then headings, buttons, boxes (filled or empty), columns,
+ * chosen options, warnings and why a button is grey. Never what is typed into
+ * a box or what a list's rows say: those hold people's details.
  */
 function screenText(path: string) {
-  const root = document.querySelector("main") ?? document.body;
-  const seen = (el: Element) => !el.closest(".asst, nav, [hidden]") && (el as HTMLElement).offsetParent !== null;
+  const main = document.querySelector("main") ?? document.body;
+  const seen = (el: Element) => !el.closest(".asst, .topbar, [hidden]") && el.getClientRects().length > 0;
   const say = (el: Element | null | undefined) => (el?.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 200);
-  const all = (sel: string) => [...root.querySelectorAll(sel)].filter(seen);
+  const box = [...document.querySelectorAll('[role="dialog"], [role="menu"], dialog[open]')].filter(seen).at(-1);
+  const roots = box && !main.contains(box) ? [box, main] : [main];
+  const all = (sel: string) => roots.flatMap((r) => [...r.querySelectorAll(sel)]).filter(seen);
+  // Rows, list items and the delivery page's shelf of customers name people.
+  const own = (el: Element) => !el.closest('tbody, li, [role="listbox"], .dv-boxes');
   const named = (el: Element) => {
     const i = el as HTMLInputElement;
-    return (i.getAttribute("aria-label") || say(i.labels?.[0] ?? i.closest("label")) || i.placeholder || i.name || "").slice(0, 200);
+    // A label's own words only: the options of a select inside it are not its name.
+    const l = (i.labels?.[0] ?? i.closest("label"))?.cloneNode(true) as Element | undefined;
+    l?.querySelectorAll("select, textarea, button").forEach((x) => x.remove());
+    return (i.getAttribute("aria-label") || say(l) || i.placeholder || i.name || "").slice(0, 200);
+  };
+  // A button that is a card (a customer with their balance) or a link to one record is a person's details, not a control.
+  const card = (el: Element) => [...el.querySelectorAll("*")].filter((x) => !x.children.length && x.textContent?.trim()).length > 2 || /[0-9a-f]{8}-[0-9a-f]{4}/.test(el.getAttribute("href") ?? "");
+  // Icon buttons named after each row ("Follow up Daw Mya") share their first word; one of a kind is a control.
+  const first = (w: string) => w.split(" ")[0];
+  const words = (els: Element[]) => {
+    const icons = els.filter((el) => !say(el)).map((el) => el.getAttribute("aria-label") || el.getAttribute("title") || "");
+    return els.map((el) => say(el) || el.getAttribute("aria-label") || el.getAttribute("title") || "")
+      .filter((w) => w.length > 1 && w.length <= 60 && !(icons.includes(w) && new Set(icons.filter((x) => first(x) === first(w))).size > 2));
   };
   const uniq = (xs: string[], n: number) => [...new Set(xs.filter(Boolean))].slice(0, n);
+  const list = (name: string, xs: string[], n: number) => { const u = uniq(xs, n); return u.length ? [`${name}: ${u.join(" | ")}`] : []; };
   const lines = [
-    `Page: ${say(root.querySelector("h1")) || document.title} (${path})`,
-    ...uniq(all('[role="radio"][aria-checked="true"], [aria-pressed="true"], [role="tab"][aria-selected="true"]').map((el) => {
+    `Page: ${say(main.querySelector("h1")) || document.title} (${path})`,
+    ...list("About", all(".page-sub").map(say), 1),
+    ...(box ? [`Open window in front: ${box.getAttribute("aria-label") || say(box.querySelector("h1, h2, h3")) || "menu"}`] : []),
+    ...uniq(all('[role="radio"][aria-checked="true"], [aria-pressed="true"], [role="tab"][aria-selected="true"]').filter(own).map((el) => {
       const group = el.closest('[role="radiogroup"], [role="tablist"], fieldset');
       const g = group?.getAttribute("aria-label") || say(group?.querySelector("legend"));
       return `${g ? `${g}: ` : "Chosen: "}${say(el)}`;
     }), 12),
     ...uniq(all('[role="alert"], .alert, .form-commit [role="status"], .pill.overdue').map((el) => `Message: ${say(el)}`), 10),
-    ...uniq(all('button[disabled]').map((el) => say(el)).filter((t) => t.length > 2).map((t) => `Greyed out: ${t}`), 5),
+    ...uniq(all("button[disabled]").map((el) => say(el)).filter((t) => t.length > 2).map((t) => `Greyed out: ${t}`), 5),
     ...uniq(all("input:invalid, select:invalid, textarea:invalid").map(named).filter(Boolean).map((t) => `Required, empty or not valid: ${t}`), 8),
+    ...list("Status", all(".pill").filter(own).map(say), 6),
+    ...list("Headings", all("h2, h3, legend").filter(own).map(say), 20),
+    ...list("Buttons", words(all('button, a.btn, [role="menuitem"], summary').filter((el) => own(el) && !card(el))), 45),
+    ...list("Links", words(all("a[href]:not(.btn, [role=menuitem])").filter((el) => own(el) && !card(el))), 25),
+    ...list("Boxes", all('input:not([type="hidden"], [type="radio"], [type="checkbox"]), select, textarea').filter(own)
+      .map((el) => { const n = named(el); return n && `${n} (${(el as HTMLInputElement).value ? "filled" : "empty"})`; }), 35),
+    ...list("Tick boxes", all('input[type="checkbox"], input[type="radio"], [role="switch"]').filter(own)
+      .map((el) => { const n = named(el) || say(el); return n && `${n} (${(el as HTMLInputElement).checked || el.getAttribute("aria-checked") === "true" ? "on" : "off"})`; }), 20),
+    ...uniq(all("table").map((el) => {
+      const cols = [...el.querySelectorAll("thead th")].map(say).filter(Boolean);
+      return cols.length ? `Table columns: ${cols.join(" | ")} (${el.querySelectorAll("tbody tr").length} rows)` : "";
+    }), 4),
+    ...list("Buttons on a row", all("tbody .btn").map(say).filter((t) => t.length > 1 && t.length <= 40), 8),
   ];
-  return lines.join("\n").slice(0, 2500);
+  return lines.join("\n").slice(0, 5000);
 }
 
 /**

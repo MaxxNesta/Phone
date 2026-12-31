@@ -1,5 +1,6 @@
 import manual from "./assistant-manual.json";
 import { HOWTO } from "./assistant-howto";
+import { HOWTO_MORE } from "./assistant-howto-more";
 
 /**
  * What the assistant's how_to lookup reads: the shop manual's sections
@@ -37,10 +38,27 @@ const RULES: GuideSection[] = [
   },
 ];
 
-export const GUIDE: GuideSection[] = [...(manual as GuideSection[]), ...RULES, ...HOWTO];
+export const GUIDE: GuideSection[] = [...(manual as GuideSection[]), ...RULES, ...HOWTO, ...HOWTO_MORE];
 
 /** A section's short name for people: the manual's English name (its title is Myanmar), else its own title. */
 export const guideName = (s: GuideSection) => (s.id.startsWith("s") ? s.en ?? s.title : s.title);
 
 /** The list the model chooses from: one line per section. */
 export const guideIndex = () => GUIDE.map((s) => `${s.id}: ${s.en ?? s.title}`).join("\n");
+
+/**
+ * The sections that name the page a person is on, found from the menu lines
+ * ("Section > Group > Page [English] (/path)") so the model need not guess
+ * which one fits. The screen's first line ends with the page's own path.
+ */
+export function guideForScreen(screen: string, menu: string[]) {
+  const path = screen.split("\n", 1)[0].match(/\((\/[^)\s]*)\)$/)?.[1];
+  if (!path) return [];
+  const pages = menu.flatMap((l) => {
+    const m = l.match(/^(.*) \((\/[^)\s?]*)[^)]*\)$/);
+    if (!m || (path !== m[2] && !path.startsWith(`${m[2]}/`))) return [];
+    const parts = m[1].split(" > ").map((p) => p.match(/\[(.+)\]$/)?.[1] ?? p);
+    return parts.length > 1 ? [{ href: m[2], name: `${parts[0]} > ${parts.at(-1)}` }] : [];
+  }).sort((a, b) => b.href.length - a.href.length);
+  return pages.length ? GUIDE.filter((s) => s.text.includes(pages[0].name)).map((s) => s.id) : [];
+}

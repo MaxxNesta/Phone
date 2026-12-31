@@ -99,6 +99,13 @@ export function ordersAndDeliveriesOn(company: HasFeatures) {
   return company?.features?.orders_deliveries ?? !company?.retail_mode;
 }
 
+/** What this shop does not have on, in words, so the assistant gives no steps for it. */
+export const switchedOff = (company: HasFeatures) => ([
+  [ordersAndDeliveriesOn, "sales orders, deliveries, drivers, couriers, picking lists and cash on delivery (every sale hands the goods over at once)"],
+  [unitPacksOn, "packs, cartons and Open & pack"], [serialTrackingOn, "IMEI and serial tracking, trade-in and buying secondhand"],
+  [consignmentOn, "consignment"], [repairsOn, "repairs"], [hundiOn, "hundi agents"], [whtOn, "withholding tax (WHT)"],
+] as const).filter(([on]) => !on(company)).map(([, words]) => words);
+
 /**
  * Sign-in, as a developer switch (2026-11-10). Off while the owner tests:
  * everyone acts as the owner, an administrator. Turn it on when the owner
