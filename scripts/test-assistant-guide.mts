@@ -4,7 +4,7 @@
 //   npx tsx scripts/test-assistant-guide.mts
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { GUIDE, guideForScreen, noContacts } from "../lib/assistant-guide.ts";
+import { GUIDE, guideForScreen, noContacts, noNames } from "../lib/assistant-guide.ts";
 import { HOWTO_MORE } from "../lib/assistant-howto-more.ts";
 
 let failed = 0;
@@ -54,6 +54,9 @@ check("an unknown page finds none", ["/nowhere", "/"].filter((p) => at(p)));
 check("phones, emails and NRC numbers are taken out", ["09 420 123 456", "09-420123456", "+959420123456", "959420123456", "၀၉၄၂၀၁၂၃၄၅၆", "aye.aye@shop.com", "12/KaMaNa(N)123456", "၁၂/ကမန(နိုင်)၁၂၃၄၅၆"]
   .filter((x) => !/^Call \[(phone|email|NRC)\] now$/.test(noContacts(`Call ${x} now`))));
 check("document numbers, IMEIs, dates and money stay", ["DS20261228002", "356789104567892", "2026-09-28", "12,450,000 MMK", "Invoice 0912"].filter((x) => noContacts(x) !== x));
+
+const named = noNames("Page: Edit Aung Kyaw | MKMa Khin Lay | Ko | Kofi | ကိုအောင် | Cashier | Price | by Ko Min | View as Demo", ["Ko Min Thant", "Aung Kyaw", "Ma Khin Lay", "Ko", "ကိုအောင်", "Cashier", "a", null]);
+check("people's names are taken out, the app's words stay", named === "Page: Edit [person] | MK[person] | [person] | Kofi | [person] | Cashier | Price | by [person] | View as [person] " ? [] : [named]);
 
 console.log(failed ? `${failed} FAILED` : "All passed");
 process.exit(failed ? 1 : 0);

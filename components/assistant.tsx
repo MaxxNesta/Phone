@@ -54,7 +54,7 @@ function Mark({ letter, size, mood = "idle", still }: { letter: string; size?: "
 function screenText(path: string) {
   const main = document.querySelector("main") ?? document.body;
   // Titles and headings here are people: staff names never leave, and a customer's page names only the customer.
-  const people = /^\/(hr|crm|partners|logistics)(\/|$)/.test(path), staff = /^\/(hr|logistics)(\/|$)/.test(path);
+  const people = /^\/(hr|crm|partners|logistics)(\/|$)/.test(path), staff = /^\/(hr|logistics|crm(?!\/c\/))(\/|$)/.test(path);
   const seen = (el: Element) => !el.closest(".asst, .topbar, [hidden]") && el.getClientRects().length > 0;
   const say = (el: Element | null | undefined) => (el?.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 200);
   const box = [...document.querySelectorAll('[role="dialog"], [role="menu"], dialog[open]')].filter(seen).at(-1);

@@ -68,3 +68,19 @@ export const noContacts = (screen: string) => screen
   .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, "[email]")
   .replace(/[\d\u1040-\u1049]{1,2}\/[^\s()\/]{2,20}\s?\([^\s()]{1,12}\)\s?[\d\u1040-\u1049]{5,6}/g, "[NRC]")
   .replace(/(?<![\dA-Za-z])(?:\+\d{1,3}|959|09|\u1040\u1049)[\d\u1040-\u1049\s-]{6,14}[\d\u1040-\u1049](?!\d)/g, "[phone]");
+
+// A sign-in named after its job is not a person's name, and taking it out would blank the app's own words.
+const JOBS = new Set("owner admin administrator manager cashier sales salesperson purchases purchaser accounting accountant inventory stock warehouse driver courier office shop branch".split(" "));
+
+/** The screen text without these people's names. Short names only as whole words; longer ones even when joined to other text. */
+export function noNames(screen: string, names: (string | null)[]) {
+  const people = [...new Set(names.flatMap((n) => {
+    // Screens shorten a name to its first two words ("Collected by Ko Min").
+    const full = (n ?? "").replace(/\s+/g, " ").trim();
+    return [full, full.split(" ").slice(0, 2).join(" ")];
+  }))].filter((n) => n.length > 1 && !JOBS.has(n.toLowerCase())).sort((a, b) => b.length - a.length);
+  return people.reduce((s, n) => {
+    const w = n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return s.replace(new RegExp(n.length > 5 ? w : `(?<![\\p{L}\\p{M}\\d])${w}(?![\\p{L}\\p{M}\\d])`, "giu"), "[person]");
+  }, screen.replace(/View as [^|\n]+/g, "View as [person] "));
+}

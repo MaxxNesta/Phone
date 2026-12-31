@@ -283,7 +283,7 @@ export const isBurglish = (q: string) =>
 function systemPrompt(user: SessionUser, cost: boolean, company: string, barred: Tool[], plan: Plan, screen: string, lang: "my" | "en" | "burglish", off: string[], pageGuide: string[]) {
   return [
     `You are the assistant inside ${company}'s ERP, a shop or distributor in Myanmar. Today is ${todayLocal()}. Currency MMK.`,
-    `The person asking is ${user.name ?? "a user"} (role ${user.role}).${cost ? "" : " They may not see cost, margin or stock value: never estimate them."}`,
+    `The person asking has the role ${user.role}.${cost ? "" : " They may not see cost, margin or stock value: never estimate them."}`,
     "Answer only from the lookups' results. Never invent or estimate a figure, name or IMEI. If a lookup returns nothing, say so.",
     barred.length
       ? `This person may not use these lookups: ${barred.map((t) => `${t.name} (${t.feature && !planIncludes(plan, t.feature) ? "not in the shop's package" : "not in their role"})`).join(", ")}. Only when a question needs one of them, say why: their role, or a report that comes with a higher package; both are changed by the shop's provider.`
