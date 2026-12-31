@@ -51,7 +51,11 @@ from Neon. That is the gap to close before production goes live.
    `BACKUP_DB_URL`; then add `shopNN` to the list in the file. The repository
    is public, so it holds codes, never customers' names. The job refuses an
    address that already belongs to another shop. A shop moved to a new code
-   needs its `shops/<company id>/` entry in the bucket removed first.
+   needs its `shops/<company id>` entry in the bucket removed first.
+
+   **Lock recent copies:** R2 → the bucket → Settings → Bucket lock rules,
+   prefix `postgres/`, 25 days. Then nobody holding the job's key can delete or
+   overwrite a recent backup.
 3. **R2 attachments** have no automatic backup. Turn on bucket replication or
    a weekly copy of the private bucket to a second bucket; product photos in
    the public bucket can be re-uploaded and matter less.
@@ -86,7 +90,7 @@ work is touched.
    branch, `npm run dev`, open a few invoices and the trial balance.
 6. **From a pg_dump file instead** (the off-Neon copy): create an empty
    branch or database, then
-   `pg_restore --no-owner --dbname="<empty db url>" shopNN-YYYY-MM-DD.dump`, then
+   `pg_restore --no-owner --dbname="<empty db url>" shopNN-YYYY-MM-DD-HHMMSS.dump`, then
    `alter database <name> set timezone = 'Asia/Yangon'` (the file does not
    carry it, and without it "today" is wrong until 06:30), and run the same check with `RESTORE_POINT` set to the dump's time.
 7. **Delete the test branch** when done, and note the date and the result.

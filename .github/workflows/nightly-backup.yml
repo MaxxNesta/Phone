@@ -22,6 +22,9 @@
 #   R2_BACKUP_ACCESS_KEY_ID R2 API token scoped to the backup bucket only
 #   R2_BACKUP_SECRET_KEY
 #   R2_BACKUP_BUCKET        e.g. erp-backups (private)
+# This key can write to every shop's folder, so the bucket itself should hold
+# recent copies: R2 -> bucket -> Settings -> Bucket lock rules, prefix
+# postgres/, 25 days (less than KEEP_DAYS, or the clean-up below is refused).
 #
 # docs/08-backup-restore.md says how to restore from one of these and check it.
 name: nightly-backup
@@ -97,10 +100,12 @@ jobs:
           set -euo pipefail
           id=$("$PG/psql" "$DB_URL" -X -At -v ON_ERROR_STOP=1 -c "select id from company order by created_at limit 1")
           [ -n "$id" ] || { echo "::error::$SHOP: no company in this database"; exit 1; }
-          known=$(aws s3 ls "s3://$BUCKET/shops/$id/" --endpoint-url "$R2_ENDPOINT" | awk '{print $4}' || true)
-          if [ -z "$known" ]; then
-            echo "$SHOP" | aws s3 cp - "s3://$BUCKET/shops/$id/$SHOP" --endpoint-url "$R2_ENDPOINT" --only-show-errors
-          elif [ "$known" != "$SHOP" ]; then
+          # Written only if nobody holds it yet, then always read back: a lookup that fails stops the job.
+          echo "$SHOP" > owner.txt
+          aws s3api put-object --bucket "$BUCKET" --key "shops/$id" --body owner.txt --if-none-match '*' \
+            --endpoint-url "$R2_ENDPOINT" > /dev/null 2>&1 || true
+          known=$(aws s3 cp "s3://$BUCKET/shops/$id" - --endpoint-url "$R2_ENDPOINT" --only-show-errors)
+          if [ "$known" != "$SHOP" ]; then
             echo "::error::$SHOP has the address of $known's database: put its own in environment backup-$SHOP"; exit 1
           fi
 
@@ -109,7 +114,8 @@ jobs:
           DB_URL: ${{ secrets.BACKUP_DB_URL || (matrix.shop == 'shop01' && secrets.PROD_DATABASE_URL) || '' }}
         run: |
           set -euo pipefail
-          FILE="$SHOP-$(TZ=Asia/Yangon date +%F).dump"
+          # With the time, so no copy is ever written over (and the bucket can lock them).
+          FILE="$SHOP-$(TZ=Asia/Yangon date +%F-%H%M%S).dump"
           echo "FILE=$FILE" >> "$GITHUB_ENV"
           "$PG/pg_dump" "$DB_URL" \
             --format=custom --compress=9 --no-owner --no-privileges --file="$FILE"
@@ -131,7 +137,7 @@ jobs:
           set -euo pipefail
           cutoff=$(date -u -d "-$KEEP_DAYS days" +%F)
           aws s3 ls "s3://$BUCKET/postgres/$SHOP/" --endpoint-url "$R2_ENDPOINT" | awk '{print $4}' | while read -r key; do
-            day=$(echo "$key" | sed -n "s/^$SHOP-\([0-9-]\{10\}\)\.dump$/\1/p")
+            day=$(echo "$key" | sed -n "s/^$SHOP-\([0-9-]\{10\}\)-[0-9]\{6\}\.dump$/\1/p")
             if [ -n "$day" ] && [ "$day" \< "$cutoff" ]; then
               echo "deleting $key"
               aws s3 rm "s3://$BUCKET/postgres/$SHOP/$key" --endpoint-url "$R2_ENDPOINT" --only-show-errors
