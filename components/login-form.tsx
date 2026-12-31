@@ -12,11 +12,11 @@ export function LoginForm({ firstRun, next }: { firstRun: boolean; next: string 
   // Typing a password on a phone keyboard blind is where most failed sign-ins
   // come from; showing it is the person's choice and never the default.
   const [reveal, setReveal] = useState(false);
-  // Held here because the form empties itself after a refused try: only the password is typed again.
+  // The form empties itself after a refused try; the name goes back in, so only the password is typed again.
   const [who, setWho] = useState("");
 
   return (
-    <form action={action} className="form login-form">
+    <form action={action} onSubmit={(e) => setWho(String(new FormData(e.currentTarget).get("email") ?? ""))} className="form login-form">
       {firstRun && (
         <p className="page-sub">
           Nobody can sign in yet. This account runs the company; your provider
@@ -41,7 +41,7 @@ export function LoginForm({ firstRun, next }: { firstRun: boolean; next: string 
       <div className="field">
         <label htmlFor="email">Sign-in name</label>
         <input id="email" name="email" type="text" required autoComplete="username" autoFocus
-          value={who} onChange={(e) => setWho(e.target.value)}
+          defaultValue={who}
           placeholder="cashier1" inputMode="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} />
       </div>
       <div className="field">
