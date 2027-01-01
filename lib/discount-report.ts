@@ -1,5 +1,5 @@
 import { sql } from "./db";
-import { counted } from "./earned-sales";
+import { counted, sellsGoods } from "./earned-sales";
 import { soldUnits, type SoldLine } from "./pack-split";
 
 /** Free lines counted in the units they were given in: "2 CTN · 6 PKT · 3 PCS". Cartons and pieces are never one number. */
@@ -84,8 +84,9 @@ export async function discountReport(companyId: string, side: Side, from: string
       select dl.id, d.id as document_id, d.doc_type, d.doc_no, to_char(c.day, 'YYYY-MM-DD') as date,
              coalesce(p.name, d.recipient, src.recipient, 'Walk-in') as partner, i.code as item_code, i.name as item_name,
              (c.sign * dl.base_qty)::float as qty, eu.code as pack, coalesce(dl.conversion_factor, 1)::float as factor, bu.code as base, r.code as reason_code, r.name as reason,
-             -- Sent out for Give free (0299): no sale behind it.
-             case when src.doc_type = 'FREE_GOODS' then 'STANDALONE'
+             -- Sent out for Give free (0299), or on an invoice that bills only the transport: no sale behind it.
+             case when src.doc_type = 'FREE_GOODS' or (d.doc_type = 'SALES_INVOICE' and not ${sellsGoods(db`d.id`)})
+                       or (src.doc_type = 'SALES_INVOICE' and not ${sellsGoods(db`src.id`)}) then 'STANDALONE'
                   when d.doc_type = 'SALES_INVOICE' or d.source_document_id is not null
                        or exists (select 1 from document_line o where o.document_id = d.id and o.foc_reason_id is null)
                   then 'WITH_SALE' else 'STANDALONE' end as category,

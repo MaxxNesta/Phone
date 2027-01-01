@@ -8,6 +8,9 @@ import { AdvanceDialog } from "./advance-dialog";
 import { atCostPricesAction, type ActionResult, type PickerItem } from "@/lib/actions";
 import type { Channel } from "@/lib/payment-channels";
 import { ReservedDialog, type Shortfall } from "./reserved-dialog";
+import { GiftDialog } from "./gift-dialog";
+import { GIVE_START, type GiveStart } from "@/lib/give-out-why";
+import { useRouter } from "next/navigation";
 import { availableAt, takesReserved, type ReservedRow } from "@/lib/available";
 import { StockSourceDialog, poolsFor, type OwnershipSplit } from "./stock-source";
 import { priceLines, type VolumeBand } from "@/lib/discount";
@@ -170,6 +173,7 @@ export function SalesVoucher({
   heading,
   retail = false,
   fulfilment = true,
+  canGiveFree = false,
   initialOrderId = null,
   initialCustomerId = null,
   initialItemId = null,
@@ -188,6 +192,8 @@ export function SalesVoucher({
   retail?: boolean;
   /** Offer the fulfilment choices: off is counter only (lib/features.ts). */
   fulfilment?: boolean;
+  /** May open Inventory > Give free, where an invoice with nothing sold is sent. */
+  canGiveFree?: boolean;
   action: (prev: unknown, fd: FormData) => Promise<ActionResult>;
   /** Keeps the voucher without posting it. Absent where drafts do not apply. */
   saveDraft?: (prev: unknown, fd: FormData) => Promise<ActionResult>;
@@ -974,6 +980,26 @@ export function SalesVoucher({
   const wouldOwe = exposure + addsToCredit;
   const overLimit = creditLimit !== null && addsToCredit > 0 && wouldOwe > creditLimit;
   const totalFree = lines.reduce((s, l) => s + freeQty(l) + (l.allFree ? Number(l.qty) || 0 : 0), 0);
+  // Nothing here is sold. An order's own free goods stay with the order.
+  const onlyFree = lines.some((l) => l.allFree) && lines.every((l) => !l.itemId || (l.allFree && !l.orderId));
+  // A gift, which belongs on Give free. Transport the customer pays for is still billed here.
+  const giftOnly = onlyFree && deliveryFee === 0;
+  const router = useRouter();
+  const [askGift, setAskGift] = useState(false);
+  const askedGift = useRef(false);
+  /** Everything typed goes along to Give free, which checks it against its own lists. */
+  const goGiveFree = () => {
+    const start: GiveStart = {
+      customerId, locationId, send: fulfilMode !== "counter" && !theirs,
+      why: focReasons.find((x) => x.id === lines.find((l) => l.allFree)?.focReasonId)?.code ?? "",
+      goods: lines.filter((l) => l.itemId).map((l) => {
+        const item = items.find((i) => i.id === l.itemId);
+        return { itemId: l.itemId, unit: item?.packs?.find((p) => p.uomId === l.uomId)?.code ?? item?.uom_code ?? "", qty: Number(l.qty) || 0, serials: (l.serials ?? []).map((x) => x.serial) };
+      }),
+    };
+    sessionStorage.setItem(GIVE_START, JSON.stringify(start));
+    router.push("/inventory/give-free");
+  };
   const totalBeforeDiscount = r(lines.reduce((s, l) => s + beforeDiscount(l), 0));
   const totalDiscount = r(lines.reduce((s, l) => s + discountOn(l), 0));
 
@@ -1814,7 +1840,10 @@ export function SalesVoucher({
           const charged: Partial<Line> = l.allFree ? { allFree: false, unitPrice: String(priceFor(l.itemId, l.uomId) || "") } : {};
           const pct = (l.discountMode ?? "PCT") === "PCT";
           const promo = promoFor(l.itemId);
-          const close = () => setEditKey(null);
+          const close = () => {
+            setEditKey(null);
+            if (giftOnly && !askedGift.current) { askedGift.current = true; setAskGift(true); }
+          };
           return (
             <div className="le-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
               <div className="le" role="dialog" aria-modal="true" aria-labelledby="le-title"
@@ -2000,7 +2029,15 @@ export function SalesVoucher({
             </div>
           );
         })()}
-        {totalFree > 0 && (
+        {onlyFree && (
+          <div className="card-body">
+            <span className="hint">
+              {giftOnly ? <>Everything here is free, so nothing is sold yet.</>
+                : <>The goods are free and this invoice bills only the transport. What the goods cost goes to the reason, not to this sale.</>}
+            </span>
+          </div>
+        )}
+        {totalFree > 0 && !onlyFree && (
           <div className="card-body">
             <span className="hint">
               {fmt(totalFree)} free unit{totalFree === 1 ? "" : "s"}: nothing is charged, and what
@@ -2455,6 +2492,8 @@ export function SalesVoucher({
         onCancel={() => setAskAdvance(false)}
       />
 
+      <GiftDialog open={askGift} canGive={canGiveFree} transport={fulfilment} onGive={goGiveFree} onStay={() => setAskGift(false)} />
+
       <ReservedDialog
         open={askPromised}
         shortfalls={promised}
@@ -2467,7 +2506,7 @@ export function SalesVoucher({
           {imeiShort.map((l) => `${items.find((i) => i.id === l.itemId)?.code} ${(l.serials ?? []).length}/${l.qty}`).join(", ")}
         </p>
       )}
-      {total === 0 && lines.some((l) => l.allFree) && lines.every((l) => !l.itemId || l.allFree) && (
+      {total === 0 && !onlyFree && lines.some((l) => l.allFree) && lines.every((l) => !l.itemId || l.allFree) && (
         <p className="hint low" role="status">
           Every line is free, so there is nothing to invoice. Add an item that is charged
           {fulfilment && <>, or give the goods on <Link href="/sales/deliver/new">a new delivery</Link></>}.
@@ -2480,14 +2519,15 @@ export function SalesVoucher({
           place on every purchase and sales document. */}
       <div className="actions form-commit">
         <button
-          type={askFirst || (advUse > 0 && !advAnswer) ? "button" : "submit"}
+          type={giftOnly || askFirst || (advUse > 0 && !advAnswer) ? "button" : "submit"}
           onClick={
-            askFirst ? askFirst
+            giftOnly ? () => setAskGift(true)
+              : askFirst ? askFirst
               : advUse > 0 && !advAnswer ? () => setAskAdvance(true)
               : undefined
           }
-          disabled={pending || total === 0 || cashTooMuch || imeiShort.length > 0 || batchPlans.short.length > 0
-            || costWaiting || !!costError || shortages.length > 0}>
+          disabled={pending || (!giftOnly && (total === 0 || cashTooMuch || imeiShort.length > 0 || batchPlans.short.length > 0
+            || costWaiting || !!costError || shortages.length > 0))}>
           {pending ? "Posting…" : costWaiting ? "Reading purchase prices…" : "Post invoice"}
         </button>
         {saveDraft && (

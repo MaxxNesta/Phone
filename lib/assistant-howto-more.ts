@@ -252,7 +252,8 @@ export const HOWTO_MORE: GuideSection[] = [
     "- Used by the shop, a staff benefit, broken or expired: Inventory > Stock adjustments. Choose why, the goods, “Take out”.",
     "- Counted and the number is different: “Correct the count.” on the same page, which can also add stock found.",
     "“Setup” on that page says which account each reason charges.",
-    "Free together with a sale is not this: use “Give free (FOC)” on the sales line. Goods held by a consignor cannot be given away.",
+    "Free together with a sale is not this: use “Give free (FOC)” on the sales line. A sales invoice where every line is free is a gift, not a sale: a popup offers “Go to Give free” and takes what was typed along, or “No, I will add a sale”. If the customer pays for the transport of a gift, keep the sales invoice and type the transport charge: it bills only the transport.",
+    "Goods held by a consignor cannot be given away.",
     "Saved by mistake: open the document and void it.",
   ]),
   sec("h59", "Cartons, boxes and pieces", "Packs and units: sell by carton, box or piece, open a carton, repack, set pack sizes and their prices and barcodes, quick converter (wholesale switch)", [

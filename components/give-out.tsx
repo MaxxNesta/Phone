@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { ChevronDown, Loader2, Minus, Package, Plus } from "lucide-react";
 import { giveFree, outCost, outShelf, rewardInvoices, saveReasonAccount, takeOut, type OutCost, type OutLine, type OutShelf } from "@/lib/give-out-actions";
-import { GIVE_WHY, OUT_WHY, type OutWhy, type Place, type Who } from "@/lib/give-out-why";
+import { GIVE_START, GIVE_WHY, OUT_WHY, type GiveStart, type OutWhy, type Place, type Who } from "@/lib/give-out-why";
 import type { PackProduct } from "@/lib/item-packs";
 import { unitsText } from "@/lib/pack-split";
 import { SearchSelect } from "./search-select";
@@ -74,6 +74,14 @@ function useGoods(products: PackProduct[], locationId: string, why: string, rese
 
   const load = (id: string) => outShelf(id).then((s) => setShelves((x) => ({ ...x, [id]: s })), () => setShelves((x) => ({ ...x, [id]: null })));
   const add = (id: string) => { if (id && !rows.some((r) => r.itemId === id)) { setRows([...rows, { itemId: id, qty: {}, serials: [] }]); if (!shelves[id]) void load(id); } };
+  const fill = (goods: GiveStart["goods"]) => {
+    const all = new Map<string, Row>();
+    for (const x of goods.filter((y) => products.some((p) => p.id === y.itemId))) {
+      const r = all.get(x.itemId) ?? { itemId: x.itemId, qty: {}, serials: [] };
+      all.set(x.itemId, { ...r, qty: { ...r.qty, [x.unit]: (r.qty[x.unit] ?? 0) + x.qty }, serials: [...r.serials, ...x.serials] });
+    }
+    setRows([...all.values()]); for (const id of all.keys()) void load(id);
+  };
   const patch = (id: string, over: Partial<Row>) => setRows((x) => x.map((r) => r.itemId === id ? { ...r, ...over } : r));
   const remove = (id: string) => setRows((x) => x.filter((r) => r.itemId !== id));
   const clear = () => { setRows([]); setShelves({}); setCost(null); };
@@ -89,7 +97,7 @@ function useGoods(products: PackProduct[], locationId: string, why: string, rese
     return () => clearTimeout(wait);
   }, [ask]);
 
-  return { rows, shelves, cost, counting, lines, said, products, reserved, at, has, units, named, taken, add, patch, remove, clear };
+  return { rows, shelves, cost, counting, lines, said, products, reserved, at, has, units, named, taken, add, fill, patch, remove, clear };
 }
 type Goods = ReturnType<typeof useGoods>;
 
@@ -196,6 +204,18 @@ export function GiveFreeForm({ products, customers, places, no, seeCost, canSend
     setAddress(customers.find((c) => c.id === id)?.address ?? "");
     if (id) void rewardInvoices(id).then(setInvoices, () => setInvoices([]));
   };
+  // Sent here by a sales invoice with nothing sold on it: what was typed there, once.
+  useEffect(() => {
+    const raw = sessionStorage.getItem(GIVE_START);
+    if (!raw) return;
+    sessionStorage.removeItem(GIVE_START);
+    const s = JSON.parse(raw) as GiveStart;
+    if (customers.some((c) => c.id === s.customerId)) choose(s.customerId);
+    if (places.some((p) => p.id === s.locationId)) setLocation(s.locationId);
+    if (s.why) setWhy(s.why);
+    setSend(s.send && canSend); g.fill(s.goods);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- read once, as the page opens
+  }, []);
   const input = { who, partnerId: customer?.id ?? null, customer: who === "CUSTOMER" ? fresh : null, recipient, why, invoiceNo: why === "REWARD" ? invoiceNo : null, send, address, locationId, lines: g.lines };
   const said = JSON.stringify(input);
   // One number for one set of goods: pressing twice, or again after a lost connection, saves once.

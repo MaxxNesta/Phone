@@ -34,10 +34,12 @@ const claimed = (line: Sql, by: Sql) => sql`(select sum(a.qty * a.unit_cost + a.
   where a.invoice_line_id = ${line} and a.posted_by_document_id = ${by})`;
 /** The cost of the stock a line took out itself; negative for goods it brought back. */
 const issued = (line: Sql) => sql`(select -sum(m.total_cost) from stock_movement m where m.document_line_id = ${line})`;
-/** Whether a delivery's free goods went with a sale. Given for no sale at all, they are a cost of their reason, not of sales. */
-const withSale = (doc: Sql) => sql`(select case when f.id is null
-    then exists (select 1 from document_line paid where paid.document_id = g.id and paid.foc_reason_id is null)
-    else f.doc_type <> 'FREE_GOODS' end
+/** Whether a document sells anything. An invoice of free goods only, with no order behind them, just bills the transport. */
+export const sellsGoods = (doc: Sql) => sql`exists (select 1 from document_line paid where paid.document_id = ${doc} and (paid.foc_reason_id is null or paid.source_line_id is not null))`;
+/** Whether a delivery's or an invoice's free goods went with a sale. Given for no sale at all, they are a cost of their reason, not of sales. */
+const withSale = (doc: Sql) => sql`(select case when f.doc_type = 'FREE_GOODS' then false
+    when f.id is null or g.doc_type = 'SALES_INVOICE' then ${sellsGoods(sql`g.id`)}
+    when f.doc_type = 'SALES_INVOICE' then ${sellsGoods(sql`f.id`)} else true end
   from document g left join document f on f.id = g.source_document_id where g.id = ${doc})`;
 
 /**
@@ -71,6 +73,7 @@ export const earnedSales = (companyId: string, from: Sql, to: Sql, partnerId?: s
     from ${docs("SALES_INVOICE")} c
     join document_line dl on dl.document_id = c.id
    where not exists (select 1 from sales_revenue_deferred h where h.invoice_line_id = dl.id and h.document_id = c.id)
+     and (dl.foc_reason_id is null or ${sellsGoods(sql`c.id`)})
   union all
   -- Goods delivered after their invoice, or paid on delivery: the share each delivery released, on its day.
   select r.invoice_line_id, dl.document_id, c.posted_by, c.day, c.sign = 1, false, c.sign * -r.qty, c.sign * -r.net,
@@ -116,7 +119,7 @@ export const earnedSales = (companyId: string, from: Sql, to: Sql, partnerId?: s
     left join document src on src.id = ret.source_document_id
     left join (select return_line_id, sum(qty) as qty, sum(qty * unit_cost + landed_amount) as cost
                  from delivery_cost_return where company_id = ${companyId} group by 1) held on held.return_line_id = dl.id
-   where dl.foc_reason_id is null or src.doc_type = 'SALES_INVOICE' or ${withSale(sql`coalesce(src.id, c.id)`)}
+   where dl.foc_reason_id is null or ${withSale(sql`coalesce(src.id, c.id)`)}
   union all
   -- Credit notes, spread over the invoice's lines by what each sold for. What a
   -- note takes off goods not delivered yet was never a sale: the delivery earns less.

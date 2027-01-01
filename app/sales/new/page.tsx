@@ -7,6 +7,7 @@ import { sql } from "@/lib/db";
 import { SalesVoucher } from "@/components/sales-voucher";
 import { channelsFor } from "@/lib/payment-channels";
 import { getCompany } from "@/lib/queries";
+import { can, requireUser } from "@/lib/auth";
 import { ErpCrumbs } from "@/components/erp-worklist";
 import { HelpHint } from "@/components/help-hint";
 import { DocHeading } from "@/components/doc-heading";
@@ -97,6 +98,7 @@ export default async function NewSalesInvoice({
         }}
         retail={Boolean((co as { retail_mode?: boolean }).retail_mode)}
         fulfilment={ordersAndDeliveriesOn(co as { retail_mode?: boolean })}
+        canGiveFree={can(await requireUser(), "inventory.manage")}
         initialOrderId={orderId ?? null}
         initialCustomerId={customerId ?? null}
         initialItemId={itemId ?? null}

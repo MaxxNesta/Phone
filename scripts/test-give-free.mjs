@@ -132,6 +132,38 @@ try {
     if (!p) throw new Error("none"); await give("SAMPLE", { focReasonId: p.id }); })));
   check("nobody named", !!(await refused(() => give("EVENT", { partnerId: null, recipient: " " }))));
 
+  console.log("\n  A sales invoice that bills only the transport\n");
+  {
+    const X = await import("../lib/posting.ts");
+    const { earnedSales } = await import("../lib/earned-sales.ts");
+    const { sql: db } = await import("../lib/db.ts");
+    await X.postGoodsReceipt({ companyId: co.id, partnerId: supp.id, locationId: loc.id, docDate: D, lines: [{ itemId: item.id, qty: 20, unitCost: 1000 }] });
+    const bill = (over = {}) => X.postSalesInvoice({ companyId: co.id, partnerId: cust.id, locationId: loc.id, docDate: D, dueDate: D, paymentType: "CREDIT", allowOverCreditLimit: true, creditOverrideReason: "test",
+      issueStock: true, deliveryFee: 2000, lines: [{ itemId: item.id, qty: 2, unitPrice: 0, focReasonId: why.SAMPLE.id }], ...over });
+    const acct = async (ids, code) => n((await entry(ids)).find((r) => r.code === code)?.v);
+    const costIn = async (id) => n((await db`select sum(e.cost) as v from ${earnedSales(co.id, db`${D}::date`, db`${D}::date`)} e where e.invoice_id = ${id}`)[0].v);
+    const g1 = await bill();
+    check("taken now: the sample's cost is a sample, not cost of sales", await acct([g1.id], "6210") > 0 && await acct([g1.id], "5110") === 0, JSON.stringify(await entry([g1.id])));
+    check("and no sales report counts it", await costIn(g1.id) === 0, await costIn(g1.id));
+    const g2 = await bill({ issueStock: false, toDeliver: true });
+    const sentLine = (await sql`select id from document_line where document_id = ${g2.id}`)[0].id;
+    const go = await X.postDelivery({ companyId: co.id, partnerId: cust.id, locationId: loc.id, docDate: D, sourceDocumentId: g2.id, lines: [{ itemId: item.id, qty: 2, focReasonId: why.SAMPLE.id, sourceLineId: sentLine }] });
+    check("sent later: the same", await acct([g2.id, go.id], "6210") > 0 && await acct([g2.id, go.id], "5110") === 0, JSON.stringify(await entry([g2.id, go.id])));
+    check("and no sales report counts it either", await costIn(g2.id) === 0 && await costIn(go.id) === 0);
+    const sold = await bill({ deliveryFee: 0, lines: [{ itemId: item.id, qty: 1, unitPrice: 5000 }, { itemId: item.id, qty: 1, unitPrice: 0, focReasonId: why.SAMPLE.id }] });
+    check("free with a sale is still cost of sales", await acct([sold.id], "6210") === 0 && await acct([sold.id], "5110") > 0 && await costIn(sold.id) > 0, JSON.stringify(await entry([sold.id])));
+    const { discountReport: told } = await import("../lib/discount-report.ts");
+    const cat = (await told(co.id, "sales", "2026-01-01", "2028-01-01", null)).free, of = (id) => cat.filter((f) => f.document_id === id).map((f) => f.category).join();
+    check("Discounts & free goods tells them apart", of(g1.id) === "STANDALONE" && of(go.id) === "STANDALONE" && of(sold.id) === "WITH_SALE", [of(g1.id), of(go.id), of(sold.id)].join(" "));
+    check("nothing to pay at all is refused, and says where to go", /Give free/.test(await refused(() => bill({ deliveryFee: 0 })) || ""));
+    const g3 = await bill();
+    const back = await X.postSalesReturn({ companyId: co.id, partnerId: cust.id, locationId: loc.id, docDate: D, sourceDocumentId: g3.id, lines: [{ itemId: item.id, qty: 1, unitPrice: 0, focReasonId: why.SAMPLE.id }] });
+    check("one brought back comes off the sample, not cost of sales", await acct([back.id], "6210") < 0 && await acct([back.id], "5110") === 0 && await costIn(back.id) === 0, JSON.stringify(await entry([back.id])));
+    for (const id of [g1.id, go.id, g2.id, sold.id]) await voidDocument({ documentId: id, reason: "test", goodsBack: true });
+    const all = (await sql`select id from document where id = any(${[g1.id, go.id, g2.id, sold.id]}) or reverses_document_id = any(${[g1.id, go.id, g2.id, sold.id]})`).map((r) => r.id);
+    check("voided, nothing is left of any of them", (await entry(all)).length === 0, JSON.stringify(await entry(all)));
+  }
+
   console.log("\n  History\n");
   // The next invoice after the sample: money only for someone who may see sales, and only their own branches' sales.
   const P = await import("../lib/posting.ts");

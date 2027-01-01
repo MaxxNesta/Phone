@@ -3442,6 +3442,7 @@ async function _postDelivery(tx: TransactionSql, input: FulfillmentInput) {
      nothing at all, this is the moment the exposure starts, valued at the
      order's agreed price where there is one and at cost where there is not. */
   const free = src?.doc_type === "FREE_GOODS";
+  const gift = !!src && await invoiceSellsNothing(tx, src.id as string);
   const billedAlready = src?.doc_type === "SALES_INVOICE" || free;
 
   let goingOut = 0;
@@ -3652,7 +3653,7 @@ async function _postDelivery(tx: TransactionSql, input: FulfillmentInput) {
       // with a sale it is cost of sales; a standalone giveaway (Give free, or a
       // delivery of nothing but free goods, for no order or invoice) goes to its reason.
       expenseAccountId = await focExpenseAccount(tx, companyId, line.itemId, line.focReasonId,
-        !free && (!!input.sourceDocumentId || input.lines.some((l) => !l.focReasonId)));
+        !free && !gift && (!!input.sourceDocumentId || input.lines.some((l) => !l.focReasonId)));
     } else {
       const cogs = await tx`
         select fn_resolve_account_for_item(${companyId}, 'COGS', ${line.itemId}) as a`;
@@ -4429,7 +4430,7 @@ async function claimDeliveredCost(
 async function issueStockLine(tx: TransactionSql, a: {
   companyId: string; documentId: string; lineId: string; itemId: string;
   locationId: string; docDate: string; qty: number; serials?: string[];
-  focReasonId?: string | null; allowNegative: boolean; negativeStockReason?: string | null;
+  focReasonId?: string | null; withSale: boolean; allowNegative: boolean; negativeStockReason?: string | null;
   batches?: BatchPick[];
 }) {
   const [item] = await tx`
@@ -4478,9 +4479,9 @@ async function issueStockLine(tx: TransactionSql, a: {
 
   let expenseAccountId: string;
   if (a.focReasonId) {
-    // Issued by a sales invoice, which always charges for something: a free
-    // item given with a sale is part of what the sale cost.
-    expenseAccountId = await focExpenseAccount(tx, a.companyId, a.itemId, a.focReasonId, true);
+    // Given with a sale it is part of what the sale cost; on an invoice that
+    // bills only the transport it is a giveaway.
+    expenseAccountId = await focExpenseAccount(tx, a.companyId, a.itemId, a.focReasonId, a.withSale);
   } else {
     const [cogs] = await tx`
       select fn_resolve_account_for_item(${a.companyId}, 'COGS', ${a.itemId}) as a`;
@@ -4720,11 +4721,10 @@ async function _postSalesInvoice(
     const allFree = input.lines.every((l) => l.focReasonId);
     throw new Error(
       allFree
-        ? "Every line here is free of charge, so there is nothing to invoice. " +
-          "Deliver the goods instead — the delivery is what records a giveaway, " +
-          "and it sends the cost to the promotion account rather than to sales."
+        ? "Every line here is free, so this is not a sale. " +
+          "Use Inventory > Give free instead, or add something that is sold."
         : "This invoice comes to zero, so there is nothing to bill. Enter a price, " +
-          "or mark the lines free of charge and deliver them instead."
+          "or give the goods on Inventory > Give free."
     );
   }
 
@@ -4928,7 +4928,7 @@ async function _postSalesInvoice(
       const issued = await issueStockLine(tx, {
         companyId, documentId: doc.id as string, lineId: invLine.id as string,
         itemId: line.itemId, locationId, docDate, qty: baseQty,
-        serials: line.serials, focReasonId: line.focReasonId, batches: line.batches,
+        serials: line.serials, focReasonId: line.focReasonId, withSale: !sellsNothing(input.lines), batches: line.batches,
         allowNegative: input.allowNegativeStock === true,
         negativeStockReason: input.negativeStockReason,
       });
@@ -6695,6 +6695,15 @@ const SALE_FOC_ONLY = "A free line on a sale needs a giveaway reason; the suppli
  * (promotion, sample, office use, damage) so it shows as what it was. The
  * reason is still checked and stored either way, for the FOC reports.
  */
+/** An invoice whose every line is free, with no order behind them, sells nothing: it only bills the transport, and the goods are a giveaway. */
+const sellsNothing = (lines: { focReasonId?: string | null; sourceLineId?: string | null }[]) => lines.every((l) => l.focReasonId && !l.sourceLineId);
+async function invoiceSellsNothing(tx: TransactionSql, id: string): Promise<boolean> {
+  const [r] = await tx`
+    select exists (select 1 from document where id = ${id} and doc_type = 'SALES_INVOICE')
+       and not exists (select 1 from document_line where document_id = ${id} and (foc_reason_id is null or source_line_id is not null)) as gift`;
+  return r.gift as boolean;
+}
+
 async function focExpenseAccount(
   tx: TransactionSql, companyId: string, itemId: string, focReasonId: string, withSale: boolean,
 ): Promise<string> {
@@ -9024,7 +9033,7 @@ export async function postSalesReturn(input: ReturnInput, outer?: TransactionSql
              where dl.document_id = ${input.sourceDocumentId ?? null} and dl.item_id = ${line.itemId}
                and dl.foc_reason_id = ${line.focReasonId} and c.expense_account_id is not null limit 1`;
           const acct = (left?.a as string) ?? await focExpenseAccount(tx, companyId, line.itemId, line.focReasonId,
-            !!input.sourceDocumentId || input.lines.some((l) => !l.focReasonId));
+            input.sourceDocumentId ? !(await invoiceSellsNothing(tx, input.sourceDocumentId)) : input.lines.some((l) => !l.focReasonId));
           journal.push({ accountId: acct, amount: -billedCost, locationId });
         } else {
           const cogs = await tx`

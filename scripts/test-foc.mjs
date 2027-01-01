@@ -166,8 +166,8 @@ try {
     invJ.some((l) => n(l.debit) === 10000 && l.account_code === cogsCode));
   check("  clearing the holding account as it goes",
     invJ.some((l) => n(l.credit) === 10000 && l.account_code === heldCode));
-  check(`the two free hit ${focAcct.code} ${focAcct.name}, not COGS`,
-    delJ.some((l) => n(l.debit) === 2000 && l.account_code === focAcct.code));
+  check(`the two free, given with the sale, hit COGS, not ${focAcct.code} ${focAcct.name}`,
+    delJ.some((l) => n(l.debit) === 2000 && l.account_code === cogsCode));
 
   // ---- The line itself ---------------------------------------------------
 
@@ -197,7 +197,7 @@ try {
   } catch (err) { refusal = err.message; }
   check("a sale that is entirely free is refused, not half-posted", refusal !== null, refusal ?? "");
   check("and the refusal says what to do instead",
-    refusal !== null && /deliver/i.test(refusal), refusal ?? "");
+    refusal !== null && /Give free/.test(refusal), refusal ?? "");
   check("nothing was left behind by the refusal", (await onHand(co.id, item.id, loc.id)) === 88);
 
   // ---- Invariants --------------------------------------------------------
