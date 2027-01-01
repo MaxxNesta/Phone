@@ -4884,6 +4884,9 @@
     "clear": "Clear search"
   },
   "receiptForm": {
+    "qtyByUnit": "Quantity",
+    "unit": "Unit",
+    "freeFor": "Free units for",
     "unitsOfItem": "How its units fit",
     "freeItem": "Free item",
     "freeFromSupplier": "{code} (free from the supplier, nothing to pay)",

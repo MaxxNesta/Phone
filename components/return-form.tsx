@@ -5,8 +5,9 @@ import { useActionState, useEffect, useRef, useState } from "react";
 import { TrackMode } from "./track-mode";
 import { SerialEntry, type ScannedSerial } from "./serial-entry";
 import type { ActionResult, PickerItem } from "@/lib/actions";
-import { linesOfItem, together, unitQty, withUnitQty } from "@/lib/unit-lines";
-import { LineUnit, UnitSteppers, UnitToggle, UnitSteps, PerUnit, NextCost, priceInUnit, startLine, packsOf } from "./unit-toggle";
+import { linesOfItem, together, withUnitQty } from "@/lib/unit-lines";
+import { UnitsDialog, UnitsPencil } from "./units-dialog";
+import { LineUnit, UnitSteps, PerUnit, NextCost, priceInUnit, startLine, packsOf } from "./unit-toggle";
 import { ItemPicker } from "./item-picker";
 import { AddItemsBar, type Pick } from "./add-items-bar";
 import { PartnerPicker } from "./partner-picker";
@@ -255,7 +256,8 @@ export function ReturnForm({
 
   // Against a receipt or from quarantine, a line sends back its own units only.
   const plain = (l: Line) => !l.sourceLineId && l.available == null && !named(l);
-  /** A product's units are typed side by side on its first line; each unit is still a line of its own. */
+  /** A product's units are typed side by side in the pencil's popup; each unit is still a line of its own. */
+  const [unitsAt, setUnitsAt] = useState<{ key: number; itemId: string } | null>(null);
   const setUnits = (itemId: string, uomId: string, qty: string, done: boolean) => {
     const next = withUnitQty(lines, linesOfItem(lines, itemId, plain), uomId, qty, done);
     if (next) { setLines(next); return; }
@@ -478,7 +480,6 @@ export function ReturnForm({
               )}
               {lines.map((l) => {
                 const item = byId(l.itemId);
-                const side = item && packsOf(item).length > 0 && plain(l) ? linesOfItem(lines, l.itemId, plain) : [];
                 const short = !isSales && item?.is_stocked && baseQty(l) > onHand(item);
                 const n = l.serials?.length ?? 0;
 
@@ -514,19 +515,10 @@ export function ReturnForm({
                     </td>
                     <td className="narrow">
                       <span className="rtn-qty">
-                        {side[0] === l ? <UnitSteppers base={{ code: item!.uom_code }} packs={packsOf(item)} label={item!.name} qty={(u) => unitQty(side, u)}
-                            onSet={(u, q, done) => setUnits(l.itemId, u, q, done)} />
-                          : side.length > 0 ? <span className="ust-more">{l.qty} <LineUnit item={item} uomId={l.uomId} /></span>
-                          : <input type="number" min="0" step="any" value={l.qty}
+                        <input type="number" min="0" step="any" value={l.qty}
                           onChange={(e) => setLine(l.key, { qty: e.target.value })}
-                          aria-label={tx("quantity")} />}
-                        {side.length === 0 && item && (item.packs ?? []).length > 0 && (
-                          <UnitToggle dropdown base={{ uomId: item.base_uom_id ?? "", code: item.uom_code }} packs={packsOf(item)}
-                            value={l.uomId ?? ""} label={tx("unitFor", { code: item.code })}
-                            onChange={(id) => setLine(l.key, { uomId: id,
-                              unitPrice: String(priceInUnit(packsOf(item), l.uomId, id, Number(l.unitPrice) || 0,
-                                isSales && !sourceDocumentId ? Number(item.sale_price) || null : null)) })} />
-                        )}
+                          aria-label={tx("quantity")} />
+                        <LineUnit item={item} uomId={l.uomId} />
                       </span>
                     </td>
                     <td className="narrow">
@@ -541,7 +533,10 @@ export function ReturnForm({
                     </td>
                     <td className="r">{fmt(amount(l))}</td>
                     <td className="tight">
-                      <LineRemove onClick={() => removeLine(l.key)} />
+                      <div className="line-acts">
+                        {item && packsOf(item).length > 0 && <UnitsPencil n={lines.indexOf(l) + 1} onClick={() => setUnitsAt({ key: l.key, itemId: l.itemId })} />}
+                        <LineRemove onClick={() => removeLine(l.key)} />
+                      </div>
                     </td>
                   </tr>
                 );
@@ -549,6 +544,11 @@ export function ReturnForm({
             </tbody>
           </table>
         </div>
+        <UnitsDialog at={unitsAt} lines={lines} plain={plain} itemOf={byId} packsOf={(id) => packsOf(byId(id))}
+          onSet={setUnits} onRemove={removeLine} onClose={() => setUnitsAt(null)}
+          onPick={(l, id) => { const item = byId(l.itemId)!; setLine(l.key, { uomId: id,
+            unitPrice: String(priceInUnit(packsOf(item), l.uomId, id, Number(l.unitPrice) || 0,
+              isSales && !sourceDocumentId ? Number(item.sale_price) || null : null)) }); }} />
 
         <div className="totalbar">
           <span style={{ color: "var(--muted)" }}>{tx("total")}</span>

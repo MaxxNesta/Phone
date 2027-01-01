@@ -4884,6 +4884,9 @@
     "clear": "ရှာဖွေမှု ရှင်းရန်"
   },
   "receiptForm": {
+    "qtyByUnit": "အရေအတွက်",
+    "unit": "Unit",
+    "freeFor": "အခမဲ့ ပစ္စည်း ပေးသည့် Unit",
     "unitsOfItem": "Unit များ ဆက်စပ်ပုံ",
     "freeItem": "အခမဲ့ ပစ္စည်း",
     "freeFromSupplier": "{code} (ပစ္စည်းသွင်းသူထံမှ အခမဲ့၊ ပေးရန် မလို)",

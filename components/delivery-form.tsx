@@ -10,8 +10,9 @@ import { PartnerPicker } from "./partner-picker";
 import { LineRemove } from "./line-remove";
 import { BatchLine, batchPlan } from "./batch-picker";
 import { batchesHere, takePicks, type PickLayer } from "@/lib/batch-pick";
-import { linesOfItem, together, unitQty, withUnitQty } from "@/lib/unit-lines";
-import { LineUnit, UnitSteppers, UnitToggle } from "./unit-toggle";
+import { linesOfItem, together, withUnitQty } from "@/lib/unit-lines";
+import { LineUnit } from "./unit-toggle";
+import { UnitsDialog, UnitsPencil } from "./units-dialog";
 import { useNotice } from "@/components/toast";
 import { useTranslations } from "next-intl";
 import { HelpHint } from "@/components/help-hint";
@@ -129,7 +130,8 @@ export function DeliveryForm({
   }
 
   const plain = (l: Line) => !l.sourceLineId && !byId(l.itemId)?.tracks_serial;
-  /** A product's units are typed side by side on its first line; each unit is still a line of its own. */
+  /** A product's units are typed side by side in the pencil's popup; each unit is still a line of its own. */
+  const [unitsAt, setUnitsAt] = useState<{ key: number; itemId: string } | null>(null);
   const setUnits = (itemId: string, uomId: string, qty: string, done: boolean) => {
     const next = withUnitQty(lines, linesOfItem(lines, itemId, plain), uomId, qty, done);
     if (next) { setLines(next); return; }
@@ -361,7 +363,7 @@ export function DeliveryForm({
             <tbody>
               {lines.map((l) => {
                 const item = byId(l.itemId);
-                const side = item && packsOf(item.id).length > 0 && plain(l) ? linesOfItem(lines, l.itemId, plain) : [];
+                const packed = !!item && packsOf(item.id).length > 0;
                 const short = item?.is_stocked && issuing(l) > onHandHere(l.itemId);
                 return (
                   <tr key={l.key}>
@@ -407,22 +409,13 @@ export function DeliveryForm({
                             : (splitFor(item.id).consigned.find((c) => c.consignorId === l.source)?.qty ?? 0))
                         : t("service")}
                     </td>
-                    {side.length > 0 ? <td colSpan={2} className="ust-cell">
-                      {side[0] === l ? <UnitSteppers base={{ code: item!.uom_code }} packs={packsOf(l.itemId)} label={item!.name} qty={(u) => unitQty(side, u)}
-                          onSet={(u, q, done) => setUnits(l.itemId, u, q, done)} />
-                        : <span className="ust-more">{l.qty} <LineUnit item={item} uomId={l.uomId} /></span>}
-                    </td> : <>
                     <td className="narrow">
                       <input type="number" min="0" step="any" value={l.qty} aria-label={t("deliverQty")}
                              onChange={(e) => setLine(l.key, { qty: e.target.value })} />
                     </td>
                     <td>
-                      {item && (
-                        <UnitToggle base={{ uomId: item.base_uom_id ?? "", code: item.uom_code }} packs={packsOf(item.id)}
-                          value={l.uomId ?? ""} onChange={(id) => setLine(l.key, { uomId: id ?? "" })}
-                          label={t("unitFor", { code: item.code })} qty={(Number(l.qty) || 0) + (Number(l.focQty) || 0)} />
-                      )}
-                    </td></>}
+                      {packed ? <LineUnit item={item} uomId={l.uomId} /> : item && <span className="line-unit">{item.uom_code}</span>}
+                    </td>
                     {focReasons.length > 0 && (
                       <td className="focqty">
                         <input type="number" min="0" step="any" value={l.focQty} placeholder="0"
@@ -446,7 +439,10 @@ export function DeliveryForm({
                       </td>
                     )}
                     <td className="tight">
-                      <LineRemove onClick={() => removeLine(l.key)} />
+                      <div className="line-acts">
+                        {packed && <UnitsPencil n={lines.indexOf(l) + 1} onClick={() => setUnitsAt({ key: l.key, itemId: l.itemId })} />}
+                        <LineRemove onClick={() => removeLine(l.key)} />
+                      </div>
                     </td>
                   </tr>
                 );
@@ -470,6 +466,8 @@ export function DeliveryForm({
             </tbody>
           </table>
         </div>
+        <UnitsDialog at={unitsAt} lines={lines} plain={plain} itemOf={byId} packsOf={packsOf}
+          onSet={setUnits} onPick={(l, id) => setLine(l.key, { uomId: id ?? "" })} onRemove={removeLine} onClose={() => setUnitsAt(null)} />
       </div>
 
       {shortages.length > 0 && (

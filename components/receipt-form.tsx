@@ -20,9 +20,9 @@ import { Building2, Package, Plus, ChevronDown, CalendarDays, Clock, Hash, Stick
 import { CurrencyRate, useFxSwitch, convertPrice, type FxOption } from "./currency-rate";
 import type { GrirCollisionLine } from "@/lib/queries";
 import { LineRemove } from "./line-remove";
-import { linesOfItem, together, unitQty, withUnitQty } from "@/lib/unit-lines";
-import { LineUnit, UnitSteppers, PerUnit, UnitSteps, priceInUnit, startLine, packsOf } from "./unit-toggle";
-import { PackLadder } from "./pack-sizes";
+import { linesOfItem, together, withUnitQty } from "@/lib/unit-lines";
+import { UnitsFields } from "./units-dialog";
+import { LineUnit, PerUnit, priceInUnit, startLine, packsOf } from "./unit-toggle";
 import { BadGoods, BadGoodsTag, factorOf, partsText, type Bad } from "./bad-goods";
 import { unitParts } from "@/lib/pack-split";
 import { Flagged } from "./cell-flag";
@@ -356,10 +356,15 @@ export function ReceiptForm({
   }
   // An order's or a bill's goods come in that document's unit.
   const plain = (l: Line) => !order && !matchedPi && !l.sourceLineId && !named(l);
-  /** A product's units are typed side by side on its first line; each unit is still a line of its own. */
+  /** A product's units are typed side by side in the pencil's popup; each unit is still a line of its own. */
   const setUnits = (itemId: string, uomId: string, qty: string, done: boolean) => {
     const next = withUnitQty(lines, linesOfItem(lines, itemId, plain), uomId, qty, done);
-    if (next) { setLines(next); return; }
+    if (next) {
+      setLines(next);
+      // The popup stays open when the unit it was opened on is emptied away.
+      if (!next.some((l) => l.key === editKey)) setEditKey(linesOfItem(next, itemId, plain)[0]?.key ?? null);
+      return;
+    }
     addPicks([{ itemId, qty: Number(qty), uomId: uomId || (byId(itemId)?.base_uom_id ?? null) }]);
     setLines((ls) => together(ls, itemId, plain));
   };
@@ -750,7 +755,6 @@ export function ReceiptForm({
               )}
               {lines.map((l, idx) => {
                 const item = byId(l.itemId);
-                const side = item && packsOf(item).length > 0 && plain(l) ? linesOfItem(lines, l.itemId, plain) : [];
                 const billedLine = matchedPi?.lines.find(
                   (pl) => pl.lineId === l.sourceLineId || pl.itemId === l.itemId);
                 const qtyMismatch = matchedPi && billedLine && Math.abs(Number(l.qty) * (packsOf(item).find((p) => p.uomId === l.uomId)?.factor ?? 1) - billedLine.qty) > 0.0001;
@@ -797,11 +801,6 @@ export function ReceiptForm({
                               : "—"}
                         </td>
                       )}
-                      {side.length > 0 ? <td colSpan={2} className="ust-cell">
-                        {side[0] === l ? <UnitSteppers base={{ code: item!.uom_code }} packs={packsOf(item)} label={item!.name} qty={(u) => unitQty(side, u)}
-                            onSet={(u, q, done) => setUnits(l.itemId, u, q, done)} />
-                          : <span className="ust-more">{l.qty} <LineUnit item={item} uomId={l.uomId} /></span>}
-                      </td> : <>
                       <td className="narrow qtycell">
                         <Flagged note={qtyMismatch && tx("qtyMismatch", { qty: fmt(billedLine!.qty), doc: matchedPi!.doc_no })}>
                           <input type="number" min="0" step="any" value={l.qty}
@@ -812,23 +811,8 @@ export function ReceiptForm({
                       {/* Which unit this quantity is in. Only where the item
                           has packs — one option is a question already answered. */}
                       <td className="narrow unitcell">
-                        {(item?.packs ?? []).length > 0 ? (
-                          <select value={l.uomId ?? ""} onChange={(e) => setLine(l.key, {
-                              uomId: e.target.value,
-                              ...(!l.unitCost ? {} : {
-                                unitCost: String(priceInUnit(packsOf(item), l.uomId, e.target.value || null, Number(l.unitCost) || 0)) }),
-                            })}
-                            aria-label={tx("unitFor", { code: item?.code ?? tx("line") })}>
-                            <option value="">{item?.uom_code}</option>
-                            {(item?.packs ?? []).map((p) => (
-                              <option key={p.uomId} value={p.uomId}>{p.code} ({Number(p.factor)})</option>
-                            ))}
-                          </select>
-                        ) : (
-                          <span className="subline">{item?.uom_code ?? "—"}</span>
-                        )}
-                        <UnitSteps packs={item?.packs} base={item?.uom_code} />
-                      </td></>}
+                        {(item?.packs ?? []).length > 0 ? <LineUnit item={item} uomId={l.uomId} /> : <span className="subline">{item?.uom_code ?? "—"}</span>}
+                      </td>
                       <td className="narrow pricecell">
                         {/* The bill is the cost of these goods, so it is not
                             typed over here. Quantity stays the receiver's to
@@ -988,6 +972,7 @@ export function ReceiptForm({
           if (!l) return null;
           const item = byId(l.itemId);
           const close = () => setEditKey(null);
+          const inUse = item && packsOf(item).length > 0 && plain(l) ? linesOfItem(lines, l.itemId, plain).filter((x) => Number(x.qty) > 0) : [];
           return (
             <div className="le-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
               <div className="le" role="dialog" aria-modal="true" aria-labelledby="le-title"
@@ -1005,9 +990,17 @@ export function ReceiptForm({
                   <button type="button" className="le-x" aria-label={tx("close")} onClick={close}><X size={18} /></button>
                 </header>
                 <div className="le-body">
-                  {(item?.packs ?? []).length > 0 && (
-                    <div className="le-field">{tx("unitsOfItem")}
-                      <PackLadder base={item!.uom_code} packs={packsOf(item).map((p) => ({ code: p.code, factor: p.factor }))} />
+                  {item && (item.packs ?? []).length > 0 && (
+                    <UnitsFields line={l} lines={lines} item={item} packs={packsOf(item)} plain={plain} onSet={setUnits}
+                      onPick={(x, id) => setLine(x.key, { uomId: id ?? "",
+                        ...(x.unitCost ? { unitCost: String(priceInUnit(packsOf(item), x.uomId, id, Number(x.unitCost) || 0)) } : {}) })} />
+                  )}
+                  {supplierFocId && !matchedPi && inUse.length > 1 && (
+                    <div className="ust-for">{tx("freeFor")}
+                      <div className="segmented" role="radiogroup" aria-label={tx("freeFor")}>
+                        {inUse.map((x) => <button key={x.key} type="button" role="radio" aria-checked={x === l} className={`seg${x === l ? " on" : ""}`} onClick={() => setEditKey(x.key)}>
+                          {packsOf(item).find((p) => p.uomId === x.uomId)?.code ?? item!.uom_code}</button>)}
+                      </div>
                     </div>
                   )}
                   {supplierFocId && !matchedPi && (

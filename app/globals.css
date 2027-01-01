@@ -4076,8 +4076,8 @@ tbody tr.row-selected > td:first-child { box-shadow: inset 2px 0 0 var(--brand);
 .ust-off { padding-right: 11px; text-align: right; font-size: 0.875rem; font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
 .ust-for { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding-top: 16px; border-top: 1px solid var(--line-soft); font-size: 0.8125rem; color: var(--ink-soft); }
 .ust-for + .le-sec { padding-top: 0; border-top: 0; }
-.ust-cell { white-space: nowrap; } .ust-cell .ust { flex-wrap: nowrap; vertical-align: middle; } .ust-add { margin-left: 6px; vertical-align: middle; } .ust-more { font-weight: 500; font-variant-numeric: tabular-nums; }
-@media (max-width: 760px) { .ust-cell, .ust-cell .ust { white-space: normal; flex-wrap: wrap; } .ust-one { grid-template-columns: 38px 44px 38px; min-height: 46px; } .ust .ust-one .ust-b.ust-b.ust-b { height: 44px; } }
+.ust-new { justify-self: start; display: inline-flex; align-items: center; gap: 6px; } .ust-more { font-weight: 500; font-variant-numeric: tabular-nums; }
+@media (max-width: 760px) { .ust-one { grid-template-columns: 38px 44px 38px; min-height: 46px; } .ust .ust-one .ust-b.ust-b.ust-b { height: 44px; } }
 .pos3-line-row:has(> .ust) { flex-wrap: wrap; } .pos3-line-row > .ust .ust-one { grid-template-columns: 30px 36px 30px; } .pos3-line-row > .ust + .pos3-line-price { margin-left: auto; } .pos3-line-of { margin-right: 6px; color: var(--ink-soft); font-size: 0.75rem; }
 .ust-for.ust-for .segmented.segmented { display: inline-flex; flex-flow: row nowrap; width: auto; }
 .both-note { display: grid; gap: 8px; padding: 10px 12px; border-radius: 10px; background: color-mix(in srgb, var(--warn) 9%, var(--surface)); } .both-note p { margin: 0; font-size: 0.8125rem; line-height: 1.5; color: var(--ink); } .both-note > div { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -4088,6 +4088,7 @@ tbody tr.row-selected > td:first-child { box-shadow: inset 2px 0 0 var(--brand);
    a sentence instead, and becomes this line's own sum once a quantity is
    typed: 10 CTN = 100 PCS. */
 .unitpick { display: inline-flex; flex-direction: column; gap: 0.2rem; align-items: flex-start; }
+.le .unitpick { border: 0; padding: 0; background: none; border-radius: 0; }
 .unitecho {
   font-family: var(--mono); font-size: var(--t-2xs);
   color: var(--muted); white-space: nowrap;
@@ -16673,6 +16674,7 @@ button.till-net { cursor: pointer; min-height: 0; }
 }
 .rtn-qty { display: inline-flex; align-items: center; gap: 6px; } .form.docsheet table.linetable td.narrow:has(.rtn-qty select) { width: 226px; }
 .form.docsheet table.linetable td.narrow .rtn-qty input[aria-label] { flex: none; width: 72px; min-width: 72px; max-width: 72px; } .form.docsheet table.linetable td.narrow .rtn-qty select[aria-label] { flex: none; width: 132px; min-width: 132px; }
+.form.docsheet table.linetable td.narrow:has(> .money-in) { text-align: right; }
 .cbp-qty { white-space: nowrap; } .cbp td .subline { display: block; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) :is(.bg-tag.on, .bg-bad strong) { color: #F2A58A; } :root:not([data-theme="light"]) .bg-tag.on { background: #4A2417; } }
 :root[data-theme="dark"] :is(.bg-tag.on, .bg-bad strong) { color: #F2A58A; } :root[data-theme="dark"] .bg-tag.on { background: #4A2417; }

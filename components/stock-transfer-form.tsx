@@ -14,8 +14,9 @@ import { LineRemove } from "./line-remove";
 import { useNotice } from "@/components/toast";
 import { HelpHint } from "./help-hint";
 import { packSplit } from "@/lib/pack-split";
-import { linesOfItem, together, unitQty, withUnitQty } from "@/lib/unit-lines";
-import { LineUnit, PerUnit, UnitSteppers, packsOf as itemPacks } from "./unit-toggle";
+import { linesOfItem, together, withUnitQty } from "@/lib/unit-lines";
+import { LineUnit, PerUnit, packsOf as itemPacks } from "./unit-toggle";
+import { UnitsDialog, UnitsPencil } from "./units-dialog";
 import { Warehouse as WarehouseIcon, ArrowRightLeft, CalendarDays, Clock, Hash } from "lucide-react";
 
 type Item = PickerItem;
@@ -142,7 +143,8 @@ export function StockTransferForm({
     setLines((ls) => [...ls, { key: Math.max(0, ...ls.map((l) => l.key)) + 1, itemId: "", qty: "" }]);
 
   const plain = (l: Line) => !named(l);
-  /** A product's units are typed side by side on its first line; each unit is still a line of its own. */
+  /** A product's units are typed side by side in the pencil's popup; each unit is still a line of its own. */
+  const [unitsAt, setUnitsAt] = useState<{ key: number; itemId: string } | null>(null);
   const setUnits = (itemId: string, uomId: string, qty: string, done: boolean) => {
     const next = withUnitQty(lines, linesOfItem(lines, itemId, plain), uomId, qty, done);
     if (next) { setLines(next); return; }
@@ -249,7 +251,6 @@ export function StockTransferForm({
               )}
               {lines.map((l) => {
                 const item = byId(l.itemId);
-                const side = item && packsOf(l).length > 0 && plain(l) ? linesOfItem(lines, l.itemId, plain) : [];
                 const short = item?.is_stocked && pieces(l) > availableHere(l.itemId);
                 return (
                   <Fragment key={l.key}>
@@ -267,19 +268,18 @@ export function StockTransferForm({
                     </td>
                     <td className="narrow">
                       <span className="rtn-qty">
-                        {item && packsOf(l).length > 0
-                          ? side[0] === l ? <UnitSteppers base={{ code: item.uom_code }} packs={itemPacks(item)} label={item.name} qty={(u) => unitQty(side, u)}
-                                onSet={(u, q, done) => setUnits(l.itemId, u, q, done)} />
-                            : <span className="ust-more">{l.qty} <LineUnit item={item} uomId={l.uomId} /></span>
-                          : <><input type="number" min="0" step="any" value={l.qty}
-                                onChange={(e) => setLine(l.key, { qty: e.target.value })}
-                                aria-label={c("quantity")} />
-                              {item && <span className="line-unit">{item.uom_code}</span>}</>}
+                        <input type="number" min="0" step="any" value={l.qty}
+                          onChange={(e) => setLine(l.key, { qty: e.target.value })}
+                          aria-label={c("quantity")} />
+                        {item && (packsOf(l).length > 0 ? <LineUnit item={item} uomId={l.uomId} /> : <span className="line-unit">{item.uom_code}</span>)}
                       </span>
                     </td>
                     {shelfCosts && <td className="r">{!item || pieceCost(l) === null ? "—" : <>{fmtCost(pieceCost(l)! * factorOf(l))}<PerUnit item={item} uomId={l.uomId} /></>}</td>}
                     <td className="tight">
-                      <LineRemove onClick={() => removeLine(l.key)} label={t("removeLine")} />
+                      <div className="line-acts">
+                        {item && packsOf(l).length > 0 && <UnitsPencil n={lines.indexOf(l) + 1} onClick={() => setUnitsAt({ key: l.key, itemId: l.itemId })} />}
+                        <LineRemove onClick={() => removeLine(l.key)} label={t("removeLine")} />
+                      </div>
                     </td>
                   </tr>
                   {item?.identity === "OPTIONAL" && (
@@ -314,6 +314,8 @@ export function StockTransferForm({
             </tbody>
           </table>
         </div>
+        <UnitsDialog at={unitsAt} lines={lines} plain={plain} itemOf={byId} packsOf={(id) => itemPacks(byId(id))}
+          onSet={setUnits} onPick={(l, id) => setLine(l.key, { uomId: id ?? undefined })} onRemove={removeLine} onClose={() => setUnitsAt(null)} />
       </div>
 
       {shortages.length > 0 && (

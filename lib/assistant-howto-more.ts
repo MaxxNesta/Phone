@@ -260,7 +260,7 @@ export const HOWTO_MORE: GuideSection[] = [
     "For shops with packs switched on by the provider.",
     "1. Set the packs on the product: Products > All products, open it, “Units and packs”, “+ Pack size”: the unit, how many it holds, its barcode. Stock is always counted in the base unit, which cannot change once there is stock.",
     "2. Each pack has its own price in Products > Price levels. Without one, the piece price times the size is used.",
-    "3. On orders, invoices, receipts, returns, transfers and the POS every unit of the product has its own − and + side by side: 1 box and 3 pieces go in together. Each unit becomes its own line. On an invoice they are in the pencil (Edit) popup of the line.",
+    "3. On orders, invoices, receipts, returns, transfers and the POS every unit of the product has its own − and + side by side: 1 box and 3 pieces go in together. Each unit becomes its own line. On documents they are in the pencil (Edit) popup of the line; the POS, Give free and Browse / Add multiple show them directly.",
     "4. Inventory > Open & pack: choose the product, “Open” a carton into boxes or pieces, or “Repack” loose ones. The total never changes. “Quick converter” says what to take for a customer's quantity and what to open first.",
     "Units themselves are in Settings > Units.",
   ]),
