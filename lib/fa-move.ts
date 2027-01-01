@@ -1,3 +1,4 @@
+import { noFiscalYear } from "./fiscal-year";
 import type { TransactionSql } from "postgres";
 import { sql } from "./db";
 import { postJournalVoucher, nonTradeAccounts } from "./posting";
@@ -45,7 +46,7 @@ async function loadOne(tx: TransactionSql, co: string, assetId: string, disposed
 
 async function openPeriod(tx: TransactionSql, co: string, date: string) {
   const [p] = await tx`select status from fiscal_period where company_id = ${co} and ${date}::date between start_date and end_date`;
-  if (!p) throw new Error(`No fiscal period covers ${date}.`);
+  if (!p) throw noFiscalYear(date);
   if (p.status !== "OPEN") throw new Error(`The period for ${date} is ${p.status.toLowerCase().replace("_", " ")}; nothing can post into it.`);
 }
 

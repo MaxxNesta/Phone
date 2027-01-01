@@ -6578,36 +6578,17 @@ export async function reopenYear(_prev: unknown, fd: FormData): Promise<ActionRe
 }
 
 /**
- * Opens the fiscal year just before the earliest, or just after the latest,
- * with its twelve monthly periods. Setup makes only the year it starts in, so
- * history from before it (an import of last year's invoices) had nowhere to
- * post: "No fiscal year covers 2026-01-01". Administrators only.
+ * Opens the fiscal year just before the earliest, for invoices older than the
+ * shop's first year. Later years open themselves at sign-in (0308).
+ * Administrators only.
  */
-export async function openFiscalYear(fd: FormData) {
+export async function openEarlierYear() {
   await requirePermission("settings.manage");
   const co = await companyId();
-  const before = str(fd, "side") === "before";
-  const code = await sql.begin(async (tx) => {
-    await tx`select pg_advisory_xact_lock(hashtextextended(${`fiscal-year:${co}`}, 0))`;
-    const [edge] = await tx`
-      select to_char(${before ? tx`min(start_date) - interval '12 months'` : tx`max(end_date) + 1`}, 'YYYY-MM-DD') as start
-        from fiscal_year where company_id = ${co}`;
-    if (!edge?.start) throw new Error("Set up the company first");
-    const [y] = await tx`
-      insert into fiscal_year (company_id, code, start_date, end_date)
-      values (${co}, case when to_char(${edge.start}::date, 'MM-DD') = '01-01' then to_char(${edge.start}::date, 'YYYY')
-                          else to_char(${edge.start}::date, 'YYYY') || '-' || to_char(${edge.start}::date + interval '1 year', 'YY') end,
-              ${edge.start}::date, (${edge.start}::date + interval '1 year' - interval '1 day')::date)
-      returning id, code`;
-    await tx`
-      insert into fiscal_period (company_id, fiscal_year_id, period_no, start_date, end_date, status)
-      select ${co}, ${y.id}, g, (${edge.start}::date + make_interval(months => g - 1))::date,
-             (${edge.start}::date + make_interval(months => g) - interval '1 day')::date, 'OPEN'
-        from generate_series(1, 12) g`;
-    return y.code as string;
-  });
+  await sql`select fn_open_fiscal_years(${co}, min(start_date) - 1) from fiscal_year where company_id = ${co}`;
+  const [y] = await sql`select code from fiscal_year where company_id = ${co} order by start_date limit 1`;
   revalidatePath("/finance/year-end");
-  redirectWithToast("/finance/year-end", `Fiscal year ${code} opened`);
+  redirectWithToast("/finance/year-end", `Fiscal year ${y?.code} opened`);
 }
 
 // ------------------------------------------------------ bank reconciliation --

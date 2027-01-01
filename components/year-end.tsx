@@ -17,6 +17,8 @@ type Year = {
   fiscal_year_id: string; code: string; status: string;
   start_date: string; end_date: string;
   open_periods: string; periods: string;
+  /** Its last day has passed: a running year is not closed by mistake. */
+  ended: boolean;
   revenue_balance: string; cost_balance: string; result: string;
   closed_by_document_id: string | null; close_doc_no: string | null;
   closed_result: string | null; closed_on: string | null;
@@ -110,7 +112,8 @@ export function YearEnd({
                 </div>
 
                 <div className="actions" style={{ marginTop: "0.75rem" }}>
-                  {!closed && confirming !== y.fiscal_year_id && (
+                  {!closed && !y.ended && <span className="page-sub">You can close it after {day(y.end_date)}.</span>}
+                  {!closed && y.ended && confirming !== y.fiscal_year_id && (
                     <>
                       <button type="button" disabled={result === 0 && Number(y.cost_balance) === 0}
                               onClick={() => setConfirming(y.fiscal_year_id)}>

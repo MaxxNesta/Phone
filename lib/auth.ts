@@ -41,6 +41,8 @@ export async function createSession(userId: string): Promise<string> {
     insert into user_session (user_id, token_hash, expires_at, sign_in_id)
     values (${userId}, ${tokenHash(token)}, ${expires}, (select id from log))`;
   await sql`update app_user set last_login_at = now() where id = ${userId}`;
+  // Next year's calendar, three months early (0308). A failure must not stop the sign-in; the next one tries again.
+  await sql`select fn_open_fiscal_years(company_id) from app_user where id = ${userId}`.catch((e) => console.error("fiscal year not opened", e));
   (await cookies()).set(SESSION_COOKIE, token, {
     httpOnly: true, sameSite: "lax", path: "/", expires,
     secure: process.env.NODE_ENV === "production",

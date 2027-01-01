@@ -835,7 +835,7 @@ export function OpeningSetup({
   const ntUnchosen = nonTrade.filter((r) => r.choices?.length).length;
   const checks: Check[] = [
     beforeNote ? { tone: "bad", step: 0, text: beforeNote } : null,
-    noYear ? { tone: "bad", step: 0, text: <>No fiscal year covers {nice(asAt)}, the day the opening figures sit on. Open one under <Link href="/finance/year-end">Year end</Link>, or choose another start date.</> } : null,
+    noYear ? { tone: "bad", step: 0, text: <>The start date cannot be used: {nice(asAt)}, the day the opening figures sit on, is in no open year. Check the start date.</> } : null,
     !hasRole("OPENING_BALANCE_EQUITY") ? { tone: "bad", step: 0, text: <>No Opening Balance Equity account is set. Set it under <Link href="/settings/accounts">Settings</Link>.</> } : null,
     stockUnchosen ? { tone: "bad", step: S("Stock"), text: `${stockUnchosen} pasted row${stockUnchosen === 1 ? " needs" : "s need"} a choice: the sheet's code and name are different items, or items share the name. Choose the item on each red row, or remove it with ×` } : null,
     phoneQty === 0 ? null

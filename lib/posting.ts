@@ -1,3 +1,4 @@
+import { noFiscalYear } from "./fiscal-year";
 import { takePicks, type BatchPick } from "./batch-pick";
 import { currentActor } from "./actor";
 import { assetAtCutover, openingThrough } from "./opening-assets";
@@ -3212,7 +3213,7 @@ export async function writeJournal(
   const fyRows = await tx`select fn_fiscal_year_for(${companyId}, ${entryDate}::date) as fy`;
   const fiscalYear = fyRows[0]?.fy ?? null;
   if (!fiscalYear) {
-    throw new Error(`No fiscal year covers ${entryDate}. Set one up before posting.`);
+    throw noFiscalYear(entryDate);
   }
 
   const noRows = await tx`
@@ -3282,7 +3283,7 @@ async function postOrderIn(
 
     const fyRows = await tx`select fn_fiscal_year_for(${companyId}, ${docDate}::date) as fy`;
     const fiscalYear = fyRows[0]?.fy ?? null;
-    if (!fiscalYear) throw new Error(`No fiscal year covers ${docDate}`);
+    if (!fiscalYear) throw noFiscalYear(docDate);
 
     const { docNo, version } = await documentNumberFor(
       tx, companyId, docType, docDate, input.amendOf);
@@ -3375,7 +3376,7 @@ async function _postDelivery(tx: TransactionSql, input: FulfillmentInput) {
 
   const fyRows = await tx`select fn_fiscal_year_for(${companyId}, ${docDate}::date) as fy`;
   const fiscalYear = fyRows[0]?.fy ?? null;
-  if (!fiscalYear) throw new Error(`No fiscal year covers ${docDate}`);
+  if (!fiscalYear) throw noFiscalYear(docDate);
 
   const noRows = await tx`select fn_next_document_no(${companyId}, 'DELIVERY', ${docDate}::date) as no`;
   const docNo = noRows[0].no;
@@ -4148,7 +4149,7 @@ async function settleConsignmentSales(
 
     const fyRows = await tx`select fn_fiscal_year_for(${companyId}, ${docDate}::date) as fy`;
     const fiscalYear = fyRows[0]?.fy ?? null;
-    if (!fiscalYear) throw new Error(`No fiscal year covers ${docDate}`);
+    if (!fiscalYear) throw noFiscalYear(docDate);
 
     const noRows = await tx`
       select fn_next_document_no(${companyId}, 'PURCHASE_INVOICE', ${docDate}::date) as no`;
@@ -4559,7 +4560,7 @@ async function _postSalesInvoice(
 
   const fyRows = await tx`select fn_fiscal_year_for(${companyId}, ${docDate}::date) as fy`;
   const fiscalYear = fyRows[0]?.fy ?? null;
-  if (!fiscalYear) throw new Error(`No fiscal year covers ${docDate}`);
+  if (!fiscalYear) throw noFiscalYear(docDate);
 
   // A cash receipt and a consignor's bill are numbered after this invoice's
   // journal entry: their series are claimed first, so the journal's is last.
@@ -5446,7 +5447,7 @@ async function _postGoodsReceipt(tx: TransactionSql, input: FulfillmentInput) {
 
   const fyRows = await tx`select fn_fiscal_year_for(${companyId}, ${docDate}::date) as fy`;
   const fiscalYear = fyRows[0]?.fy ?? null;
-  if (!fiscalYear) throw new Error(`No fiscal year covers ${docDate}`);
+  if (!fiscalYear) throw noFiscalYear(docDate);
 
   const noRows = await tx`
     select fn_next_document_no(${companyId}, 'GOODS_RECEIPT', ${docDate}::date) as no`;
@@ -6772,7 +6773,7 @@ async function _postPurchaseInvoice(
 
   const fyRows = await tx`select fn_fiscal_year_for(${companyId}, ${docDate}::date) as fy`;
   const fiscalYear = fyRows[0]?.fy ?? null;
-  if (!fiscalYear) throw new Error(`No fiscal year covers ${docDate}`);
+  if (!fiscalYear) throw noFiscalYear(docDate);
 
   // Paid on the spot: the payment is numbered after this bill's journal entry.
   await claimNumberSeries(tx, companyId, docDate,
@@ -7458,7 +7459,7 @@ async function _postStockAdjustment(
 
     const fyRows = await tx`select fn_fiscal_year_for(${companyId}, ${docDate}::date) as fy`;
     const fiscalYear = fyRows[0]?.fy ?? null;
-    if (!fiscalYear) throw new Error(`No fiscal year covers ${docDate}`);
+    if (!fiscalYear) throw noFiscalYear(docDate);
 
     let openingAcct: string | null = null;
     if (input.openingCount) {
@@ -7649,7 +7650,7 @@ export async function postFreeGoods(input: FreeGoodsInput, outer?: TransactionSq
     await focExpenseAccount(tx, companyId, "", focReasonId, false);
     if (partnerId && !(await tx`select 1 from business_partner where id = ${partnerId} and company_id = ${companyId}`).length) throw new Error("That customer no longer exists");
     const [{ fy }] = await tx`select fn_fiscal_year_for(${companyId}, ${docDate}::date) as fy`;
-    if (!fy) throw new Error(`No fiscal year covers ${docDate}`);
+    if (!fy) throw noFiscalYear(docDate);
     const [{ no }] = await tx`select fn_next_document_no(${companyId}, 'FREE_GOODS', ${docDate}::date) as no`;
     const [doc] = await tx`
       insert into document
@@ -7745,7 +7746,7 @@ async function basketDocument(tx: TransactionSql, type: "BASKET_MADE" | "BASKET_
   if (!basket) throw new Error("That gift basket no longer exists. Reload the page.");
   const [{ fy, no }] = await tx`
     select fn_fiscal_year_for(${companyId}, ${docDate}::date) as fy, fn_next_document_no(${companyId}, ${type}, ${docDate}::date) as no`;
-  if (!fy) throw new Error(`No fiscal year covers ${docDate}. Set one up before posting.`);
+  if (!fy) throw noFiscalYear(docDate);
   const [doc] = await tx`
     insert into document (company_id, doc_type, doc_no, fiscal_year_id, doc_date, posting_date, location_id,
                           currency, exchange_rate, status, net_total, tax_total, gross_total, posted_at)
@@ -8071,7 +8072,7 @@ export async function postStockTransfer(input: TransferInput, outer?: Transactio
 
     const fyRows = await tx`select fn_fiscal_year_for(${companyId}, ${docDate}::date) as fy`;
     const fiscalYear = fyRows[0]?.fy ?? null;
-    if (!fiscalYear) throw new Error(`No fiscal year covers ${docDate}`);
+    if (!fiscalYear) throw noFiscalYear(docDate);
 
     const noRows = await tx`
       select fn_next_document_no(${companyId}, 'STOCK_TRANSFER', ${docDate}::date) as no`;
@@ -8447,7 +8448,7 @@ async function _postNote(
 
   const fyRows = await tx`select fn_fiscal_year_for(${companyId}, ${docDate}::date) as fy`;
   const fiscalYear = fyRows[0]?.fy ?? null;
-  if (!fiscalYear) throw new Error(`No fiscal year covers ${docDate}`);
+  if (!fiscalYear) throw noFiscalYear(docDate);
 
   /* Tax comes off with the money it was charged on. Resolved at the note's
      own date, like every other rate in this engine — a note written in
@@ -8803,7 +8804,7 @@ export async function postSalesReturn(input: ReturnInput, outer?: TransactionSql
 
     const fyRows = await tx`select fn_fiscal_year_for(${companyId}, ${docDate}::date) as fy`;
     const fiscalYear = fyRows[0]?.fy ?? null;
-    if (!fiscalYear) throw new Error(`No fiscal year covers ${docDate}`);
+    if (!fiscalYear) throw noFiscalYear(docDate);
 
     const noRows = await tx`
       select fn_next_document_no(${companyId}, 'SALES_RETURN', ${docDate}::date) as no`;
@@ -9118,7 +9119,7 @@ export async function postPurchaseReturn(input: ReturnInput, outer?: Transaction
 
     const fyRows = await tx`select fn_fiscal_year_for(${companyId}, ${docDate}::date) as fy`;
     const fiscalYear = fyRows[0]?.fy ?? null;
-    if (!fiscalYear) throw new Error(`No fiscal year covers ${docDate}`);
+    if (!fiscalYear) throw noFiscalYear(docDate);
 
     const noRows = await tx`
       select fn_next_document_no(${companyId}, 'PURCHASE_RETURN', ${docDate}::date) as no`;
@@ -9657,7 +9658,7 @@ async function postSettlement(
 
     const fyRows = await tx`select fn_fiscal_year_for(${companyId}, ${docDate}::date) as fy`;
     const fiscalYear = fyRows[0]?.fy ?? null;
-    if (!fiscalYear) throw new Error(`No fiscal year covers ${docDate}`);
+    if (!fiscalYear) throw noFiscalYear(docDate);
 
     // A payment settles one kind of invoice and no other. Nothing checked
     // that, and the two subledgers are resolved from the payment's own kind
@@ -9906,7 +9907,7 @@ export async function applyAdvance(input: {
 
     const fyRows = await tx`select fn_fiscal_year_for(${companyId}, ${docDate}::date) as fy`;
     const fiscalYear = fyRows[0]?.fy ?? null;
-    if (!fiscalYear) throw new Error(`No fiscal year covers ${docDate}`);
+    if (!fiscalYear) throw noFiscalYear(docDate);
 
     // Locked, because everything below reads what the invoice still owes and
     // what each advance still has, and then spends both.
@@ -10283,7 +10284,7 @@ export async function postSupplierRefund(input: {
 
     const fyRows = await tx`select fn_fiscal_year_for(${input.companyId}, ${input.docDate}::date) as fy`;
     const fiscalYear = fyRows[0]?.fy ?? null;
-    if (!fiscalYear) throw new Error(`No fiscal year covers ${input.docDate}`);
+    if (!fiscalYear) throw noFiscalYear(input.docDate);
     const { docNo } = await documentNumberFor(tx, input.companyId, "SUPPLIER_REFUND", input.docDate, null);
 
     const [doc] = await tx`
@@ -10348,7 +10349,7 @@ export async function postCustomerRefund(input: {
 
     const fyRows = await tx`select fn_fiscal_year_for(${input.companyId}, ${input.docDate}::date) as fy`;
     const fiscalYear = fyRows[0]?.fy ?? null;
-    if (!fiscalYear) throw new Error(`No fiscal year covers ${input.docDate}`);
+    if (!fiscalYear) throw noFiscalYear(input.docDate);
     const { docNo } = await documentNumberFor(tx, input.companyId, "CUSTOMER_REFUND", input.docDate, null);
 
     const [doc] = await tx`
@@ -10486,7 +10487,7 @@ async function _postVoucher(
 
     const fyRows = await tx`select fn_fiscal_year_for(${companyId}, ${docDate}::date) as fy`;
     const fiscalYear = fyRows[0]?.fy ?? null;
-    if (!fiscalYear) throw new Error(`No fiscal year covers ${docDate}`);
+    if (!fiscalYear) throw noFiscalYear(docDate);
 
     // Which way the money went, decided once and recorded, rather than left
     // to be re-derived from the sign of a journal line every time something
@@ -10760,7 +10761,7 @@ async function _postConsignmentReceipt(tx: TransactionSql, input: ConsignmentRec
 
   const fyRows = await tx`select fn_fiscal_year_for(${companyId}, ${docDate}::date) as fy`;
   const fiscalYear = fyRows[0]?.fy ?? null;
-  if (!fiscalYear) throw new Error(`No fiscal year covers ${docDate}`);
+  if (!fiscalYear) throw noFiscalYear(docDate);
 
   // No journal entry will exist for this document, so fn_journal_entry_period
   // never runs for it and the usual period lock never fires. Checked
@@ -13746,14 +13747,11 @@ export async function postOpeningBatch(input: OpeningBatchInput, outer?: Transac
   return inTransaction(outer, async (tx) => {
     const { companyId } = input;
 
+    // A start on 1 January puts the opening figures in the year before (0308).
+    await tx`select fn_open_fiscal_years(${companyId}, ${docDate}::date)`;
     const fyRows = await tx`select fn_fiscal_year_for(${companyId}, ${docDate}::date) as fy`;
     const fiscalYear = fyRows[0]?.fy ?? null;
-    if (!fiscalYear) {
-      throw new Error(
-        `No fiscal year covers ${docDate}. Opening balances are dated the day `
-        + `before the cutover, so that day has to fall in a fiscal year.`
-      );
-    }
+    if (!fiscalYear) throw noFiscalYear(docDate);
 
     const [equityRow] = await tx`
       select fn_system_account(${companyId}, 'OPENING_BALANCE_EQUITY') as a`;
@@ -14185,7 +14183,7 @@ export async function addToOpeningBatch(input: {
     const docDate = batch.as_at as string;
 
     const [{ fy }] = await tx`select fn_fiscal_year_for(${companyId}, ${docDate}::date) as fy`;
-    if (!fy) throw new Error(`No fiscal year covers ${docDate}, the day the opening figures sit on.`);
+    if (!fy) throw noFiscalYear(docDate);
     const [{ a: equity }] = await tx`select fn_system_account(${companyId}, 'OPENING_BALANCE_EQUITY') as a`;
     if (!equity) throw new Error("No Opening Balance Equity account is set");
 
@@ -14333,7 +14331,7 @@ export async function postOutsideInvoice(input: {
   return inTransaction(outer, async (tx) => {
     const { companyId } = input;
     const [fy] = await tx`select fn_fiscal_year_for(${companyId}, ${input.docDate}::date) as fy`;
-    if (!fy?.fy) throw new Error(`No fiscal year covers ${input.docDate}. Add the year under Settings before importing it.`);
+    if (!fy?.fy) throw noFiscalYear(input.docDate);
     const [eq] = await tx`select fn_system_account(${companyId}, 'OPENING_BALANCE_EQUITY') as a`;
     if (!eq?.a) throw new Error("No Opening Balance Equity account is set");
     const { docNo } = await documentNumberFor(tx, companyId, "SALES_INVOICE", input.docDate, null);
@@ -14366,7 +14364,7 @@ export async function postOutsideReceipt(input: {
   return inTransaction(outer, async (tx) => {
     const { companyId } = input;
     const [fy] = await tx`select fn_fiscal_year_for(${companyId}, ${input.docDate}::date) as fy`;
-    if (!fy?.fy) throw new Error(`No fiscal year covers ${input.docDate}. Add the year under Settings before importing it.`);
+    if (!fy?.fy) throw noFiscalYear(input.docDate);
     const [eq] = await tx`select fn_system_account(${companyId}, 'OPENING_BALANCE_EQUITY') as a`;
     if (!eq?.a) throw new Error("No Opening Balance Equity account is set");
     // The invoices it pays: the one it names first, then the oldest. Locked so

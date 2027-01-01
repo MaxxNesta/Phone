@@ -4985,7 +4985,7 @@ export async function getCashConversionCycle(companyId: string, from: string, to
 /** Every fiscal year, what it would close, and whether it already has. */
 export async function getYearEndPositions(companyId: string) {
   return sql`
-    select p.*, d.doc_no as close_doc_no,
+    select p.*, p.end_date < fn_shop_today() as ended, d.doc_no as close_doc_no,
            -- What the close actually moved. Once a year is shut its profit
            -- and loss accounts read zero — correct, and no use to anybody
            -- asking what the year made. The closing document is the only

@@ -1,3 +1,4 @@
+import { noFiscalYear } from "./fiscal-year";
 import { todayLocal } from "@/lib/format";
 import type { TransactionSql } from "postgres";
 import { sql } from "./db";
@@ -98,7 +99,7 @@ async function checks(tx: TransactionSql, co: string, branchId: string, month: M
   if (gap) throw new Error(`${gap} is not posted yet for some of these assets; post it first.`);
   const date = lastDay(month);
   const [p] = await tx`select status from fiscal_period where company_id = ${co} and ${date}::date between start_date and end_date`;
-  if (!p) throw new Error(`No fiscal period covers ${date}. Set the year up before posting.`);
+  if (!p) throw noFiscalYear(date);
   if (p.status !== "OPEN") throw new Error(`The period for ${month} is ${p.status.toLowerCase().replace("_", " ")}; nothing can post into it.`);
   const accounts = [...new Set(rows.flatMap((r) => [r.expenseAccountId, r.accumAccountId]))];
   const bad = await tx`select code from account where id = any(${accounts}) and not (is_active and is_postable)`;

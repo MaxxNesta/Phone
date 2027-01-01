@@ -415,7 +415,9 @@ export default async function OpeningSetupPage({ searchParams }: { searchParams:
     // Storage, Colour… so a pasted name finds its product by shape, spelling aside.
     getVariantAttributes(company.id),
     // What the posting needs set up, so each step can say so before Post.
-    sql`select to_char(start_date, 'YYYY-MM-DD') as start, to_char(end_date, 'YYYY-MM-DD') as "end" from fiscal_year where company_id = ${company.id}`,
+    // Posting opens earlier years itself, up to ten back, unless the first is closed (0308).
+    sql`select to_char(case when status = 'OPEN' and start_date = min(start_date) over () then least(start_date, (fn_shop_today() - interval '10 years')::date) else start_date end, 'YYYY-MM-DD') as start,
+               to_char(end_date, 'YYYY-MM-DD') as "end" from fiscal_year where company_id = ${company.id}`,
     sql`select role from system_account where company_id = ${company.id} and account_id is not null`]);
   // A product's other barcodes (0272): a branch's own numbers for it are kept there, and its sheet is read by them.
   const moreBarcodes = new Map((await sql`select item_id, array_agg(barcode) as codes from item_barcode where company_id = ${company.id} group by 1`)

@@ -355,7 +355,7 @@ export const HOWTO_MORE: GuideSection[] = [
     "Never put a difference right with a guess: find the document first.",
   ]),
   sec("h69", "Closed periods and year end", "Fiscal period is closed, no fiscal year covers this date, close the year, reopen the year, post to last year", [
-    "“Fiscal period is” closed, or “No fiscal year covers”: the document's date is in a year that was closed or not set up. Check the date first; a wrong year is the usual reason.",
+    "“Fiscal period is” closed, or “No fiscal year covers”: the document's date is in a year that was closed or not set up. Check the date first; a wrong year is the usual reason. New years open by themselves, three months early. For invoices older than the first year, an administrator presses “Open” at the bottom of Accounting > Year end.",
     "Accounting > Year end closes a year: profit and loss accounts go to retained earnings and every period of that year is shut. Before it: the last bank reconciliation, stock count, depreciation, payroll, exchange revaluation, and Books health all green.",
     "Something was left out: Year end > reopen the year, with a reason. It voids the closing entry; post what is missing, then close again.",
     "Best left to the accountant and the owner.",
