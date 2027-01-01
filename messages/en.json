@@ -878,9 +878,6 @@
     "saveOffice": "Save office",
     "address": "Address",
     "printedOnReceipts": "printed on receipts",
-    "priceList": "Price list",
-    "priceListHint": "what this branch's POS and invoices charge; products not on it sell at the sale price",
-    "salePriceList": "— the sale price —",
     "title": "Branches & warehouses",
     "eyebrow": "Settings · Company",
     "sub": "Where you sell from and where stock is kept.",
@@ -888,7 +885,10 @@
     "addWarehouse": "Add warehouse",
     "warehousesN": "{n, plural, one {# warehouse} other {# warehouses}}",
     "noBranch": "Not under a branch",
-    "branchMakesWarehouse": "Its warehouse (CODE-WH) and quarantine bin are created with it."
+    "branchMakesWarehouse": "Its warehouse (CODE-WH) and quarantine bin are created with it.",
+    "ownPrices": "Own selling prices",
+    "pricesAt": "What this branch sells at is set in",
+    "pricesLink": "Price levels"
   },
   "salespersons": {
     "plus": "+ Salesperson",
@@ -994,7 +994,16 @@
     "perUnitHint": "What one of this price buys",
     "chargedFrom": "Charged from",
     "chargedFromHint": "Invoices dated before this keep the old price",
-    "setPrice": "Set price"
+    "setPrice": "Set price",
+    "levelCol": "Price level",
+    "customersCol": "Customers",
+    "companyPrices": "Company",
+    "usedAt": "Used at",
+    "usedAtHint": "It gets a price column only at the branches you tick.",
+    "tickSaved": "Saved",
+    "levelAt": "{level} at {branch}",
+    "always": "Always",
+    "alwaysNote": "every branch has this one"
   },
   "purchasing": {
     "title": "Purchasing terms",
@@ -1136,7 +1145,9 @@
     "notForSaleStocked": "{n} stocked products are in this category; move them to another category first.",
     "costAccountInvalid": "Choose an expense or fixed-asset account.",
     "costAccountRequired": "Choose the account its purchases post to: nothing above this category has one.",
-    "branchTopLevel": "A branch can't sit inside another place: only warehouses belong to a branch."
+    "branchTopLevel": "A branch can't sit inside another place: only warehouses belong to a branch.",
+    "priceLevelNotHere": "That price level is not used at this branch. Choose one of this branch's price levels.",
+    "priceLevelAlways": "Every branch has the sale price, so it cannot be unticked."
   },
   "pos": {
     "title": "Counter sale",
@@ -4767,7 +4778,24 @@
     "removeToday": "Remove from today",
     "cancel": "Cancel",
     "saving": "Saving…",
-    "savePrice": "Save price"
+    "savePrice": "Save price",
+    "subBranches": "Selling prices by product and unit, for each branch",
+    "branch": "Branch",
+    "allPrices": "All prices",
+    "countOwn": "{priced} of {total} products have a price for this branch",
+    "countBranches": "{n} branches · {priced} of {total} products priced",
+    "hasOwn": "Has its own price",
+    "noOwn": "No own price yet",
+    "greyNote": "Grey prices are not set for that branch. The line below the price says where it comes from.",
+    "sameAs": "same as {level}",
+    "fromBranch": "from {branch}, {level}",
+    "fromSame": "from {branch}",
+    "fromCompany": "from the company, {level}",
+    "fromPieces": "from the piece price",
+    "noOwnPh": "No own price",
+    "leaveEmpty": "Leave it empty to sell at {price} ({from}).",
+    "othersUse": "Every branch without its own price sells at this one.",
+    "manageTick": "Tick the branches that use each price level."
   },
   "pricePicker": {
     "loading": "Loading…",

@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { startTransition, useActionState, useOptimistic, useState } from "react";
 import type { ActionResult } from "@/lib/actions";
 import { ConfirmDelete } from "./confirm-delete";
 import { useTranslations } from "next-intl";
@@ -19,9 +19,11 @@ export type PriceLevel = {
  * visit to this page is to change a price rather than to add a level.
  */
 export function AddPriceLevelForm({
-  action,
+  action, branches = [],
 }: {
   action: (prev: unknown, fd: FormData) => Promise<ActionResult>;
+  /** The shop's branches, when it has several: the level is used only at the ticked ones. */
+  branches?: { id: string; name: string }[];
 }) {
   const [state, formAction, pending] = useActionState<ActionResult | null, FormData>(
     action as never,
@@ -56,17 +58,29 @@ export function AddPriceLevelForm({
           {state && "error" in state && <div className="alert">{state.error}</div>}
 
           <div className="row">
-            <div className="field">
+            {branches.length === 0 && <div className="field">
               <label htmlFor="pl-code">{c("code")}</label>
               <input id="pl-code" name="code" type="text" required autoFocus placeholder="STAFF" />
               <span className="hint">{pr("codeHint")}</span>
-            </div>
+            </div>}
             <div className="field">
               <label htmlFor="pl-name">{c("name")}</label>
-              <input id="pl-name" name="name" type="text" required placeholder={tx("namePh")} />
+              <input id="pl-name" name="name" type="text" required autoFocus={branches.length > 0} placeholder={tx("namePh")} />
               <span className="hint">{pr("nameHint")}</span>
             </div>
           </div>
+          {branches.length > 0 && (
+            <fieldset className="pl3-usedat">
+              <legend>{pr("usedAt")}</legend>
+              {branches.map((b) => (
+                <label key={b.id} className="pl3-check">
+                  <input type="hidden" name="branch" value={b.id} />
+                  <input type="checkbox" name="used_at" value={b.id} defaultChecked /><span>{b.name}</span>
+                </label>
+              ))}
+              <p className="hint">{pr("usedAtHint")}</p>
+            </fieldset>
+          )}
 
           <div className="actions">
             <button type="submit" disabled={pending}>
@@ -79,12 +93,34 @@ export function AddPriceLevelForm({
   );
 }
 
+/** One tick: this branch uses this level. */
+function BranchTick({ level, branch, action }: {
+  level: PriceLevel; branch: { id: string; name: string; on: boolean };
+  action: (levelId: string, branchId: string, on: boolean) => Promise<ActionResult>;
+}) {
+  const pr = useTranslations("prices");
+  const [state, run, busy] = useActionState<ActionResult | null, boolean>((_, on) => action(level.id, branch.id, on), null);
+  useNotice(state, { ok: pr("tickSaved") });
+  const [on, setOn] = useOptimistic(branch.on);
+  return (
+    <label className="pl3-tick">
+      <input type="checkbox" checked={on} disabled={busy} aria-label={pr("levelAt", { level: level.name, branch: branch.name })}
+        onChange={(e) => { const v = e.target.checked; startTransition(() => { setOn(v); run(v); }); }} />
+    </label>
+  );
+}
+
 export function PriceLevelRow({
-  level, first, updateAction, deleteAction,
+  level, first, always = false, branches, tickAction, updateAction, deleteAction,
 }: {
   level: PriceLevel;
   /** The level customers on no level are quoted — worth saying out loud. */
   first: boolean;
+  /** The sale price: every branch has it. */
+  always?: boolean;
+  /** With several branches: which of them use this level. */
+  branches?: { id: string; name: string; on: boolean }[];
+  tickAction?: (levelId: string, branchId: string, on: boolean) => Promise<ActionResult>;
   updateAction: (prev: unknown, fd: FormData) => Promise<ActionResult>;
   deleteAction: (prev: unknown, fd: FormData) => Promise<ActionResult>;
 }) {
@@ -108,7 +144,7 @@ export function PriceLevelRow({
   if (editing) {
     return (
       <tr>
-        <td colSpan={5}>
+        <td colSpan={branches ? branches.length + 3 : 5}>
           <form action={formAction} className="form" style={{ padding: "0.5rem 0" }}>
             {state && "error" in state && <div className="alert">{state.error}</div>}
             <input type="hidden" name="id" value={level.id} />
@@ -146,18 +182,35 @@ export function PriceLevelRow({
 
   return (
     <tr>
-      <td className="code">{level.code}</td>
-      <td className="wrap">
-        {level.name}
-        {first && <div className="subline">{pr("firstNote")}</div>}
-      </td>
-      <td className="r">{level.sort_order}</td>
-      <td className="r">
-        {level.prices ?? 0}
-        {(level.partners ?? 0) > 0 && (
-          <div className="subline">{pr("customers", { n: level.partners ?? 0 })}</div>
-        )}
-      </td>
+      {branches && tickAction ? (
+        <>
+          <td className="wrap">
+            <strong>{level.name}</strong>
+            {(always || first) && <div className="subline">{[always && pr("alwaysNote"), first && pr("firstNote")].filter(Boolean).join(", ")}</div>}
+          </td>
+          {branches.map((b) => (
+            <td key={b.id} className="pl3-tickcol">
+              {always ? <span className="subline">{pr("always")}</span> : <BranchTick level={level} branch={b} action={tickAction} />}
+            </td>
+          ))}
+          <td className="r">{level.partners ?? 0}</td>
+        </>
+      ) : (
+        <>
+          <td className="code">{level.code}</td>
+          <td className="wrap">
+            {level.name}
+            {first && <div className="subline">{pr("firstNote")}</div>}
+          </td>
+          <td className="r">{level.sort_order}</td>
+          <td className="r">
+            {level.prices ?? 0}
+            {(level.partners ?? 0) > 0 && (
+              <div className="subline">{pr("customers", { n: level.partners ?? 0 })}</div>
+            )}
+          </td>
+        </>
+      )}
       <td>
         <span className="actions">
           <button type="button" className="ghost tiny" onClick={() => setEditing(true)}>{c("edit")}</button>

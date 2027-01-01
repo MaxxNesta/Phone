@@ -2332,7 +2332,7 @@ export async function getItems(companyId: string) {
       left join lateral (
             select ip.price
               from item_price ip
-              join price_level pl on pl.id = ip.price_level_id
+              join price_level pl on pl.id = ip.price_level_id and pl.branch_id is null
              where ip.company_id = i.company_id
                and ip.item_id = i.id and ip.uom_id = i.base_uom_id
                and ip.valid_from <= fn_shop_today()
@@ -3873,7 +3873,8 @@ export async function getBrands(companyId: string) {
 export async function getLocations(companyId: string) {
   return sql`
     select l.id, l.code, l.name, l.name_my, l.parent_id, l.is_stock_location, l.is_active,
-           l.is_quarantine, l.is_transit, l.address, l.phone, l.price_level_id, p.name as parent_name
+           l.is_quarantine, l.is_transit, l.address, l.phone, p.name as parent_name,
+           exists (select 1 from price_level v where v.branch_id = l.id) as own_prices
       from location l
       left join location p on p.id = l.parent_id
      where l.company_id = ${companyId}

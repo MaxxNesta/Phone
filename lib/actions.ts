@@ -67,8 +67,9 @@ import { postOnce, alreadyPosted } from "./idempotency";
 import { serverT } from "./i18n-server";
 import { priceFacts, priceProblem, withVoucher } from "./price-guard";
 import { priceFromToday } from "./item-price";
-import { managesPriceLists, notMyPriceLists } from "./price-rights";
-import { openingPriceChanges, openingPriceTargets, saveOpeningPrices, type PriceChange, type PriceTo, type SheetPrice } from "./opening-prices";
+import { managesPriceLists, notMyPriceLists, pricesBranch } from "./price-rights";
+import { branchLevel, makeBranchLevel } from "./branch-prices";
+import { openingPriceChanges, openingPriceTargets, saveOpeningPrices, type PriceTo, type SheetPrice } from "./opening-prices";
 import { earnPoints } from "./members";
 import { resolveTenders, stampReceipt, type Tender } from "./payment-channels";
 import { postMoreTenders } from "./pos-sale";
@@ -1705,20 +1706,30 @@ export async function setItemPrice(_prev: unknown, fd: FormData): Promise<Action
   try {
     const co = await companyId();
     const itemId = str(fd, "item_id");
-    const levelId = str(fd, "price_level_id");
+    let levelId = str(fd, "price_level_id");
+    const branchId = str(fd, "branch_id");
     const uomId = str(fd, "uom_id");
-    const price = num(fd, "price");
+    // Left empty at a branch: no price of its own from that day, so it sells at the one behind it (0306).
+    const price = str(fd, "price") === "" ? null : num(fd, "price");
     const from = str(fd, "valid_from") || todayLocal();
 
     if (!itemId) return { error: await m("chooseItem") };
     if (!levelId) return { error: await m("choosePriceLevel") };
-    if (await notMyPriceLists(user, [levelId])) return { error: await m("priceListNotYours") };
+    if (branchId ? !pricesBranch(user, branchId) : await notMyPriceLists(user, [levelId])) return { error: await m("priceListNotYours") };
     if (!uomId) return { error: await m("choosePriceUnit") };
-    if (!(price >= 0)) return { error: await m("priceNegative") };
+    if (price === null ? !branchId : !(price >= 0)) return { error: await m("priceNegative") };
 
     const [item] = await sql`
       select id, code, parent_item_id from item where id = ${itemId} and company_id = ${co}`;
     if (!item) return { error: await m("itemNotOurs") };
+
+    if (branchId) {
+      const used = await usedAt(co, levelId, branchId);
+      if (!used) return { error: await m("priceLevelNotHere") };
+      const own = price === null ? await branchLevel(sql, co, branchId, used) : await makeBranchLevel(sql, co, branchId, used);
+      if (!own) return { ok: true };
+      levelId = own;
+    }
 
     /* One variant, or every variant of its model that is sold in this unit
        (Red S, Red M, Blue L… all at 12,000 a box): one dated price each. */
@@ -1735,6 +1746,7 @@ export async function setItemPrice(_prev: unknown, fd: FormData): Promise<Action
     await sql`
       insert into item_price (company_id, item_id, price_level_id, uom_id, currency, price, valid_from, note)
       select ${co}, v, ${levelId}, ${uomId}, 'MMK', ${price}, ${from}::date, ${str(fd, "note") || null} from unnest(${ids}::uuid[]) v
+       where ${price}::numeric is not null or exists (select 1 from item_price ip where ip.item_id = v and ip.price_level_id = ${levelId} and ip.uom_id = ${uomId})
       on conflict (company_id, item_id, price_level_id, uom_id, currency, valid_from)
       do update set price = excluded.price, note = excluded.note`;
   } catch (e) {
@@ -1745,6 +1757,16 @@ export async function setItemPrice(_prev: unknown, fd: FormData): Promise<Action
   revalidatePath("/sales/new");
   if (fd.get("stay")) return { ok: true };
   redirectWithToast("/items/prices", await m("priceSet"));
+}
+
+/** The company level behind a level id, when this branch uses it; null otherwise, and for another branch's own prices. */
+async function usedAt(co: string, levelId: string, branchId: string): Promise<string | null> {
+  if (!isUuid(levelId) || !isUuid(branchId)) return null;
+  const [l] = await sql`
+    select b.id from price_level p join price_level b on b.id = coalesce(p.of_level_id, p.id)
+     where p.id = ${levelId} and p.company_id = ${co} and (p.branch_id is null or p.branch_id = ${branchId})
+       and (not ${branchId}::uuid = any(b.not_at) or b.id = fn_sale_price_level(${co}))`;
+  return (l?.id as string) ?? null;
 }
 
 /** Back to "no price": every price this item had at this level goes, so the cell reads Set again. */
@@ -2574,6 +2596,12 @@ export async function createSalesInvoice(_prev: unknown, fd: FormData): Promise<
       fd.set("cash_account_id", tenders[0].channel.accountId as string);
     }
 
+    // The level named on the invoice is one of its own branch's (0306): never another branch's prices.
+    const askedLevel = str(fd, "price_level_id"), sellsAt = str(fd, "location_id");
+    const [sellingBranch] = askedLevel && isUuid(sellsAt) ? await sql`select fn_location_branch(${sellsAt}::uuid) as id` : [];
+    const priceLevelId = sellingBranch?.id ? await usedAt(co, askedLevel, sellingBranch.id as string) : null;
+    if (askedLevel && !priceLevelId) return { error: await m("priceLevelNotHere") };
+
     const input = {
       companyId: co,
       partnerId: str(fd, "partner_id"),
@@ -2591,7 +2619,7 @@ export async function createSalesInvoice(_prev: unknown, fd: FormData): Promise<
       priceIncludesTax: fd.get("price_includes_tax") !== null,
       // Which column of the price list filled the lines, kept as a record of
       // what was applied rather than as a control over what was charged.
-      priceLevelId: str(fd, "price_level_id") || null,
+      priceLevelId,
       toDeliver,
       cashIn,
       cashAccountId: str(fd, "cash_account_id") || null,
@@ -4998,7 +5026,8 @@ export async function getFormData() {
             -- voucher before being told the first line was never possible.
             and not exists (select 1 from item c where c.parent_item_id = i.id)
           order by i.code`,
-    sql`select id, code, name, is_quarantine, is_transit, coalesce(parent_id, id) as branch_id, fn_branch_price_level(id) as price_level_id from location
+    sql`select id, code, name, is_quarantine, is_transit, fn_location_branch(id) as branch_id,
+               (select b.name from location b where b.id = fn_location_branch(location.id)) as branch_name from location
          where company_id = ${co} and is_stock_location and is_active order by code`,
     // Volume bands in force today, so the voucher previews the same discounts
     // the engine will apply.
@@ -5045,13 +5074,16 @@ export async function getFormData() {
           select distinct on (ip.item_id, ip.price_level_id, ip.uom_id) ip.item_id, ip.price_level_id, ip.uom_id, ip.price
             from item_price ip
            where ip.company_id = ${co} and ip.valid_from <= fn_shop_today()
+             -- Someone kept to one branch is not sent the others' own prices (0306).
+             and (${user.branchId}::uuid is null or not exists (select 1 from price_level v where v.id = ip.price_level_id and v.branch_id <> ${user.branchId}::uuid))
            order by ip.item_id, ip.price_level_id, ip.uom_id, ip.valid_from desc) cur
          where cur.price is not null`,
 
     // The shop's default level first (Retail on a retail shop, 0236), so every
     // form that falls back to the first level falls back to the same one.
-    sql`select id, code, name, sort_order from price_level
-         where company_id = ${co} order by id = fn_default_price_level(${co}) desc, sort_order`,
+    sql`select id, code, name, sort_order, branch_id, of_level_id, not_at from price_level
+         where company_id = ${co} and (${user.branchId}::uuid is null or branch_id is null or branch_id = ${user.branchId}::uuid)
+         order by id = fn_default_price_level(${co}) desc, sort_order, code`,
 
     sql`select document_id, doc_no, partner_id, posting_date, due_date,
                 gross_total, outstanding, aging_bucket
@@ -5306,23 +5338,16 @@ export async function updateLocation(_prev: unknown, fd: FormData): Promise<Acti
       }, id);
     }
 
-    // A branch's price list (0286): only a branch has one, and only one of this company's lists.
-    const levelId = str(fd, "price_level_id");
-    if (levelId && !(isUuid(levelId) && (await sql`select 1 from price_level where id = ${levelId} and company_id = ${co}`).length)) {
-      return { error: await m("choosePriceLevel") };
-    }
-    const keepLevel = !parentId && !fd.has("price_level_id");
-
     await sql`
       update location set
         code = ${code}, name = ${name}, name_my = ${str(fd, "name_my") || null},
-        price_level_id = ${parentId ? null : keepLevel ? sql`price_level_id` : levelId || null},
         parent_id = ${parentId}, is_stock_location = ${fd.get("is_stock_location") === "on"},
         is_active = ${fd.get("is_active") === "on"},
         -- A branch's address and phone, for its receipts; a warehouse has none.
         address = ${parentId ? null : str(fd, "address").slice(0, 300) || null},
         phone = ${parentId ? null : str(fd, "phone").slice(0, 60) || null}
       where id = ${id} and company_id = ${co}`;
+    await sql`select fn_name_branch_price_levels(${co})`;
   } catch (e) {
     return { error: e instanceof Error ? e.message : String(e) };
   }
@@ -5380,7 +5405,7 @@ export async function activateLocation(_prev: unknown, fd: FormData): Promise<Ac
 const HOLDERS: Record<string, string> = {
   app_user: "user", location: "warehouse", receipt_template: "receipt template", document: "document",
   stock_movement: "stock movement", stock_balance: "stock balance", stock_serial: "phone",
-  journal_line: "ledger line", payment_channel_branch_account: "payment method account",
+  journal_line: "ledger line", price_level: "price list", payment_channel_branch_account: "payment method account",
 };
 
 /**
@@ -9304,9 +9329,8 @@ export async function checkOpeningPrices(branchId: string | null, list: SheetPri
   const co = await companyId();
   const branch = await openingPriceTargets(sql, co, me.branchId ?? (branchId && isUuid(branchId) ? branchId : null));
   if (!branch) return null;
-  const rows = (Array.isArray(list) ? list.slice(0, 20_000) : []).filter((x) => isUuid(String(x?.itemId))).map((x) => ({ itemId: x.itemId, price: Number(x.price) }));
-  return { branch: branch.name, level: branch.levelName, to: managesPriceLists(me) ? branch.to : (["NONE"] as PriceTo[]),
-    changes: (await openingPriceChanges(sql, co, branch.levelId, rows)) as PriceChange[] };
+  const rows = (Array.isArray(list) ? list.slice(0, 20_000) : []).filter((x) => isUuid(String(x?.itemId))).map((x) => ({ itemId: x.itemId, price: Number(x.price), ...(x.levelId && isUuid(String(x.levelId)) ? { levelId: x.levelId } : {}) }));
+  return { branch: branch.name, to: managesPriceLists(me) ? branch.to : (["NONE"] as PriceTo[]), ...(await openingPriceChanges(sql, co, branch.id, rows)) };
 }
 
 /** STOCK or BALANCES, as the screen sends it (0287); anything else is an opening of both. */
@@ -9649,6 +9673,12 @@ export async function deleteRadarPreset(
 
 // --------------------------------------------------------- price levels --
 
+/** The branches ticked on a price level's form: every branch of the company not ticked does not use it. */
+const notAtFrom = (co: string, fd: FormData) => sql`
+  coalesce((select array_agg(l.id) from location l where l.company_id = ${co} and l.parent_id is null
+             and l.id = any(${fd.getAll("branch").map(String).filter(isUuid)}::uuid[])
+             and not l.id = any(${fd.getAll("used_at").map(String).filter(isUuid)}::uuid[])), '{}')`;
+
 /**
  * A price level is a column on the price list: Wholesale, Retail, and
  * whatever else a business sells at. Setup creates the first two and, until
@@ -9662,14 +9692,20 @@ export async function deleteRadarPreset(
  */
 export async function createPriceLevel(_prev: unknown, fd: FormData): Promise<ActionResult> {
   if (!managesPriceLists(await requirePermission("items.manage"))) return { error: await m("priceListsCompanyAdmin") };
-  const code = str(fd, "code").toUpperCase();
+  let code = str(fd, "code").toUpperCase();
 
   try {
     const co = await companyId();
     const name = str(fd, "name");
 
-    if (!code) return { error: await m("codeRequired") };
     if (!name) return { error: await m("nameRequired") };
+    // Shops with branches are asked for the name only (0306); the code comes from it.
+    if (!code) {
+      const base = name.toUpperCase().replace(/[^A-Z0-9]+/g, "").slice(0, 10) || "LEVEL";
+      const used = new Set((await sql`select code from price_level where company_id = ${co}`).map((r) => r.code as string));
+      code = base;
+      for (let i = 2; used.has(code); i++) code = `${base}${i}`;
+    }
 
     const dup = await sql`
       select 1 from price_level where company_id = ${co} and code = ${code}`;
@@ -9679,11 +9715,11 @@ export async function createPriceLevel(_prev: unknown, fd: FormData): Promise<Ac
     // customers on no level get quoted.
     const [last] = await sql`
       select coalesce(max(sort_order), 0) + 1 as next
-        from price_level where company_id = ${co}`;
+        from price_level where company_id = ${co} and branch_id is null`;
 
     await sql`
-      insert into price_level (company_id, code, name, sort_order)
-      values (${co}, ${code}, ${name}, ${Number(last.next)})`;
+      insert into price_level (company_id, code, name, sort_order, not_at)
+      values (${co}, ${code}, ${name}, ${Number(last.next)}, ${notAtFrom(co, fd)})`;
   } catch (e) {
     if (isUniqueViolation(e)) return { error: await m("codeUsed", { code }) };
     return { error: e instanceof Error ? e.message : String(e) };
@@ -9713,7 +9749,8 @@ export async function updatePriceLevel(_prev: unknown, fd: FormData): Promise<Ac
     await sql`
       update price_level
          set code = ${code}, name = ${name}, sort_order = ${order}
-       where id = ${id} and company_id = ${co}`;
+       where id = ${id} and company_id = ${co} and branch_id is null`;
+    await sql`select fn_name_branch_price_levels(${co})`;
   } catch (e) {
     if (isUniqueViolation(e)) return { error: await m("codeUsed", { code }) };
     return { error: e instanceof Error ? e.message : String(e) };
@@ -9724,6 +9761,27 @@ export async function updatePriceLevel(_prev: unknown, fd: FormData): Promise<Ac
   redirectWithToast("/items/prices?levels=1", "Price level saved");
 }
 
+/** Ticks or unticks a branch on a price level (0306). Its own prices there are kept, and come back with the tick. */
+export async function setPriceLevelBranch(levelId: string, branchId: string, on: boolean): Promise<ActionResult> {
+  if (!managesPriceLists(await requirePermission("items.manage"))) return { error: await m("priceListsCompanyAdmin") };
+  try {
+    const co = await companyId();
+    if (!isUuid(levelId) || !isUuid(branchId)) return { error: await m("choosePriceLevel") };
+    const r = await sql`
+      update price_level p
+         set not_at = case when ${on === true} then array_remove(p.not_at, l.id) else array_append(array_remove(p.not_at, l.id), l.id) end
+        from location l
+       where p.id = ${levelId} and p.company_id = ${co} and p.branch_id is null and p.id <> fn_sale_price_level(${co})
+         and l.id = ${branchId} and l.company_id = ${co} and l.parent_id is null`;
+    if (!r.count) return { error: await m("priceLevelAlways") };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : String(e) };
+  }
+  revalidatePath("/items/prices");
+  revalidatePath("/sales/new");
+  return { ok: true };
+}
+
 export async function deletePriceLevel(_prev: unknown, fd: FormData): Promise<ActionResult> {
   if (!managesPriceLists(await requirePermission("items.manage"))) return { error: await m("priceListsCompanyAdmin") };
   try {
@@ -9732,19 +9790,19 @@ export async function deletePriceLevel(_prev: unknown, fd: FormData): Promise<Ac
     if (!id) return { error: await m("choosePriceLevel") };
 
     const [last] = await sql`
-      select count(*)::int as n from price_level where company_id = ${co}`;
+      select count(*)::int as n from price_level where company_id = ${co} and branch_id is null`;
     if (Number(last.n) <= 1) {
       return { error: "This is the only price level — every item needs somewhere to be priced" };
     }
 
-    await sql`delete from price_level where id = ${id} and company_id = ${co}`;
+    await sql`delete from price_level where id = ${id} and company_id = ${co} and branch_id is null`;
   } catch (e) {
     if (isForeignKeyViolation(e)) {
       // There is no is_active on price_level to fall back on, so say what
       // actually has to happen rather than offering a retire that does not
       // exist.
       return {
-        error: "This level is in use by a price, a customer, a branch or a posted document. " +
+        error: "This level is in use by a price, a branch's own prices, a customer or a posted document. " +
                "Clear those first — a document keeps the level it was priced at.",
       };
     }

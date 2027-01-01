@@ -5,7 +5,8 @@ import { WarehouseSelect } from "@/components/warehouse-select";
 import { useActionState, useEffect, useMemo, useState } from "react";
 import type { ActionResult, PickerItem } from "@/lib/actions";
 import type { AwaitingLine } from "@/lib/queries";
-import { UnitToggle, AddPackInline, PerUnit, UnitSteps, startLine, listPrice, priceInUnit } from "@/components/unit-toggle";
+import { UnitToggle, AddPackInline, PerUnit, UnitSteps, startLine, priceInUnit } from "@/components/unit-toggle";
+import { chainPrice, priceChain, type PriceLevel } from "@/lib/price-levels";
 import { addItemPack } from "@/lib/actions";
 import { ItemPicker } from "./item-picker";
 import { AddItemsBar, type Pick } from "./add-items-bar";
@@ -30,8 +31,7 @@ type Partner = {
   price_level_id?: string | null;
 };
 type ItemPrice = { item_id: string; price_level_id: string; price: string };
-type PriceLevel = { id: string; name: string };
-type Location = { id: string; code: string; name: string };
+type Location = { id: string; code: string; name: string; branch_id?: string | null };
 type Line = {
   key: number; itemId: string; qty: string; unitPrice: string;
   /** "" is the item's own unit. A pack's uom id otherwise. */
@@ -187,10 +187,24 @@ export function OrderForm({
   const defaultLevelId = priceLevels[0]?.id ?? null;
   const activeLevelId =
     partners.find((x) => x.id === partnerId)?.price_level_id ?? defaultLevelId;
+  const branchOf = (loc: string) => locations.find((l) => l.id === loc)?.branch_id ?? null;
 
-  /** The list price of one unit at a level: the customer's, unless another is given (0236). */
-  function priceFor(itemId: string, uomId?: string | null, levelId: string | null = activeLevelId): number {
-    return listPrice(itemPrices as never, byId(itemId) as never, levelId, uomId);
+  /** The list price of one unit at a level, at the branch the order goes out from: the customer's, unless another is given (0236, 0306). */
+  function priceFor(itemId: string, uomId?: string | null, levelId: string | null = activeLevelId, loc: string = locationId): number {
+    const item = byId(itemId);
+    return chainPrice(itemPrices, item, priceLevels, priceChain(priceLevels, branchOf(loc), levelId), uomId,
+      item && packsFor(item).find((p) => p.uomId === uomId)?.factor);
+  }
+
+  /** Another warehouse: when its branch prices differently, suggested prices follow, typed ones stay. */
+  function changeLocation(id: string) {
+    setLocationId(id);
+    if (!isSales || branchOf(id) === branchOf(locationId)) return;
+    setLines((ls) => ls.map((l) => {
+      if (!l.itemId || (l.unitPrice && Number(l.unitPrice) !== priceFor(l.itemId, l.uomId))) return l;
+      const p = priceFor(l.itemId, l.uomId, activeLevelId, id);
+      return { ...l, unitPrice: p > 0 ? String(p) : l.unitPrice };
+    }));
   }
 
   function pickItem(key: number, itemId: string) {
@@ -307,7 +321,7 @@ export function OrderForm({
 
             <div className="field">
               <label htmlFor="location_id"><Warehouse size={13} aria-hidden="true" />{t("warehouse")}</label>
-              <WarehouseSelect locations={locations} id="location_id" name="location_id" value={locationId} onChange={(e) => setLocationId(e.target.value)} required />
+              <WarehouseSelect locations={locations} id="location_id" name="location_id" value={locationId} onChange={(e) => changeLocation(e.target.value)} required />
             </div>
 
             <div className="field">

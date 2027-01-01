@@ -170,7 +170,7 @@ export async function stockLedger(co: string, w: LedgerWindow & { categoryId: st
       from t join item i on i.id = t.item_id join uom u on u.id = i.base_uom_id
       left join item_group g on g.id = i.item_group_id left join brand b on b.id = i.brand_id
       left join lateral (
-        select ip.price from item_price ip join price_level pl on pl.id = ip.price_level_id
+        select ip.price from item_price ip join price_level pl on pl.id = ip.price_level_id and pl.branch_id is null
          where ip.company_id = i.company_id and ip.item_id = i.id and ip.uom_id = i.base_uom_id and ip.valid_from <= fn_shop_today()
          order by pl.sort_order, pl.code, ip.valid_from desc limit 1) sp on true
      where (t.moved or abs(t.cq) > 0.0001 or abs(t.cv) > 0.5)

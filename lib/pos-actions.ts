@@ -328,11 +328,12 @@ export async function tillConsigned(locationId: string): Promise<Record<string, 
 /**
  * A customer picked at the till (0271): their tier and what it gives, their
  * points, how far they are from the next tier, and the prices of their price
- * level (their own, else their tier's) so the lines can be repriced.
+ * level at this branch (their own level, else their tier's) so the lines can be repriced.
  */
-export async function posCustomerAction(partnerId: string) {
+export async function posCustomerAction(partnerId: string, locationId: string) {
   const user = await requirePermission("pos.sell");
-  if (!isUuid(partnerId)) return null;
+  if (!isUuid(partnerId) || !isUuid(locationId)) return null;
+  await assertMyBranch(locationId);
   const co = user.companyId;
   const tier = await tierOf(sql, co, partnerId);
   const [bp] = await sql`
@@ -341,10 +342,15 @@ export async function posCustomerAction(partnerId: string) {
      where bp.id = ${partnerId} and bp.company_id = ${co}`;
   if (!bp) return null;
   const prices = bp.level ? Object.fromEntries((await sql`
-    select distinct on (ip.item_id) ip.item_id, ip.price::float as price
-      from item_price ip join item i on i.id = ip.item_id and i.base_uom_id = ip.uom_id
-     where ip.company_id = ${co} and ip.price_level_id = ${bp.level} and ip.valid_from <= fn_shop_today()
-     order by ip.item_id, ip.valid_from desc`).map((r) => [r.item_id as string, r.price as number])) : {};
+    with c as (select fn_price_chain(${co}, ${locationId}::uuid, ${bp.level}::uuid) as chain),
+    cur as (
+      select distinct on (ip.item_id, ip.price_level_id) ip.item_id, ip.price_level_id, ip.price
+        from item_price ip join item i on i.id = ip.item_id and i.base_uom_id = ip.uom_id cross join c
+       where ip.company_id = ${co} and ip.price_level_id = any(c.chain) and ip.valid_from <= fn_shop_today()
+       order by ip.item_id, ip.price_level_id, ip.valid_from desc)
+    select distinct on (cur.item_id) cur.item_id, cur.price::float as price
+      from cur cross join c where cur.price is not null
+     order by cur.item_id, array_position(c.chain, cur.price_level_id)`).map((r) => [r.item_id as string, r.price as number])) : {};
   if (!tier) return { tier: null, card: bp.member_card_id as string | null, prices, points: 0, pointValue: 1, spent: 0, next: null };
   const [{ spent = 0 } = {}] = (await sql`select spent from (${SPEND_12M(co)}) s where s.partner_id = ${partnerId}`) as unknown as { spent: number }[];
   const [next] = await sql`

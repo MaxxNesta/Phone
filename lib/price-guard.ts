@@ -6,42 +6,40 @@ export type PriceProblem = {
   key: "discountNeedsManager" | "priceNeedsManager" | "freeNeedsManager" | "belowCostNeedsManager";
   values: Record<string, string | number>;
 };
-/** Per item: its name, the price it should sell at (null if none is set) and its average stock cost (null if unknown). */
-export type PriceFacts = Map<string, { name: string; price: number | null; cost: number | null }>;
+/**
+ * Per item: its name, the price it should sell at (null if none is set), its
+ * average stock cost (null if unknown), and its packs with their own price.
+ */
+export type PriceFacts = Map<string, { name: string; price: number | null; cost: number | null; packs?: { uomId: string; factor: number; price: number | null }[] }>;
 
 /**
- * The price an item should sell at: the customer's own price level, else
- * their member tier's (0271), else the branch's list (0286), else the RETAIL list price; and what a unit of
- * it costs on average across the stock on hand. One query for every line.
+ * The price an item should sell at here: at the customer's own price level,
+ * else their member tier's (0271), else the sale price, each the branch's own
+ * where it has one (fn_price_chain, 0306); and what a unit of it costs on
+ * average across the stock on hand. One query for every line.
  * A dealer sold at the dealer price is selling at their price, not at a
  * discount off retail.
  */
 export async function priceFacts(co: string, itemIds: string[], partnerId: string | null, locationId: string | null = null): Promise<PriceFacts> {
   const rows = await sql`
-    select i.id, i.name,
-           coalesce(
-             (select ip.price from item_price ip
-               where ip.item_id = i.id and ip.uom_id = i.base_uom_id and ip.valid_from <= fn_shop_today()
-                 and ip.price_level_id = (select coalesce(bp.price_level_id,
-                                                  (select t.price_level_id from member_tier t
-                                                    where t.id = bp.member_tier_id and nullif(trim(bp.member_card_id), '') is not null))
-                                            from business_partner bp where bp.id = ${partnerId}::uuid)
-               order by ip.valid_from desc limit 1),
-             -- The branch's own price list (0286), where it has this product.
-             (select ip.price from item_price ip
-               where ip.item_id = i.id and ip.uom_id = i.base_uom_id and ip.valid_from <= fn_shop_today()
-                 and ip.price_level_id = (select fn_branch_price_level(${locationId}::uuid))
-               order by ip.valid_from desc limit 1),
-             (select ip.price from item_price ip join price_level pl on pl.id = ip.price_level_id
-               where ip.item_id = i.id and ip.uom_id = i.base_uom_id and ip.valid_from <= fn_shop_today()
-                 -- RETAIL, or the first level where a shop named them otherwise (lib/phone.ts RETAIL_PRICE).
-                 and pl.id = (select l.id from price_level l where l.company_id = i.company_id
-                               order by (l.code = 'RETAIL') desc, l.sort_order, l.code limit 1)
-               order by ip.valid_from desc limit 1))::float as price,
+    with c as (
+      select fn_price_chain(${co}, ${locationId}::uuid, w.level) as chain,
+             -- What a pack sells for on no level: the list the product itself is priced on (0236).
+             fn_price_chain(${co}, ${locationId}::uuid, fn_default_price_level(${co})) as usual
+        from (select (select coalesce(bp.price_level_id,
+                                      (select t.price_level_id from member_tier t
+                                        where t.id = bp.member_tier_id and nullif(trim(bp.member_card_id), '') is not null))
+                        from business_partner bp where bp.id = ${partnerId}::uuid) as level) w
+    )
+    select i.id, i.name, fn_price_at(i.id, i.base_uom_id, c.chain)::float as price,
            (select sum(v.value_on_hand) / nullif(sum(v.qty_on_hand), 0) from v_stock_on_hand v
-             where v.company_id = ${co} and v.item_id = i.id and v.qty_on_hand > 0)::float as cost
-      from item i where i.company_id = ${co} and i.id = any(${itemIds})`;
-  return new Map(rows.map((r) => [r.id as string, { name: r.name as string, price: r.price as number | null, cost: r.cost as number | null }]));
+             where v.company_id = ${co} and v.item_id = i.id and v.qty_on_hand > 0)::float as cost,
+           -- The lower of the two: a dealer's box may be sold at the usual box price, and never above it for having a level.
+           coalesce((select json_agg(json_build_object('uomId', p.uom_id, 'factor', p.factor::float,
+                       'price', least(fn_price_at(i.id, p.uom_id, c.chain), fn_price_at(i.id, p.uom_id, c.usual))::float))
+                       from v_item_pack p where p.item_id = i.id), '[]'::json) as packs
+      from item i cross join c where i.company_id = ${co} and i.id = any(${itemIds})`;
+  return new Map(rows.map((r) => [r.id as string, { name: r.name as string, price: r.price as number | null, cost: r.cost as number | null, packs: r.packs }]));
 }
 
 /**
@@ -90,7 +88,8 @@ export async function priceProblem(
      a pack with its own price (0213) is held to that price, not to the
      piece price times the size: a box sold at its box price is no discount. */
   const packOf = new Map<string, { factor: number; price: number | null }>();
-  const packed = lines.filter((l) => l.uomId);
+  for (const [id, f] of known) for (const p of f.packs ?? []) packOf.set(`${id}|${p.uomId}`, p);
+  const packed = lines.filter((l) => l.uomId && !packOf.has(`${l.itemId}|${l.uomId}`));
   if (packed.length) {
     for (const r of await db`
       select item_id, uom_id, factor::float as factor, sale_price::float as price from v_item_pack

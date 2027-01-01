@@ -244,14 +244,14 @@ export function PosTill(props: {
   useEffect(() => {
     let live = true;
     setUsePoints(false);
-    (partnerId ? posCustomerAction(partnerId) : Promise.resolve(null)).then((m) => {
+    (partnerId ? posCustomerAction(partnerId, locationId) : Promise.resolve(null)).then((m) => {
       if (!live) return;
       setMember(m);
       setLines((ls) => ls.map((l) => (l.focReasonId || l.manualPrice || l.uomId ? l
         : { ...l, unitPrice: m?.prices?.[l.itemId] ?? l.retailPrice ?? l.unitPrice })));
     }).catch(() => live && setMember(null));
     return () => { live = false; };
-  }, [partnerId]);
+  }, [partnerId, locationId]);
 
   // --------------------------------------------------------------- totals --
   // Priced with the same function and bands the server posts with, so the

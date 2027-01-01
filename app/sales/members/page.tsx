@@ -28,7 +28,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   const f = (FILTERS as readonly string[]).includes(sp.f ?? "") ? sp.f! : "all";
   const [space, setting, levels] = await Promise.all([
     membersSpace(co), loyaltySetting(co),
-    sql`select id, name from price_level where company_id = ${co} order by sort_order, name`,
+    sql`select id, name from price_level where company_id = ${co} and branch_id is null order by sort_order, name`,
   ]);
   const manage = can(user, "discount.unlimited");
   const { tiers, members, month, months, year } = space;

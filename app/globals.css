@@ -12167,6 +12167,26 @@ td:has(> .line-unit) > input, td:has(> .line-unit) > .flagged { display: inline-
 .pl3-panel-foot { display: flex; align-items: center; gap: 8px; padding: 12px 16px 16px; }
 .pl3-panel-foot form { margin: 0; }
 
+/* A column per branch and level (2027-01-01): the branch above the level, a line where the next branch starts, a price that is not the branch's own in grey with where it comes from. */
+.pl3-branch { border: 1px solid var(--pl3-ink); border-radius: 12px; min-width: 190px; background: var(--u-bg); }
+.pl3-branch select { width: 100%; font-weight: 600; }
+.pl3-table th small.pl3-at { display: block; font-size: 13px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; }
+.pl3-table .pl3-next { border-left: 1px solid var(--pl3-field); }
+.pl3-from { color: var(--pl3-sub); }
+.pl3-from small { display: block; font-size: 12px; line-height: 1.35; white-space: normal; }
+.pl3-greynote { margin: 16px 0 0; font-size: 14px; }
+.pl3-levels .pl3-tickcol { text-align: center; }
+.pl3-tick { display: inline-grid; place-items: center; width: 44px; height: 44px; margin: -12px 0; cursor: pointer; }
+.pl3-tick input { width: 18px; height: 18px; margin: 0; accent-color: var(--u-ink); cursor: pointer; }
+.pl3-usedat { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px 20px; }
+.pl3-usedat legend { padding: 0; margin-bottom: 6px; font-size: 14px; font-weight: 500; }
+.pl3-usedat .hint { flex-basis: 100%; margin: 0; }
+@media (max-width: 760px) {
+  .pl3-head, .pl3-bar { flex-wrap: wrap; }
+  .pl3-head > div, .pl3-count, .pl3-search { flex: 1 1 100%; }
+  .pl3-branch, .pl3-select { flex: 1 1 100%; width: 100%; }
+}
+
 /* Manage price levels. */
 .pl3-dialog { position: fixed; width: min(720px, calc(100vw - 32px)); max-height: 90dvh; padding: 0; border: 0; border-radius: 16px; background: var(--u-bg);
   box-shadow: 0 24px 64px rgb(0 0 0 / 0.18); }
@@ -12185,7 +12205,7 @@ td:has(> .line-unit) > input, td:has(> .line-unit) > .flagged { display: inline-
 .pl3-levels td:last-child button:disabled { color: var(--u-faint); }
 .pl3-levels .r { text-align: right; }
 .pl3-levels td.code { font-weight: 600; }
-.pl3-levels td:last-child .actions { justify-content: flex-end; }
+.pl3-levels td:last-child .actions { justify-content: flex-end; flex-wrap: nowrap; }
 .pl3-dialog-foot { display: flex; justify-content: flex-end; padding: 12px 16px 16px; }
 /* The price list sits on white, as the preview does. */
 html:has(.pl3-page) body, .main:has(.pl3-page) { background: var(--u-bg); }

@@ -54,7 +54,7 @@ export const RETAIL_PRICE = sql`
                     order by (l.code = 'RETAIL') desc, l.sort_order, l.code limit 1)
     order by ip.valid_from desc limit 1)`;
 
-/** The price at a branch (0286): its own price list where the product has a price there, else RETAIL_PRICE. */
+/** The price at a branch (0286): its own sale price where the product has one there, else RETAIL_PRICE. */
 export const salePriceAt = (locationId: string | null) => sql`
   coalesce((select ip.price from item_price ip
              where ip.item_id = i.id and ip.uom_id = i.base_uom_id and ip.valid_from <= fn_shop_today()
@@ -128,7 +128,8 @@ async function sellable(companyId: string, locationId: string, term: string | nu
              where pn.item_id = i.id) as parts,
            i.base_uom_id, (select u.code from uom u where u.id = i.base_uom_id) as uom_code,
            coalesce((select json_agg(json_build_object('uomId', iu.uom_id, 'code', pu.code, 'factor', iu.factor::float,
-                                                      'price', iu.sale_price::float, 'barcode', iu.barcode, 'whole', pu.whole_numbers)
+                                                      -- The branch's own pack price where it has one (0306), else the product's.
+                                                      'price', fn_price_at(i.id, iu.uom_id, (select fn_price_chain(${companyId}, ${locationId}::uuid, fn_default_price_level(${companyId}))))::float, 'barcode', iu.barcode, 'whole', pu.whole_numbers)
                                      order by iu.standard, iu.factor desc)
                        from v_item_pack iu join uom pu on pu.id = iu.uom_id where iu.item_id = i.id), '[]'::json) as packs,
            (select bu.whole_numbers from uom bu where bu.id = i.base_uom_id) as whole,

@@ -17,7 +17,7 @@ export async function unitShelves(itemId: string): Promise<{ base: string; packs
   barcodes: Record<string, string>; canEditItem: boolean; shelves: Shelf[] }> {
   const u = await requirePermission("inventory.view");
   const [item] = isUuid(itemId) ? await sql`
-    select i.id, i.barcode, bu.name as unit_name, (select ip.price::float from item_price ip join price_level pl on pl.id = ip.price_level_id
+    select i.id, i.barcode, bu.name as unit_name, (select ip.price::float from item_price ip join price_level pl on pl.id = ip.price_level_id and pl.branch_id is null
                    where ip.item_id = i.id and ip.uom_id = i.base_uom_id and ip.valid_from <= fn_shop_today()
                    order by pl.sort_order, pl.code, ip.valid_from desc limit 1) as price
       from item i left join uom bu on bu.id = i.base_uom_id where i.id = ${itemId} and i.company_id = ${u.companyId}` : [];

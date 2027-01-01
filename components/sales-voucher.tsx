@@ -14,7 +14,8 @@ import { priceLines, type VolumeBand } from "@/lib/discount";
 import { applyOffers, type Offer } from "@/lib/offers";
 import { ItemPicker } from "./item-picker";
 import { AddItemsBar, type Pick } from "./add-items-bar";
-import { UnitToggle, LineUnit, PerUnit, priceInUnit, startLine, listPrice, type Pack } from "./unit-toggle";
+import { UnitToggle, LineUnit, PerUnit, priceInUnit, startLine, type Pack } from "./unit-toggle";
+import { chainPrice, levelAt, levelsAt, priceChain, type PriceLevel } from "@/lib/price-levels";
 import { PackLadder } from "./pack-sizes";
 import { PartnerPicker } from "./partner-picker";
 import Link from "next/link";
@@ -47,9 +48,8 @@ type Customer = {
   at_cost?: boolean;
 };
 type ItemPrice = { item_id: string; price_level_id: string; uom_id?: string | null; price: string };
-type PriceLevel = { id: string; code: string; name: string; sort_order: number };
-/** price_level_id: the price list of the warehouse's branch (0286), if it has one. */
-type Location = { id: string; code: string; name: string; price_level_id?: string | null };
+/** branch_id: the branch the warehouse is in, whose prices the invoice charges (0306). */
+type Location = { id: string; code: string; name: string; branch_id?: string | null; branch_name?: string | null };
 type StockRow = { item_id: string; location_id: string; qty_on_hand: string };
 type Salesman = { id: string; code: string; name: string; name_my: string | null; commission_pct: string };
 type CashAccount = { id: string; code: string; name: string };
@@ -398,21 +398,22 @@ export function SalesVoucher({
   const atCost = !!customer?.at_cost;
   // A walk-in at a retail counter pays the retail price, which is the one the
   // POS charges too; otherwise the first level, as before.
-  // The warehouse's branch may sell from its own list (0286), as its POS does.
-  const branchLevelId = (id: string) => locations.find((l) => l.id === id)?.price_level_id ?? null;
-  const defaultLevelFor = (loc: string) => branchLevelId(loc)
-    ?? (retail ? priceLevels.find((l) => l.code === "RETAIL") : undefined)?.id
-    ?? priceLevels[0]?.id ?? null;
-  const defaultLevelId = defaultLevelFor(locationId);
-  // The sale price the POS and the price guard fall back to: RETAIL, else the first level.
-  const retailLevelId = (priceLevels.find((l) => l.code === "RETAIL") ?? priceLevels[0])?.id ?? null;
+  // The level is a name; what it costs is the warehouse's branch's (0306), as at its POS.
+  const branchOf = (loc: string) => locations.find((l) => l.id === loc)?.branch_id ?? null;
+  const defaultLevelId = retail ? null : priceLevels[0]?.id ?? null;
   // The customer's level unless this one invoice says otherwise. The override
   // is for the occasion — a retail customer buying at wholesale today — and
   // goes back to the customer's own level when the customer changes.
   const [levelOverride, setLevelOverride] = useState<string | null>(null);
-  const customerLevelId = customer?.price_level_id ?? defaultLevelId;
-  const activeLevelId = levelOverride ?? customerLevelId;
-  const activeLevel = priceLevels.find((l) => l.id === activeLevelId);
+  const customerLevelId = levelAt(priceLevels, branchOf(locationId), customer?.price_level_id ?? defaultLevelId);
+  const activeLevelId = levelAt(priceLevels, branchOf(locationId), levelOverride ?? customerLevelId);
+  // Only this branch's: another branch's prices are never offered here.
+  const levelsHere = levelsAt(priceLevels, branchOf(locationId));
+  const activeLevel = levelsHere.find((l) => l.id === activeLevelId);
+  const levelName = (l: PriceLevel) => {
+    const branch = priceLevels.some((x) => x.branch_id) && locations.find((x) => x.id === locationId)?.branch_name;
+    return branch ? `${branch}, ${l.name}` : l.name;
+  };
 
   /**
    * Master data supplies the suggestion; the line stores what was actually
@@ -421,10 +422,9 @@ export function SalesVoucher({
    */
   /** The list price of one unit (a piece, or a box) at a level: the customer's, unless another is given (0236). */
   function priceFor(itemId: string, uomId?: string | null, levelId: string | null = activeLevelId, loc: string = locationId): number {
-    // No price on that level: the branch's list, then the sale price, as the price guard finds it (0286).
-    const priced = (lvl: string | null) => !!lvl && itemPrices.some((p) => p.item_id === itemId && p.price_level_id === lvl);
-    const level = [levelId, branchLevelId(loc), retailLevelId].find(priced) ?? levelId;
-    return listPrice(itemPrices, items.find((i) => i.id === itemId) as never, level, uomId);
+    const item = items.find((i) => i.id === itemId);
+    return chainPrice(itemPrices, item, priceLevels, priceChain(priceLevels, branchOf(loc), levelId), uomId,
+      item && packsOf(item).find((p) => p.uomId === uomId)?.factor);
   }
 
   /** The order these prices were agreed on, when one is behind them. */
@@ -476,8 +476,8 @@ export function SalesVoucher({
   /** Another warehouse: when its branch prices differently, suggested prices follow, typed ones stay. */
   function changeLocation(id: string) {
     setLocationId(id);
-    if (levelOverride || customer?.price_level_id || branchLevelId(id) === branchLevelId(locationId)) return;
-    const level = defaultLevelFor(id);
+    if (atCost || branchOf(id) === branchOf(locationId)) return;
+    const level = levelOverride ?? customer?.price_level_id ?? defaultLevelId;
     setLines((ls) =>
       ls.map((l) => {
         if (!l.itemId || l.allFree) return l;
@@ -1189,18 +1189,18 @@ export function SalesVoucher({
         this invoice is priced at can sit beside its status. */}
     {heading && (
       <DocHeading {...heading} badges={<>
-          {atCost ? <span className="pill atcost-pill">At purchase price</span> : activeLevel && priceLevels.length > 1 ? (
+          {atCost ? <span className="pill atcost-pill">At purchase price</span> : activeLevel && levelsHere.length > 1 ? (
               <select className="levelpick" value={activeLevelId ?? ""} aria-label="Price level for this invoice"
                 title={levelOverride ? "Changed for this invoice — the customer's own level is the default"
                   : "The customer's price level"}
                 onChange={(e) => chooseLevel(e.target.value)}>
-                {priceLevels.map((l) => (
-                  <option key={l.id} value={l.id}>{l.name}</option>
+                {levelsHere.map((l) => (
+                  <option key={l.id} value={l.id}>{levelName(l)}</option>
                 ))}
               </select>
             ) : activeLevel && (
               <span className="pill ok" title="Prices suggested at this level">
-                {activeLevel.name}
+                {levelName(activeLevel)}
               </span>
             )}
       </>}>{heading.help}</DocHeading>

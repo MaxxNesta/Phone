@@ -359,5 +359,19 @@ console.log("opening paste: serial column ok");
   assert.equal(pasteProblems([{ line: 1, text: "MI082: no empty place left for this number" }])[0].grow, "given");
   // No heading row: the first row is stock like the others, so an unknown code there is said, not skipped.
   assert.deepEqual(parseStockPaste("ZZ1\t2\t100\nAP01\t2\t100", items, br, "b1").errors.map((e) => e.line), [1]);
-  console.log("opening paste: problems and what to do ok");
+  // A column for each other price level of the branch (0306): the plain columns, the old system's report and a sheet in any order.
+{
+  const { stockByHeadings, levelHeading } = await import("../lib/opening-paste");
+  const lv = [{ id: "w", name: "Wholesale" }, { id: "d", name: "Dealer price" }], T = (...c: string[]) => c.join("\t");
+  assert.deepEqual(lv.map((l) => levelHeading(l.name)), ["Wholesale price", "Dealer price"]);
+  const plain = parseStockPaste(T("AP01", "2", "100", "", "", "", "", "", "500", "450", ""), items, br, "b1", undefined, lv).rows[0];
+  assert.deepEqual([plain.salePrice, plain.levelPrices], ["500", { w: "450" }]);
+  const rep = parseStockPaste([T("No", "Code", "Description", "Balance", "Pur Price", "Sale Price", "Wholesale Price", "DEALER"), T("1", "AP01", "Case", "3", "100", "500", "1,450", "400")].join("\n"), items, br, "b1", undefined, lv).rows[0];
+  assert.deepEqual([rep.salePrice, rep.levelPrices], ["500", { w: "1450", d: "400" }]);
+  const any = stockByHeadings([["Wholesale", "Selling Price", "Qty", "Item Code", "Shelf"], ["450", "500", "2", "AP01", "A1"]], lv)!;
+  assert.deepEqual([any.unused, any.sources.slice(8)], [["Shelf"], ["Selling Price", "Wholesale", null]]);
+  assert.deepEqual(parseStockPaste(any.text, items, br, "b1", undefined, lv).rows[0].levelPrices, { w: "450" });
+  assert.equal(parseStockPaste(T("AP01", "2", "100", "", "", "", "", "", "500", "450"), items, br, "b1").rows[0].levelPrices, undefined);
+}
+console.log("opening paste: problems and what to do ok");
 }

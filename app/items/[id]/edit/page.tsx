@@ -73,7 +73,7 @@ export default async function EditItem({ params, searchParams }: {
   ]);
   const familyIds = [id, ...variantRows.map((v) => v.id as string)];
   const [levels, prices, partNos, locked] = await Promise.all([
-    sql`select id, name from price_level where company_id = ${company.id}
+    sql`select id, name from price_level where company_id = ${company.id} and branch_id is null
          order by (code = 'RETAIL' and (select retail_mode from company where id = ${company.id})) desc, sort_order, code` as unknown as Promise<{ id: string; name: string }[]>,
     // Today's price per level and unit, for the product and every variant: the piece and each pack (0236).
     sql`select distinct on (ip.item_id, ip.price_level_id, ip.uom_id) ip.item_id, ip.price_level_id, ip.uom_id, ip.price,

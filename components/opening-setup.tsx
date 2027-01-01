@@ -14,7 +14,7 @@ import { notify, useNotice } from "@/components/toast";
 import { PartnerPicker } from "@/components/partner-picker";
 import { AddItemsBar, type Pick } from "@/components/add-items-bar";
 import type { PickerItem } from "@/lib/actions";
-import { parseAccountPaste, parseHundiPaste, parsePartnerPaste, STOCK_COLUMNS, stockByHeadings, newStockRows, placesToPutBack, imeiProduct, parseStockPaste, stockSheetAsIs, type PasteError, type PastedImei } from "@/lib/opening-paste";
+import { parseAccountPaste, parseHundiPaste, parsePartnerPaste, STOCK_COLUMNS, levelHeading, type SheetLevel, stockByHeadings, newStockRows, placesToPutBack, imeiProduct, parseStockPaste, stockSheetAsIs, type PasteError, type PastedImei } from "@/lib/opening-paste";
 import type { SplitAttribute, SplitOption } from "@/lib/variant-names";
 import { matchPasteColumns } from "@/lib/column-match-actions";
 import { assetAtCutover, monthLabel, openingThrough, type OpeningAsset } from "@/lib/opening-assets";
@@ -46,6 +46,8 @@ type StockRow = {
   choices?: string[];
   /** The sheet's selling price: saved as the branch's price when the opening posts. */
   salePrice?: string;
+  /** The same at the branch's other price levels, by level id (0306). */
+  levelPrices?: Record<string, string>;
 };
 type Phone = { serial: string; imei2: string; cost: string };
 type PartnerRow = {
@@ -144,7 +146,9 @@ const nice = (d: string) => {
  * rows join the table; the ones that could not be read stay with the reason,
  * so fixing them and pressing again adds only those.
  */
-function PasteArea({ columns, onAdd, done, also, asIs, quiet = [], fill }: {
+function PasteArea({ columns, onAdd, done, also, asIs, quiet = [], fill, levels = [] }: {
+  /** The branch's other price levels: their columns come after the stock ones. */
+  levels?: SheetLevel[];
   /** Phones on the list with no number yet, and the form that takes them. */
   fill?: { count: number; codes: string[]; open: () => void };
   /** Columns read when present but not asked for here. */
@@ -239,7 +243,7 @@ function PasteArea({ columns, onAdd, done, also, asIs, quiet = [], fill }: {
   };
   /** A sheet pasted with its own headings: its columns are put in order and shown first, never read by position. */
   const add = () => {
-    const known = !preview && asIs && !stockSheetAsIs(text) ? stockByHeadings(text.split(/\r?\n/).filter((l) => l.trim()).map((l) => (l.includes("\t") ? l.split("\t") : l.split(",")))) : null;
+    const known = !preview && asIs && !stockSheetAsIs(text) ? stockByHeadings(text.split(/\r?\n/).filter((l) => l.trim()).map((l) => (l.includes("\t") ? l.split("\t") : l.split(","))), levels) : null;
     if (!known) return addRows();
     setText(known.text); setFound({ sources: known.sources, unused: known.unused }); setNote(null); setErrors([]); setPreview(true);
   };
@@ -251,6 +255,7 @@ function PasteArea({ columns, onAdd, done, also, asIs, quiet = [], fill }: {
     if (!errors.length) { setPreview(false); setNote(null); setFound(null); done(); }
   };
   const SHOWN = 300;
+  const isMoney = (c: string) => /^(Amount|Debit|Credit|Unit cost|Selling price)/.test(c) || levels.some((l) => levelHeading(l.name) === c);
   // Only the columns the sheet filled, or a person has typed into: the rest would be choices with nothing in them.
   const shownCols = columns.map((c, i) => ({ c, i }))
     .filter(({ i }) => !found || found.sources[i] || grid.some((r) => (r[i] ?? "").trim()));
@@ -273,7 +278,7 @@ function PasteArea({ columns, onAdd, done, also, asIs, quiet = [], fill }: {
                 <th className="tight">#</th>
                 {shownCols.map(({ c, i }) => (
                   // Quantity is a few digits and money a dozen: the room goes to names and IMEIs.
-                  <th key={c} className={/^Quantity/.test(c) ? "ob-qty" : /^(Amount|Debit|Credit|Unit cost|Selling price)/.test(c) ? "ob-money" : undefined}>
+                  <th key={c} className={/^Quantity/.test(c) ? "ob-qty" : isMoney(c) ? "ob-money" : undefined}>
                     {c}{found?.sources[i] && <span className="ob-from">from {found.sources[i]}</span>}
                   </th>
                 ))}
@@ -293,7 +298,7 @@ function PasteArea({ columns, onAdd, done, also, asIs, quiet = [], fill }: {
                             onChange: (e: React.ChangeEvent<HTMLInputElement>) => write(grid.map((x, i) => (i !== ri ? x : columns.map((_, j) => (j === ci ? e.target.value.replace(/[\t\r\n]/g, " ") : x[j] ?? ""))))),
                           };
                           // Money columns with commas; codes, IMEIs and quantities as typed.
-                          return /^(Amount|Debit|Credit|Unit cost|Selling price)/.test(c) ? <MoneyInput {...cell} className="r" />
+                          return isMoney(c) ? <MoneyInput {...cell} className="r" />
                             : <input {...cell} className={/^Quantity/.test(c) ? "r" : undefined} inputMode={/^Quantity/.test(c) ? "decimal" : undefined} />;
                         })()}
                       </td>
@@ -388,9 +393,11 @@ const PART_STEPS: Record<OpeningFormPart, readonly (typeof STEPS)[number][]> = {
  * tab halfway through a long stock list loses nothing.
  */
 export function OpeningSetup({
-  action, items, categories, locations, branches, customers, suppliers, accounts, today, consignmentHref, fa, early = [], restore = null, agents = [], people = [], variants, fiscalYears, accountRoles,
+  action, items, categories, locations, branches, customers, suppliers, accounts, today, consignmentHref, fa, early = [], restore = null, agents = [], people = [], variants, levels = [], fiscalYears, accountRoles,
   branchId = null, canPost = true, serverDraft = null, part = "ALL", fixedCutover = null, sharedCutover = null, postedStock = null,
 }: {
+  /** The branch's price levels besides the sale price: each is a column its sheet may have (0306). */
+  levels?: SheetLevel[];
   /** Which part of the opening this screen posts (0287); ADD adds debts to a posted balances opening. */
   part?: OpeningFormPart;
   /** The start date already set by the other part, or by the posted opening being added to. */
@@ -669,8 +676,16 @@ export function OpeningSetup({
 
   // Each part sends only its own lines and keeps only its own draft (0287).
   // The sheet's selling prices, one per product, checked against what the branch charges when the review opens.
-  const sheetPrices = useMemo(() => (wantStock ? [...new Map(stock.filter((r) => r.itemId && n(r.qty) > 0 && n(r.salePrice) > 0)
-    .map((r) => [r.itemId, n(r.salePrice)] as const).reverse())] : []).map(([itemId, price]) => ({ itemId, price })), [stock, wantStock]);
+  // One per product and price level; the sale price has no level id.
+  const sheetPrices = useMemo(() => {
+    const first = new Map<string, { itemId: string; price: number; levelId?: string }>();
+    for (const r of wantStock ? stock.filter((x) => x.itemId && n(x.qty) > 0) : []) {
+      for (const [levelId, v] of [["", r.salePrice] as const, ...Object.entries(r.levelPrices ?? {})]) {
+        if (n(v) > 0 && !first.has(`${r.itemId}|${levelId}`)) first.set(`${r.itemId}|${levelId}`, { itemId: r.itemId, price: n(v), ...(levelId ? { levelId } : {}) });
+      }
+    }
+    return [...first.values()];
+  }, [stock, wantStock]);
   const [priceCheck, setPriceCheck] = useState<Awaited<ReturnType<typeof checkOpeningPrices>> | "failed">(null);
   const [priceTo, setPriceTo] = useState<PriceTo | null>(null);
   const checkPrices = step === REVIEW && sheetPrices.length > 0;
@@ -1288,10 +1303,10 @@ export function OpeningSetup({
             )}
             <PasteArea done={() => setMode("rows")} asIs="stock"
               also={<><strong>Easiest: upload the Excel file.</strong> Its stock and IMEI tabs are read together. Pasting works too, <strong>with the heading row</strong>: the old system&rsquo;s <strong>Stock Status report</strong> (Code … Balance … Pur. Price … Sale Price) first, then the <strong>IMEI list</strong> (Code … Serial Number, IMEI (1), IMEI (2)), which fills the phones&rsquo; empty IMEI places and adds no stock.</>}
-              columns={STOCK_COLUMNS} quiet={shelves.length > 1 ? [] : ["Warehouse code"]}
+              columns={[...STOCK_COLUMNS, ...levels.map((l) => levelHeading(l.name))]} levels={levels} quiet={shelves.length > 1 ? [] : ["Warehouse code"]}
               fill={{ count: phoneQty - phoneUnits, codes: phones.filter((r) => slotsOf(r).some((p) => !p.serial.trim())).map((r) => itemOf(r.itemId)?.code ?? "").filter((c, i, all) => all.indexOf(c) === i), open: openFill }}
               onAdd={(text, grow) => {
-                const r = parseStockPaste(text, stocked, locations, pasteLoc || firstLoc, variants);
+                const r = parseStockPaste(text, stocked, locations, pasteLoc || firstLoc, variants, levels);
                 const imeis = (r as { imeis?: PastedImei[] }).imeis;
                 if (imeis) {
                   // An IMEI list fills the empty places of phones already here (the chosen warehouse first); it never adds stock.
@@ -1386,9 +1401,9 @@ export function OpeningSetup({
                   return { ...x, phones, units: undefined, qty: String(phones.length) };
                 }));
                 // A row already there from before its selling price was read takes it now; nothing else on it changes.
-                const price = new Map(skipped.filter((x) => x.itemId && x.salePrice).map((x) => [x.itemId, x.salePrice]));
-                if (price.size) setStock((rs) => rs.map((x) => (!x.salePrice && price.has(x.itemId) ? { ...x, salePrice: price.get(x.itemId) } : x)));
-                const priced = r.rows.filter((x) => x.salePrice).length;
+                const price = new Map(skipped.filter((x) => x.itemId && (x.salePrice || x.levelPrices)).map((x) => [x.itemId, x]));
+                if (price.size) setStock((rs) => rs.map((x) => { const p = price.get(x.itemId); return p ? { ...x, salePrice: x.salePrice || p.salePrice, levelPrices: p.levelPrices || x.levelPrices ? { ...p.levelPrices, ...x.levelPrices } : undefined } : x; }));
+                const priced = r.rows.reduce((t, x) => t + (x.salePrice ? 1 : 0) + Object.keys(x.levelPrices ?? {}).length, 0);
                 const joined = (r as { joined?: number }).joined ?? 0;
                 const codes = (rs: { itemId: string }[]) => {
                   const c = [...new Set(rs.map((x) => itemOf(x.itemId)?.code ?? "a row waiting for its choice"))];
@@ -1698,36 +1713,37 @@ export function OpeningSetup({
               <strong>Selling prices on your sheet</strong>
               {priceCheck === null ? <p className="hint" role="status">Checking {sheetPrices.length.toLocaleString("en-US")} prices…</p>
               : priceCheck === "failed" ? <p className="hint" role="status">The prices could not be checked, so they will not be saved. Open another step and come back to try again, or set them in Price levels after posting.</p>
-              : priceCheck.changes.length === 0 ? <p className="hint" role="status">All {sheetPrices.length.toLocaleString("en-US")} are what {priceCheck.branch} charges now. Nothing to change.</p>
+              : priceCheck.changes.length === 0 && !priceCheck.to.some((t) => priceCheck.saves[t]) ? <p className="hint" role="status">All {sheetPrices.length.toLocaleString("en-US")} are what {priceCheck.branch} charges now. Nothing to change.</p>
               : (
                 <>
-                  <p className="hint">{priceCheck.changes.length.toLocaleString("en-US")} of {sheetPrices.length.toLocaleString("en-US")} differ from what {priceCheck.branch} charges now.</p>
+                  <p className="hint">{priceCheck.changes.length.toLocaleString("en-US")} of {sheetPrices.length.toLocaleString("en-US")} differ from what {priceCheck.branch} charges now.
+                    {priceTo && priceTo !== "NONE" && <> Posting fills {priceCheck.saves[priceTo].toLocaleString("en-US")} price{s_(priceCheck.saves[priceTo])} in Price levels{priceTo === "OWN" ? ` for ${priceCheck.branch}` : ""}.</>}</p>
                   {priceCheck.to.length > 1 ? (
                     <label>Save them to{" "}
                       <select value={priceTo ?? ""} onChange={(e) => setPriceTo(e.target.value as PriceTo)}>
                         {priceCheck.to.map((t) => (
                           <option key={t} value={t}>
-                            {t === "OWN" ? (priceCheck.level ? `${priceCheck.level} price list` : `A new price list for ${priceCheck.branch} only`)
-                              : t === "SALE" ? (many || branchId ? "The company sale price (also changes branches without their own price)" : "The sale price") : "Nowhere: keep the prices as they are"}
+                            {t === "OWN" ? `${priceCheck.branch}’s own prices (other branches keep theirs)`
+                              : t === "SALE" ? (priceCheck.to.includes("OWN") ? "The company’s prices (also changes branches without their own)" : many || branchId ? `${priceCheck.branch}’s prices (branches with no price of their own sell at them too)` : "Price levels") : "Nowhere: keep the prices as they are"}
                           </option>
                         ))}
                       </select>
                     </label>
                   ) : <p className="hint">Only a company-wide administrator saves selling prices: they are kept with this draft for when one posts it.</p>}
-                  <details>
+                  {priceCheck.changes.length > 0 && <details>
                     <summary>{priceCheck.changes.length === 1 ? "See the price" : `See the ${priceCheck.changes.length.toLocaleString("en-US")} prices, biggest difference first`}</summary>
                     <div className="tablewrap ob-preview">
                       <table className="ob-table">
-                        <thead><tr><th>Item</th><th className="r">Now</th><th className="r">Your sheet</th></tr></thead>
+                        <thead><tr><th>Item</th>{levels.length > 0 && <th>Price level</th>}<th className="r">Now</th><th className="r">Your sheet</th></tr></thead>
                         <tbody>
                           {priceCheck.changes.slice(0, 300).map((c) => (
-                            <tr key={c.itemId}><td>{c.code} · {c.name}</td><td className="r m">{c.now == null ? "No price" : money(c.now)}</td><td className="r m">{money(c.price)}</td></tr>
+                            <tr key={`${c.itemId}|${c.level}`}><td>{c.code} · {c.name}</td>{levels.length > 0 && <td>{c.level}</td>}<td className="r m">{c.now == null ? "No price" : money(c.now)}</td><td className="r m">{money(c.price)}</td></tr>
                           ))}
                         </tbody>
                       </table>
                     </div>
                     {priceCheck.changes.length > 300 && <p className="page-sub">The first 300 are shown.</p>}
-                  </details>
+                  </details>}
                 </>
               )}
             </div>

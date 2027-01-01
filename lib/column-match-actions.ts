@@ -7,7 +7,7 @@ import { checkRowCount } from "./upload-limits";
 import { applyMatch, matchColumns } from "./ai-columns";
 import { requireFaPoster } from "./fa-access";
 import { FA_COLUMNS, FA_OPTIONAL, findHeader } from "./fa-import";
-import { NEED_HEADINGS, noHeadingRow, openingTabs, stockByHeadings, stockSheetAsIs } from "./opening-paste";
+import { NEED_HEADINGS, noHeadingRow, openingTabs, STOCK_COLUMNS, stockByHeadings, stockSheetAsIs } from "./opening-paste";
 
 /** sources: for each of our columns, the sheet heading it came from (null when the sheet has none); unused: the sheet's other headings. */
 /** asIs: a sheet the screen reads by its own headings, returned untouched (no AI). */
@@ -22,7 +22,7 @@ export async function matchPasteColumns(fd: FormData): Promise<Result> {
   await requirePermission("accounting.post");
   try {
     const targets = JSON.parse(str(fd, "columns") || "[]");
-    if (!Array.isArray(targets) || !targets.length || targets.length > 12 || !targets.every((t) => typeof t === "string" && t.length < 80)) {
+    if (!Array.isArray(targets) || !targets.length || targets.length > 30 || !targets.every((t) => typeof t === "string" && t.length < 80)) {
       return { error: "The screen sent no column list." };
     }
     // A workbook with the stock list and the IMEI list on two tabs: both, so neither is forgotten or pasted first (owner 2026-12-26).
@@ -40,7 +40,8 @@ export async function matchPasteColumns(fd: FormData): Promise<Result> {
     if (str(fd, "asIs") === "stock") {
       const text = tsv(rows);
       if (stockSheetAsIs(text)) return { text, asIs: true };
-      const known = stockByHeadings(rows);
+      // After the stock columns: one for each other price level of the branch (0306).
+      const known = stockByHeadings(rows, targets.slice(STOCK_COLUMNS.length).map((name) => ({ id: name, name })));
       if (known) return known;
       if (noHeadingRow(rows)) return { error: NEED_HEADINGS };
       // The model is told what a code is, or a sheet with both gives it the name.

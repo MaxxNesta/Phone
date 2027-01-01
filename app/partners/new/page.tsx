@@ -80,7 +80,7 @@ export default async function NewPartner({ searchParams }: { searchParams: Promi
 
   const currencies = await sql`select code, name from currency order by code`;
   const levels = (await sql`
-    select id, name from price_level where company_id = ${co.id} order by id = fn_default_price_level(${co.id}) desc, sort_order`
+    select id, name from price_level where company_id = ${co.id} and branch_id is null order by id = fn_default_price_level(${co.id}) desc, sort_order`
   ) as unknown as { id: string; name: string }[];
   const allCats = (await sql`
     select id, name, kind from partner_category

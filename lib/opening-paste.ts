@@ -65,6 +65,13 @@ function itemFinder<T extends Named>(list: T[]) {
 
 /** "Sale Price", "Selling Price", spaces aside; never "Sale Total Amount". */
 const SALE = /^(unit)?(sales?|selling|retail)\.?price$|^ရောင်း(စျေး|ဈေး)(နှုန်း)?$/i;
+/** A price level of the opening's branch besides the sale price (0306): its column is named after it, "Wholesale" or "Wholesale Price". */
+export type SheetLevel = { id: string; name: string };
+const bare = (s: string) => String(s ?? "").replace(/[\s\u200b-\u200d._()-]+/g, "").toLowerCase().replace(/(price|(စျေး|ဈေး)(နှုန်း)?)$/, "");
+/** What the level's column is called on the screen. */
+export const levelHeading = (name: string) => (/(price|စျေး|ဈေး|စျေးနှုန်း|ဈေးနှုန်း)$/i.test(name.trim()) ? name.trim() : `${name.trim()} price`);
+/** Each level's column in a heading row, -1 where the sheet has none. */
+const levelsIn = (head: string[], levels: SheetLevel[]) => levels.map((l) => head.findIndex((c) => bare(c) !== "" && bare(c) === bare(l.name)));
 /** Headings of a shop's own stock sheet, English or Myanmar, spaces and joiners aside. */
 const HEAD: [keyof StockHead, RegExp][] = [
   ["code", /^(item|stock|product)?(code|id|no\.?)$|^sku$/], ["barcode", /^barcode(no\.?)?$|^al(ias)?code$|^ean$|^upc$/],
@@ -80,19 +87,19 @@ export const STOCK_COLUMNS = ["Item code", "Quantity", "Unit cost", "IMEI", "IME
  * order the stock paste reads, no guessing. The code is the item code, or the
  * barcode on a row without one. Null when its headings do not say.
  */
-export function stockByHeadings(list: string[][]): { text: string; sources: (string | null)[]; unused: string[] } | null {
+export function stockByHeadings(list: string[][], levels: SheetLevel[] = []): { text: string; sources: (string | null)[]; unused: string[] } | null {
   const plain = (s: string) => String(s ?? "").replace(/[\s\u200b-\u200d_-]+/g, "").toLowerCase();
   for (let h = 0; h < Math.min(list.length, 20); h++) {
-    const at: StockHead = {};
+    const at: StockHead = {}, prices = levelsIn(list[h], levels);
     // "No" alone is a row number, never the item's code.
-    list[h].forEach((c, i) => { const f = plain(c) === "no" || plain(c) === "no." ? undefined : HEAD.find(([k, re]) => at[k] === undefined && re.test(plain(c))); if (f) at[f[0]] = i; });
+    list[h].forEach((c, i) => { const f = plain(c) === "no" || plain(c) === "no." || prices.includes(i) ? undefined : HEAD.find(([k, re]) => at[k] === undefined && re.test(plain(c))); if (f) at[f[0]] = i; });
     if ((at.code === undefined && at.barcode === undefined) || at.qty === undefined) continue;
     const get = (r: string[], i?: number) => (i === undefined ? "" : String(r[i] ?? "").replace(/[\t\r\n]+/g, " ").trim());
-    const order = [undefined, at.qty, at.cost, at.imei, at.imei2, at.serial, at.warehouse, at.name, at.sale];
+    const order = [undefined, at.qty, at.cost, at.imei, at.imei2, at.serial, at.warehouse, at.name, at.sale, ...prices.map((i) => (i < 0 ? undefined : i))];
     const said = (i?: number) => (i === undefined ? null : get(list[h], i));
     const text = list.slice(h + 1).filter((r) => r.some((c) => String(c ?? "").trim()))
       .map((r) => order.map((i, k) => (k ? get(r, i) : get(r, at.code) || get(r, at.barcode))).join("\t")).join("\n");
-    const used = new Set(Object.values(at));
+    const used = new Set([...Object.values(at), ...prices]);
     return { text, sources: order.map((i, k) => (k ? said(i) : [said(at.code), said(at.barcode)].filter(Boolean).join(" or "))),
       unused: list[h].filter((c, i) => String(c ?? "").trim() && !used.has(i)).map((c) => String(c).trim()) };
   }
@@ -151,11 +158,18 @@ export type PastedStock = { itemId: string; locationId: string; qty: string; uni
   phones?: { serial: string; imei2: string; cost: string }[];
   /** The sheet's selling price, when it has one: the branch's price, never part of the stock value. */
   salePrice?: string;
+  /** Its prices at the branch's other levels, by level id (0306). */
+  levelPrices?: Record<string, string>;
   /** The name matched more than one item: itemId stays blank until one is chosen. */
   choices?: string[] };
 
 /** A selling price above zero, or nothing: a blank or unreadable one never holds the stock row back. */
 const sold = (s?: string) => { const a = parseAmount(s ?? ""); return a && a > 0 ? { salePrice: String(a) } : {}; };
+/** The same for the branch's other price levels. */
+const soldAt = (levels: SheetLevel[], cell: (i: number) => string | undefined) => {
+  const at = levels.flatMap((l, i) => { const a = parseAmount(cell(i) ?? ""); return a && a > 0 ? [[l.id, String(a)]] : []; });
+  return at.length ? { levelPrices: Object.fromEntries(at) as Record<string, string> } : {};
+};
 /** Every IMEI-looking number in a cell: one, or several the old system joined with commas. */
 const numbersIn = (s: string) => s.split(/[\s,;/]+/).filter(Boolean);
 /** A row holding only IMEIs or serial numbers: the units of the item row above it. */
@@ -176,7 +190,7 @@ function imeiOnly(c: string[]): { serial: string; imei2: string }[] | null {
 
 /**
  * Stock: item code (or barcode) | quantity | unit cost | IMEI | IMEI 2 | serial number |
- * warehouse code (optional) | item name (optional, only to settle a code two products share) | selling price (optional). The serial number is the unit's when it has no
+ * warehouse code (optional) | item name (optional, only to settle a code two products share) | selling price (optional) | one price for each of `levels` (optional). The serial number is the unit's when it has no
  * IMEI (Wi-Fi tablets, watches, Macs; owner 2026-12-19). A phone is one row per handset with its IMEI (quantity 1 or
  * blank), or one item row with its quantity and the IMEIs on the rows under
  * it (2026-12-16, the old system's layout; several to a cell is fine). The
@@ -185,7 +199,7 @@ function imeiOnly(c: string[]): { serial: string; imei2: string }[] | null {
  * IMEI list whose headings were not copied: read as one, never as new stock.
  */
 export function parseStockPaste(text: string, items: (Named & { tracks_serial?: boolean })[], locations: Named[], defaultLoc: string,
-  variants?: { attributes: SplitAttribute[]; options: SplitOption[] }) {
+  variants?: { attributes: SplitAttribute[]; options: SplitOption[] }, levels: SheetLevel[] = []) {
   // Code, then name; then the name's shape, so "iphone 17 promax blue 128 gb"
   // finds "iPhone 17 Pro Max 128 GB / Blue" (2026-12-16, lib/variant-names.ts).
   const exact = itemFinder(items); const loc = finder(locations);
@@ -193,8 +207,8 @@ export function parseStockPaste(text: string, items: (Named & { tracks_serial?: 
   const find = (s: string, name = "") => { const r = exact(s, name); return r.hit || r.choices || !shaped ? r : shaped(s); };
   const imeiList = imeiListColumns(rows(text));
   if (imeiList) return { rows: [] as PastedStock[], ...parseImeiList(rows(text), imeiList, find) };
-  const report = reportColumns(rows(text));
-  if (report) return parseStockReport(rows(text), report, find, defaultLoc);
+  const report = reportColumns(rows(text), levels);
+  if (report) return parseStockReport(rows(text), report, find, defaultLoc, levels);
   if (codesNotFirst(rows(text), items)) return { rows: [] as PastedStock[], errors: rows(text).map(({ line }, _, all) => ({ line, text: noHeadingRow(all.map((r) => r.c)) ? NEED_HEADINGS : OTHER_ORDER })) };
   const bare = bareImeiList(rows(text));
   if (bare) return { rows: [] as PastedStock[], ...parseImeiList(bare, { code: 0, imei: 3, imei2: 4, sn: 5, desc: 7 }, find, true) };
@@ -216,6 +230,7 @@ export function parseStockPaste(text: string, items: (Named & { tracks_serial?: 
   for (const { line, c, under } of groups) {
     const fail = (text: string) => { errors.push({ line, text }); for (const u of under) errors.push({ line: u.line, text: "an IMEI of the item row above" }); };
     const [code = "", qty = "", cost = "", imeiCol = "", imei2 = "", sn = "", wh = "", named = "", sale = ""] = c;
+    const prices = { ...sold(sale), ...soldAt(levels, (i) => c[9 + i]) };
     // shortcut: a serial beside an IMEI is not kept (the IMEI names the phone); add device serials when wanted.
     const imei = imeiCol || sn.replace(/\s/g, "");
     const r = find(code, named); const it = r.hit;
@@ -234,13 +249,13 @@ export function parseStockPaste(text: string, items: (Named & { tracks_serial?: 
         const q = parseAmount(qty);
         if (!q) { fail(`${it!.code} is tracked by IMEI: give its quantity, or list its IMEIs under it`); continue; }
         out.push({ itemId: it!.id, locationId, qty: String(q), unitCost: String(unitCost),
-          phones: Array.from({ length: Math.min(5000, Math.floor(q)) }, () => ({ serial: "", imei2: "", cost: "" })), ...sold(sale) });
+          phones: Array.from({ length: Math.min(5000, Math.floor(q)) }, () => ({ serial: "", imei2: "", cost: "" })), ...prices });
         continue;
       }
       const said = qty ? parseAmount(qty) : null;
       if (said != null && said !== list.length) { fail(`${code}: quantity ${said} but ${list.length} IMEI${list.length === 1 ? "" : "s"}`); continue; }
       const k = `${it?.id ?? `?${key(code)}`}|${locationId}`;
-      const row = phones.get(k) ?? { itemId: it?.id ?? "", locationId, qty: "0", unitCost: String(unitCost), phones: [], ...choice, ...sold(sale) };
+      const row = phones.get(k) ?? { itemId: it?.id ?? "", locationId, qty: "0", unitCost: String(unitCost), phones: [], ...choice, ...prices };
       if (!phones.has(k)) { phones.set(k, row); out.push(row); }
       // The row's cost is the first phone's; a phone that differs keeps its own.
       for (const p of list) row.phones!.push({ ...p, cost: String(unitCost) === row.unitCost ? "" : String(unitCost) });
@@ -250,7 +265,7 @@ export function parseStockPaste(text: string, items: (Named & { tracks_serial?: 
     if (under.length) { fail(`${it!.code} is not tracked by IMEI, but IMEIs are listed under it`); continue; }
     const q = parseAmount(qty);
     if (!q) { fail(`quantity “${qty}” is not a number`); continue; }
-    out.push({ itemId: it?.id ?? "", locationId, qty: String(q), unitCost: String(unitCost), ...choice, ...sold(sale) });
+    out.push({ itemId: it?.id ?? "", locationId, qty: String(q), unitCost: String(unitCost), ...choice, ...prices });
   }
   return { ...addTogether(out), errors: errors.sort((x, y) => x.line - y.line) };
 }
@@ -268,6 +283,7 @@ function addTogether(list: PastedStock[]): { rows: PastedStock[]; joined: number
     const k = [r.itemId, r.locationId, r.phones ? "phones" : Number(r.unitCost)].join("|"), to = first.get(k);
     if (!to) { first.set(k, r); return true; }
     to.salePrice ??= r.salePrice;
+    if (r.levelPrices) to.levelPrices = { ...r.levelPrices, ...to.levelPrices };
     to.qty = String(Number((Number(to.qty) + Number(r.qty)).toFixed(4)));
     if (r.phones) to.phones!.push(...r.phones.map((p) => { const cost = p.cost || r.unitCost; return { ...p, cost: Number(cost) === Number(to.unitCost) ? "" : cost }; }));
     return false;
@@ -420,13 +436,14 @@ function parseImeiList(list: { line: number; c: string[] }[], at: NonNullable<Re
 }
 
 /** The old system's Stock Status report, known by its heading row: Code … Balance … Pur. Price. */
-function reportColumns(list: { c: string[] }[]) {
+function reportColumns(list: { c: string[] }[], levels: SheetLevel[] = []) {
   for (const { c } of list.slice(0, 40)) {
     const at = (re: RegExp) => c.findIndex((x) => re.test(x));
     // "Balance" is the report's own word; a plain Code | Qty | Cost sheet keeps the fixed columns (and its IMEI rows).
     const code = at(/^code$/i), qty = at(/^balance$/i);
+    const prices = levelsIn(c, levels);
     if (code >= 0 && qty >= 0 && code !== qty) return { code, qty, cost: at(/^(pur\.?\s*price|purchase price|unit cost|cost)$/i), desc: at(/^description$/i),
-      sale: c.findIndex((x) => SALE.test(x.replace(/\s+/g, ""))) };
+      sale: c.findIndex((x, i) => !prices.includes(i) && SALE.test(x.replace(/\s+/g, ""))), prices };
   }
   return null;
 }
@@ -438,7 +455,7 @@ function reportColumns(list: { c: string[] }[]) {
  * phone comes with one empty IMEI place per handset, to scan before posting.
  */
 function parseStockReport(list: { line: number; c: string[] }[], at: NonNullable<ReturnType<typeof reportColumns>>,
-  find: (s: string, name?: string) => { hit?: Named & { tracks_serial?: boolean }; choices?: Named[] }, defaultLoc: string) {
+  find: (s: string, name?: string) => { hit?: Named & { tracks_serial?: boolean }; choices?: Named[] }, defaultLoc: string, levels: SheetLevel[]) {
   const out: PastedStock[] = []; const errors: PasteError[] = [];
   let started = false;
   for (const { line, c } of list) {
@@ -458,7 +475,7 @@ function parseStockReport(list: { line: number; c: string[] }[], at: NonNullable
     const phones = r.hit?.tracks_serial
       ? Array.from({ length: Math.min(5000, Math.floor(q.amount)) }, () => ({ serial: "", imei2: "", cost: "" })) : undefined;
     out.push({ itemId: r.hit?.id ?? "", locationId: defaultLoc, qty: String(q.amount), unitCost: String(cost),
-      ...(phones ? { phones } : {}), ...(at.sale >= 0 ? sold(c[at.sale]) : {}), ...(r.choices ? { choices: r.choices.map((x) => x.id) } : {}) });
+      ...(phones ? { phones } : {}), ...(at.sale >= 0 ? sold(c[at.sale]) : {}), ...soldAt(levels, (i) => c[at.prices[i]]), ...(r.choices ? { choices: r.choices.map((x) => x.id) } : {}) });
   }
   return { ...addTogether(out), errors };
 }

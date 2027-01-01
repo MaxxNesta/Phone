@@ -42,7 +42,7 @@ export async function imeiDrawer(serialId: string) {
 
   // Price levels: what this variant sells at now, Retail first.
   const prices = await sql`
-    select pl.id, pl.code, pl.name,
+    select pl.id, pl.code, pl.name, pl.branch_id,
            (select ip.price::float from item_price ip
              where ip.item_id = ${u.item_id} and ip.price_level_id = pl.id and ip.valid_from <= fn_shop_today()
                and ip.uom_id = (select base_uom_id from item where id = ${u.item_id})
@@ -50,7 +50,7 @@ export async function imeiDrawer(serialId: string) {
       from price_level pl
      where pl.company_id = ${user.companyId}
      order by (pl.code = 'RETAIL') desc, pl.sort_order, pl.code`;
-  const retail = (prices as any[]).find((p) => p.code === "RETAIL" && p.price != null) ?? (prices as any[]).find((p) => p.price != null);
+  const retail = (prices as any[]).find((p) => p.code === "RETAIL" && p.price != null) ?? (prices as any[]).find((p) => p.price != null && !p.branch_id);
 
   let cost: null | {
     currency: string; rate: number; fcPrice: number | null; purchase: number | null;

@@ -1,3 +1,4 @@
+import { levelsAt } from "@/lib/price-levels";
 import { shortDate, todayLocal } from "@/lib/format";
 import Link from "next/link";
 import { ArrowUpRight, Building2, CheckCircle2, ChevronLeft, FileText, FileX, Landmark, Package, Plus, Undo2 } from "lucide-react";
@@ -472,6 +473,7 @@ export default async function OpeningSetupPage({ searchParams }: { searchParams:
         agents={agents as never}
         people={people as never}
         variants={variants}
+        levels={levelsAt(form.priceLevels as never, branchId).filter((l) => l.id !== (form.priceLevels[0] as { id?: string } | undefined)?.id).map((l) => ({ id: l.id, name: l.name }))}
         fiscalYears={years as never}
         accountRoles={roles.map((r) => r.role as string)}
       />

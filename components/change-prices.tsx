@@ -7,7 +7,7 @@ import { useNotice } from "@/components/toast";
 import type { PriceProduct } from "@/components/price-list";
 import { MoneyInput } from "./money-input";
 
-type Level = { id: string; name: string; isDefault: boolean };
+type Level = { id: string; name: string };
 type Act = (prev: unknown, fd: FormData) => Promise<ActionResult>;
 const mmk = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 2 });
 const ROUNDS = [["0", "Don’t round"], ["100", "Nearest 100"], ["500", "Nearest 500"], ["1000", "Nearest 1,000"], ["10000", "Nearest 10,000"]] as const;

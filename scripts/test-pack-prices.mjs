@@ -6,12 +6,12 @@
 //   2. a price change is a new dated row: last month's 10,000 stays beside this month's 12,000
 //   3. the product page's pack price (v_item_pack) is today's at the default level; a future one waits
 //   5. removing a price keeps the ones before it; the sale falls back
-//   4. listPrice: a unit's own price at the level; else the level's piece price × the pack;
+//   4. the forms' price (chainPrice): a unit's own price at the level; else the level's piece price × the pack;
 //      else the pack's default price; a piece with no price at the level takes any level's
 
 import postgres from "postgres";
 const sql = postgres(process.env.DATABASE_URL, { max: 1, onnotice: () => {} });
-const { listPrice } = await import("../components/unit-toggle.tsx");
+const { chainPrice, priceChain } = await import("../lib/price-levels.ts");
 
 let bad = 0;
 const check = (label, ok, detail = "") => { if (!ok) bad++; console.log(`  ${ok ? "PASS" : "FAIL"}  ${label}${detail ? "  " + detail : ""}`); };
@@ -56,7 +56,9 @@ try {
     check("3. pack sells at today's 12,000 (13,000 waits for next week)", at(PACK) === 12000, String(at(PACK)));
     check("   box sells at 65,000", at(BOX) === 65000, String(at(BOX)));
 
-    // 4. listPrice, as the sales invoice and order call it, with today's rows.
+    // 4. The list price, as the sales invoice and order call it, with today's rows.
+    const two = [{ id: def.id, code: "RETAIL", name: "Sale" }, { id: wh.id, code: "TWHS", name: "Wholesale" }];
+    const listPrice = (rows, item, level, u) => chainPrice(rows, item, two, priceChain(two, null, level), u, item.packs.find((p) => p.uomId === u)?.factor);
     const rows = await tx`select distinct on (price_level_id, uom_id) item_id, price_level_id, uom_id, price
         from item_price where item_id = ${item.id} and valid_from <= fn_shop_today()
         order by price_level_id, uom_id, valid_from desc`;
