@@ -14,7 +14,8 @@ import { LineRemove } from "./line-remove";
 import { useNotice } from "@/components/toast";
 import { HelpHint } from "./help-hint";
 import { packSplit } from "@/lib/pack-split";
-import { PerUnit, UnitToggle, packsOf as itemPacks } from "./unit-toggle";
+import { linesOfItem, together, unitQty, withUnitQty } from "@/lib/unit-lines";
+import { LineUnit, PerUnit, UnitSteppers, packsOf as itemPacks } from "./unit-toggle";
 import { Warehouse as WarehouseIcon, ArrowRightLeft, CalendarDays, Clock, Hash } from "lucide-react";
 
 type Item = PickerItem;
@@ -140,6 +141,15 @@ export function StockTransferForm({
   const addLine = () =>
     setLines((ls) => [...ls, { key: Math.max(0, ...ls.map((l) => l.key)) + 1, itemId: "", qty: "" }]);
 
+  const plain = (l: Line) => !named(l);
+  /** A product's units are typed side by side on its first line; each unit is still a line of its own. */
+  const setUnits = (itemId: string, uomId: string, qty: string, done: boolean) => {
+    const next = withUnitQty(lines, linesOfItem(lines, itemId, plain), uomId, qty, done);
+    if (next) { setLines(next); return; }
+    addPicks([{ itemId, qty: Number(qty), uomId: uomId || null }]);
+    setLines((ls) => together(ls, itemId, plain));
+  };
+
   const removeLine = (key: number) =>
     setLines((ls) => ls.filter((l) => l.key !== key));
 
@@ -239,6 +249,7 @@ export function StockTransferForm({
               )}
               {lines.map((l) => {
                 const item = byId(l.itemId);
+                const side = item && packsOf(l).length > 0 && plain(l) ? linesOfItem(lines, l.itemId, plain) : [];
                 const short = item?.is_stocked && pieces(l) > availableHere(l.itemId);
                 return (
                   <Fragment key={l.key}>
@@ -256,13 +267,14 @@ export function StockTransferForm({
                     </td>
                     <td className="narrow">
                       <span className="rtn-qty">
-                        <input type="number" min="0" step="any" value={l.qty}
-                          onChange={(e) => setLine(l.key, { qty: e.target.value })}
-                          aria-label={c("quantity")} />
-                        {item && (packsOf(l).length > 0
-                          ? <UnitToggle base={{ uomId: item.base_uom_id ?? "", code: item.uom_code }} packs={itemPacks(item)} qty={Number(l.qty) || 0}
-                              value={l.uomId ?? ""} label={w("countUnit")} onChange={(id) => setLine(l.key, { uomId: id ?? undefined })} />
-                          : <span className="line-unit">{item.uom_code}</span>)}
+                        {item && packsOf(l).length > 0
+                          ? side[0] === l ? <UnitSteppers base={{ code: item.uom_code }} packs={itemPacks(item)} label={item.name} qty={(u) => unitQty(side, u)}
+                                onSet={(u, q, done) => setUnits(l.itemId, u, q, done)} />
+                            : <span className="ust-more">{l.qty} <LineUnit item={item} uomId={l.uomId} /></span>
+                          : <><input type="number" min="0" step="any" value={l.qty}
+                                onChange={(e) => setLine(l.key, { qty: e.target.value })}
+                                aria-label={c("quantity")} />
+                              {item && <span className="line-unit">{item.uom_code}</span>}</>}
                       </span>
                     </td>
                     {shelfCosts && <td className="r">{!item || pieceCost(l) === null ? "—" : <>{fmtCost(pieceCost(l)! * factorOf(l))}<PerUnit item={item} uomId={l.uomId} /></>}</td>}

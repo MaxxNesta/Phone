@@ -5,7 +5,8 @@ import { WarehouseSelect } from "@/components/warehouse-select";
 import { useActionState, useEffect, useMemo, useState } from "react";
 import type { ActionResult, PickerItem } from "@/lib/actions";
 import type { AwaitingLine } from "@/lib/queries";
-import { UnitToggle, AddPackInline, PerUnit, UnitSteps, startLine, priceInUnit } from "@/components/unit-toggle";
+import { linesOfItem, together, unitQty, withUnitQty } from "@/lib/unit-lines";
+import { LineUnit, UnitSteppers, UnitToggle, AddPackInline, PerUnit, UnitSteps, startLine, priceInUnit } from "@/components/unit-toggle";
 import { chainPrice, priceChain, type PriceLevel } from "@/lib/price-levels";
 import { addItemPack } from "@/lib/actions";
 import { ItemPicker } from "./item-picker";
@@ -267,6 +268,15 @@ export function OrderForm({
     });
   }
 
+  const plain = (l: Line) => !byId(l.itemId)?.tracks_serial;
+  /** A product's units are typed side by side on its first line; each unit is still a line of its own. */
+  const setUnits = (itemId: string, uomId: string, qty: string, done: boolean) => {
+    const next = withUnitQty(lines, linesOfItem(lines, itemId, plain), uomId, qty, done);
+    if (next) { setLines(next); return; }
+    addPicks([{ itemId, qty: Number(qty), uomId: uomId || (isSales ? null : byId(itemId)?.base_uom_id ?? null) }]);
+    setLines((ls) => together(ls, itemId, plain));
+  };
+
   const removeLine = (key: number) =>
     setLines((ls) => ls.filter((l) => l.key !== key));
 
@@ -383,6 +393,7 @@ export function OrderForm({
               )}
               {lines.map((l, i) => {
                 const item = byId(l.itemId);
+                const side = item && packsFor(item).length > 0 && addingPack !== l.key && plain(l) ? linesOfItem(lines, l.itemId, plain) : [];
                 return (
                   <tr key={l.key}>
                     <td className="vc-no">{i + 1}</td>
@@ -408,6 +419,12 @@ export function OrderForm({
                         backTo={isSales ? "/sales/orders/new" : "/purchases/orders/new"}
                       />
                     </td>
+                    {side.length > 0 ? <td colSpan={2} className="ust-cell">
+                      {side[0] === l ? <><UnitSteppers base={{ code: item!.uom_code }} packs={packsFor(item!)} label={item!.name} qty={(u) => unitQty(side, u)}
+                          onSet={(u, q, done) => setUnits(l.itemId, u, q, done)} />
+                          <button type="button" className="ghost tiny ust-add" title={t("newUnit")} aria-label={t("newUnit")} onClick={() => setAddingPack(l.key)}><Plus size={13} aria-hidden="true" /></button></>
+                        : <span className="ust-more">{l.qty} <LineUnit item={{ packs: packsFor(item!), uom_code: item!.uom_code }} uomId={l.uomId} /></span>}
+                    </td> : <>
                     <td className="narrow qtycell">
                       <input type="number" min="0" step="any" value={l.qty}
                         onChange={(e) => setLine(l.key, { qty: e.target.value })}
@@ -466,7 +483,7 @@ export function OrderForm({
                         />
                       )}
                       {item && addingPack !== l.key && <UnitSteps packs={packsFor(item)} base={item.uom_code} />}
-                    </td>
+                    </td></>}
                     <td className="narrow pricecell">
                       <MoneyInput min="0" value={l.unitPrice}
                         onChange={(e) => setLine(l.key, { unitPrice: e.target.value })}

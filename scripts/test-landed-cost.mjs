@@ -178,6 +178,19 @@ try {
     await L.deleteLandedCost({ ...actor, id: again.id });
   });
 
+  await scenario("3b. Free goods on their own: the carriage is all they cost", async () => {
+    const it = await item("Free from supplier", false);
+    const [free] = await sql`select id from foc_reason where company_id = ${co.id} and applies_to = 'PURCHASE' limit 1`;
+    const gr = await P.postGoodsReceipt({ companyId: co.id, partnerId: supp.id, locationId: loc.id, docDate: today, lines: [{ itemId: it.id, qty: 10, unitCost: 0, focReasonId: free.id }] });
+    check("received at nothing, no journal", near(await glFor(gr.id, it.inv), 0));
+    let why = ""; await landed([gr.id], [charge("FREIGHT", 50_000, "VALUE")]).catch((e) => { why = e.message; });
+    check("by value there is nothing to split by, and it says what to choose", /Split equally/.test(why), why);
+    const lc = await landed([gr.id], [charge("FREIGHT", 50_000, "EQUAL")]);
+    const [lot] = await sql`select coalesce(sum(total_cost), 0)::float as v from stock_movement where item_id = ${it.id}`;
+    check("ten units now cost 50,000, 5,000 each", near(await glFor(lc.id, it.inv), 50_000) && near(lot.v, 50_000), fmt(lot.v));
+    check("inventory reconciles", near(await reconciled(), 0), fmt(await reconciled()));
+  });
+
   await scenario("4. Manual by product variant", async () => {
     const x = await item("Phone MX"), y = await item("Phone MY");
     const { gr, sn } = await receiveEach([[x, 1_000_000], [x, 1_000_000], [y, 1_000_000]]);

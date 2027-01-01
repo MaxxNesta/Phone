@@ -4367,6 +4367,12 @@
     "draftSaved": "Draft saved — nothing is in stock until it posts."
   },
   "invoiceForm": {
+    "bothTitle": "Both a discount and free goods?",
+    "bothText": "{off} off the {paid} that is paid for, and {free} free on top. If you meant only one, take the other away.",
+    "bothNoDiscount": "Take away the discount",
+    "bothNoFree": "Take away the free goods",
+    "qtyAndPrice": "Quantity and unit price",
+    "discountFor": "Discount and free goods for",
     "unitsOfItem": "How its units fit",
     "lockedFx": "At {doc}'s rate — the goods were valued on the day they arrived.",
     "theSupplier": "the supplier",
@@ -4619,6 +4625,7 @@
     "settled": "Settled"
   },
   "orderForm": {
+    "newUnit": "Add a pack size",
     "nAvailable": "{n} available",
     "orderDetails": "Order details",
     "customer": "Customer",

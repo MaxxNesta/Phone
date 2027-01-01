@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { Fragment, useState } from "react";
+import { Minus, Plus } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { packSteps } from "@/lib/pack-split";
 
@@ -173,6 +174,46 @@ export function UnitToggle({
             : `1 ${picked.code} = ${picked.factor} ${base.code}`}
         </span>
       )}
+    </span>
+  );
+}
+
+/**
+ * Every unit of a product side by side, as Give free has them: a carton and
+ * three pieces go in without opening anything twice. Each unit is its own line.
+ */
+export function UnitSteppers({ base, packs, qty, onSet, label, beside, max }: {
+  base: { code: string }; packs: Pack[];
+  /** What a unit stands at, as typed; "" is the product's own unit. */
+  qty: (uomId: string) => string;
+  /** done: finished with this unit (a button, or the box left), so an empty one may go. */
+  onSet: (uomId: string, qty: string, done: boolean) => void;
+  /** The product, for a screen reader. */
+  label: string;
+  /** What stands at the end of each unit's own row, such as its price. Given, the units go one under another. */
+  beside?: (uomId: string, code: string) => React.ReactNode;
+  max?: (uomId: string) => number;
+}) {
+  const tg = useTranslations("giveOut");
+  // What is being typed, kept as typed: "0." is on its way to 0.5.
+  const [typing, setTyping] = useState<{ uomId: string; text: string } | null>(null);
+  const units = [...[...packs].sort((a, b) => b.factor - a.factor), { uomId: "", code: base.code }];
+  return (
+    <span className={beside ? "ust ust-rows" : "ust"}>
+      {units.map((u) => {
+        const shown = typing?.uomId === u.uomId ? typing.text : qty(u.uomId), n = Number(shown) || 0;
+        const step = (by: number) => { setTyping(null); onSet(u.uomId, String(round(Math.max(0, n + by))), true); };
+        const one = (
+          <span className={`ust-one${n > 0 ? " on" : ""}`}>
+            <button type="button" className="ust-b" aria-label={tg("less", { unit: u.code, item: label })} disabled={n <= 0} onClick={() => step(-1)}><Minus size={13} aria-hidden="true" /></button>
+            <label><input className="ust-i" inputMode="decimal" value={shown} placeholder="0" aria-label={`${label}, ${u.code}`} onFocus={(e) => e.target.select()}
+              onChange={(e) => { const v = e.target.value.replace(/[^\d.]/g, ""); setTyping({ uomId: u.uomId, text: v }); onSet(u.uomId, v, false); }}
+              onBlur={() => { if (typing) { setTyping(null); onSet(u.uomId, typing.text, true); } }} /><small>{u.code}</small></label>
+            <button type="button" className="ust-b" aria-label={tg("more", { unit: u.code, item: label })} disabled={max ? n + 1 > max(u.uomId) : false} onClick={() => step(1)}><Plus size={13} aria-hidden="true" /></button>
+          </span>
+        );
+        return beside ? <span key={u.uomId || "base"} className="ust-row">{one}{beside(u.uomId, u.code)}</span> : <Fragment key={u.uomId || "base"}>{one}</Fragment>;
+      })}
     </span>
   );
 }

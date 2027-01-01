@@ -9,6 +9,7 @@ import { atCostPricesAction, type ActionResult, type PickerItem } from "@/lib/ac
 import type { Channel } from "@/lib/payment-channels";
 import { ReservedDialog, type Shortfall } from "./reserved-dialog";
 import { GiftDialog } from "./gift-dialog";
+import { BothNote } from "./both-note";
 import { GIVE_START, type GiveStart } from "@/lib/give-out-why";
 import { useRouter } from "next/navigation";
 import { availableAt, takesReserved, type ReservedRow } from "@/lib/available";
@@ -17,7 +18,8 @@ import { priceLines, type VolumeBand } from "@/lib/discount";
 import { applyOffers, type Offer } from "@/lib/offers";
 import { ItemPicker } from "./item-picker";
 import { AddItemsBar, type Pick } from "./add-items-bar";
-import { UnitToggle, LineUnit, PerUnit, priceInUnit, startLine, type Pack } from "./unit-toggle";
+import { linesOfItem, together, unitQty, withUnitQty } from "@/lib/unit-lines";
+import { UnitSteppers, UnitToggle, LineUnit, PerUnit, priceInUnit, startLine, type Pack } from "./unit-toggle";
 import { chainPrice, levelAt, levelsAt, priceChain, type PriceLevel } from "@/lib/price-levels";
 import { PackLadder } from "./pack-sizes";
 import { PartnerPicker } from "./partner-picker";
@@ -952,6 +954,8 @@ export function SalesVoucher({
   const amountOf = (t: TenderRow) => (t.amount === null ? toTake : Number(t.amount) || 0);
   const cashAmount = paymentType === "CASH" ? r(tenderRows.reduce((s, t) => s + amountOf(t), 0)) : 0;
   const balance = r(total - cashAmount);
+  const goodsToPay = r(total - deliveryFee);
+  const onlyFeeNow = paymentType === "CASH" && deliveryFee > 0 && goodsToPay > 0 && tenderRows.length === 1 && cashAmount === deliveryFee;
   /* An advance this customer paid earlier (2026-11-25): offered in a popup on
      posting, to pay what the sale leaves owing. Not for cash on delivery,
      which is owed only when handed over. */
@@ -1840,8 +1844,26 @@ export function SalesVoucher({
           const charged: Partial<Line> = l.allFree ? { allFree: false, unitPrice: String(priceFor(l.itemId, l.uomId) || "") } : {};
           const pct = (l.discountMode ?? "PCT") === "PCT";
           const promo = promoFor(l.itemId);
+          // Every unit of the product at once, each its own line. Another document's line, or a phone, keeps its one unit.
+          const plain = (x: Line) => !x.sourceLineId && !x.orderLineId && x.agreedPrice == null && !!x.allFree === !!l.allFree;
+          const own = item && !item.tracks_serial && (item.packs ?? []).length > 0 && plain(l) ? linesOfItem(lines, l.itemId, plain) : [];
+          const inUse = own.filter((x) => Number(x.qty) > 0);
+          const setUnits = (uomId: string, qty: string, done: boolean) => {
+            const next = withUnitQty(lines, own, uomId, qty, done);
+            if (!next) {
+              const price = l.allFree ? 0 : priceFor(l.itemId, uomId || null);
+              const line: Line = { key: Math.max(...lines.map((x) => x.key)) + 1, itemId: l.itemId, qty, uomId: uomId || undefined,
+                unitPrice: l.allFree ? "0" : price > 0 ? String(price) : "", discountPct: "", focQty: "", source: defaultSource(l.itemId),
+                focReasonId: l.allFree ? l.focReasonId : "", ...(l.allFree ? { allFree: true, hasFree: true } : {}) };
+              setLines(together([...lines, line], l.itemId, plain));
+              return;
+            }
+            setLines(next);
+            if (!next.some((x) => x.key === l.key)) setEditKey(own.find((x) => x !== l && Number(x.qty) > 0)?.key ?? null);
+          };
           const close = () => {
             setEditKey(null);
+            if (inUse.length > 0 && inUse.length < own.length) setLines(lines.filter((x) => !own.includes(x) || Number(x.qty) > 0));
             if (giftOnly && !askedGift.current) { askedGift.current = true; setAskGift(true); }
           };
           return (
@@ -1863,6 +1885,15 @@ export function SalesVoucher({
 
                 <div className="le-body">
                   <div className="le-grid">
+                    {own.length > 0 ? <div className="le-field le-units">Quantity and unit price{currency ? ` (${currency})` : ""}
+                      <UnitSteppers base={{ code: item!.uom_code }} packs={packsOf(item!)} label={item!.name} qty={(u) => unitQty(own, u)} onSet={setUnits}
+                        beside={(u, code) => {
+                          const x = own.find((y) => (y.uomId || "") === u);
+                          return x ? <><MoneyInput min="0" value={x.unitPrice} readOnly={x.allFree || (atCost && !!item?.is_stocked)} aria-label={`Unit price, ${code}`}
+                              onChange={(e) => setLine(x.key, { unitPrice: e.target.value })} /><span className="ust-amt">{fmt(amount(x))}</span></>
+                            : <><span className="ust-off">{l.allFree ? 0 : fmt(priceFor(l.itemId, u || null))}</span><span className="ust-amt" /></>;
+                        }} />
+                    </div> : <>
                     <label className="le-field">Quantity
                       <input type="number" min="0" step="any" value={l.qty} readOnly={!!(l.sourceLineId || l.orderLineId) && !billPart}
                         onChange={(e) => setLine(l.key, { qty: e.target.value })} />
@@ -1889,6 +1920,7 @@ export function SalesVoucher({
                         />
                       </div>
                     )}
+                    </>}
                     {(item?.packs ?? []).length > 0 && (
                       <div className="le-field le-units">How its units fit
                         <PackLadder base={item!.uom_code} packs={packsOf(item!).map((p) => ({ code: p.code, factor: p.factor, price: l.allFree ? 0 : priceFor(l.itemId, p.uomId) || null }))} />
@@ -1896,7 +1928,14 @@ export function SalesVoucher({
                     )}
                   </div>
 
-                  {!atCost && <>{!l.allFree && <section className="le-sec">
+                  {!atCost && <>{inUse.length > 1 && (
+                    <div className="ust-for">Discount and free goods for
+                      <div className="segmented" role="radiogroup" aria-label="Discount and free goods for">
+                        {inUse.map((x) => <button key={x.key} type="button" role="radio" aria-checked={x === l} className={`seg${x === l ? " on" : ""}`} onClick={() => setEditKey(x.key)}>
+                          {packsOf(item!).find((p) => p.uomId === x.uomId)?.code ?? item!.uom_code}</button>)}
+                      </div>
+                    </div>
+                  )}{!l.allFree && <section className="le-sec">
                     <label className="le-check">
                       <input type="checkbox" checked={disc}
                         onChange={(e) => setLine(l.key, e.target.checked
@@ -1966,6 +2005,11 @@ export function SalesVoucher({
                           ))}
                         </fieldset>
                       </div>
+                    )}
+                    {!l.allFree && discountOn(l) > 0 && givenFree(l) > 0 && (
+                      <BothNote paid={`${fmt(Number(l.qty) || 0)} ${freeUnit}`} off={pct ? `${l.discountPct}%` : `${fmt(discountOn(l))}${currency ? ` ${currency}` : ""}`}
+                        free={`${fmt(givenFree(l))} ${freeUnit}`}
+                        onNoDiscount={() => setLine(l.key, { hasDiscount: false, discountPct: "", discountAmt: "" })} onNoFree={() => setLine(l.key, { hasFree: false, focQty: "" })} />
                     )}
                     {item?.is_stocked && !toDeliver && !matchedDeliveryId
                       && takesOf(l) > availFor(l) && (
@@ -2084,7 +2128,7 @@ export function SalesVoucher({
               <div className="field">
                 <label htmlFor="delivery_fee">Transport charge to customer</label>
                 <MoneyInput id="delivery_fee" name="delivery_fee" min="0"
-                  value={noCharge ? "" : fee} onChange={(e) => setFee(e.target.value)}
+                  value={noCharge ? "" : fee} onChange={(e) => { if (onlyFeeNow) setTender(tenderRows[0].key, { amount: e.target.value }); setFee(e.target.value); }}
                   placeholder="0" disabled={noCharge} />
                 <span className="hint">
                   {paymentType === "COD"
@@ -2100,6 +2144,20 @@ export function SalesVoucher({
               })()}
             </div>}
 
+            {/* Transport paid on the spot and the goods on account: one invoice, part of it paid. */}
+            {deliveryFee > 0 && goodsToPay > 0 && paymentType !== "COD" && (
+              <div className="paynow">
+                <span className="le-label">What is paid now?</span>
+                <div className="segmented" role="radiogroup" aria-label="What is paid now?">
+                  <button type="button" role="radio" aria-checked={paymentType === "CREDIT"} className={`seg${paymentType === "CREDIT" ? " on" : ""}`}
+                    onClick={() => setPaymentType("CREDIT")}>Nothing</button>
+                  <button type="button" role="radio" aria-checked={onlyFeeNow} className={`seg${onlyFeeNow ? " on" : ""}`}
+                    onClick={() => { setPaymentType("CASH"); setTenders([{ ...tenderRows[0], amount: String(deliveryFee) }]); }}>Only the transport</button>
+                  <button type="button" role="radio" aria-checked={paymentType === "CASH" && balance === 0} className={`seg${paymentType === "CASH" && balance === 0 ? " on" : ""}`}
+                    onClick={() => { setPaymentType("CASH"); setTenders([{ ...tenderRows[0], amount: null }]); }}>Everything</button>
+                </div>
+              </div>
+            )}
             {paymentType === "COD" ? (
               /* Cash on delivery: nothing is taken now. The driver collects the
                  total at the door; Collected on the invoice posts the receipt. */

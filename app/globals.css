@@ -4056,6 +4056,33 @@ tbody tr.row-selected > td:first-child { box-shadow: inset 2px 0 0 var(--brand);
 }
 .unittoggle button.add { padding-inline: 0.4rem; font-weight: 600; }
 
+/* Every unit of a product side by side: components/unit-toggle.tsx, UnitSteppers. */
+.ust { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.ust-one { display: inline-grid; grid-template-columns: 30px 44px 30px; align-items: center; min-height: 42px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); }
+.ust-one:focus-within { border-color: var(--blue); }
+/* Named, and weighted past what forms and tables do to every button and box inside them. */
+.ust .ust-one .ust-b.ust-b.ust-b { display: grid; place-items: center; width: 100%; min-width: 0; height: 40px; min-height: 0; padding: 0; border: 0; border-radius: 6px; background: none; box-shadow: none; color: var(--ink); cursor: pointer; }
+.ust .ust-one .ust-b.ust-b.ust-b:hover:not(:disabled) { background: var(--line-soft); }
+.ust .ust-one .ust-b.ust-b.ust-b:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+.ust .ust-one .ust-b.ust-b.ust-b:disabled { opacity: .3; cursor: default; }
+.ust-one label { display: grid; justify-items: center; min-width: 0; margin: 0; line-height: 1.1; }
+.ust .ust-one .ust-i.ust-i.ust-i.ust-i { width: 100%; min-width: 0; height: 20px; min-height: 0; padding: 0; border: 0; border-radius: 4px; outline: none; background: none; box-shadow: none; color: var(--ink); font-size: 0.9375rem; font-weight: 500; text-align: center; font-variant-numeric: tabular-nums; }
+.ust-one small { font-size: 0.6875rem; font-weight: 500; color: var(--muted); }
+.ust-one.on small { color: var(--ink); }
+.ust-rows { display: grid; gap: 8px; }
+.ust-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; }
+.ust-row .money-in, .le .ust-row .money-in { height: 42px; min-height: 42px; }
+.ust-amt { min-width: 78px; text-align: right; font-size: 0.875rem; font-weight: 500; color: var(--ink); font-variant-numeric: tabular-nums; }
+.ust-off { padding-right: 11px; text-align: right; font-size: 0.875rem; font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ust-for { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding-top: 16px; border-top: 1px solid var(--line-soft); font-size: 0.8125rem; color: var(--ink-soft); }
+.ust-for + .le-sec { padding-top: 0; border-top: 0; }
+.ust-cell { white-space: nowrap; } .ust-cell .ust { flex-wrap: nowrap; vertical-align: middle; } .ust-add { margin-left: 6px; vertical-align: middle; } .ust-more { font-weight: 500; font-variant-numeric: tabular-nums; }
+@media (max-width: 760px) { .ust-cell, .ust-cell .ust { white-space: normal; flex-wrap: wrap; } .ust-one { grid-template-columns: 38px 44px 38px; min-height: 46px; } .ust .ust-one .ust-b.ust-b.ust-b { height: 44px; } }
+.pos3-line-row:has(> .ust) { flex-wrap: wrap; } .pos3-line-row > .ust .ust-one { grid-template-columns: 30px 36px 30px; } .pos3-line-row > .ust + .pos3-line-price { margin-left: auto; } .pos3-line-of { margin-right: 6px; color: var(--ink-soft); font-size: 0.75rem; }
+.ust-for.ust-for .segmented.segmented { display: inline-flex; flex-flow: row nowrap; width: auto; }
+.both-note { display: grid; gap: 8px; padding: 10px 12px; border-radius: 10px; background: color-mix(in srgb, var(--warn) 9%, var(--surface)); } .both-note p { margin: 0; font-size: 0.8125rem; line-height: 1.5; color: var(--ink); } .both-note > div { display: flex; flex-wrap: wrap; gap: 8px; }
+.paynow { display: grid; gap: 6px; } .paynow .segmented { justify-self: start; flex-wrap: wrap; }
+
 /* What the choice actually means, written out. A factor on the button read
    as a quantity — "CTN 10" looks like ten cartons — so the relationship is
    a sentence instead, and becomes this line's own sum once a quantity is

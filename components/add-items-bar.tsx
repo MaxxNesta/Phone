@@ -7,7 +7,7 @@ import { asVariant } from "./variant-tags";
 import { scans } from "@/lib/barcode";
 import { useTranslations } from "next-intl";
 import { NewItemForm, type Node as CatNode, type Uom } from "./item-picker";
-import { UnitToggle, packsOf } from "./unit-toggle";
+import { UnitSteppers, packsOf } from "./unit-toggle";
 
 import { SearchSelect } from "@/components/search-select";
 type Node = { id: string; name: string; parent_id: string | null };
@@ -281,17 +281,21 @@ function Browse({ items, match, avail, availLabel, empty, title, sub, filters, s
   const cm = useTranslations("common");
   const [q, setQ] = useState("");
   const [inStock, setInStock] = useState(stockToggle);
-  const [chosen, setChosen] = useState<Record<string, number>>({});
-  // The unit each product is counted in, where someone changed it: "" is the stock unit.
-  const [unitOf, setUnitOf] = useState<Record<string, string>>({});
+  // How many of each product, by unit: "" is the stock unit.
+  const [chosen, setChosen] = useState<Record<string, Record<string, number>>>({});
   const withUnits = units !== "fixed" && items.some((i) => (i.packs ?? []).length > 0);
-  const unitFor = (i: PickerItem) => unitOf[i.id] ?? (units === "buying" ? i.purchase_uom_id ?? "" : "");
+  const first = (i: PickerItem) => ({ [units === "buying" && i.packs?.some((p) => p.uomId === i.purchase_uom_id) ? i.purchase_uom_id! : ""]: 1 });
+  const put = (id: string, uomId: string, n: number) => setChosen((c) => {
+    const { [uomId]: _, ...rest } = c[id] ?? {}, now = n > 0 ? { ...rest, [uomId]: n } : rest;
+    const { [id]: __, ...others } = c;
+    return Object.keys(now).length ? { ...c, [id]: now } : others;
+  });
   const rows = byRelevance(items.filter((i) => match(i, q) && (!inStock || avail(i) > 0)), q, avail);
   const shown = rows.slice(0, 200);
   const count = Object.keys(chosen).length;
-  const toggle = (id: string) => setChosen((c) => {
+  const toggle = (i: PickerItem) => setChosen((c) => {
     const n = { ...c };
-    if (id in n) delete n[id]; else n[id] = 1;
+    if (i.id in n) delete n[i.id]; else n[i.id] = first(i);
     return n;
   });
 
@@ -329,20 +333,20 @@ function Browse({ items, match, avail, availLabel, empty, title, sub, filters, s
                     checked={shown.length > 0 && shown.every((i) => i.id in chosen)}
                     onChange={(e) => setChosen((c) => {
                       const n = { ...c };
-                      for (const i of shown) { if (e.target.checked) n[i.id] ??= 1; else delete n[i.id]; }
+                      for (const i of shown) { if (e.target.checked) n[i.id] ??= first(i); else delete n[i.id]; }
                       return n;
                     })} />
                 </th>
-                <th>{pk("productVariant")}</th><th>{pk("sku")}</th><th className="r">{availLabel}</th><th className="r">{pk("qty")}</th>{withUnits && <th>{cm("unit")}</th>}
+                <th>{pk("productVariant")}</th><th>{pk("sku")}</th><th className="r">{availLabel}</th><th className="r">{pk("qty")}</th>
               </tr>
             </thead>
             <tbody>
               {shown.map((i) => (
                 <tr key={i.id} data-on={i.id in chosen || undefined} onClick={(e) => {
                   if ((e.target as HTMLElement).closest("input, button, select")) return;
-                  toggle(i.id);
+                  toggle(i);
                 }}>
-                  <td className="tight"><input type="checkbox" checked={i.id in chosen} onChange={() => toggle(i.id)}
+                  <td className="tight"><input type="checkbox" checked={i.id in chosen} onChange={() => toggle(i)}
                     aria-label={pk("selectItem", { name: itemLabel(i) })} /></td>
                   <td><span className="aib-prod"><Thumb i={i} />
                     <span className="aib-name"><strong>{itemLabel(i)}</strong>
@@ -350,26 +354,15 @@ function Browse({ items, match, avail, availLabel, empty, title, sub, filters, s
                   <td className="m">{i.code}</td>
                   <td className={`r aib-avail${avail(i) > 0 ? " ok" : ""}`}>{avail(i)}{withUnits && ` ${i.uom_code}`}</td>
                   <td className="r">
-                    <input type="number" min={1} className="aib-qty" value={chosen[i.id] ?? ""} placeholder="0"
+                    {withUnits && i.packs?.length ? <UnitSteppers base={{ code: i.uom_code }} packs={packsOf(i)} label={itemLabel(i)}
+                      qty={(u) => String(chosen[i.id]?.[u] ?? "")} onSet={(u, n) => put(i.id, u, Number(n) || 0)} />
+                    : <input type="number" min={1} className="aib-qty" value={chosen[i.id]?.[""] ?? ""} placeholder="0"
                       aria-label={pk("quantityOf", { name: itemLabel(i) })}
-                      onChange={(e) => {
-                        const n = Math.max(0, Math.floor(Number(e.target.value) || 0));
-                        setChosen((c) => {
-                          const x = { ...c };
-                          if (n > 0) x[i.id] = n; else delete x[i.id];
-                          return x;
-                        });
-                      }} />
+                      onChange={(e) => put(i.id, "", Math.max(0, Math.floor(Number(e.target.value) || 0)))} />}
                   </td>
-                  {withUnits && (
-                    <td><UnitToggle base={{ uomId: i.base_uom_id ?? "", code: i.uom_code }} packs={packsOf(i)}
-                      value={unitFor(i)} disabled={!i.packs?.length} dropdown
-                      label={`${cm("unit")}: ${itemLabel(i)}`}
-                      onChange={(id) => setUnitOf((u) => ({ ...u, [i.id]: id ?? "" }))} /></td>
-                  )}
                 </tr>
               ))}
-              {rows.length === 0 && <tr><td colSpan={withUnits ? 6 : 5} className="page-sub">{q || items.length ? pk("nothingMatches") : empty}</td></tr>}
+              {rows.length === 0 && <tr><td colSpan={5} className="page-sub">{q || items.length ? pk("nothingMatches") : empty}</td></tr>}
             </tbody>
           </table>
           {rows.length > shown.length && <p className="hint low">{pk("showing200", { n: rows.length })}</p>}
@@ -378,10 +371,10 @@ function Browse({ items, match, avail, availLabel, empty, title, sub, filters, s
           <span className="page-sub">{pk("nSelected", { n: count })}</span>
           <button type="button" className="btn ghost" onClick={onClose}>{pk("cancel")}</button>
           <button type="button" className="btn" disabled={count === 0}
-            onClick={() => onAdd(Object.entries(chosen).map(([itemId, qty]) => {
+            onClick={() => onAdd(Object.entries(chosen).flatMap(([itemId, by]) => {
               const i = items.find((x) => x.id === itemId)!;
               // Buying, the stock unit is said outright: left out, the line starts in the buying unit.
-              return withUnits ? { itemId, qty, uomId: unitFor(i) || (units === "buying" ? i.base_uom_id : null) } : { itemId, qty };
+              return Object.entries(by).map(([u, qty]) => withUnits ? { itemId, qty, uomId: u || (units === "buying" ? i.base_uom_id : null) } : { itemId, qty });
             }))}>
             <Plus size={15} aria-hidden="true" /> {pk("addSelected")}
           </button>

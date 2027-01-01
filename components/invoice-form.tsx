@@ -12,7 +12,9 @@ import { UnitsRow, rowsProblem, type UnitRow, type UnitMode, type OnFile } from 
 import { TrackMode } from "./track-mode";
 import { CarriageSection } from "./carriage-section";
 import type { AwaitingLine } from "@/lib/queries";
-import { UnitToggle, LineUnit, PerUnit, NextCost, priceInUnit, startLine, packsOf, type Pack } from "./unit-toggle";
+import { BothNote } from "./both-note";
+import { linesOfItem, together, unitQty, withUnitQty } from "@/lib/unit-lines";
+import { UnitSteppers, UnitToggle, LineUnit, PerUnit, NextCost, priceInUnit, startLine, packsOf, type Pack } from "./unit-toggle";
 import { BadGoods, BadGoodsTag, factorOf, partsText, type Bad } from "./bad-goods";
 import { unitParts } from "@/lib/pack-split";
 import { PackLadder } from "./pack-sizes";
@@ -1325,7 +1327,22 @@ export function InvoiceForm({
           const disc = l.hasDiscount ?? (Number(l.discount) || 0) > 0;
           const freeOn = !!l.hasFree;
           const pct = (l.discountKind ?? "pct") === "pct";
-          const close = () => setEditKey(null);
+          const packs = packsOf(item);
+          // Every unit of the product at once, each its own line. Another document's line, or a phone, keeps its one unit.
+          const unitCode = packs.find((p) => p.uomId === l.uomId)?.code ?? item?.uom_code ?? "";
+          const plain = (x: Line) => !x.sourceLineId && !x.orderLineId;
+          const own = packs.length > 0 && !item?.tracks_serial && !named(l) && plain(l) ? linesOfItem(lines, l.itemId, plain) : [];
+          const inUse = own.filter((x) => Number(x.qty) > 0);
+          const setUnits = (uomId: string, qty: string, done: boolean) => {
+            const next = withUnitQty(lines, own, uomId, qty, done);
+            if (!next) { addPicks([{ itemId: l.itemId, qty: Number(qty), uomId: uomId || (item?.base_uom_id ?? null) }]); setLines((ls) => together(ls, l.itemId, plain)); return; }
+            setLines(next);
+            if (!next.some((x) => x.key === l.key)) setEditKey(own.find((x) => x !== l && Number(x.qty) > 0)?.key ?? null);
+          };
+          const close = () => {
+            setEditKey(null);
+            if (inUse.length > 0 && inUse.length < own.length) setLines(lines.filter((x) => !own.includes(x) || Number(x.qty) > 0));
+          };
           return (
             <div className="le-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
               <div className="le" role="dialog" aria-modal="true" aria-labelledby="le-title"
@@ -1345,6 +1362,15 @@ export function InvoiceForm({
 
                 <div className="le-body">
                   <div className="le-grid">
+                    {own.length > 0 ? <div className="le-field le-units">{tx("qtyAndPrice")}{foreign ? ` (${currency})` : ""}
+                      <UnitSteppers base={{ code: item!.uom_code }} packs={packs} label={item!.name} qty={(u) => unitQty(own, u)} onSet={setUnits}
+                        beside={(u, code) => {
+                          const x = own.find((y) => (y.uomId || "") === u);
+                          return x ? <><MoneyInput min="0" value={x.unitPrice} aria-label={`${tx("colUnitPrice")}, ${code}`}
+                              onChange={(e) => setLine(x.key, { unitPrice: e.target.value })} /><span className="ust-amt">{fmt((Number(x.qty) || 0) * (Number(x.unitPrice) || 0))}</span></>
+                            : <><span className="ust-off">{fmt(priceInUnit(packs, l.uomId, u || null, Number(l.unitPrice) || 0))}</span><span className="ust-amt" /></>;
+                        }} />
+                    </div> : <>
                     <label className="le-field">{tx("quantity")}
                       <input type="number" min="0" step="any" value={l.qty} readOnly={!!l.sourceLineId && !billPart}
                         onChange={(e) => setLine(l.key, { qty: e.target.value })} />
@@ -1374,6 +1400,7 @@ export function InvoiceForm({
                         </div>
                       );
                     })()}
+                    </>}
                     {(item?.packs ?? []).length > 0 && (
                       <div className="le-field le-units">{tx("unitsOfItem")}
                         <PackLadder base={item!.uom_code} packs={packsOf(item).map((p) => ({ code: p.code, factor: p.factor }))} />
@@ -1381,6 +1408,14 @@ export function InvoiceForm({
                     )}
                   </div>
 
+                  {inUse.length > 1 && (
+                    <div className="ust-for">{tx("discountFor")}
+                      <div className="segmented" role="radiogroup" aria-label={tx("discountFor")}>
+                        {inUse.map((x) => <button key={x.key} type="button" role="radio" aria-checked={x === l} className={`seg${x === l ? " on" : ""}`} onClick={() => setEditKey(x.key)}>
+                          {packs.find((p) => p.uomId === x.uomId)?.code ?? item!.uom_code}</button>)}
+                      </div>
+                    </div>
+                  )}
                   <section className="le-sec">
                     <label className="le-check">
                       <input type="checkbox" checked={disc}
@@ -1424,6 +1459,10 @@ export function InvoiceForm({
                           </label>
                           {freeOf(l) > 0 && amount(l) > 0 && (
                             <p className="le-note">{tx("freeEach", { units: fmt(arriving(l)), amount: fmt(amount(l)), each: fmt(Math.round((amount(l) / arriving(l)) * 100) / 100) })}</p>
+                          )}
+                          {freeOf(l) > 0 && (Number(l.discount) || 0) > 0 && (
+                            <BothNote paid={`${fmt(Number(l.qty) || 0)} ${unitCode}`} off={pct ? `${l.discount}%` : fmt(Number(l.discount) || 0)} free={`${fmt(freeOf(l))} ${unitCode}`}
+                              onNoDiscount={() => setLine(l.key, { hasDiscount: false, discount: "" })} onNoFree={() => setLine(l.key, { hasFree: false, focQty: "" })} />
                           )}
                           {freeOf(l) > 0 && named(l) && (
                             <p className="le-note">{modeOf(l) === "IMEI"

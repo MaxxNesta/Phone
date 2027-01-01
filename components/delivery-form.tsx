@@ -10,7 +10,8 @@ import { PartnerPicker } from "./partner-picker";
 import { LineRemove } from "./line-remove";
 import { BatchLine, batchPlan } from "./batch-picker";
 import { batchesHere, takePicks, type PickLayer } from "@/lib/batch-pick";
-import { UnitToggle } from "./unit-toggle";
+import { linesOfItem, together, unitQty, withUnitQty } from "@/lib/unit-lines";
+import { LineUnit, UnitSteppers, UnitToggle } from "./unit-toggle";
 import { useNotice } from "@/components/toast";
 import { useTranslations } from "next-intl";
 import { HelpHint } from "@/components/help-hint";
@@ -126,6 +127,15 @@ export function DeliveryForm({
       return next;
     });
   }
+
+  const plain = (l: Line) => !l.sourceLineId && !byId(l.itemId)?.tracks_serial;
+  /** A product's units are typed side by side on its first line; each unit is still a line of its own. */
+  const setUnits = (itemId: string, uomId: string, qty: string, done: boolean) => {
+    const next = withUnitQty(lines, linesOfItem(lines, itemId, plain), uomId, qty, done);
+    if (next) { setLines(next); return; }
+    addPicks([{ itemId, qty: Number(qty), uomId: uomId || null }]);
+    setLines((ls) => together(ls, itemId, plain));
+  };
 
   const onHandHere = (itemId: string) =>
     Number(stockByLocation.find((r) => r.item_id === itemId && r.location_id === locationId)
@@ -351,6 +361,7 @@ export function DeliveryForm({
             <tbody>
               {lines.map((l) => {
                 const item = byId(l.itemId);
+                const side = item && packsOf(item.id).length > 0 && plain(l) ? linesOfItem(lines, l.itemId, plain) : [];
                 const short = item?.is_stocked && issuing(l) > onHandHere(l.itemId);
                 return (
                   <tr key={l.key}>
@@ -396,6 +407,11 @@ export function DeliveryForm({
                             : (splitFor(item.id).consigned.find((c) => c.consignorId === l.source)?.qty ?? 0))
                         : t("service")}
                     </td>
+                    {side.length > 0 ? <td colSpan={2} className="ust-cell">
+                      {side[0] === l ? <UnitSteppers base={{ code: item!.uom_code }} packs={packsOf(l.itemId)} label={item!.name} qty={(u) => unitQty(side, u)}
+                          onSet={(u, q, done) => setUnits(l.itemId, u, q, done)} />
+                        : <span className="ust-more">{l.qty} <LineUnit item={item} uomId={l.uomId} /></span>}
+                    </td> : <>
                     <td className="narrow">
                       <input type="number" min="0" step="any" value={l.qty} aria-label={t("deliverQty")}
                              onChange={(e) => setLine(l.key, { qty: e.target.value })} />
@@ -406,7 +422,7 @@ export function DeliveryForm({
                           value={l.uomId ?? ""} onChange={(id) => setLine(l.key, { uomId: id ?? "" })}
                           label={t("unitFor", { code: item.code })} qty={(Number(l.qty) || 0) + (Number(l.focQty) || 0)} />
                       )}
-                    </td>
+                    </td></>}
                     {focReasons.length > 0 && (
                       <td className="focqty">
                         <input type="number" min="0" step="any" value={l.focQty} placeholder="0"

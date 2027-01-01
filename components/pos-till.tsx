@@ -1,6 +1,7 @@
 "use client";
 
-import { UnitToggle, priceInUnit, startLine, type Pack } from "./unit-toggle";
+import { linesOfItem, unitQty, withUnitQty } from "@/lib/unit-lines";
+import { LineUnit, UnitSteppers, priceInUnit, startLine, type Pack } from "./unit-toggle";
 import { TillNet, TILL_NET_FAIL } from "./till-net";
 import { Fragment, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
@@ -450,6 +451,19 @@ export function PosTill(props: {
     if (next <= 0) return removeLine(l.key);
     setLine(l.key, { qty: Math.min(next, Math.max(l.onHand / fac(l), 1)) });
   };
+  /** One product's units side by side on its first line, never more than the shelf holds. */
+  const sideOf = (l: Line) => linesOfItem(lines, l.itemId, (x) => !!x.packs && !x.tracksSerial && !x.focReasonId && (x.consignorId ?? null) === (l.consignorId ?? null));
+  const room = (l: Line, side: Line[], uomId: string) => Math.floor((l.onHand - side.reduce((t, x) => t + ((x.uomId ?? "") === uomId ? 0 : x.qty * fac(x)), 0))
+    / (l.packs?.find((p) => p.uomId === uomId)?.factor ?? 1) + 1e-6);
+  const setUnits = (l: Line, side: Line[], uomId: string, typed: string, done: boolean) => {
+    const qty = String(Math.max(0, Math.min(Math.floor(Number(typed) || 0), room(l, side, uomId))));
+    const next = withUnitQty(lines, side, uomId, qty, done);
+    if (next) { setLines(done && qty === "0" && side.length === 1 ? lines.filter((x) => x !== side[0]) : next); return; }
+    const line: Line = { ...l, key: newKey(), qty: Number(qty), uomId: uomId || null, discountPct: 0, manualPrice: undefined,
+      unitPrice: priceInUnit(l.packs!, l.uomId, uomId || null, l.unitPrice, l.listPrice ?? null) };
+    const at = lines.indexOf(side[side.length - 1]) + 1;
+    setLines([...lines.slice(0, at), line, ...lines.slice(at)]);
+  };
   const clearCart = () => {
     if (!confirmClear) { setConfirmClear(true); window.setTimeout(() => setConfirmClear(false), 3500); return; }
     setLines([]); setVoucher({ open: false, kind: "pct", value: "" }); setEditing(null); setOpen(new Set()); setConfirmClear(false); setMessage(null);
@@ -461,7 +475,8 @@ export function PosTill(props: {
   const groups = useMemo(() => {
     const m = new Map<string, Line[]>();
     for (const l of lines) {
-      const k = `${l.itemId}:${l.focReasonId ? "free" : "paid"}`;
+      // Units of one product show their own lines: only phones, one line each, are folded.
+      const k = l.packs?.length && !l.tracksSerial ? l.key : `${l.itemId}:${l.focReasonId ? "free" : "paid"}`;
       m.set(k, [...(m.get(k) ?? []), l]);
     }
     return [...m.entries()].map(([key, ls]) => ({ key, lines: ls }));
@@ -684,6 +699,7 @@ export function PosTill(props: {
   };
 
   const renderLine = (l: Line) => {
+    const side = l.packs?.length && l.base && !l.tracksSerial && !l.focReasonId ? sideOf(l) : [];
     const charged = chargedOf(l);
     const isOpen = editing === l.key;
     const noPrice = !l.focReasonId && !(l.unitPrice > 0);
@@ -705,6 +721,11 @@ export function PosTill(props: {
           <div className="pos3-line-row">
             {l.tracksSerial ? (
               <span className="pos3-qty-one">{tr("oneUnit")}</span>
+            ) : side[0] === l ? (
+              <UnitSteppers base={l.base!} packs={l.packs!} label={l.name} qty={(u) => unitQty(side, u)} max={(u) => room(l, side, u)}
+                onSet={(u, q, done) => setUnits(l, side, u, q, done)} />
+            ) : side.length > 0 ? (
+              <span className="ust-more">{l.qty} <LineUnit item={{ packs: l.packs!, uom_code: l.base!.code }} uomId={l.uomId} /></span>
             ) : (
               <span className="pos3-stepper" role="group" aria-label={tr("qtyOf", { name: l.name })}>
                 <button type="button" aria-label={tr("oneLess")} onClick={() => step(l, -1)}><Minus size={13} /></button>
@@ -714,6 +735,7 @@ export function PosTill(props: {
               </span>
             )}
             <span className="pos3-line-price">
+              {side[0] === l && side.length > 1 && <span className="ust-more pos3-line-of">{l.qty} <LineUnit item={{ packs: l.packs!, uom_code: l.base!.code }} uomId={l.uomId} /></span>}
               {l.focReasonId ? (
                 <><s>{money(l.qty * l.unitPrice)}</s> <strong className="pos3-free">{tr("free")}</strong></>
               ) : noPrice ? (
@@ -723,13 +745,7 @@ export function PosTill(props: {
               )}
             </span>
           </div>
-          {l.packs && l.base && (
-            <div className="pos3-line-unit">
-              <UnitToggle base={l.base} packs={l.packs} value={l.uomId ?? ""} qty={l.qty} label={`Unit for ${l.name}`}
-                onChange={(id) => setLine(l.key, { uomId: id,
-                  unitPrice: priceInUnit(l.packs!, l.uomId, id, l.unitPrice, l.listPrice ?? null) })} />
-            </div>
-          )}
+          {side.length === 0 && !!l.packs?.length && <div className="pos3-line-unit"><LineUnit item={{ packs: l.packs, uom_code: l.base?.code }} uomId={l.uomId} /></div>}
           <div className="pos3-line-tools">
             <button type="button" className={`pos3-tool${l.focReasonId ? " on" : ""}`}
               disabled={props.focReasons.length === 0} aria-pressed={!!l.focReasonId}
