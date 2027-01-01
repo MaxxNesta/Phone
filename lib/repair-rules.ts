@@ -1,6 +1,6 @@
 /** Repairs (0304), read by the server and the browser: where a ticket stands and what is left to pay. */
 
-export const DAMAGE = ["SCREEN", "BATTERY", "PORT", "BODY", "SOFTWARE", "WATER", "OTHER"] as const;
+export const DAMAGE = ["SCREEN", "BATTERY", "PORT", "POWER", "CAMERA", "SOUND", "SIGNAL", "BUTTONS", "BODY", "WATER", "SOFTWARE", "LOCK", "OTHER"] as const;
 export const LEFT_WITH = ["WARRANTY_CARD", "ADAPTOR", "BATTERY", "USB_WIRE", "SIM", "MEMORY_CARD"] as const;
 /** Anything else left with the phone, typed in words: kept in the same list as "OTHER:words", so words like SIM are never taken for a tick. */
 export const otherLeft = (left: string[]) => left.find((x) => x.startsWith("OTHER:"))?.slice(6) ?? "";

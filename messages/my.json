@@ -8043,13 +8043,20 @@
       "OTHER": "အခြား"
     },
     "note": "မှတ်ချက်",
+    "chooseAll": "ရှိသမျှ အားလုံး ရွေးပါ",
     "damage": {
       "SCREEN": "မျက်နှာပြင် / touch",
       "BATTERY": "ဘက်ထရီ",
       "PORT": "အားသွင်းပေါက်",
+      "POWER": "ပါဝါမပွင့်",
+      "CAMERA": "ကင်မရာ",
+      "SOUND": "စပီကာ / မိုက်",
+      "SIGNAL": "လိုင်း / SIM",
+      "BUTTONS": "ခလုတ် / လက်ဗွေ",
       "BODY": "ကိုယ်ထည် / နောက်ဖုံး",
-      "SOFTWARE": "Software",
       "WATER": "ရေဝင်",
+      "SOFTWARE": "Software",
+      "LOCK": "Password / အကောင့် lock",
       "OTHER": "အခြား"
     },
     "leftOther": "အခြား ပစ္စည်း",

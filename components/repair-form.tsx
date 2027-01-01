@@ -61,8 +61,8 @@ export function PayRows({ pay, label, single }: { pay: Pay; label: string; singl
 export type Details = { device: string; colour: string; imei: string; damage: string[]; problem: string; leftWith: string[]; warranty: Warranty; note: string; technician: string };
 const BLANK: Details = { device: "", colour: "", imei: "", damage: [], problem: "", leftWith: [], warranty: "NO", note: "", technician: "" };
 
-function Chips({ all, on, label, name, onPick, children }: { all: readonly string[]; on: string[]; label: string; name: (x: string) => string; onPick: (v: string[]) => void; children?: ReactNode }) {
-  return <div role="group" aria-label={label}><small className="gv-lab">{label}</small><div className="rp-chips">
+function Chips({ all, on, label, hint, name, onPick, children }: { all: readonly string[]; on: string[]; label: string; hint?: string; name: (x: string) => string; onPick: (v: string[]) => void; children?: ReactNode }) {
+  return <div role="group" aria-label={label}><small className="gv-lab">{label}{hint && <em className="rp-hint">{hint}</em>}</small><div className="rp-chips">
     {all.map((x) => <button key={x} type="button" aria-pressed={on.includes(x)} className={on.includes(x) ? "on" : ""} onClick={() => onPick(on.includes(x) ? on.filter((y) => y !== x) : [...on, x])}>{name(x)}</button>)}{children}
   </div></div>;
 }
@@ -86,7 +86,7 @@ function PhoneFields({ d, names, set }: { d: Details; names: string[]; set: (ove
       <label>{t("colour")}<input value={d.colour} maxLength={60} onChange={(e) => set({ colour: e.target.value })} /></label>
       <label>{t("imei")}<input value={d.imei} maxLength={40} inputMode="numeric" autoComplete="off" onChange={(e) => set({ imei: e.target.value })} /></label>
     </div>
-    <Chips all={DAMAGE} on={d.damage} label={t("wrong")} name={(x) => t(`damage.${x}`)} onPick={(damage) => set({ damage })} />
+    <Chips all={DAMAGE} on={d.damage} label={t("wrong")} hint={t("chooseAll")} name={(x) => t(`damage.${x}`)} onPick={(damage) => set({ damage })} />
     <label>{t("words")}<textarea rows={2} value={d.problem} maxLength={1000} onChange={(e) => set({ problem: e.target.value })} /></label>
     <Chips all={LEFT_WITH} on={d.leftWith} label={t("leftWith")} name={(x) => t(`left.${x}`)} onPick={(leftWith) => set({ leftWith })}>
       <input value={otherLeft(d.leftWith)} maxLength={120} autoComplete="off" aria-label={t("leftOther")} placeholder={t("leftOther")} onChange={(e) => set({ leftWith: withOther(d.leftWith, e.target.value) })} />

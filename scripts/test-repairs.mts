@@ -13,6 +13,7 @@
 //   ALLOW_DESTRUCTIVE_TESTS=1 npx tsx scripts/test-repairs.mts
 
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { takeTestLock, releaseTestLock } from "./test-lock.mjs";
 import { resetTransactions } from "./test-reset.mjs";
 
@@ -21,7 +22,7 @@ await takeTestLock(sql, "test-repairs.mts");
 const P = await import("../lib/posting");
 const R = await import("../lib/repairs");
 const Q = await import("../lib/queries");
-const { otherLeft, withOther, repairMoney, repairState } = await import("../lib/repair-rules");
+const { DAMAGE, otherLeft, withOther, repairMoney, repairState } = await import("../lib/repair-rules");
 const { reservedProblem } = await import("../lib/reserved-guard");
 const { channelsAt } = await import("../lib/payment-channels");
 const { partnerByPhone } = await import("../lib/new-customer");
@@ -92,6 +93,11 @@ try {
   check("no phone name is refused, and nothing is saved", /which phone/.test(await refused(() => take({ device: "" }))) && !(await sql`select 1 from business_partner where name = ${`Repair customer ${n}`}`).length);
   check("no customer is refused", /phone number/.test(await refused(() => take({ customer: null }))));
   check("a new ticket is being repaired, with nothing to pay", (({ state, left, back }) => state === "REPAIRING" && left === 0 && back === 0)(await see(a1.id)));
+
+  const words = ["en", "my"].map((l) => JSON.parse(readFileSync(`messages/${l}.json`, "utf8")).repairs.damage as Record<string, string>);
+  check("every fault has its name in both languages", words.every((w) => DAMAGE.every((x) => w[x]) && Object.keys(w).length === DAMAGE.length), words);
+  const all = await see((await take({ damage: [...DAMAGE] })).id);
+  check("every fault ticked is kept", DAMAGE.every((x) => all.damage.includes(x)) && all.damage.length === DAMAGE.length, all.damage);
 
   console.log("\n  B  what counts as income");
   let t = (await take()).id; await price(t, 25000);

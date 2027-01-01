@@ -8043,13 +8043,20 @@
       "OTHER": "Other"
     },
     "note": "Note",
+    "chooseAll": "Choose all that apply",
     "damage": {
       "SCREEN": "Screen or touch",
       "BATTERY": "Battery",
       "PORT": "Charging port",
+      "POWER": "No power",
+      "CAMERA": "Camera",
+      "SOUND": "Speaker or microphone",
+      "SIGNAL": "Signal or SIM",
+      "BUTTONS": "Buttons or fingerprint",
       "BODY": "Body or back cover",
-      "SOFTWARE": "Software",
       "WATER": "Water damage",
+      "SOFTWARE": "Software",
+      "LOCK": "Password or account lock",
       "OTHER": "Other"
     },
     "leftOther": "Anything else",
