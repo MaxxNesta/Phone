@@ -47,7 +47,7 @@ export default async function DocumentsPage({ searchParams }: { searchParams: Pr
   const page = Math.min(Math.max(1, Math.ceil(total / pageSize)), Math.max(1, Math.floor(Number(sp.page)) || 1));
   const sort = isDocumentSort(sp.sort) ? { key: sp.sort, dir: sp.dir === "desc" ? "desc" as const : "asc" as const } : null;
   const docs = total ? await getDocumentPage(company.id, {
-    ...f, types, hideComposed, sort: sort?.key ?? DEFAULT_SORT.key, desc: (sort ?? DEFAULT_SORT).dir === "desc", limit: pageSize, offset: (page - 1) * pageSize }) : [];
+    ...f, types, hideComposed, sort: sort?.key ?? DEFAULT_SORT.key, desc: (sort ?? DEFAULT_SORT).dir === "desc", limit: pageSize, offset: (page - 1) * pageSize, unranked: types.filter((x) => hidesTotal(user, x)) }) : [];
 
   const rows: DataRow[] = docs.map((d) => ({
     key: d.id, searchText: "",

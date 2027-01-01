@@ -52,6 +52,9 @@ check("the counts by type add up to it", types.reduce((n, t) => n + t.n, 0) === 
 check("a voided sale and its reversal are in neither", !paged.includes(gone.id) && types.find((t) => t.type === "SALES_INVOICE")?.n === 5, types);
 const plain = await Q.getDocumentPage(co, { ...f, ...opts, hideComposed: true, limit: 100, offset: 0 });
 check("the deliveries invoices made themselves can be left out", plain.length === all.length - types.filter((t) => t.composed).reduce((n, t) => n + t.n, 0) && plain.every((r) => r.doc_type !== "DELIVERY"), plain.length);
+const ranked = await Q.getDocumentPage(co, { ...f, ...opts, sort: "gross_total", limit: 100, offset: 0, unranked: ["DELIVERY"] }), isCost = ranked.map((r) => r.doc_type === "DELIVERY");
+check("by amount, totals a person may not see come last and in date order, not by cost", isCost.includes(true) && !isCost.slice(isCost.indexOf(true)).includes(false)
+  && ranked.filter((r) => r.doc_type === "DELIVERY").map((r) => r.id).join() === paged.filter((id) => all.find((r) => r.id === id)?.doc_type === "DELIVERY").join(), ranked.map((r) => `${r.doc_type} ${r.gross_total}`));
 const found = await Q.getDocumentTypes(co, { ...f, q: `zaw ${tag}` });
 check("a search by customer finds their sales only", found.find((t) => t.type === "SALES_INVOICE")?.n === 2 && !found.some((t) => t.type === "PURCHASE_INVOICE"), found);
 check("a search by kind finds the kind", (await Q.getDocumentTypes(co, { ...f, q: "purchase inv", named: ["PURCHASE_INVOICE"] })).map((t) => `${t.type} ${t.n}`).join() === "PURCHASE_INVOICE 3");

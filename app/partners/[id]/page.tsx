@@ -14,7 +14,7 @@ import { creditState } from "@/lib/credit-state";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { RecordHistory } from "@/components/record-history";
-import { requirePermission, can, hidesTotal } from "@/lib/auth";
+import { requirePermission, can, canSeeDocument, hidesTotal } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { money, shortDate, todayLocal } from "@/lib/format";
 import { paginate } from "@/lib/paging";
@@ -145,11 +145,12 @@ export default async function Partner({ params, searchParams }: {
         join v_stock_serial v on v.serial_id = s.id
        where e.company_id = ${user.companyId} ${locs ? sql`and d.location_id = any(${locs})` : sql``}
        order by e.created_at desc limit 300`,
-    sql`
+    // Only the kinds this person may open, chosen before the newest 100 are.
+    sql`select distinct doc_type from document where partner_id = ${id} and company_id = ${user.companyId}`.then((kinds) => sql`
       select id, doc_no, doc_type, status, posting_date, gross_total
-        from document where partner_id = ${id} and company_id = ${user.companyId}
+        from document where partner_id = ${id} and company_id = ${user.companyId} and doc_type = any(${kinds.map((k) => k.doc_type as string).filter((k) => canSeeDocument(user, k))})
          ${locs ? sql`and location_id = any(${locs})` : sql``}
-       order by posting_date desc nulls last, created_at desc limit 100`,
+       order by posting_date desc nulls last, created_at desc limit 100`),
   ]);
 
   const t = await getTranslations("partnerDetail");

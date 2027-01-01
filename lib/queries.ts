@@ -524,12 +524,14 @@ const DOCUMENT_ORDER = { doc_no: sql`d.doc_no`, posting_date: sql`d.posting_date
 export type DocumentSort = keyof typeof DOCUMENT_ORDER;
 export const isDocumentSort = (k: string | undefined): k is DocumentSort => !!k && Object.hasOwn(DOCUMENT_ORDER, k);
 
-export async function getDocumentPage(companyId: string, f: DocumentFilter & { types: string[]; hideComposed: boolean; sort: DocumentSort; desc: boolean; limit: number; offset: number }) {
+export async function getDocumentPage(companyId: string, f: DocumentFilter & { types: string[]; hideComposed: boolean; sort: DocumentSort; desc: boolean; limit: number; offset: number;
+  /** Types whose total this person may not see: not in the order either, which would rank them by cost. */ unranked?: string[] }) {
+  const by = f.sort === "gross_total" && f.unranked?.length ? sql`case when d.doc_type <> all(${f.unranked}) then d.gross_total end` : DOCUMENT_ORDER[f.sort];
   return sql`
     select d.id, d.doc_type, d.doc_no, d.posting_date, d.status, d.gross_total,
            p.id as partner_id, p.code as partner_code, p.name as partner_name, src.id as source_id, src.doc_no as source_doc_no
     ${documentsWhere(companyId, f)} and d.doc_type = any(${f.types}) ${f.hideComposed ? sql`and not ${COMPOSED}` : sql``}
-     order by ${DOCUMENT_ORDER[f.sort]} ${f.desc ? sql`desc` : sql`asc`} nulls last, d.posting_date desc, d.created_at desc, d.doc_no desc, d.id
+     order by ${by} ${f.desc ? sql`desc` : sql`asc`} nulls last, d.posting_date desc, d.created_at desc, d.doc_no desc, d.id
      limit ${f.limit} offset ${f.offset}`;
 }
 
