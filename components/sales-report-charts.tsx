@@ -100,7 +100,8 @@ export function OverviewCard({ days, prev, unit, cmp, now, before, waiting, seeC
   const cw = (W - P.l - P.r) / N, dr = Math.max(1.4, Math.min(cw * 0.34, 4.2));
   const cx = (i: number) => P.l + i * cw + cw / 2, cy = (k: number) => H - P.b - (k + 0.5) * ((H - P.t - P.b) / ROWS);
   const ly = (v: number) => H - P.b - (v / max) * (H - P.t - P.b);
-  const ticks = [0, Math.round(N / 4), Math.round(N / 2), Math.round((3 * N) / 4), N - 1];
+  // One or two days (the 1st and 2nd of a month) round past the last one.
+  const ticks = [...new Set([0, Math.round(N / 4), Math.round(N / 2), Math.round((3 * N) / 4), N - 1].map((i) => Math.min(i, N - 1)))];
   return (
     <section className="fn">
       <header className="fn-head">
@@ -147,7 +148,7 @@ export function OverviewCard({ days, prev, unit, cmp, now, before, waiting, seeC
                 <path d={vals.map((v, i) => `${i ? "L" : "M"}${cx(i)},${ly(v)}`).join(" ")} className="fn-line" />
               </>
             )}
-            {ticks.map((d, i) => <text key={i} x={cx(d)} y={H - 4} textAnchor={i === 0 ? "start" : i === 4 ? "end" : "middle"} className="fn-ax">{dayLabel(days[d].day).toUpperCase()}</text>)}
+            {ticks.map((d, i) => <text key={i} x={cx(d)} y={H - 4} textAnchor={N > 1 && i === 0 ? "start" : N > 1 && i === ticks.length - 1 ? "end" : "middle"} className="fn-ax">{dayLabel(days[d].day).toUpperCase()}</text>)}
             <g transform={`translate(${Math.min(W - 70, Math.max(70, cx(best)))}, 12)`}><rect x={-52} y={-10} width={104} height={20} rx={10} className="fn-now" /><text y={4} textAnchor="middle" className="fn-nowt">BEST · {dayLabel(days[best].day).toUpperCase()}</text></g>
             <line x1={cx(best)} x2={cx(best)} y1={22} y2={H - P.b} className="fn-nowl" />
             {hover !== null && <line x1={cx(hover)} x2={cx(hover)} y1={P.t - 6} y2={H - P.b} className="fn-hl" />}
