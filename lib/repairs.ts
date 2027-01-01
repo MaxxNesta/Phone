@@ -18,12 +18,13 @@ import { newCustomer } from "./new-customer";
 import { earnPoints } from "./members";
 import { resolveTenders, stampReceipt, type Tender, type TenderIn } from "./payment-channels";
 import { postMoreTenders } from "./pos-sale";
-import { applyWithInvoice, claimNumberSeries, postCustomerReceipt, postRetailSale, postStockTransfer, round4 } from "./posting";
+import { applyWithInvoice, claimNumberSeries, postCustomerReceipt, postRetailSale, round4 } from "./posting";
 import { getReservedQty, owedOn } from "./queries";
 import { refundReturn } from "./refund";
 import { chargeTotal, money, repairMoney, repairState, type RepairCharge, type RepairState, type Warranty } from "./repair-rules";
 import { priceFacts } from "./price-guard";
 import { lockFree, reservedProblem } from "./reserved-guard";
+import { lastBought, postBranchSale } from "./service-sales";
 
 type Tr = (key: string, values?: Record<string, string | number>) => string;
 type Who = Pick<SessionUser, "companyId" | "id">;
@@ -188,21 +189,19 @@ export async function saveCharge(tx: TransactionSql, companyId: string, ticketId
     const held = await reservedProblem(tx, companyId, place ?? t.location_id, c.parts.filter((p) => at(p) === place), { repair: ticketId });
     if (held) throw new Error(place ? `At ${from!.name}: ${held}` : held);
   }
-  const was = new Map((await tx`select item_id, phone_price::float as price from repair_line where ticket_id = ${ticketId}`).map((r) => [r.item_id as string, r.price as number | null]));
-  const facts = from ? await priceFacts(companyId, ids, null, from.id) : null;
+  const was = new Map((await tx`select item_id, phone_price::float as price from repair_line where ticket_id = ${ticketId} and from_location_id is not null`).map((r) => [r.item_id as string, r.price as number | null]));
+  const [facts, bought] = from ? await Promise.all([priceFacts(companyId, ids, null, from.id), lastBought(companyId, t.location_id, ids, tx)]) : [null, null];
   await tx`delete from repair_line where ticket_id = ${ticketId}`;
   const lines = [...(c.fee > 0 ? [{ itemId: await feeItem(tx, companyId), qty: 1, price: c.fee, from_location_id: null, phone_price: null }] : []),
-    ...c.parts.map((p) => ({ ...p, from_location_id: at(p), phone_price: was.get(p.itemId) ?? facts?.get(p.itemId)?.price ?? null }))];
+    ...c.parts.map((p) => ({ ...p, from_location_id: at(p), phone_price: (at(p) ? was.get(p.itemId) ?? facts?.get(p.itemId)?.price : bought?.get(p.itemId)) ?? null }))];
   if (lines.length) await tx`insert into repair_line ${tx(lines.map(({ itemId, ...l }, n) => ({ ...l, ticket_id: ticketId, line_no: n + 1, item_id: itemId, qty: round4(l.qty), price: round4(l.price) })))}`;
 }
 
-/** Parts kept at the other shop come over just before they are sold: at cost, because one company does not sell to itself (0305). */
+/** Parts kept at the other shop are sold to this one just before they are billed, at that shop's price (0309). One it has no price for comes over all the same: the customer is waiting. */
 async function bringParts(tx: TransactionSql, u: Who, t: { id: string; ticket_no: string; device: string; location_id: string }, docDate: string) {
-  const rows = await tx`select from_location_id as at, item_id as "itemId", qty::float as qty from repair_line where ticket_id = ${t.id} and from_location_id is not null order by line_no`;
+  const rows = await tx`select from_location_id as at, item_id as "itemId", qty::float as qty, phone_price::float as price from repair_line where ticket_id = ${t.id} and from_location_id is not null order by line_no`;
   for (const at of new Set(rows.map((r) => r.at as string))) {
-    const moved = await postStockTransfer({ companyId: u.companyId, fromLocationId: at, toLocationId: t.location_id, docDate, memo: `Parts for repair ${t.ticket_no}, ${t.device}`, reference: t.ticket_no,
-      lines: rows.filter((r) => r.at === at).map((r) => ({ itemId: r.itemId, qty: r.qty })) }, tx) as { id: string };
-    await tx`update document set created_by_id = ${u.id}, posted_by_id = ${u.id} where id = ${moved.id}`;
+    await postBranchSale(tx, u, { fromId: at, toId: t.location_id, docDate, memo: `Parts for repair ${t.ticket_no}, ${t.device}`, reference: t.ticket_no, lines: rows.filter((r) => r.at === at) as never });
   }
   await tx`update repair_line set from_location_id = null where ticket_id = ${t.id}`;
 }
@@ -359,7 +358,7 @@ export async function repairList(companyId: string, locs: string[] | null): Prom
 
 export type RepairEvent = { at: string; by: string | null; kind: "TAKEN_IN" | "DEPOSIT" | "FINISHED" | "NOT_REPAIRED" | "INVOICE" | "PAYMENT" | "GIVEN_BACK" | "COLLECTED"; amount?: number; how?: string | null; doc?: { id: string; no: string } };
 export type PartLine = { itemId: string; code: string; name: string; unit: string; qty: number; price: number; /** How many it can have here; null for a service. */ free: number | null;
-  /** How many the shop its parts come from can give, and what an outside customer pays there. */ there: number; phonePrice: number | null };
+  /** How many the shop its parts come from can give, and what one costs this counter: that shop's price, or what was last paid for one already here. */ there: number; phonePrice: number | null };
 export type RepairTicket = RepairDetails & {
   id: string; no: string; state: RepairState; finished: boolean; notRepaired: boolean; takenIn: string; takenBy: string | null; locationId: string; place: string; branchId: string;
   /** The shop this counter's parts come from, or null: only its own shelf. */
@@ -476,7 +475,7 @@ export async function partFor(companyId: string, ticketId: string, itemId: strin
   const [i] = t ? await sql`select i.id, i.code, i.name, u.code as unit from item i join uom u on u.id = i.base_uom_id where i.id = ${itemId} and i.company_id = ${companyId} and i.is_stocked and i.identity = 'NONE'` : [];
   if (!i) return null;
   const from = await partsFrom(sql, companyId, t.location_id);
-  const [free, facts, there, shop] = await Promise.all([freeParts(companyId, t.location_id, [itemId], ticketId), priceFacts(companyId, [itemId], t.partner_id, t.location_id),
-    from ? freeParts(companyId, from.id, [itemId], ticketId) : null, from ? priceFacts(companyId, [itemId], null, from.id) : null]);
-  return { itemId, code: i.code, name: i.name, unit: i.unit, qty: 1, price: facts.get(itemId)?.price ?? 0, free: free.get(itemId) ?? 0, there: there?.get(itemId) ?? 0, phonePrice: shop?.get(itemId)?.price ?? null };
+  const [free, facts, there, shop, bought] = await Promise.all([freeParts(companyId, t.location_id, [itemId], ticketId), priceFacts(companyId, [itemId], t.partner_id, t.location_id),
+    from ? freeParts(companyId, from.id, [itemId], ticketId) : null, from ? priceFacts(companyId, [itemId], null, from.id) : null, from ? lastBought(companyId, t.location_id, [itemId]) : null]);
+  return { itemId, code: i.code, name: i.name, unit: i.unit, qty: 1, price: facts.get(itemId)?.price ?? 0, free: free.get(itemId) ?? 0, there: there?.get(itemId) ?? 0, phonePrice: ((free.get(itemId) ?? 0) >= 1 ? bought?.get(itemId) : shop?.get(itemId)?.price) ?? null };
 }

@@ -7998,6 +7998,8 @@ export type TransferLine = {
   serials?: string[];
   /** The batches moving, chosen. Unset, the earliest expiry goes first. */
   batches?: BatchPick[];
+  /** What one was sold to the other branch for (0309). It posts nothing: one company does not earn from itself. */
+  branchPrice?: number | null;
 };
 export type TransferInput = {
   companyId: string;
@@ -8161,11 +8163,11 @@ export async function postStockTransfer(input: TransferInput, outer?: Transactio
       const [docLine] = await tx`
         insert into document_line
           (company_id, document_id, line_no, item_id, location_id,
-           entered_qty, entered_uom_id, conversion_factor, base_qty, unit_price, net_amount, gross_amount, source_line_id)
+           entered_qty, entered_uom_id, conversion_factor, base_qty, unit_price, net_amount, gross_amount, branch_price, source_line_id)
         values
           (${companyId}, ${doc.id}, ${lineNo}, ${line.itemId}, ${fromLocationId},
            ${line.entered?.qty ?? line.qty}, ${line.entered?.uomId ?? item.base_uom_id}, ${line.entered?.factor ?? 1}, ${line.qty}, ${unitCost}, ${totalCost}, ${totalCost},
-           ${line.sourceLineId ?? null})
+           ${line.branchPrice ?? null}, ${line.sourceLineId ?? null})
         returning id`;
 
       // Both halves name the same line: one transfer line is one movement
@@ -10599,7 +10601,8 @@ export async function postCashTransfer(input: {
   memo?: string | null;
   reference?: string | null;
 }, outer?: TransactionSql) {
-  if (input.fromAccountId === input.toAccountId) {
+  // One account two branches share, such as the shop's bank: what moves is whose money it is.
+  if (input.fromAccountId === input.toAccountId && (!input.fromLocationId || !input.toLocationId || input.fromLocationId === input.toLocationId)) {
     throw new Error("Choose two different accounts");
   }
   const fee = round4(input.fee ?? 0);

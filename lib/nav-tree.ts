@@ -72,6 +72,8 @@ export function buildNav({ company, user, linked, t, en }: {
       except: ["/sales/discounts-given", "/sales/reports", "/sales/deliver", "/receivables/drivers", "/receivables/couriers", "/receivables/other"],
       groups: [
         group(null, [it("salesOverview", "/sales", true), it("salesInvoices", "/sales/invoices", true),
+          // Only for the shop that sells the parts and the Service branch that buys them (0309).
+          when(company?.parts_branches?.length && (user?.seesAllBranches || !user?.branchId || company.parts_branches.includes(user.branchId)), it("partsForService", "/sales/service")),
           when(deliveries, it("salesOrders", "/sales/orders", true)), when(wholesale, it("consignmentSale", "/sales/consignment")),
           it("customerReturns", "/sales/returns", true), it("creditNotes", "/sales/credit-notes", true), it("volumeDiscounts", "/sales/discounts", true)]),
         group("receivables", [it("receivables", "/receivables", true), it("customerAdvances", "/receivables/advances")]),

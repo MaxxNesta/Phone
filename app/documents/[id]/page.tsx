@@ -161,7 +161,7 @@ export default async function DocumentPage({
   // Document type names, and their lists' names, in the reader's language.
   const gv = await getTranslations("giveOut");
   const whyOf = (code: string) => gv.has(`why.${code}`) ? gv(`why.${code}`) : code;
-  const typeName = (x: string) => tx.has(`docType.${x}`) ? tx(`docType.${x}`) : label(x).replace(/\b\w/g, (c) => c.toUpperCase());
+  const typeName = (x: string) => soldOver && x === "STOCK_TRANSFER" ? tx(Number(doc.branch_total) < 0 ? "docType.BRANCH_RETURN" : "docType.BRANCH_SALE") : tx.has(`docType.${x}`) ? tx(`docType.${x}`) : label(x).replace(/\b\w/g, (c) => c.toUpperCase());
   const pluralName = (x: string) => tx.has(`plural.${x}`) ? tx(`plural.${x}`) : label(x);
   const { back } = await searchParams;
   // A backslash too: browsers read "/\evil.com" as "//evil.com".
@@ -209,6 +209,13 @@ export default async function DocumentPage({
   // IMEIs not shown under any line (set while the lines render); all of them
   // where there are no lines to show them under.
   let leftoverSerials: any[] = docSerials as any[];
+
+  // Parts sold to Service (0309): the paper between two branches shows what they were sold for, never what they cost.
+  const soldOver = doc.doc_type === "STOCK_TRANSFER" && doc.branch_total != null;
+  if (soldOver) {
+    doc.net_total = doc.gross_total = Math.abs(Number(doc.branch_total));
+    for (const l of lines as any[]) { l.unit_price = l.branch_price; l.net_amount = l.gross_amount = Number(l.branch_price ?? 0) * Number(l.base_qty); }
+  }
 
   // Goods already in and a bill already waiting for them, from this order's
   // supplier: shown on the receive form this page carries, since receiving
@@ -373,10 +380,10 @@ export default async function DocumentPage({
 
   // Every version of this number. One row for anything never corrected, which
   // is nearly everything — the trail renders nothing at all in that case.
-  const hideValue = hidesTotal(user, doc.doc_type);
+  const hideValue = !soldOver && hidesTotal(user, doc.doc_type);
   const versions = ((await getDocumentVersions(
     doc.company_id, doc.doc_no)) as unknown as DocumentVersion[])
-    .map((v) => (hideValue ? { ...v, gross_total: 0 } : v));
+    .map((v) => (hideValue ? { ...v, gross_total: 0 } : soldOver ? { ...v, gross_total: doc.gross_total } : v));
   const versionTrail = <VersionTrail versions={versions} currentId={doc.id} />;
   // How much of a receipt has gone back to the supplier. Its posting status
   // cannot say this — it posted, and the goods did arrive — so a receipt whose
@@ -724,7 +731,7 @@ export default async function DocumentPage({
   // it cost the company nothing to give away.
   // Gift baskets (0303): what went in and what came out cancel, so the lines have no total of their own.
   const basketWork = doc.doc_type === "BASKET_MADE" || doc.doc_type === "BASKET_OPENED";
-  const valuedAtCost = doc.doc_type === "DELIVERY" || doc.doc_type === "STOCK_TRANSFER" || basketWork;
+  const valuedAtCost = doc.doc_type === "DELIVERY" || (doc.doc_type === "STOCK_TRANSFER" && !soldOver) || basketWork;
   const valueLabel = valuedAtCost ? tx("cost") : tx("price");
 
   // On those documents the per-unit figure is derived from the line's value

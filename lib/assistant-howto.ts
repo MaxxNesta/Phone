@@ -223,12 +223,21 @@ export const HOWTO: GuideSection[] = [
   sec("h30", "Repairs", "Repairs: take in a phone for repair, service, repair ticket, print the slip, repair fee, parts used, deposit for a repair, repair finished, phone not picked up, not repaired", [
     "1. Repairs is an extra your provider turns on for the shop. It is then in the menu for people who sell. A shop with a Service branch says so in Settings > Branches & warehouses, under Where phones are taken in: Repairs is then only for the people of that branch.",
     "2. Take in a phone: type the phone number first, a customer you know is found by it. Write the phone and what is wrong, tick what was left with it, add a deposit if they pay one, then Take in and print slip.",
-    "3. Open the repair to set the price: the repair fee and any parts. Parts added there are kept for this phone and cannot be sold to someone else. Where Service takes its parts from another shop, that shop's parts are in the list too, with its own price beside each: type what the customer pays, and the part moves over at cost when the repair is billed.",
+    "3. Open the repair to set the price: the repair fee and any parts. Parts added there are kept for this phone and cannot be sold to someone else. Where Service takes its parts from another shop, that shop's parts are in the list too, with its own price beside each: type what the customer pays, and the part is sold to Service at that shop's price when the repair is billed.",
     "4. Repair finished: one window says who repaired it, takes the money and hands the phone over. Choose Customer takes it now, or Phone stays here if they come later.",
     "5. It counts as income when the repair is finished and paid, even if the phone is never picked up. A deposit paid before that is money kept for the customer, not income. If the customer takes the phone and pays later, it is on their account as money they owe.",
     "6. Phones that are finished but still here are under Ready, paid and Ready, not paid on the Repairs page.",
     "7. In Profit and Loss, repair fees are one line, Service Income (Repairs); the parts are in Sales and Cost of Goods Sold. What was repaired, how often and what it earned: Sales report, By service. It also says who repaired how many phones and, where Service takes its parts from another shop, what Service owes that shop and what each of them earned. Repair invoices have their own numbers, starting with SV.",
     "8. Could not be repaired: nothing is charged and a deposit is given back in the same window.",
     "Pressed by mistake: Not picked up yet and Not finished yet on the repair go one step back. When the invoice is already made, void the invoice first.",
+  ]),
+  sec("h84", "Parts for Service", "Parts for Service: the phone shop sells parts to the Service branch, sell to service, what Service owes the shop, Service pays for parts, take parts back, no purchase invoice", [
+    "1. This is for a shop whose Service branch takes its parts from another branch. Open Sales History > Parts for Service and press “Sell to Service”.",
+    "2. Choose the parts and how many. The price is the shop's own selling price, the same as any customer pays. It fills in by itself and cannot be typed over. A part with no price must be given one on Price levels first.",
+    "3. Save: the parts are on Service's shelf straight away. Service does not write a purchase invoice. Open the sale to print it.",
+    "4. Parts taken from the shop's shelf during a repair are sold to Service by themselves when the repair is billed, so do not write them again here.",
+    "5. What Service owes the shop is at the top of the page. Service pays: type the amount, from cash, bank or both. It can be part of it, now or later.",
+    "6. A wrong part, or one too many: Take back beside the sale. An admin or manager chooses how many come back; they return to the shop's shelf and come off what Service owes.",
+    "7. The company's own sales do not count this, because the part is not sold to a customer yet. What the shop and Service each earned is in Sales report, By service.",
   ]),
 ];

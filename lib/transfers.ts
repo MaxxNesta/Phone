@@ -23,6 +23,7 @@ import type { TransactionSql } from "postgres";
 import { soldAs } from "./pack-split";
 import { onePerLine } from "./cod";
 import { reservedProblem } from "./reserved-guard";
+import { servicePairs } from "./service-sales";
 import { postStockAdjustment, postStockTransfer, round4, type TransferInput } from "./posting";
 
 type Db = typeof sql | TransactionSql;
@@ -179,6 +180,10 @@ export async function sendTransfer(tx: TransactionSql, input: TransferInput & {
   // Quarantine lands at once, with nobody at the other end to count it in: so not into a branch that is not theirs.
   if (from.branch !== to.branch && !waits && input.mine && !input.mine.has(to.id))
     throw new Error(`${to.name} belongs to another branch, and nobody there would be asked to confirm it. ${from.is_quarantine ? "Release it to a shelf at your own branch first, then" : "Instead,"} send it to that branch's own warehouse; they confirm it and put it in quarantine themselves.`);
+  // Parts go to a Service branch by a sale (0309): moved plainly, nothing would be owed for them. A phone with an IMEI is no part.
+  const pair = waits ? (await servicePairs(input.companyId, tx)).find((p) => p.phoneId === from.branch && p.serviceId === to.branch) : undefined;
+  if (pair && (await tx`select 1 from item where id = any(${input.lines.map((l) => l.itemId)}::uuid[]) and identity = 'NONE' limit 1`).length)
+    throw new Error(`${pair.phone} sells parts to ${pair.service}, so what ${pair.service} owes stays right. Open Sales, Parts for Service, and choose Sell to ${pair.service}.`);
   // What an order holds here is not sent away from it. Faulty goods are moved aside whoever they were kept for.
   const held = waits ? await reservedProblem(tx, input.companyId, from.id, input.lines, { move: true }) : null;
   if (held) throw new Error(held);

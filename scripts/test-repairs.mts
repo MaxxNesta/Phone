@@ -8,7 +8,7 @@
 //   F  pressed twice, and two people at once
 //   G  what each branch sees, and the figures on the list
 //   H  Service Income in Profit and Loss, and the sales report by service
-//   I  a Service branch: parts from the Phone shop at cost, its own invoice numbers, who earned what, who repaired it
+//   I  a Service branch: parts bought from the Phone shop, its own invoice numbers, who earned what, who repaired it
 //
 //   ALLOW_DESTRUCTIVE_TESTS=1 npx tsx scripts/test-repairs.mts
 
@@ -263,17 +263,18 @@ try {
   check("  on Service's own number", /^SV\d{11}$/.test(s.invoice!.no), s.invoice);
   const [came] = await sql`select d.doc_no, d.reference, d.location_id, d.to_location_id, sum(m.total_cost) filter (where m.qty > 0)::float as cost from document d join stock_movement m on m.document_id = d.id where d.doc_type = 'STOCK_TRANSFER' and d.reference = ${i1.no} group by d.id`;
   check("  the part came over at what it cost, on a transfer that names the repair", came?.cost === 60000 && came.location_id === wh.id && came.to_location_id === bench, came);
-  const share = async () => { const r = await Q.getServiceSales(co.id, day, day); const [x] = r.shared; return { n: r.shared.length, ...x, phone: x?.phone, phoneEarned: x ? x.owed - x.phoneCost : 0, serviceEarned: x ? x.fee + x.parts - x.owed - (x.cost - x.phoneCost) : 0, people: r.people }; };
+  const share = async () => { const r = await Q.getServiceSales(co.id, day, day); const [x] = r.shared; return { n: r.shared.length, ...x, phoneEarned: x ? x.sold - x.cost : 0, serviceEarned: x ? x.fee + x.parts - x.used - (x.allCost - x.usedCost) : 0, people: r.people }; };
   let sh = await share();
-  check("Service owes Phone 80,000; Phone earned 20,000 and Service 45,000, the 65,000 there is", sh.n === 1 && sh.service === "Service" && sh.phone === shopName && sh.owed === 80000 && sh.phoneEarned === 20000 && sh.serviceEarned === 45000 && sh.fee + sh.parts - sh.cost === 65000, sh);
+  check("Service owes Phone 80,000; Phone earned 20,000 and Service 45,000, the 65,000 there is", sh.n === 1 && sh.service === "Service" && sh.phone === shopName && sh.sold === 80000 && sh.owes === 80000 && sh.phoneEarned === 20000 && sh.serviceEarned === 45000 && sh.fee + sh.parts - sh.allCost === 65000, sh);
   check("  and one phone repaired by Ko Aung, 30,000 in fees", (({ times, fee, parts } = { times: 0, fee: 0, parts: 0 }) => times === 1 && fee === 30000 && parts === 95000)(sh.people.find((p) => p.name === "Ko Aung")), sh.people);
 
   await P.voidDocument({ documentId: s.invoice!.id, reason: "test", goodsBack: true } as never);
   const [rev] = await sql`select doc_no from document where reverses_document_id = ${s.invoice!.id}`;
-  sh = await share(); check("voided: undone on Service's numbers too, the part on its shelf, nothing owed", /^SV/.test(rev.doc_no) && (await onShelf()) === "4/1" && sh.n === 0, { rev, sh, at: await onShelf() });
+  sh = await share(); check("voided: undone on Service's numbers too; the part stays on its shelf, bought and owed for", /^SV/.test(rev.doc_no) && (await onShelf()) === "4/1" && sh.sold === 80000 && sh.owes === 80000 && near(sh.serviceEarned!, 0), { rev, sh, at: await onShelf() });
   await settle(i1.id, { tenders: [by(125000)] });
-  sh = await share(); check("billed again from its own shelf: owed once", (await onShelf()) === "4/0" && sh.owed === 80000 && sh.phoneEarned === 20000, { sh, at: await onShelf() });
-  await P.postStockTransfer({ companyId: co.id, fromLocationId: wh.id, toLocationId: bench, docDate: day, lines: [{ itemId: lcd, qty: 1 }] });
+  sh = await share(); check("billed again from its own shelf: bought once", (await onShelf()) === "4/0" && sh.sold === 80000 && sh.owes === 80000 && sh.phoneEarned === 20000 && sh.serviceEarned === 45000, { sh, at: await onShelf() });
+  const { sellToService, servicePairs } = await import("../lib/service-sales"), [pair] = await servicePairs(co.id);
+  await sql.begin((tx) => sellToService(tx, u, pair, day, [{ itemId: lcd, qty: 1 }]));
   const i2 = await atBench(); await price(i2.id, 10000, [{ itemId: lcd, qty: 1, price: 90000 }]);
   const held2 = async (id: string) => (await sql`select location_id from v_repair_part_held where ticket_id = ${id}`).map((r) => (r.location_id === bench ? "Service" : "Phone")).join();
   const own = await held2(i2.id); await price(i2.id, 10000, [{ itemId: lcd, qty: 2, price: 90000 }]);
@@ -287,7 +288,7 @@ try {
   const sale = (rush[3] as PromiseFulfilledResult<{ docNo?: string }>).value;
   check("  the shop's own sale keeps the shop's numbers", /^DS/.test(String(sale?.docNo)), sale);
   const was = await share(), i3 = await atBench(); await price(i3.id, 5000, [{ itemId: screen, qty: 1, price: 70000 }]); await settle(i3.id, { finish: true, take: true, tenders: [by(75000)] });
-  sh = await share(); check("a part the Phone shop has no price for is said, not guessed", sh.unpriced === 1 && sh.owed === was.owed && near(sh.phoneEarned! + sh.serviceEarned!, sh.fee! + sh.parts! - sh.cost!), { was, sh });
+  sh = await share(); check("a part the Phone shop has no price for is said, not guessed", sh.unpriced === 1 && sh.sold === was.sold && sh.owes === was.owes && near(sh.phoneEarned! + sh.serviceEarned!, sh.fee! + sh.parts! - sh.allCost!), { was, sh });
   check("names used before are offered", (await R.technicians(co.id)).slice().sort().join() === "Ko Aung,Ma Su", await R.technicians(co.id));
   tie = await same(); check("the report still agrees with the books", tie.ok, tie);
   await ties("at the end");

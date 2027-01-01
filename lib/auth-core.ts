@@ -349,6 +349,7 @@ export const PATH_PERMISSIONS: Array<[string, Permission]> = [
   ["/reports", "reports.view"],
   ["/sales/reports", "reports.view"],
   ["/sales/deliver/carriers", "partners.manage"],
+  ["/sales/service/new", "pos.sell"],
   ["/sales", "sales.view"],
   ["/repairs/new", "pos.sell"],
   ["/repairs", "sales.view"],

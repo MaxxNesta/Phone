@@ -4,6 +4,7 @@ import { cache } from "react";
 import type { TransactionSql } from "postgres";
 import { sql } from "./db";
 import { earnedSales, notDelivered, notDeliveredTotal } from "./earned-sales";
+import { soldToService, type PairShare } from "./service-sales";
 import { grirMatcher, type MatchableLine, type DraftDocType } from "./posting";
 import { capPlan, type Plan } from "./plans";
 
@@ -27,6 +28,8 @@ export type Company = { id: string; code: string; name: string; name_my: string 
   warehouses: number;
   /** Offline till sales waiting for a manager (0279): the menu shows their list only then. */
   offline_to_check: boolean;
+  /** The branches either side of a Service counter that buys its parts from another shop (0309). */
+  parts_branches: string[];
   /** The modules bought (0194); lib/plans.ts hasModule reads it. */
   modules: string[];
   /** The company's own package; `plan` above is the reader's level (0198). */
@@ -44,6 +47,9 @@ export const getCompany = cache(async (): Promise<Company | null> => {
            to_char(access_until, 'YYYY-MM-DD') as access_until, access_status,
            (select count(*)::int from location l
              where l.company_id = c.id and l.is_stock_location and l.is_active and not l.is_quarantine and not l.is_transit) as warehouses,
+           -- The branches either side of a Service counter that buys its parts from another shop (0309).
+           (select coalesce(json_agg(distinct x.id), '[]'::json) from jsonb_each_text(coalesce(c.features -> 'repairs_at', '{}'::jsonb)) k
+              join location f on f.id = k.value::uuid cross join lateral (values (k.key::uuid), (coalesce(f.parent_id, f.id))) x(id) where c.features ->> 'repairs' = 'true') as parts_branches,
            exists (select 1 from till_offline_sale o where o.company_id = c.id and o.handled_at is null) as offline_to_check
       from company c order by created_at limit 1`;
   const c = rows[0];
@@ -7939,11 +7945,11 @@ export type ServiceSales = {
   /** Repairs by who did them; null where nobody was named. */
   people: { name: string | null; times: number; fee: number; parts: number }[];
   /**
-   * A Service branch whose parts come from another shop (0305): `owed` is those parts at that shop's own price,
-   * `phoneCost` what they cost it. The two shops' earnings add up to the profit on the repairs.
-   * `unpriced` parts had no price at that shop, so nothing is owed for them.
+   * A Service branch that buys its parts from another shop (0309): what was sold to it in these days, what that cost the
+   * shop, and what is owed now. `used` is what the parts on its repairs cost Service, `usedCost` what they cost the
+   * company. `unpriced` parts had no price at that shop, so nothing was added for them. `seen`: Service's own side is shown.
    */
-  shared: { service: string; phone: string | null; owed: number; phoneCost: number; unpriced: number; fee: number; parts: number; cost: number }[];
+  shared: (Omit<PairShare, "serviceId"> & { seen: boolean; used: number; usedCost: number; fee: number; parts: number; allCost: number })[];
 };
 
 /**
@@ -7954,15 +7960,14 @@ export type ServiceSales = {
 export async function getServiceSales(companyId: string, from: string, to: string, branchId?: string | null): Promise<ServiceSales> {
   const all = await sql`
     select case when rt.id is null then i.id::text else 'repair:' || k.kinds end as key, case when rt.id is null then i.name end as name, k.kinds,
-           rt.id is not null as repair, rt.technician, rt.branch, rt.service, rt.phone,
+           rt.id is not null as repair, rt.technician, rt.branch,
            (coalesce(sum(e.qty) filter (where rt.id is null and not e.free), 0) + count(distinct rt.id) filter (where e.sold)
              -- A repair voided after its month closed is taken off the month of the void.
              - count(distinct rt.id) filter (where e.by_id is not null and e.revenue < 0 and d.doc_type = 'SALES_INVOICE'))::float as times,
            coalesce(sum(e.revenue) filter (where not i.is_stocked), 0)::float as fee,
            coalesce(sum(e.revenue) filter (where i.is_stocked), 0)::float as parts, sum(e.cost)::float as cost,
            -- shortcut: a shop that charges tax inside its prices has it in the other shop's price too; take it out here when a repair shop does.
-           coalesce(sum(e.qty * rl.phone_price), 0)::float as owed, coalesce(sum(e.cost) filter (where rl.phone_price is not null), 0)::float as phone_cost,
-           coalesce(sum(e.qty) filter (where i.is_stocked and rl.phone_price is null and rt.phone is not null), 0)::float as unpriced
+           coalesce(sum(e.qty * rl.phone_price), 0)::float as used, coalesce(sum(e.cost) filter (where rl.phone_price is not null), 0)::float as used_cost
       from ${earnedSales(companyId, sql`${from}::date`, sql`${to}::date`)} e
       join document_line dl on dl.id = e.line_id
       join document d on d.id = e.invoice_id
@@ -7970,36 +7975,38 @@ export async function getServiceSales(companyId: string, from: string, to: strin
       -- A return or a credit note belongs to the repair of its invoice.
       left join document src on src.id = d.source_document_id
       left join lateral (
-        select t.id, t.damage, t.technician, coalesce(b.id, l.id) as branch, coalesce(b.name, l.name) as service, coalesce(fb.name, f.name) as phone
-          from repair_ticket t join company c on c.id = t.company_id join location l on l.id = t.location_id left join location b on b.id = l.parent_id
-          left join location f on f.id = (c.features #>> array['repairs_at', coalesce(b.id, l.id)::text])::uuid left join location fb on fb.id = f.parent_id
+        select t.id, t.damage, t.technician, coalesce(l.parent_id, l.id) as branch from repair_ticket t join location l on l.id = t.location_id
          where t.id = coalesce(d.repair_id, src.repair_id)) rt on true
       left join repair_line rl on rl.ticket_id = rt.id and rl.item_id = i.id
       left join lateral (select coalesce(string_agg(x, ',' order by x), '') as kinds from unnest(rt.damage) x) k on rt.id is not null
      where (rt.id is not null or not i.is_stocked) and not d.at_cost ${salesBranch(sql`d.location_id`, branchId)}
-     group by 1, 2, 3, 4, 5, 6, 7, 8` as unknown as { key: string; name: string | null; kinds: string | null; repair: boolean; technician: string | null; branch: string; service: string; phone: string | null;
-       times: number; fee: number; parts: number; cost: number; owed: number; phone_cost: number; unpriced: number }[];
+     group by 1, 2, 3, 4, 5, 6` as unknown as { key: string; name: string | null; kinds: string | null; repair: boolean; technician: string | null; branch: string;
+       times: number; fee: number; parts: number; cost: number; used: number; used_cost: number }[];
   type Row = (typeof all)[number];
   const by = (rows: Row[], key: (r: Row) => string | null) => {
     const m = new Map<string | null, Row>();
     for (const r of rows) {
       const s = m.get(key(r));
-      if (!s) m.set(key(r), { ...r }); else for (const k of ["times", "fee", "parts", "cost", "owed", "phone_cost", "unpriced"] as const) s[k] += r[k];
+      if (!s) m.set(key(r), { ...r }); else for (const k of ["times", "fee", "parts", "cost", "used", "used_cost"] as const) s[k] += r[k];
     }
     return [...m.values()].filter((r) => r.times || r.fee || r.parts || r.cost).sort((a, b) => b.fee + b.parts - a.fee - a.parts);
   };
-  const repairs = all.filter((r) => r.repair);
+  const repairs = all.filter((r) => r.repair), at = new Map(by(repairs, (r) => r.branch).map((r) => [r.branch, r]));
   return {
     rows: by(all, (r) => r.key).map(({ key, name, kinds, times, fee, parts, cost }) => ({ key, name, kinds: kinds ? kinds.split(",") : [], times, fee, parts, cost })),
     people: by(repairs, (r) => r.technician).map(({ technician, times, fee, parts }) => ({ name: technician, times, fee, parts })),
-    shared: by(repairs, (r) => r.branch).filter((r) => Math.abs(r.owed) > 0.005 || r.unpriced > 0).map(({ service, phone, owed, phone_cost, unpriced, fee, parts, cost }) => ({ service, phone, owed, phoneCost: phone_cost, unpriced, fee, parts, cost })),
+    shared: (await soldToService(companyId, from, to, branchId)).map(({ serviceId, ...s }) => {
+      const r = at.get(serviceId);
+      return { ...s, seen: !branchId || branchId === serviceId, used: r?.used ?? 0, usedCost: r?.used_cost ?? 0, fee: r?.fee ?? 0, parts: r?.parts ?? 0, allCost: r?.cost ?? 0 };
+    }).filter((s) => s.sold || s.unpriced || s.used || Math.abs(s.owes) > 0.005),
   };
 }
 
 /** Whether the shop sells anything that is not goods. */
 export async function sellsServices(companyId: string): Promise<boolean> {
   const [r] = await sql`select exists (select 1 from item i join item_group g on g.id = i.item_group_id
-    where i.company_id = ${companyId} and not i.is_stocked and not g.purchase_only and i.is_active) as yes`;
+    where i.company_id = ${companyId} and not i.is_stocked and not g.purchase_only and i.is_active)
+    or exists (select 1 from document where company_id = ${companyId} and branch_total is not null) as yes`;
   return r.yes;
 }
 

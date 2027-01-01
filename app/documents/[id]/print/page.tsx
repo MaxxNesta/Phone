@@ -80,7 +80,14 @@ export default async function DocumentPrint({
     d.journal_entry_id ? getJournalForDocument(d.journal_entry_id) as Promise<any[]> : [],
   ]);
 
-  const title = t.has(`title.${d.doc_type}`) ? t(`title.${d.doc_type}`) : String(d.doc_type).replace(/_/g, " ").toLowerCase();
+  // Parts sold to Service (0309): at what they were sold for, never what they cost.
+  const soldOver = d.doc_type === "STOCK_TRANSFER" && d.branch_total != null;
+  if (soldOver) {
+    d.net_total = d.gross_total = Math.abs(Number(d.branch_total));
+    for (const l of lines) { l.unit_price = l.branch_price; l.net_amount = Number(l.branch_price ?? 0) * Number(l.base_qty); }
+  }
+
+  const title = soldOver ? t(Number(d.branch_total) < 0 ? "title.BRANCH_RETURN" : "title.BRANCH_SALE") : t.has(`title.${d.doc_type}`) ? t(`title.${d.doc_type}`) : String(d.doc_type).replace(/_/g, " ").toLowerCase();
   const isSupplier = SUPPLIER_SIDE.has(d.doc_type);
 
   // A document with item lines is described by them. One without — a voucher,
@@ -88,7 +95,7 @@ export default async function DocumentPrint({
   // only record of it there is.
   const hasLines = lines.length > 0;
   // Deliveries, transfers and adjustments are valued at cost.
-  const hideValue = hidesTotal(user, d.doc_type);
+  const hideValue = !soldOver && hidesTotal(user, d.doc_type);
 
   /* A sales invoice on paper reads like the screen (2026-12-13): each line at
      its price with its own discount (typed, volume, offer, member), and the
@@ -188,7 +195,7 @@ export default async function DocumentPrint({
       code: d.partner_code, name: d.partner_name,
       address: d.partner_address ?? null, township: d.partner_township ?? null,
       phone: d.partner_phone ?? null,
-    } : null,
+    } : soldOver ? { code: null, name: d.to_location_name, address: null, township: null, phone: null } : null,
     location: d.location_name ?? null,
     memo: d.memo ?? null,
     lines: hasLines ? lines.map((l, i) => ({

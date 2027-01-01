@@ -82,7 +82,7 @@ export async function planVoid(documentId: string, opts: { hideValue?: boolean }
 export async function planVoidIn(db: Db, documentId: string,
   opts: { viaOwner?: boolean; /** The total is a cost this person may not see. */ hideValue?: boolean; /** Undo opening: its stock comes off like a receipt's. */ openingUndo?: boolean } = {}): Promise<VoidPlan> {
   const [doc] = await db`
-    select d.id, d.company_id, d.doc_no, d.doc_type, d.status, d.gross_total, d.transit_location_id,
+    select d.id, d.company_id, d.doc_no, d.doc_type, d.status, d.gross_total, d.transit_location_id, d.branch_total,
            d.lifecycle_owner_id, d.ar_on_handover,
            d.partner_id, d.journal_entry_id, d.reversed_by_document_id,
            to_char(d.doc_date, 'YYYY-MM-DD') as doc_date,
@@ -469,7 +469,8 @@ export async function planVoidIn(db: Db, documentId: string,
       });
     }
   }
-  if (mv && mv.n > 0 && mv.issues === 0) {
+  // A transfer both takes and brings: undone on paper, its goods stayed at the other warehouse while the books said they came back (2027-01-01).
+  if (mv && mv.n > 0 && (mv.issues === 0 || doc.doc_type === "STOCK_TRANSFER")) {
     /**
      * Goods that never arrived are a different thing from goods sent back.
      *
@@ -497,7 +498,11 @@ export async function planVoidIn(db: Db, documentId: string,
         doc.doc_type === "STOCK_ADJUSTMENT" ? "an adjustment the other way"
         : doc.doc_type === "STOCK_TRANSFER" ? "a transfer back"
         : "a correcting stock document";
-      blockers.push(doc.transit_location_id ? {
+      blockers.push(doc.doc_type === "STOCK_TRANSFER" && doc.branch_total != null ? {
+        reason: Number(doc.branch_total) < 0 ? "These parts were taken back from the other branch. Sell them to it again instead."
+          : "These parts are at the other branch now. Take them back on Parts for Service: they return to the shelf and come off what is owed.",
+        fix: { label: "Open Parts for Service", href: "/sales/service" },
+      } : doc.transit_location_id ? {
         reason: "These goods were sent to another warehouse. Press Came back on this transfer to put what has not arrived on the shelf again; "
               + "what has arrived comes back with a transfer from there.",
       } : {

@@ -39,13 +39,13 @@ export async function ServiceSales({ data, seeCost, currency, when, file }: { da
         <div className="sx-k"><small>{t("profit")}</small><b>{money(sum("profit"))}</b><span>{t("profitNote")}</span><RoundBars v={top("profit")} /></div></>}
     </section>
     {data.shared.map((s) => {
-      const phone = s.phone ?? t("otherShop"), service = s.service, earned = s.fee + s.parts - s.owed - (s.cost - s.phoneCost), extra = earned - s.fee;
-      return <section key={service} className="sx-card">
-        <div className="sx-cardhead"><div><h2>{t("between", { phone, service })}</h2><p>{t("betweenNote")}</p></div></div>
+      const { phone, service } = s, earned = s.fee + s.parts - s.used - (s.allCost - s.usedCost), extra = earned - s.fee;
+      return <section key={service + phone} className="sx-card">
+        <div className="sx-cardhead"><div><h2>{t("between", { phone, service })}</h2><p>{t("betweenNote", { phone, service })} <Link href="/sales/service">{t("salesAndPayments")}</Link></p></div></div>
         <div className="sx-kpis eq">
-          <div className="sx-k"><small>{t("owes", { phone, service })}</small><b>{money(s.owed)}</b><span>{t("owesNote", { phone })}</span></div>
-          {seeCost && <><div className="sx-k"><small>{t("earned", { shop: phone })}</small><b>{money(s.owed - s.phoneCost)}</b><span>{t("phoneNote", { n: money(s.owed), cost: money(s.phoneCost) })}</span></div>
-            <div className="sx-k"><small>{t("earned", { shop: service })}</small><b>{money(earned)}</b><span>{t(extra < 0 ? "serviceLess" : "serviceNote", { fee: money(s.fee), extra: money(Math.abs(extra)) })}</span></div></>}
+          <div className="sx-k"><small>{t("soldTo", { phone, service })}</small><b>{money(s.sold)}</b><span>{t(s.owes < -0.005 ? "aheadNow" : "owesNow", { service, n: money(Math.abs(s.owes)) })}</span></div>
+          {seeCost && <><div className="sx-k"><small>{t("earned", { shop: phone })}</small><b>{money(s.sold - s.cost)}</b><span>{t("phoneNote", { n: money(s.sold), cost: money(s.cost) })}</span></div>
+            {s.seen && <div className="sx-k"><small>{t("earned", { shop: service })}</small><b>{money(earned)}</b><span>{t(extra < 0 ? "serviceLess" : "serviceNote", { fee: money(s.fee), extra: money(Math.abs(extra)) })}</span></div>}</>}
         </div>
         {s.unpriced > 0 && <p className="sx-hint">{t("unpriced", { n: money(s.unpriced), phone })} <Link href="/items/prices">{t("priceLevels")}</Link></p>}
       </section>;
