@@ -26,7 +26,8 @@ export function serialTrackingOn(company: HasFeatures) {
 
 /**
  * Packs and unit conversion (2026-11-24). Absent: on for a wholesale company,
- * off at retail. A product that already has packs shows them either way.
+ * off at retail. Off, every product has its one unit: v_item_pack (0307)
+ * answers with no packs, and those set before come back when it is on again.
  */
 export function unitPacksOn(company: HasFeatures) {
   return company?.features?.unit_packs ?? !company?.retail_mode;

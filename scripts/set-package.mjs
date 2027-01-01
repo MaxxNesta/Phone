@@ -73,10 +73,10 @@ try {
       if (!KEY[k] || !["on", "off", "default"].includes(v)) throw new Error(`Feature must be ${Object.keys(KEY).join("|")} = on|off|default (got ${k}=${v})`);
       if (v === "default") delete next[KEY[k]]; else next[KEY[k]] = v === "on";
     }
-    // Lines of a product that still has packs would go on offering them.
+    // Off hides every pack (0307) and keeps it for when units are on again.
     if (unitPacksOn({ ...c, ...cur }) && !unitPacksOn({ ...c, features: next })) {
       const [used] = await sql`select count(distinct i.id)::int as n from item_uom iu join item i on i.id = iu.item_id where iu.company_id = ${c.id} and i.is_active`;
-      if (used.n) throw new Error(`${used.n} product(s) still have packs. Remove their packs first, or leave units on.`);
+      if (used.n) console.log(`${used.n} product(s) have packs: hidden while units are off, back when units are on.`);
     }
     await sql`update company set features = ${sql.json(next)} where id = ${c.id}`;
   }

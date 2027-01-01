@@ -50,7 +50,7 @@ export default async function CategoryLevel({ params }: { params: Promise<{ id: 
           left join (select item_id, sum(qty_on_hand) as qty, sum(value_on_hand) as val
                        from v_stock_on_hand group by item_id) s on s.item_id = i.id
           left join lateral (
-                select ip.price from item_price ip
+                select ip.price from item_price ip join price_level pl on pl.id = ip.price_level_id and pl.branch_id is null
                  where ip.item_id = i.id and ip.uom_id = i.base_uom_id and ip.valid_from <= fn_shop_today()
                  order by (ip.price_level_id = fn_default_price_level(i.company_id)) desc, ip.valid_from desc limit 1) p on true
          where i.company_id = ${co.id} and i.item_group_id = ${id}

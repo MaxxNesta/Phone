@@ -2,6 +2,7 @@
  * Units on the shelf, read from real postings: received, opened, sold, undone.
  * Rolled back. DATABASE_URL=… npx tsx --conditions=react-server scripts/test-unit-shelf.mts
  */
+import { unitsOn } from "./units-switch.mjs";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { sql } from "../lib/db";
@@ -18,6 +19,7 @@ try {
     const [unit] = await tx`select id, code from uom where company_id = ${co.id} and id <> ${base.id} limit 1`;
     const [item] = await tx`insert into item (company_id, item_group_id, code, name, base_uom_id, serial, is_stocked, identity, code_is_manual)
       values (${co.id}, ${grp.id}, 'CHK-SHELF', 'Shelf probe', ${base.id}, 'CHK-SHELF', true, 'NONE', true) returning id`;
+    await unitsOn(tx);
     await tx`insert into item_uom (company_id, item_id, uom_id, factor) values (${co.id}, ${item.id}, ${unit.id}, 12)`;
     let clock = Date.now();
     const at = () => new Date((clock += 1000));

@@ -36,7 +36,7 @@ import { courierBill } from "./courier-payables";
 import { codDispatch, confirmReceived, notHome as codNotHome } from "./cod";
 import { sendTransfer } from "./transfers";
 import { reservedProblem } from "./reserved-guard";
-import { myLocations, assertMyBranch, assertSourcesSeen, onlyMyLocations, seenLocations } from "./branch-scope";
+import { myLocations, assertMyBranch, assertSourcesSeen, levelSeen, onlyMyLocations, seenLocations } from "./branch-scope";
 import { settleCountLines } from "./stock-count";
 import { encodeItemPhoto } from "./item-photo";
 import { putObject, deleteObject, newKey } from "./r2";
@@ -1246,10 +1246,7 @@ export async function updateItem(_prev: unknown, fd: FormData): Promise<ActionRe
       } catch {
         return { error: await m("packsUnreadable") };
       }
-      if (packs.length > 0 && !(await packsAllowed(co))) {
-        const [had] = await sql`select 1 from item_uom where item_id = ${id} and company_id = ${co} limit 1`;
-        if (!had) return { error: PACKS_OFF };
-      }
+      if (packs.length > 0 && !(await packsAllowed(co))) return { error: PACKS_OFF };
       const seen = new Set<string>();
       for (const p of packs) {
         if (seen.has(p.uomId)) return { error: await m("unitTwice") };
@@ -4933,6 +4930,7 @@ export async function getAccountsByType(accountIds: string[], from: string, to: 
 export async function getFormData() {
   const user = await requireUser();
   const co = await companyId();
+  const visible = levelSeen(await seenLocations());
 
   const [
     customers, suppliers, items, locations, volumeDiscounts, groups, uoms,
@@ -5075,15 +5073,15 @@ export async function getFormData() {
             from item_price ip
            where ip.company_id = ${co} and ip.valid_from <= fn_shop_today()
              -- Someone kept to one branch is not sent the others' own prices (0306).
-             and (${user.branchId}::uuid is null or not exists (select 1 from price_level v where v.id = ip.price_level_id and v.branch_id <> ${user.branchId}::uuid))
+             and exists (select 1 from price_level pl where pl.id = ip.price_level_id and ${visible})
            order by ip.item_id, ip.price_level_id, ip.uom_id, ip.valid_from desc) cur
          where cur.price is not null`,
 
     // The shop's default level first (Retail on a retail shop, 0236), so every
     // form that falls back to the first level falls back to the same one.
-    sql`select id, code, name, sort_order, branch_id, of_level_id, not_at from price_level
-         where company_id = ${co} and (${user.branchId}::uuid is null or branch_id is null or branch_id = ${user.branchId}::uuid)
-         order by id = fn_default_price_level(${co}) desc, sort_order, code`,
+    sql`select pl.id, pl.code, pl.name, pl.sort_order, pl.branch_id, pl.of_level_id, pl.not_at from price_level pl
+         where pl.company_id = ${co} and ${visible}
+         order by pl.id = fn_default_price_level(${co}) desc, pl.sort_order, pl.code`,
 
     sql`select document_id, doc_no, partner_id, posting_date, due_date,
                 gross_total, outstanding, aging_bucket
@@ -8645,8 +8643,8 @@ export async function createVolumeDiscount(_prev: unknown, fd: FormData): Promis
     const uomId = itemId ? str(fd, "band_uom") : "";
     let per = 1;
     if (uomId) {
-      const [pack] = await sql`select x.factor::float as factor from item_uom x join item i on i.id = x.item_id
-         where i.company_id = ${co} and x.item_id = ${itemId} and x.uom_id = ${uomId}`;
+      const [pack] = await sql`select x.factor::float as factor from v_item_pack x
+         where not x.standard and x.company_id = ${co} and x.item_id = ${itemId} and x.uom_id = ${uomId}`;
       if (!pack) return { error: "That product is not sold in that unit" };
       per = pack.factor;
     }

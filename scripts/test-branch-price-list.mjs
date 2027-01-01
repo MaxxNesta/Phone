@@ -155,6 +155,13 @@ try {
   check("   branch admin where the company's prices are kept: those, no other branch's",
     !(await notMyPriceLists(who("ADMIN", homeBranch), [retail])) && (await notMyPriceLists(who("ADMIN", homeBranch), [made.level.id])));
   check("   a branch admin does not manage the lists themselves", !managesPriceLists(who("ADMIN", made.branch.id)));
+  // Who is sent whose prices (lib/branch-scope.ts levelSeen): their own branch's and the company's.
+  const { levelSeen } = await import("../lib/branch-scope.ts");
+  const { sql: app } = await import("../lib/db.ts");
+  const sees = async (seen) => new Set((await app`select pl.id from price_level pl where pl.company_id = ${co.id} and ${levelSeen(seen)}`).map((r) => r.id));
+  const [all, theirs, other, none] = [await sees(null), await sees([made.branch.id]), await sees([homeBranch]), await sees([])];
+  check("   their own branch's prices are sent, another branch's never, no branch set: the company's only",
+    all.has(made.level.id) && theirs.has(made.level.id) && theirs.has(retail) && !other.has(made.level.id) && !none.has(made.level.id) && none.has(retail));
   check("   manager and inventory change no price",
     (await notMyPriceLists(who("MANAGER", null), [retail])) && (await notMyPriceLists(who("INVENTORY", homeBranch), [retail])));
 } catch (e) {

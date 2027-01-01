@@ -123,8 +123,7 @@ export function PriceList({ products, columns, named, branches, startView, today
           onChange={(e) => { setQ(e.target.value); setShown(PAGE); }} />
         <select className="pl3-select" aria-label={t("show")} value={only} onChange={(e) => { setOnly(e.target.value); setShown(PAGE); }}>
           <option value="all">{t("allProducts")}</option>
-          <option value="packs">{t("soldInPacks")}</option>
-          <option value="single">{t("oneUnitOnly")}</option>
+          {products.some((p) => p.units.length > 1) && <><option value="packs">{t("soldInPacks")}</option><option value="single">{t("oneUnitOnly")}</option></>}
           {one && <><option value="own">{t("hasOwn")}</option><option value="none">{t("noOwn")}</option></>}
         </select>
       </div>
@@ -278,11 +277,11 @@ function SetPrice({ product, pick, columns, branches, source, today, siblings, s
         <input type="hidden" name="price_level_id" value={col.levelId} />
         {col.branch != null && col.branchId && <input type="hidden" name="branch_id" value={col.branchId} />}
         {error && <div className="alert">{error}</div>}
-        <label className="pl3-field">{t("unit")}
+        {product.units.length > 1 && <label className="pl3-field">{t("unit")}
           <select value={pick.uomId} onChange={(e) => onPick({ ...pick, uomId: e.target.value })}>
             {product.units.map((u) => <option key={u.uomId} value={u.uomId}>{u.per ? `${u.code} · ${u.per}` : u.code}</option>)}
           </select>
-        </label>
+        </label>}
         {branches.length > 0 && (
           <label className="pl3-field">{t("branch")}
             <select value={col.branchId ?? ""} onChange={(e) => {

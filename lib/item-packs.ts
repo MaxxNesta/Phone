@@ -9,7 +9,7 @@ export async function packsOfItems(ids: string[], db: typeof sql | TransactionSq
     select i.id as item_id, bu.code as base,
            coalesce(json_agg(json_build_object('code', u.code, 'factor', x.factor::float) order by x.factor desc) filter (where u.id is not null), '[]'::json) as packs
       from item i join uom bu on bu.id = i.base_uom_id
-      left join item_uom x on x.item_id = i.id left join uom u on u.id = x.uom_id
+      left join v_item_pack x on x.item_id = i.id and not x.standard left join uom u on u.id = x.uom_id
      where i.id = any(${ids}) group by i.id, bu.code` : [];
   return new Map(rows.map((r) => [r.item_id as string, { base: r.base as string, packs: r.packs as PackSize[] }]));
 }

@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import postgres from "postgres";
 import { takeTestLock, releaseTestLock } from "./test-lock.mjs";
 import { resetTransactions } from "./test-reset.mjs";
+import { unitsOn } from "./units-switch.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 if (!process.env.DATABASE_URL && existsSync(join(root, ".env"))) {
@@ -38,6 +39,7 @@ const check = (label, ok, detail = "") => { if (!ok) failures++; console.log(`  
 const refused = async (fn) => { try { await fn(); return null; } catch (e) { return e.message; } };
 const n = (v) => Number(v ?? 0);
 
+let unitsBack;
 try {
   await resetTransactions(sql);
   const [co] = await sql`select id from company order by created_at limit 1`;
@@ -52,6 +54,7 @@ try {
   if (!item) {
     const [grp] = await sql`select id from item_group where company_id = ${co.id} order by code limit 1`;
     [item] = await sql`insert into item (company_id, item_group_id, serial, code, name, base_uom_id) values (${co.id}, ${grp.id}, '991', 'GVF-1', 'Give free noodle', ${uoms[0].id}) returning id`;
+    unitsBack = await unitsOn(sql);
     await sql`insert into item_uom (company_id, item_id, uom_id, factor) values (${co.id}, ${item.id}, ${box.id}, 10)`;
   }
   const why = Object.fromEntries((await sql`
@@ -161,6 +164,7 @@ try {
 } catch (err) {
   console.error(`\n  error: ${err.stack}\n`); failures++;
 } finally {
+  await unitsBack?.();
   await releaseTestLock(sql);
   await Promise.all([sql.end({ timeout: 5 }), app.end({ timeout: 5 })]);
 }

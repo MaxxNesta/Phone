@@ -16,6 +16,7 @@
 //
 //   npx tsx scripts/test-cod-handover.mjs
 
+import { unitsOn } from "./units-switch.mjs";
 const { sql } = await import("../lib/db.ts");
 const P = await import("../lib/posting.ts");
 const C = await import("../lib/cod.ts");
@@ -271,6 +272,7 @@ try {
     const bx = await one(tx`insert into uom (company_id, code, name) values (${co.id}, ${"BX" + tag}, 'Box') returning id, code`);
     const noodle = await one(tx`insert into item (company_id, item_group_id, code, serial, name, base_uom_id, is_stocked)
                                 values (${co.id}, ${grp.id}, ${"CODN" + tag}, ${"CODN" + tag}, 'COD test noodle', ${uom.id}, true) returning id`);
+    await unitsOn(tx);
     await tx`insert into item_uom (company_id, item_id, uom_id, factor) values (${co.id}, ${noodle.id}, ${pk.id}, 30), (${co.id}, ${noodle.id}, ${bx.id}, 180)`;
     await P.postGoodsReceipt({ companyId: co.id, partnerId: supplier.id, locationId: wh.id, docDate: day,
       lines: [{ itemId: noodle.id, qty: 3, uomId: bx.id, unitCost: 270000 }] }, tx);

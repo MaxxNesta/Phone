@@ -876,8 +876,9 @@ export async function getOpenGoodsReceipts(companyId: string, limit: number | nu
            -- per received unit, so a bill raised from this receipt has to
            -- quote both in the same unit or it multiplies a carton price by
            -- a count of pieces.
-           dl.entered_uom_id, dl.conversion_factor,
-           dl.unit_price, i.code as item_code, i.name as item_name,
+           -- A pack the product no longer has (units switched off, 0307) is billed in pieces.
+           case when coalesce(dl.conversion_factor, 1) = 1 then dl.entered_uom_id else pk.uom_id end as entered_uom_id, coalesce(pk.factor, 1) as conversion_factor,
+           dl.unit_price / coalesce(nullif(dl.conversion_factor, 0), 1) * coalesce(pk.factor, 1) as unit_price, i.code as item_code, i.name as item_name,
            -- What the order said this would cost, where the receipt came in
            -- against one. Carried so the bill can be checked against the
            -- agreement, not only against the quantity that arrived: a
@@ -885,10 +886,11 @@ export async function getOpenGoodsReceipts(companyId: string, limit: number | nu
            -- the three-way match exists to catch, and it is invisible if the
            -- form only ever shows the receipt's own figure.
            -- In the unit the receipt was counted in, as its own price is.
-           ol.unit_price / coalesce(nullif(ol.conversion_factor, 0), 1) * coalesce(nullif(dl.conversion_factor, 0), 1) as order_price,
+           ol.unit_price / coalesce(nullif(ol.conversion_factor, 0), 1) * coalesce(pk.factor, 1) as order_price,
            ord.id as order_id, ord.doc_no as order_no
       from document_line dl
       join item i on i.id = dl.item_id
+      left join v_item_pack pk on pk.item_id = dl.item_id and pk.uom_id = dl.entered_uom_id and pk.factor = dl.conversion_factor
       left join document_line ol on ol.id = dl.source_line_id
       left join document ord on ord.id = ol.document_id
                             and ord.doc_type = 'PURCHASE_ORDER'
@@ -4293,8 +4295,8 @@ export async function getPriceList(companyId: string) {
          and not exists (select 1 from item_group g where g.id = i.item_group_id and g.purchase_only)
       union all
       select iu.item_id, iu.uom_id, iu.factor::float, false
-        from item_uom iu join item i on i.id = iu.item_id
-       where i.company_id = ${companyId} and i.is_active
+        from v_item_pack iu join item i on i.id = iu.item_id
+       where not iu.standard and i.company_id = ${companyId} and i.is_active
          and not exists (select 1 from item c where c.parent_item_id = i.id)
          and not exists (select 1 from item_group g where g.id = i.item_group_id and g.purchase_only)
     )

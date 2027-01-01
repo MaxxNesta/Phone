@@ -17,6 +17,7 @@
 import { randomUUID } from "node:crypto";
 import { takeTestLock, releaseTestLock } from "./test-lock.mjs";
 import { resetTransactions } from "./test-reset.mjs";
+import { unitsOn } from "./units-switch.mjs";
 
 const { sql } = await import("../lib/db");
 await takeTestLock(sql, "test-gift-baskets.mts");
@@ -35,6 +36,7 @@ const check = (label: string, ok: unknown, got?: unknown) => { if (!ok) bad++; c
 const refused = async (f: () => Promise<unknown>) => { try { await f(); return "posted"; } catch (e) { return String((e as Error).message ?? e); } };
 const near = (a: number, b: number) => Math.abs(a - b) < 0.02;
 
+let unitsBack: undefined | (() => Promise<void>);
 try {
   const [co] = await sql`select id, name from company order by created_at limit 1`;
   if (!/\bDEV\b/i.test(String(co.name)) || process.env.ALLOW_DESTRUCTIVE_TESTS !== "1")
@@ -52,6 +54,7 @@ try {
   const item = async (name: string, more = {}) => (await sql`insert into item ${sql({ company_id: co.id, item_group_id: grp.id, code: name + tag, serial: name + tag, name, base_uom_id: uom.id, is_stocked: true, ...more })} returning id`)[0].id as string;
   const biscuit = await item("BISCUIT", { tracks_batch: true, tracks_expiry: true }), tea = await item("TEA"), ribbon = await item("RIBBON"), jam = await item("JAM", { tracks_batch: true, tracks_expiry: true });
   const phone = await item("PHONE", { tracks_serial: true, identity: "IMEI" });
+  unitsBack = await unitsOn(sql);
   await sql`insert into item_uom (company_id, item_id, uom_id, factor) values (${co.id}, ${tea}, ${ctn.id}, 12)`;
   const [supp] = await sql`insert into business_partner (company_id, code, name, is_supplier) values (${co.id}, ${"GBS" + tag}, 'Basket supplier', true) returning id`;
   const [cust] = await sql`insert into business_partner (company_id, code, name, is_customer) values (${co.id}, ${"GBC" + tag}, 'Basket customer', true) returning id`;
@@ -260,6 +263,7 @@ try {
   bad++;
   console.log("  FAIL  stopped:", e);
 } finally {
+  await unitsBack?.();
   await releaseTestLock(sql);
   console.log(bad ? `\n  ${bad} FAILED\n` : "\n  all passed\n");
   await sql.end();

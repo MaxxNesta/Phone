@@ -4,7 +4,7 @@ import { DetailsCloser } from "@/components/details-closer";
 import { ArrowLeft, Download, Info } from "lucide-react";
 import { sql } from "@/lib/db";
 import { requirePermission, can } from "@/lib/auth";
-import { reportBranches, scopedBranch, seenRows } from "@/lib/branch-scope";
+import { levelSeen, reportBranches, scopedBranch, seenLocations, seenRows } from "@/lib/branch-scope";
 import { getPriceHistory, getOrderInvoiceVariance, type PriceSide, type PriceRow } from "@/lib/queries";
 import { OrderVariance } from "./variance";
 import { money, shortDate, todayLocal } from "@/lib/format";
@@ -120,7 +120,7 @@ export default async function PriceHistory({ searchParams }: { searchParams: Pro
         join uom u on u.id = c.uom_id
         join price_level pl on pl.id = c.price_level_id
         left join app_user us on us.id = c.actor_id
-       where c.company_id = ${co}
+       where c.company_id = ${co} and ${levelSeen(await seenLocations())}
       window w as (partition by c.item_id, c.price_level_id, c.uom_id order by c.changed_at)
     ) x
      where x.saved_on between ${range.from}::date and ${range.to}::date

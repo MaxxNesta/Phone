@@ -70,6 +70,14 @@ export async function seenLocations(): Promise<string[] | null> {
 }
 
 /**
+ * SQL for "a price level this person may see" (0306), on price_level as `pl`:
+ * the company's own, and the prices of the branches they may see. Takes `await seenLocations()`: an async function cannot return a fragment, awaiting it would run it.
+ */
+export function levelSeen(seen: string[] | null) {
+  return sql`(${seen}::uuid[] is null or pl.branch_id is null or pl.branch_id = any(${seen}::uuid[]))`;
+}
+
+/**
  * For a report that filters by branch: what the person asked for if they may
  * see every branch, otherwise their own branch whatever they asked for.
  */

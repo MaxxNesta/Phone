@@ -13,6 +13,7 @@
 
 import { takeTestLock, releaseTestLock } from "./test-lock.mjs";
 import { resetTransactions } from "./test-reset.mjs";
+import { unitsOn } from "./units-switch.mjs";
 
 const { sql } = await import("../lib/db.ts");
 await takeTestLock(sql, "test-order-goods.mjs");
@@ -25,6 +26,7 @@ let bad = 0;
 const check = (label, ok, got) => { if (!ok) bad++; console.log(`  ${ok ? "PASS" : "FAIL"}  ${label}${ok ? "" : `   (got ${JSON.stringify(got)})`}`); };
 const refused = async (f) => { try { await f(); return null; } catch (e) { return String(e.message ?? e); } };
 
+let unitsBack;
 try {
   const [co] = await sql`select id, name from company order by created_at limit 1`;
   if (!/\bDEV\b/i.test(String(co.name)) || process.env.ALLOW_DESTRUCTIVE_TESTS !== "1")
@@ -44,6 +46,7 @@ try {
   const supplier = await partner("OGS", true), mine = await partner("OGA"), other = await partner("OGB");
   const base = { companyId: co.id, locationId: wh.id, docDate: day };
   const pk = (await sql`insert into uom (company_id, code, name) values (${co.id}, ${"P" + tag}, 'Test packet') returning id`)[0].id;
+  unitsBack = await unitsOn(sql);
   await sql`insert into item_uom (company_id, item_id, uom_id, factor) values (${co.id}, ${noodle}, ${pk}, 30)`;
   await P.postGoodsReceipt({ ...base, partnerId: supplier, lines: [
     { itemId: cable, qty: 100, unitCost: 1000 }, { itemId: noodle, qty: 90, unitCost: 100 }, { itemId: late, qty: 20, unitCost: 100 },
@@ -169,6 +172,7 @@ try {
 } catch (e) {
   bad++; console.error("  error:", e.stack ?? e);
 } finally {
+  await unitsBack?.();
   await releaseTestLock(sql);
   await sql.end();
 }

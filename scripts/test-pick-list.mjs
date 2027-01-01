@@ -9,6 +9,7 @@
 
 import { takeTestLock, releaseTestLock } from "./test-lock.mjs";
 import { resetTransactions } from "./test-reset.mjs";
+import { unitsOn } from "./units-switch.mjs";
 
 const { sql } = await import("../lib/db.ts");
 await takeTestLock(sql, "test-pick-list.mjs");
@@ -22,6 +23,7 @@ let bad = 0;
 const check = (label, ok, got) => { if (!ok) bad++; console.log(`  ${ok ? "PASS" : "FAIL"}  ${label}${ok ? "" : `   (got ${JSON.stringify(got)})`}`); };
 const refused = async (f) => { try { await f(); return null; } catch (e) { return String(e.message ?? e); } };
 
+let unitsBack;
 try {
   const [co] = await sql`select id, name from company order by created_at limit 1`;
   if (!/\bDEV\b/i.test(String(co.name)) || process.env.ALLOW_DESTRUCTIVE_TESTS !== "1")
@@ -36,6 +38,7 @@ try {
   const ctn = await unit("C", "Carton"), pkt = await unit("P", "Packet");
   const item = async (name, packs) => {
     const [i] = await sql`insert into item (company_id, item_group_id, code, serial, name, base_uom_id, is_stocked) values (${co.id}, ${grp.id}, ${name + tag}, ${name + tag}, ${name}, ${pcs.id}, true) returning id`;
+    unitsBack = await unitsOn(sql);
     for (const [u, f] of packs) await sql`insert into item_uom (company_id, item_id, uom_id, factor) values (${co.id}, ${i.id}, ${u}, ${f})`;
     return i.id;
   };
@@ -109,6 +112,7 @@ try {
 } catch (e) {
   bad++; console.error("  error:", e.stack ?? e);
 } finally {
+  await unitsBack?.();
   await releaseTestLock(sql);
   await sql.end();
 }

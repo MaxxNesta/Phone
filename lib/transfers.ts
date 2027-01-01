@@ -71,7 +71,7 @@ export async function transfersOnWay(ids: string[], db: Db = sql): Promise<Map<s
       left join app_user u on u.id = coalesce(c.posted_by_id, c.created_by_id)
      where t.id = any(${ids}::uuid[]) order by c.created_at`, db`
     select l.document_id as "transferId", l.id as "lineId", l.item_id as "itemId", i.code || ' · ' || i.name as item, l.base_qty::float as sent, bu.code as base,
-           case when l.conversion_factor > 1 then pu.code end as pack, l.entered_uom_id as "packUomId", l.conversion_factor::float as factor,
+           case when pk.factor > 1 then pu.code end as pack, l.entered_uom_id as "packUomId", coalesce(pk.factor, 1)::float as factor,
            (l.base_qty - coalesce((select sum(abs(cl.base_qty)) from document t join document c on ${ANSWERS} join document_line cl on cl.document_id = c.id
                                     where t.id = l.document_id and cl.source_line_id = l.id), 0))::float as qty,
            array(select s.serial_no from stock_movement m join stock_serial_issue si on si.stock_movement_id = m.id join stock_serial s on s.id = si.serial_id
@@ -81,6 +81,8 @@ export async function transfersOnWay(ids: string[], db: Db = sql): Promise<Map<s
                                      where t.id = l.document_id and ci.serial_id = si.serial_id)
                   order by s.serial_no) as serials
       from document_line l join item i on i.id = l.item_id join uom bu on bu.id = i.base_uom_id join uom pu on pu.id = l.entered_uom_id
+      -- Its pack while the product still has it at that size; else the rest goes in pieces.
+      left join v_item_pack pk on pk.item_id = l.item_id and pk.uom_id = l.entered_uom_id and pk.factor = l.conversion_factor
      where l.document_id = any(${ids}::uuid[]) order by l.line_no`]);
   return new Map(heads.map((t) => {
     const steps = allSteps.filter((s) => s.transferId === t.id) as unknown as Way["steps"], lines = allLines.filter((l) => l.transferId === t.id) as unknown as WayLine[];

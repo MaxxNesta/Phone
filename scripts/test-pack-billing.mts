@@ -2,6 +2,7 @@
 // it, billed at the carton price once. Rolled back, so it leaves nothing.
 //
 //   npx tsx --env-file=.env.test scripts/test-pack-billing.mts
+import { unitsOn } from "./units-switch.mjs";
 import postgres from "postgres";
 const url = process.env.DATABASE_URL!;
 const sql = postgres(url, { ssl: /localhost|127\.0\.0\.1/.test(url) ? false : "require", prepare: !url.includes("-pooler."), onnotice: () => {}, max: 1 });
@@ -35,6 +36,7 @@ try {
     const [pc, ctn] = [uoms[0].id, uoms[1].id];
     const [item] = await tx`insert into item (company_id, item_group_id, code, name, base_uom_id, serial, is_stocked, identity, code_is_manual)
       values (${co.id}, ${grp.id}, 'CHK-PACK', 'Pack probe', ${pc}, 'CHK-PACK', true, 'NONE', true) returning id`;
+    await unitsOn(tx);
     await tx`insert into item_uom (company_id, item_id, uom_id, factor) values (${co.id}, ${item.id}, ${ctn}, 12)`;
     const [cust] = await tx`insert into business_partner (company_id, code, name, is_customer, credit_limit) values (${co.id}, 'CHK-PC', 'Probe shop', true, 110000) returning id`;
     const [supp] = await tx`insert into business_partner (company_id, code, name, is_supplier) values (${co.id}, 'CHK-PS', 'Probe supplier', true) returning id`;

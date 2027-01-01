@@ -2,7 +2,7 @@
 
 import { requirePermission, can } from "./auth";
 import { sql } from "./db";
-import { seenLocations } from "./branch-scope";
+import { levelSeen, seenLocations } from "./branch-scope";
 import { serialDetail } from "./phone";
 
 /**
@@ -48,7 +48,7 @@ export async function imeiDrawer(serialId: string) {
                and ip.uom_id = (select base_uom_id from item where id = ${u.item_id})
              order by ip.valid_from desc limit 1) as price
       from price_level pl
-     where pl.company_id = ${user.companyId}
+     where pl.company_id = ${user.companyId} and ${levelSeen(seen)}
      order by (pl.code = 'RETAIL') desc, pl.sort_order, pl.code`;
   const retail = (prices as any[]).find((p) => p.code === "RETAIL" && p.price != null) ?? (prices as any[]).find((p) => p.price != null && !p.branch_id);
 
@@ -124,7 +124,7 @@ export async function imeiDrawer(serialId: string) {
   const priceRows = await sql`
     select pl.name as level, ip.price::float as price, to_char(ip.valid_from, 'YYYY-MM-DD') as date
       from item_price ip join price_level pl on pl.id = ip.price_level_id
-     where ip.item_id = ${u.item_id} and ip.uom_id = (select base_uom_id from item where id = ${u.item_id})
+     where ip.item_id = ${u.item_id} and ip.uom_id = (select base_uom_id from item where id = ${u.item_id}) and ${levelSeen(seen)}
      order by pl.name, ip.valid_from`;
   const priceEvents: { at: string; kind: string; title: string; detail: string }[] = [];
   let lastLevel = "", last: number | null = null;

@@ -1,7 +1,7 @@
 import { sql } from "./db";
 import { inventorySummary, catalogFacets } from "./phone";
 import { catalogSelection } from "@/components/catalog-filters";
-import { seenLocations } from "./branch-scope";
+import { levelSeen, seenLocations } from "./branch-scope";
 
 type Search = Record<string, string | undefined>;
 
@@ -44,10 +44,10 @@ export async function productList(co: string, sp: Search) {
 }
 
 /** The price levels besides the one Sale price already shows (RETAIL_PRICE in lib/phone.ts), so no price is exported twice. */
-export const otherLevels = (co: string) => sql<{ id: string; name: string }[]>`
-  select id, name from price_level where company_id = ${co}
-     and id <> (select l.id from price_level l where l.company_id = ${co} order by (l.code = 'RETAIL') desc, l.sort_order, l.code limit 1)
-   order by sort_order, code`;
+export const otherLevels = async (co: string) => sql<{ id: string; name: string }[]>`
+  select pl.id, pl.name from price_level pl where pl.company_id = ${co} and ${levelSeen(await seenLocations())}
+     and pl.id <> (select l.id from price_level l where l.company_id = ${co} order by (l.code = 'RETAIL') desc, l.sort_order, l.code limit 1)
+   order by pl.sort_order, pl.code`;
 
 /** Every column Export can write, item code first. */
 export const EXPORT_COLUMNS = [

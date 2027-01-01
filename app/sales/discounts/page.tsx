@@ -32,8 +32,8 @@ export default async function Discounts() {
   ]);
 
   // A band on one product is typed and shown in its own units: "10 CTN", kept as 240 pieces.
-  const packs = await sql`select x.item_id, x.uom_id as id, u.code, x.factor::float as factor from item_uom x join uom u on u.id = x.uom_id
-     join item i on i.id = x.item_id where i.company_id = ${company.id} order by x.factor desc`;
+  const packs = await sql`select x.item_id, x.uom_id as id, u.code, x.factor::float as factor from v_item_pack x join uom u on u.id = x.uom_id
+     where not x.standard and x.company_id = ${company.id} order by x.factor desc`;
   const packsOf = (id: string) => packs.filter((x) => x.item_id === id) as unknown as { id: string; code: string; factor: number }[];
   const count = (b: any, v: string | null) => (v === null ? t("andAbove") : !b.item_id ? `${Number(v).toLocaleString("en-US")} ${t("baseUnits")}`
     : unitParts(Number(v), packsOf(b.item_id)).map((x) => `${x.qty.toLocaleString("en-US")} ${x.pack?.code ?? b.base}`).join(" · ") || "0");

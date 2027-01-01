@@ -679,8 +679,8 @@ export default async function DocumentPage({
   // Goods counted in boxes are said in boxes: 12 pieces of soap is 1 BOX.
   const defectPacks = refused.length ? await sql`
     select iu.item_id, u.code, iu.factor::float as factor, b.code as base
-      from item_uom iu join uom u on u.id = iu.uom_id join item i on i.id = iu.item_id join uom b on b.id = i.base_uom_id
-     where iu.item_id = any(${refused.map((r) => r.item_id)})` as any[] : [];
+      from v_item_pack iu join uom u on u.id = iu.uom_id join item i on i.id = iu.item_id join uom b on b.id = i.base_uom_id
+     where not iu.standard and iu.item_id = any(${refused.map((r) => r.item_id)})` as any[] : [];
   const boxed = (itemId: string, qty: number) => {
     const p = defectPacks.filter((x) => x.item_id === itemId);
     return p.length ? packSplit(qty, p, p[0].base) ?? `${qty} ${p[0].base}` : null;

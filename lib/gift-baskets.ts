@@ -147,7 +147,7 @@ export async function basketParts(user: SessionUser, locationId: string, ids: st
   if (!ids.length) return [];
   const [items, lots, reserved, packs] = await Promise.all([
     sql`select i.id, i.code, i.name, i.base_uom_id, u.code as base, u.whole_numbers as whole, ${photoOf} as photo, fn_qty_on_hand(i.company_id, i.id, ${locationId})::float as on_hand,
-               coalesce((select json_agg(json_build_object('uomId', x.uom_id, 'code', xu.code, 'factor', x.factor::float, 'whole', xu.whole_numbers) order by x.factor) from item_uom x join uom xu on xu.id = x.uom_id where x.item_id = i.id), '[]'::json) as packs,
+               coalesce((select json_agg(json_build_object('uomId', x.uom_id, 'code', xu.code, 'factor', x.factor::float, 'whole', xu.whole_numbers) order by x.factor) from v_item_pack x join uom xu on xu.id = x.uom_id where x.item_id = i.id and not x.standard), '[]'::json) as packs,
                coalesce((select ip.price::float from item_price ip where ip.item_id = i.id and ip.uom_id = i.base_uom_id and ip.price_level_id = fn_default_price_level(i.company_id)
                           and ip.valid_from <= fn_shop_today() order by ip.valid_from desc limit 1), 0) as price
           from item i join uom u on u.id = i.base_uom_id left join item p on p.id = i.parent_item_id

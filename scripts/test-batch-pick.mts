@@ -4,6 +4,7 @@
 //   npx tsx --env-file=.env.test scripts/test-batch-pick.mts
 import postgres from "postgres";
 import { allocate, batchesHere, takePicks } from "../lib/batch-pick.ts";
+import { unitsOn } from "./units-switch.mjs";
 const url = process.env.DATABASE_URL!;
 const sql = postgres(url, { ssl: /localhost|127\.0\.0\.1/.test(url) ? false : "require", prepare: !url.includes("-pooler."), onnotice: () => {}, max: 1 });
 const P = await import("../lib/posting.ts");
@@ -30,6 +31,7 @@ try {
     const [pc, ctn] = [uoms[0].id, uoms[1].id];
     const [item] = await tx`insert into item (company_id, item_group_id, code, name, base_uom_id, serial, is_stocked, identity, code_is_manual, tracks_batch, tracks_expiry)
       values (${co.id}, ${grp.id}, 'CHK-BATCH', 'Batch probe', ${pc}, 'CHK-BATCH', true, 'NONE', true, true, true) returning id`;
+    await unitsOn(tx);
     await tx`insert into item_uom (company_id, item_id, uom_id, factor) values (${co.id}, ${item.id}, ${ctn}, 12)`;
     const [cust] = await tx`insert into business_partner (company_id, code, name, is_customer) values (${co.id}, 'CHK-BC', 'Probe shop', true) returning id`;
     const [supp] = await tx`insert into business_partner (company_id, code, name, is_supplier) values (${co.id}, 'CHK-BS', 'Probe supplier', true) returning id`;

@@ -149,7 +149,7 @@ async function sellable(companyId: string, locationId: string, term: string | nu
        and not exists (select 1 from item c where c.parent_item_id = i.id)
        and (${like}::text is null
             or i.barcode = ${term}
-            or exists (select 1 from item_uom pb where pb.item_id = i.id and pb.barcode = ${term})
+            or exists (select 1 from v_item_pack pb where pb.item_id = i.id and pb.barcode = ${term})
             or exists (select 1 from item_barcode xb where xb.item_id = i.id and xb.barcode = ${term})
             or i.code ilike ${like} or i.name ilike ${like}
             or p.name ilike ${like} or b.name ilike ${like}

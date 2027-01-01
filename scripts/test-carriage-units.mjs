@@ -6,6 +6,7 @@
 //
 // Runs inside one transaction that is always rolled back.
 
+import { unitsOn } from "./units-switch.mjs";
 import { carriageUnits, perUnitShares } from "../lib/pack-split.ts";
 const { sql } = await import("../lib/db.ts");
 const P = await import("../lib/posting.ts");
@@ -40,6 +41,7 @@ try {
     const [pcs, ctn, box] = await tx`select id from uom where company_id = ${co.id} order by code limit 3`;
     const mk = async (serial, factor, more = {}) => {
       const { id } = await one(tx`insert into item ${tx({ company_id: co.id, item_group_id: grp.id, serial, code: "x", name: `CU ${serial}`, base_uom_id: pcs.id, ...more })} returning id`);
+      await unitsOn(tx);
       if (factor) await tx`insert into item_uom ${tx({ company_id: co.id, item_id: id, uom_id: ctn.id, factor })}`;
       return id;
     };

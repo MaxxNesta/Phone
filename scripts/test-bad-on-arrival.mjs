@@ -10,6 +10,7 @@ import postgres from "postgres";
 import { takeTestLock, releaseTestLock } from "./test-lock.mjs";
 import { resetTransactions } from "./test-reset.mjs";
 import { unitParts } from "../lib/pack-split.ts";
+import { unitsOn } from "./units-switch.mjs";
 
 const url = process.env.DATABASE_URL;
 const sql = postgres(url, { ssl: url.includes("localhost") ? false : "require", prepare: !url.includes("-pooler."), onnotice: () => {}, max: 1 });
@@ -29,6 +30,7 @@ const clean = async () => {
   await sql`delete from item_group where company_id = ${co.id} and segment = '95'`;
   await sql`delete from business_partner where company_id = ${co.id} and code = 'BA-SUP'`;
 };
+let unitsBack;
 try {
   [co] = await sql`select id, name from company order by created_at limit 1`;
   if (!(url.includes("localhost") || /\bDEV\b/i.test(String(co.name))) || process.env.ALLOW_DESTRUCTIVE_TESTS !== "1") {
@@ -43,6 +45,7 @@ try {
   const [pcs, box, pack] = await sql`select id from uom where company_id = ${co.id} order by code limit 3`;
   const mk = async (serial, more = {}) => (await sql`insert into item ${sql({ company_id: co.id, item_group_id: grp.id, serial, code: "x", name: `BA ${serial}`, base_uom_id: pcs.id, ...more })} returning id`)[0].id;
   const JUICE = await mk("001", { tracks_batch: true, tracks_expiry: true }), CASE = await mk("002"), PHONE = await mk("003", { identity: "SERIAL" });
+  unitsBack = await unitsOn(sql);
   for (const i of [JUICE, CASE]) await sql`insert into item_uom ${sql([{ company_id: co.id, item_id: i, uom_id: box.id, factor: 30 }, { company_id: co.id, item_id: i, uom_id: pack.id, factor: 6 }])}`;
   const [{ id: supp }] = await sql`insert into business_partner ${sql({ company_id: co.id, code: "BA-SUP", name: "Supplier", is_supplier: true, payment_terms_days: 30 })} returning id`;
   const today = (await sql`select to_char(fn_shop_today(), 'YYYY-MM-DD') as d`)[0].d;
@@ -114,6 +117,7 @@ try {
 } catch (e) {
   bad++; console.error("\n  FAIL ", e);
 } finally {
+  await unitsBack?.();
   try { await resetTransactions(sql); await clean(); } catch (e) { console.error("clean up:", e.message); }
   await releaseTestLock(sql); await sql.end();
 }

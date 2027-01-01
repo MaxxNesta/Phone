@@ -1,3 +1,4 @@
+import { levelSeen, seenLocations } from "./branch-scope";
 import { sql } from "./db";
 import { DISPLAY_TZ } from "./format";
 
@@ -52,7 +53,7 @@ const TABLE: Record<string, [string, (id: string) => string | null]> = {
 
 const titled = (s: string) => s.charAt(0).toUpperCase() + s.slice(1).toLowerCase().replace(/_/g, " ");
 /** credit_limit → Credit limit; branch_id → Branch. */
-export const fieldLabel = (k: string) => titled(k.replace(/_id$/, "").replace(/_/g, " "));
+export const fieldLabel = (k: string) => titled(k.replace(/ price price$/i, " price").replace(/_id$/, "").replace(/_/g, " "));
 
 const num = (v: unknown) => (typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" && !Number.isNaN(Number(v)) ? Number(v) : null);
 
@@ -236,6 +237,7 @@ export async function auditWatch(companyId: string, f: AuditFilter) {
  * includes its prices. Read wherever the record itself may be read.
  */
 export async function recordHistory(tables: string[], recordId: string, limit = 30) {
+  const seen = await seenLocations();
   const rows = await sql`
     select 'c' || c.id as id, c.changed_at as at, c.actor_id as actor,
            case when c.op = 'INSERT' then 'created' when c.op = 'DELETE' then 'removed' else 'changed' end as kind,
@@ -244,6 +246,9 @@ export async function recordHistory(tables: string[], recordId: string, limit = 
            u.name as who, u.role, u.initials
       from record_change c left join app_user u on u.id = c.actor_id
      where c.table_name in ${sql(tables)} and c.record_id = ${recordId}
+       -- A price change names only its level: someone kept to one branch gets those of the levels they see (0306).
+       and (c.table_name <> 'item_price' or ${seen}::uuid[] is null
+            or exists (select 1 from price_level pl where pl.company_id = c.company_id and c.changes ? (pl.name || ' price') and ${levelSeen(seen)}))
      order by c.changed_at desc limit ${limit}`;
   return rows.map(toEvent);
 }

@@ -9,6 +9,7 @@
 //   4. the forms' price (chainPrice): a unit's own price at the level; else the level's piece price × the pack;
 //      else the pack's default price; a piece with no price at the level takes any level's
 
+import { unitsOn } from "./units-switch.mjs";
 import postgres from "postgres";
 const sql = postgres(process.env.DATABASE_URL, { max: 1, onnotice: () => {} });
 const { chainPrice, priceChain } = await import("../lib/price-levels.ts");
@@ -25,6 +26,7 @@ try {
     const PCS = await uom("TPCS"), PACK = await uom("TPACK"), BOX = await uom("TBOX6");
     const [item] = await tx`insert into item (company_id, item_group_id, serial, code, name, base_uom_id, is_stocked)
         values (${co.id}, ${grp.id}, 'TPP1', 'TPP1', 'Test cable', ${PCS}, true) returning id`;
+    await unitsOn(tx);
     await tx`insert into item_uom (company_id, item_id, uom_id, factor) values
         (${co.id}, ${item.id}, ${PACK}, 6), (${co.id}, ${item.id}, ${BOX}, 36)`;
     const [def] = await tx`select fn_default_price_level(${co.id}) as id`;

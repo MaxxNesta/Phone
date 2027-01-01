@@ -1,6 +1,6 @@
 import { TrailEnd } from "@/components/top-crumb";
 import { RecordHistory } from "@/components/record-history";
-import { seenLocations } from "@/lib/branch-scope";
+import { levelSeen, seenLocations } from "@/lib/branch-scope";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { stockMoved } from "@/lib/category-tracking";
@@ -88,6 +88,7 @@ export default async function ItemPage({
      (fn_document_line_not_parent). So it shows no prices of its own, and its
      stock is its variants' stock, added up per warehouse. */
   const isModel = item.variant_count > 0;
+  const visibleLevel = levelSeen(await seenLocations());
   const [packs, prices, stock, movements, variants] = await Promise.all([
     sql`select u.code, u.name_my as my, iu.factor, iu.sale_price, iu.standard,
                (select bu.name_my from item bi join uom bu on bu.id = bi.base_uom_id where bi.id = ${id}) as base_my
@@ -107,7 +108,7 @@ export default async function ItemPage({
                and ip.valid_from <= fn_shop_today()
              order by ip.valid_from desc limit 1) ip on true
           left join uom u on u.id = ip.uom_id
-         where pl.company_id = ${company.id}
+         where pl.company_id = ${company.id} and ${visibleLevel}
          order by pl.sort_order, pl.code` as unknown as Promise<
       Array<{ level: string; price: string | null; uom_code: string | null; valid_from: string | null }>>,
     // Quarantine bins (0218) are stock but not for sale: marked, and said in the total.

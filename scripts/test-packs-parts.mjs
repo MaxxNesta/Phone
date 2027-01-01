@@ -16,6 +16,7 @@
 //  12. whole units stay whole: 1.5 BOX refused, 2.5 L fine
 //  13. lines start in the buying unit, or the scanned box, at that unit's price
 
+import { unitsOn } from "./units-switch.mjs";
 import postgres from "postgres";
 const sql = postgres(process.env.DATABASE_URL, { max: 1, onnotice: () => {} });
 const P = await import("../lib/posting.ts");
@@ -38,6 +39,7 @@ try {
     let [box] = await tx`select id from uom where company_id = ${co.id} and id <> ${item.base_uom_id} order by code limit 1`;
     if (!box) [box] = await tx`insert into uom (company_id, code, name) values (${co.id}, 'TBOX', 'Test box') returning id`;
     await tx`delete from item_uom where item_id = ${item.id}`;
+    await unitsOn(tx);
     await tx`insert into item_uom (company_id, item_id, uom_id, factor, sale_price) values (${co.id}, ${item.id}, ${box.id}, 10, 45000)`;
     // A pack's price lives in the price list since 0236, per level and dated.
     await tx`insert into item_price (company_id, item_id, price_level_id, uom_id, currency, price, valid_from)
@@ -200,6 +202,23 @@ try {
     const k13 = startLine(oilItem, 16000, { uomId: CAN });
     check("    a scanned drum barcode starts a drum line; a can at its own 60,000", c13.uomId === DRUM && c13.price === 3_200_000 && k13.price === 60000,
       `${c13.price} / ${k13.price}`);
+
+    // 14 -------------------------------------------------------------------- units switched off (0307)
+    const has = async () => { const [r] = await tx`select (select count(*)::int from v_item_pack) as shown, (select count(*)::int from item_uom) as kept`; return r; };
+    const on = await has();
+    const held = await onHand();
+    const boxed = await P.postRetailSale({ companyId: co.id, partnerId: cust.id, locationId: loc.id, docDate: today, dueDate: today,
+      paymentType: "CREDIT", allowOverCreditLimit: true, creditOverrideReason: "test", lines: [{ itemId: item.id, qty: 1, uomId: box.id, unitPrice: 45000 }] }, tx);
+    await tx`update company set features = features || '{"unit_packs": false}'::jsonb`;
+    const off = await has();
+    check("14. units off: every product has one unit, its packs kept", on.shown > 0 && off.shown === 0 && off.kept === on.kept, JSON.stringify({ on, off }));
+    const inBox = await tx.savepoint((sp) => P.postPurchaseWithReceipt({ companyId: co.id, partnerId: supp.id, locationId: loc.id, docDate: today,
+      dueDate: today, lines: [{ itemId: item.id, qty: 1, uomId: box.id, unitPrice: 45000 }] }, sp)).then(() => null, (e) => e.message);
+    check("    a bill in boxes is refused", /no pack size/.test(inBox ?? ""), inBox ?? "posted");
+    await P.voidDocument({ companyId: co.id, documentId: boxed.id, reason: "test", goodsBack: true }, tx);
+    check("    an invoice sold in boxes before still cancels, all 10 pieces back", (await onHand()) === held, `${held} -> ${await onHand()}`);
+    await tx`update company set features = features || '{"unit_packs": true}'::jsonb`;
+    check("    on again: all back", (await has()).shown === on.shown);
 
     throw ROLLBACK;
   });

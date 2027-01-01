@@ -12,6 +12,7 @@
 //
 //   npx tsx scripts/test-stock-transfers.mjs
 
+import { unitsOn } from "./units-switch.mjs";
 const { sql } = await import("../lib/db.ts");
 const P = await import("../lib/posting.ts");
 const T = await import("../lib/transfers.ts");
@@ -32,6 +33,7 @@ try {
     const [uom, box] = await tx`select id from uom where company_id = ${companyId} order by code limit 2`;
     const item = (code, more = {}) => one(tx`insert into item ${tx({ company_id: companyId, item_group_id: grp.id, code: code + tag, serial: code + tag, name: code, base_uom_id: uom.id, is_stocked: true, ...more })} returning id`);
     const goods = await item("WAYG"), phone = await item("WAYP", { tracks_serial: true }), dated = await item("WAYD", { tracks_batch: true, tracks_expiry: true });
+    await unitsOn(tx);
     await tx`insert into item_uom ${tx({ company_id: companyId, item_id: goods.id, uom_id: box.id, factor: 12 })}`;
     const supplier = await one(tx`insert into business_partner ${tx({ company_id: companyId, code: "WS" + tag, name: "Way supplier", is_supplier: true })} returning id`);
     const imei = [0, 1, 2].map((i) => `37${String(tag).padStart(5, "0")}${String(i).padStart(8, "0")}`);

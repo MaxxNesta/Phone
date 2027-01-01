@@ -74,7 +74,7 @@ export async function countItems(co: string, loc: string, group: string | null):
            coalesce(h.qty, 0) as system, case when coalesce(h.qty, 0) > 0 then h.value / h.qty else 0 end as cost,
            array_remove(array[i.barcode, i.code], null)
              || coalesce((select array_agg(xb.barcode) from item_barcode xb where xb.item_id = i.id), '{}') as codes,
-           coalesce((select json_agg(json_build_object('b', u.barcode, 'f', u.factor::float)) from item_uom u
+           coalesce((select json_agg(json_build_object('b', u.barcode, 'f', u.factor::float)) from v_item_pack u
                       where u.item_id = i.id and u.barcode is not null), '[]') as packs
       from item i
       left join item p on p.id = i.parent_item_id
@@ -111,7 +111,7 @@ export async function classify(co: string, count: { location_id: string; item_gr
   if (unit) return { kind: "UNKNOWN" as ScanKind, itemId: unit.item_id as string, serial: unit.imei as string, qty: 1,
                      note: unit.status === "SOLD" ? "Already sold in the books" : `Not in stock in the books (${String(unit.status).toLowerCase().replace(/_/g, " ")})` };
   const [item] = await sql`
-    select i.id, coalesce(u.factor, 1)::float as qty from item i left join item_uom u on u.item_id = i.id and u.barcode = ${v}
+    select i.id, coalesce(u.factor, 1)::float as qty from item i left join v_item_pack u on u.item_id = i.id and u.barcode = ${v}
      where i.company_id = ${co} and not i.tracks_serial and ${SCOPE(count.item_group_id)}
        and (i.barcode = ${v} or lower(i.code) = lower(${v}) or u.barcode is not null
             or exists (select 1 from item_barcode xb where xb.item_id = i.id and xb.barcode = ${v})) limit 1`;

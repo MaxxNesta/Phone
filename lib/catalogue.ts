@@ -1,3 +1,4 @@
+import { levelSeen, seenLocations } from "./branch-scope";
 import { sql } from "./db";
 
 /**
@@ -24,6 +25,7 @@ export type CatalogueModel = {
 const PAGE = 40;
 
 export async function productCatalogue(co: string, sp: Record<string, string | undefined>, photosOn: boolean, branchId: string | null = null) {
+  const visible = levelSeen(await seenLocations());
   const show = sp.show === "hidden" ? "hidden" : sp.show === "all" ? "all" : "active";
   const [rows, levels, prices, cats, brands, [branch]] = await Promise.all([
     sql`
@@ -48,8 +50,8 @@ export async function productCatalogue(co: string, sp: Record<string, string | u
          and not exists (select 1 from item c where c.parent_item_id = i.id)
        order by coalesce(p.name, i.name), i.code`,
     sql<{ id: string; name: string }[]>`
-      select id, name from price_level where company_id = ${co}
-       order by (code = 'RETAIL' and (select retail_mode from company where id = ${co})) desc, sort_order, code`,
+      select pl.id, pl.name from price_level pl where pl.company_id = ${co} and ${visible}
+       order by (pl.code = 'RETAIL' and (select retail_mode from company where id = ${co})) desc, pl.sort_order, pl.code`,
     sql`select distinct on (ip.item_id, ip.price_level_id) ip.item_id, ip.price_level_id, ip.price::float as price
           from item_price ip join item i on i.id = ip.item_id
          where ip.company_id = ${co} and ip.valid_from <= fn_shop_today() and ip.uom_id = i.base_uom_id

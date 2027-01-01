@@ -9,6 +9,7 @@
 import postgres from "postgres";
 import { takeTestLock, releaseTestLock } from "./test-lock.mjs";
 import { resetTransactions } from "./test-reset.mjs";
+import { unitsOn } from "./units-switch.mjs";
 
 const url = process.env.DATABASE_URL;
 const sql = postgres(url, { ssl: url.includes("localhost") ? false : "require", prepare: !url.includes("-pooler."), onnotice: () => {}, max: 1 });
@@ -30,6 +31,7 @@ const cleanMasters = async () => {
   await sql`delete from item_group where company_id = ${co.id} and segment = '96'`;
   await sql`delete from business_partner where company_id = ${co.id} and code in ('AC-SUP', 'AC-CUST', 'AC-SHOP')`;
 };
+let unitsBack;
 try {
   [co] = await sql`select id, name from company order by created_at limit 1`;
   if (!(url.includes("localhost") || /\bDEV\b/i.test(String(co.name))) || process.env.ALLOW_DESTRUCTIVE_TESTS !== "1") {
@@ -44,6 +46,7 @@ try {
   const [uom, box] = await sql`select id from uom where company_id = ${co.id} order by code limit 2`;
   const mk = async (serial, name, more = {}) => (await sql`insert into item ${sql({ company_id: co.id, item_group_id: grp.id, serial, code: "x", name, base_uom_id: uom.id, ...more })} returning id`)[0].id;
   const PHONE = await mk("001", "AC phone", { identity: "SERIAL" }), CASE = await mk("002", "AC case"), FIX = await mk("003", "AC repair", { is_stocked: false });
+  unitsBack = await unitsOn(sql);
   await sql`insert into item_uom (company_id, item_id, uom_id, factor) values (${co.id}, ${CASE}, ${box.id}, 5)`;
   const partner = async (x) => (await sql`insert into business_partner ${sql({ company_id: co.id, payment_terms_days: 30, ...x })} returning id`)[0].id;
   const supp = await partner({ code: "AC-SUP", name: "AC supplier", is_supplier: true });
@@ -113,6 +116,7 @@ try {
 } catch (e) {
   bad++; console.error("\n  FAIL ", e);
 } finally {
+  await unitsBack?.();
   try { await resetTransactions(sql); await cleanMasters(); } catch (e) { console.error("clean up:", e.message); }
   await releaseTestLock(sql); await sql.end();
 }

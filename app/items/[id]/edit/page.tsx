@@ -131,8 +131,7 @@ export default async function EditItem({ params, searchParams }: {
     photoInfo: { modelName: item.name, scope: null, inherits: false, colours: colourNames, modelPhoto },
     packs: packs.map((p) => ({ uomId: p.uom_id, factor: Number(p.factor), price: p.price, barcode: p.barcode })), brands, uoms,
     buyUomId: (item.purchase_uom_id as string | null) ?? null,
-    // Packs show when the shop uses them, or when this product already has some.
-    unitPacks: unitPacksOn(company) || packs.length > 0,
+    unitPacks: unitPacksOn(company),
     unitLocked: Boolean(locked[0]?.used),
     partNumbers: partsFor(id),
     levels: levels.map((l) => ({ id: l.id, name: l.name, price: priceOf(id, l.id),

@@ -45,7 +45,7 @@ export type EditorItem = {
   /** The unit purchases start in (0214). */
   buyUomId: string | null;
   partNumbers: PartNo[] | null;
-  /** Packs and unit conversion in use (lib/features.ts unitPacksOn), or packs already on this product. */
+  /** Packs and unit conversion in use (lib/features.ts unitPacksOn). */
   unitPacks: boolean;
   /** Stock or a document already counts in the unit (this product or a variant): it cannot change. */
   unitLocked: boolean;

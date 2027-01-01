@@ -1,3 +1,4 @@
+import { levelSeen, seenLocations } from "./branch-scope";
 import { sql } from "./db";
 import { todayLocal } from "./format";
 import { getPriceHistory, type PriceRow } from "./queries";
@@ -24,18 +25,19 @@ const slim = (r: PriceRow): Slim => ({
 
 export async function productPrices(co: string, itemId: string, uom: string, range: { from: string; to: string },
   filters: { partnerId?: string; currency?: string; locationId?: string; branchId?: string }, seeCost: boolean) {
+  const visible = levelSeen(await seenLocations());
   const f = { ...filters, itemId, from: range.from, to: range.to };
   const [sales, bills, levels, prices, lastSale, lastBill, saves] = await Promise.all([
     getPriceHistory(co, "sale", f),
     seeCost ? getPriceHistory(co, "purchase", { ...f, partnerId: undefined }) : Promise.resolve([] as PriceRow[]),
-    sql`select id, name from price_level where company_id = ${co} order by sort_order, name` as unknown as Promise<{ id: string; name: string }[]>,
+    sql`select pl.id, pl.name from price_level pl where pl.company_id = ${co} and ${visible} order by pl.sort_order, pl.name` as unknown as Promise<{ id: string; name: string }[]>,
     // Every dated price of this product in this unit, oldest first: the steps of the chart.
     sql`
       select pl.name as level, ip.valid_from::text as date, ip.price::float as price
         from item_price ip
         join price_level pl on pl.id = ip.price_level_id
         join uom u on u.id = ip.uom_id
-       where ip.company_id = ${co} and ip.item_id = ${itemId} and u.code = ${uom}
+       where ip.company_id = ${co} and ip.item_id = ${itemId} and u.code = ${uom} and ${visible}
        order by pl.sort_order, ip.valid_from` as unknown as Promise<{ level: string; date: string; price: number | null }[]>,
     getPriceHistory(co, "sale", { itemId, branchId: filters.branchId, from: "1900-01-01", to: "2999-12-31" }).then((r) => r.find((x) => x.uom === uom) ?? null),
     seeCost ? getPriceHistory(co, "purchase", { itemId, branchId: filters.branchId, from: "1900-01-01", to: "2999-12-31" }).then((r) => r.find((x) => x.uom === uom) ?? null) : Promise.resolve(null),
@@ -48,7 +50,7 @@ export async function productPrices(co: string, itemId: string, uom: string, ran
         join uom un on un.id = c.uom_id
         join company co on co.id = c.company_id
         left join app_user u on u.id = c.actor_id
-       where c.company_id = ${co} and c.item_id = ${itemId} and un.code = ${uom}
+       where c.company_id = ${co} and c.item_id = ${itemId} and un.code = ${uom} and ${visible}
        order by c.changed_at` as unknown as Promise<{ level: string; date: string; price: number | null; old: number | null; note: string | null; saved: string; who: string | null }[]>,
   ]);
 
