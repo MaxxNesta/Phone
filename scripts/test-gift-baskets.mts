@@ -259,6 +259,10 @@ try {
   const [shows] = await sql`select count(*)::int as n from document where company_id = ${co.id} and doc_type in ('BASKET_MADE', 'BASKET_OPENED') and (gross_total <> 0 or net_total <> 0)`;
   check("no basket document carries its cost as a total, where lists would show it", shows.n === 0, shows);
   check("another company's basket is not shown", (await B.basketForSale({ ...(user as object), companyId: randomUUID() } as never, box, wh.id, day)) === null && (await B.basketForSale(user, box, wh.id, day)) !== null);
+  await P.postGoodsReceipt({ ...base, partnerId: supp.id, lines: [{ itemId: tea, qty: 24, unitCost: 1000 }] } as never);
+  const mixed = await sell(1, { lines: [{ itemId: tea, qty: 1, unitPrice: 1500 }, { itemId: tea, qty: 1, uomId: ctn.id, unitPrice: 17000 }, { itemId: box, qty: 1, unitPrice: 5000 }] });
+  const units = (await getReceipt(co.id, mixed.id, null))!.lines.map((l) => `${l.qty} ${l.unit}`).join(", ");
+  check("a receipt names the unit of a product sold in two, and nothing for one sold in one", /^1 PCS, 1 C\w+, 1 null$/.test(units), units);
 } catch (e) {
   bad++;
   console.log("  FAIL  stopped:", e);

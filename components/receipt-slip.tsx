@@ -82,6 +82,7 @@ export function ReceiptSlip({ data: r, config: c, identity: id, paper, logoUrl, 
       {l.freeReason && <div className="rc-sub">{tr("freeReason", { reason: l.freeReason })}</div>}
     </>
   );
+  const qty = (l: ReceiptData["lines"][number]) => (l.unit ? `${l.qty} ${l.unit}` : l.qty);
   const itemName = (l: ReceiptData["lines"][number]) => (p.showVariant && l.variant ? l.productName : l.itemName);
 
   const totals = (
@@ -153,7 +154,7 @@ export function ReceiptSlip({ data: r, config: c, identity: id, paper, logoUrl, 
               <tr key={l.lineNo}>
                 <td className="rc-pad-no">{i + 1}</td>
                 <td><div className="rc-item">{itemName(l)}</div>{lineDetails(l)}</td>
-                {p.showQuantity && <td className="rc-num">{l.qty}</td>}
+                {p.showQuantity && <td className="rc-num">{qty(l)}</td>}
                 {p.showUnitPrice && <td className="rc-num">{l.freeReason ? "—" : money(l.unitPrice)}</td>}
                 {p.showLineTotal && <td className="rc-num">{l.freeReason ? tr("free") : money(l.amount)}</td>}
               </tr>
@@ -203,7 +204,7 @@ export function ReceiptSlip({ data: r, config: c, identity: id, paper, logoUrl, 
               <tr key={l.lineNo}>
                 <td>{i + 1}</td>
                 <td><div className="rc-item">{itemName(l)}</div>{lineDetails(l)}</td>
-                {p.showQuantity && <td className="rc-num">{l.qty}</td>}
+                {p.showQuantity && <td className="rc-num">{qty(l)}</td>}
                 {p.showUnitPrice && <td className="rc-num">{l.freeReason ? "—" : money(l.unitPrice)}</td>}
                 {p.showLineTotal && <td className="rc-num">{l.freeReason ? tr("free") : money(l.amount)}</td>}
               </tr>
@@ -231,7 +232,7 @@ export function ReceiptSlip({ data: r, config: c, identity: id, paper, logoUrl, 
             {lineDetails(l)}
             <div className="rc-row">
               <span>
-                {p.showQuantity && <>{l.qty}{p.showUnitPrice && !l.freeReason ? ` × ${money(l.unitPrice)}` : ""}</>}
+                {p.showQuantity && <>{qty(l)}{p.showUnitPrice && !l.freeReason ? ` × ${money(l.unitPrice)}` : ""}</>}
               </span>
               {p.showLineTotal && <span className="rc-amt">{l.freeReason ? tr("free") : money(l.amount)}</span>}
             </div>

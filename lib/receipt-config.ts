@@ -316,6 +316,8 @@ export type ReceiptData = {
   lines: Array<{
     lineNo: number; productName: string; itemName: string; variant: string | null;
     qty: number; unitPrice: number; discountPct: number; amount: number;
+    /** What was counted (CTN, PCS), for a product sold in more than one unit. */
+    unit?: string | null;
     imeis: string[]; warrantyMonths: number | null; warrantyEnd: string | null;
     freeReason: string | null;
     /** Offer and member tier taken off this line (0271), if any. */

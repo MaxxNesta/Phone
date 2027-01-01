@@ -50,6 +50,10 @@ export async function getReceipt(companyId: string, id: string, locs: string[] |
                 join variant_attribute a on a.id = o.attribute_id
                where iv.item_id = i.id) as variant,
              dl.entered_qty::float as qty, dl.unit_price::float as price,
+             -- The unit, only where the product is sold in more than one.
+             case when coalesce(dl.entered_uom_id, i.base_uom_id) <> i.base_uom_id
+                    or exists (select 1 from v_item_pack pk where pk.item_id = i.id)
+                  then (select code from uom where id = coalesce(dl.entered_uom_id, i.base_uom_id)) end as unit,
              -- Before the voucher: that is shown once, under the lines.
              dl.net_amount::float + dl.tax_amount::float + coalesce(dl.invoice_discount_amount, 0)::float as amount,
              coalesce(dl.invoice_discount_amount, 0)::float as voucher, dl.warranty_months,
@@ -114,7 +118,7 @@ export async function getReceipt(companyId: string, id: string, locs: string[] |
     freeValue: free.reduce((s, l) => s + Number(l.qty) * Number(l.list_price ?? 0), 0),
     lines: lines.map((l) => ({
       lineNo: l.line_no, productName: l.product_name, itemName: l.item_name, variant: l.variant ?? null,
-      qty: Number(l.qty), unitPrice: Number(l.price), discountPct: Number(l.discount_pct), amount: Number(l.amount),
+      qty: Number(l.qty), unit: l.unit ?? null, unitPrice: Number(l.price), discountPct: Number(l.discount_pct), amount: Number(l.amount),
       imeis: (l.imeis as string[]) ?? [],
       ...(inside?.has(l.item_id) ? { inside: insideText(inside.get(l.item_id)!) } : {}),
       warrantyMonths: l.warranty_months ?? null,

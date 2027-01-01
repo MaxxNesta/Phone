@@ -634,7 +634,8 @@ export function PosTill(props: {
       if (p) { discount += p.itemDiscountAmount + p.volumeDiscountAmount + p.offerDiscountAmount + p.memberDiscountAmount; voucherOff += p.invoiceDiscountAmount; }
       return {
         lineNo: i + 1, productName: l.name, itemName: l.name, variant: l.variant,
-        qty: l.qty, unitPrice: l.unitPrice, discountPct: l.focReasonId ? 0 : l.discountPct,
+        qty: l.qty, unit: l.packs?.length ? l.packs.find((u) => u.uomId === l.uomId)?.code ?? l.base?.code : null,
+        unitPrice: l.unitPrice, discountPct: l.focReasonId ? 0 : l.discountPct,
         // Before the voucher, as the server's slip shows it.
         amount: p ? (p.net + p.invoiceDiscountAmount) * (inclusive ? 1 : 1 + r) : 0,
         imeis: l.serial ? [l.serial] : [], warrantyMonths: l.warrantyMonths ?? null,
