@@ -6,7 +6,7 @@ import {
   getCompany, getBranches, getUnassignedBranchActivity,
   getInventoryCogsReconciliation, branchFilterOn, UNASSIGNED_BRANCH,
 } from "@/lib/queries";
-import { stockReasons, type Reason } from "@/lib/stock-reasons";
+import { realGap, stockReasons, type Reason } from "@/lib/stock-reasons";
 
 export type Params = { from?: string; to?: string; branch?: string };
 
@@ -87,6 +87,10 @@ export async function getInventoryCogsData({ from, to, branch }: Params) {
      stock left for a reason that was not a sale. */
   const formula = r4(opening + addedTotal - closing);
 
+  // What rounding may leave between pieces times cost and the exact ledger.
+  const pieces = n(recon.fifo.pieces) + recon.consumption.reduce((t, c) => t + n(c.pieces), 0);
+  const even = (v: number) => realGap(v, pieces);
+
   /* Two checks that owe each other nothing: the stock ledger's own valuation
      against the account, and the cost it recorded against the cost posted. */
   const fifoValue = r4(n(recon.fifo.value) - n(recon.negative.value));
@@ -109,11 +113,11 @@ export async function getInventoryCogsData({ from, to, branch }: Params) {
      two are the same fact counted from opposite ends — the ledger and the
      allocation rows — so a gap means cost reached 1090 by a route nothing
      claimed, or a claim exists for cost that never arrived. */
-  const heldGap = r4(heldClosing - heldUnclaimed);
+  const heldGap = even(heldClosing - heldUnclaimed);
   /* Goods shipped in the period against what the holding account received.
      Both are the delivery's own doing, so they tie unless a delivery moved
      stock without posting, or posted without moving it. */
-  const shippedGap = r4(shippedCost - heldIn);
+  const shippedGap = even(shippedCost - heldIn);
 
   /* What the claims released, against what cost of sales actually received
      from selling. A customer return credits 5000 as well and is not a claim
@@ -121,7 +125,7 @@ export async function getInventoryCogsData({ from, to, branch }: Params) {
      quietly spoiling the comparison. */
   const postedCogs = r4(n(recon.held?.cogs_from_sales));
   const calculatedCogs = heldOut;
-  const cogsGap = r4(calculatedCogs - postedCogs);
+  const cogsGap = even(calculatedCogs - postedCogs);
 
   const mv = recon.movement;
   // Stock drawn by deliveries that were later undone (on their own, or with the sale they were made for).
@@ -133,7 +137,7 @@ export async function getInventoryCogsData({ from, to, branch }: Params) {
     .filter((c) => c.doc_type === "DELIVERY" && c.free && !c.reversed && c.account_id === recon.cogsId)
     .reduce((t, c) => t + n(c.value), 0));
   // What voided deliveries and free items leave of that gap: nothing, unless something is wrong.
-  const shippedUnexplained = r4(shippedGap - voidedDeliveries - freeOnDeliveries);
+  const shippedUnexplained = even(shippedGap - voidedDeliveries - freeOnDeliveries);
 
   return {
     company, branches, unassignedLines, branchId, branchName, range,
@@ -155,7 +159,7 @@ export async function getInventoryCogsData({ from, to, branch }: Params) {
     cogsCredits: r4(n(recon.returnedToCogs?.value)),
     opening, closing, additions, releases,
     addedTotal, releasedTotal, soldCost, formula,
-    fifoValue,
+    fifoValue, pieces,
     negativeValue: r4(n(recon.negative.value)), negativeQty: r4(n(recon.negative.qty)),
     calculatedCogs, postedCogs, cogsGap,
     shippedCost, heldIn, heldOut, heldClosing, heldUnclaimed, heldGap, shippedGap, shippedUnexplained,

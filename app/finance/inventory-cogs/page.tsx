@@ -5,7 +5,7 @@ import { Check, ChevronRight, TriangleAlert } from "lucide-react";
 import { money, shortDate } from "@/lib/db";
 import { todayLocal } from "@/lib/format";
 import { getShippedNotInvoiced, UNASSIGNED_BRANCH } from "@/lib/queries";
-import type { Reason } from "@/lib/stock-reasons";
+import { realGap, type Reason } from "@/lib/stock-reasons";
 import { BranchFilter } from "@/components/branch-filter";
 import { OpenLinesRow } from "@/components/open-lines-row";
 import { PrintButton } from "@/components/print-button";
@@ -34,7 +34,7 @@ export default async function InventoryCogs({ searchParams }: { searchParams: Pr
 
   const left = d.releases.filter((r) => !r.isCogs);
   const had = r2(d.opening + d.addedTotal), waiting = r2(d.heldIn - d.heldOut);
-  const gap = r2(d.cogsGl - (d.soldCost - d.cogsCredits - waiting));
+  const gap = r2(realGap(d.cogsGl - (d.soldCost - d.cogsCredits - waiting), d.pieces));
 
   /* The periods people ask for, then any two dates. */
   const today = todayLocal(), yr = Number(today.slice(0, 4)), mo = Number(today.slice(5, 7));
@@ -46,12 +46,12 @@ export default async function InventoryCogs({ searchParams }: { searchParams: Pr
 
   /* Two sides of one fact each: what the stock records say and what the accounts say. The shelf is
      always today's, so it is held against the account as it stands now, whatever period is shown. */
-  const journalNet = r2(d.journals.reduce((t, j) => t + j.net, 0)), shelfGap = r2(d.fifoValue - d.closingNow);
+  const journalNet = r2(d.journals.reduce((t, j) => t + j.net, 0)), shelfGap = r2(realGap(d.fifoValue - d.closingNow, d.pieces));
   const same = t("same"), ledger = { href: "/finance/general-ledger", link: t("openLedger") };
   const checks = [
     { name: t("shelf"), a: d.fifoValue, b: d.closingNow, gap: shelfGap, sides: [t("shelfA"), t("shelfB")], known: false,
       why: shelfGap ? d.journals.slice(0, 8).map((j) => ({ label: t("typed", { no: j.doc_no, date: shortDate(j.date) }), value: -j.net, href: `/documents/${j.id}` })) : [],
-      note: `${!shelfGap ? same : shelfGap === -journalNet ? t("typedNote") : t("shelfNote")}${d.negativeQty ? ` ${t("early", { amount: money(d.negativeValue), n: d.negativeQty })}` : ""}`, ...ledger },
+      note: `${!shelfGap ? same : !realGap(shelfGap + journalNet, d.pieces) ? t("typedNote") : t("shelfNote")}${d.negativeQty ? ` ${t("early", { amount: money(d.negativeValue), n: d.negativeQty })}` : ""}`, ...ledger },
     { name: t("went"), a: d.shippedCost, b: d.heldIn, gap: d.shippedGap, sides: [t("wentA"), t("addedTo", { code: d.heldCode })],
       known: d.shippedUnexplained === 0, why: d.shippedGap ? [[t("voidedDlv"), d.voidedDeliveries] as const, [t("freeDlv"), d.freeOnDeliveries] as const].filter(([, v]) => v).map(([label, value]) => ({ label, value, href: undefined })) : [],
       note: d.shippedGap === 0 ? same : d.shippedUnexplained === 0 ? t("wentNote", { code: d.heldCode }) : t("wentPart"), ...ledger },
@@ -62,7 +62,7 @@ export default async function InventoryCogs({ searchParams }: { searchParams: Pr
     { name: t("cos"), a: r2(d.cogsGl - gap), b: d.cogsGl, gap: gap ? -gap : 0, sides: [t("fromMoves"), t("account", { code: d.cogsCode })], known: false, why: [],
       note: gap ? t("lookLedger") : same, ...ledger },
     // Opening, plus in, less closing is always what left; said only if it ever is not.
-    ...(d.formula === d.releasedTotal ? [] : [{ name: t("left"), a: d.releasedTotal, b: d.formula, gap: r2(d.releasedTotal - d.formula), sides: [t("fromMoves"), t("shelfB")], known: false, why: [], note: t("lookLedger"), ...ledger }]),
+    ...(!realGap(d.formula - d.releasedTotal, d.pieces) ? [] : [{ name: t("left"), a: d.releasedTotal, b: d.formula, gap: r2(d.releasedTotal - d.formula), sides: [t("fromMoves"), t("shelfB")], known: false, why: [], note: t("lookLedger"), ...ledger }]),
   ];
   const bad = checks.filter((c) => c.gap !== 0 && !c.known), explained = checks.filter((c) => c.gap !== 0 && c.known);
 

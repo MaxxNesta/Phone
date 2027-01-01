@@ -7455,13 +7455,14 @@ export async function getInventoryCogsReconciliation(
   const p_fifo = (async () => {
     const [fifo] = (await sql`
       select coalesce(sum(o.qty_remaining * o.unit_cost), 0) as value,
-             count(*) filter (where o.qty_remaining > 0)::int as lots
+             count(*) filter (where o.qty_remaining > 0)::int as lots,
+             coalesce(sum(o.qty_remaining), 0) as pieces
         from v_stock_lot_open o
         join location l on l.id = o.location_id
        where o.company_id = ${companyId}
          and o.qty_remaining <> 0
          ${at(sql`l.id`)}`
-    ) as unknown as Array<{ value: string; lots: number }>;
+    ) as unknown as Array<{ value: string; lots: number; pieces: string }>;
 
     /* Goods issued that no layer covered. They carry a provisional cost until a
        receipt arrives, so they are a real part of what the shelf is worth and
@@ -7493,7 +7494,7 @@ export async function getInventoryCogsReconciliation(
              -- Given free with the sale (a FOC line): its cost goes straight to
              -- cost of sales, since no invoice will ever bill it (2026-11-29).
              (dl.foc_reason_id is not null) as free,
-             coalesce(sum(c.qty * c.unit_cost), 0) as value
+             coalesce(sum(c.qty * c.unit_cost), 0) as value, sum(abs(c.qty)) as pieces
         from stock_lot_consumption c
         join stock_movement sm on sm.id = c.stock_movement_id
         join location l on l.id = sm.location_id
@@ -7506,7 +7507,7 @@ export async function getInventoryCogsReconciliation(
        group by a.id, a.code, a.name, d.doc_type, (d.status = 'REVERSED'), (dl.foc_reason_id is not null)
        having coalesce(sum(c.qty * c.unit_cost), 0) <> 0
        order by a.code`) as unknown as Array<{
-        account_id: string | null; code: string | null; name: string | null; doc_type: string | null; reversed: boolean | null; free: boolean | null; value: string;
+        account_id: string | null; code: string | null; name: string | null; doc_type: string | null; reversed: boolean | null; free: boolean | null; value: string; pieces: string;
       }>;
 
     /* Goods put back by a customer return credit cost of sales, so the ledger's

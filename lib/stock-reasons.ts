@@ -129,3 +129,13 @@ export function stockReasons(movement: Movement[], roles: { cogsId: string | nul
   };
   return { additions: group("in"), releases: group("out") };
 }
+
+/**
+ * A difference between the stock records and the ledger, or 0 when rounding
+ * explains it. A carton split into pieces has a unit cost kept to 4 decimals
+ * (2,000 / 3 = 666.6667), so pieces times cost is off by up to 0.00005 a piece
+ * while the ledger holds the exact amount. Screens show whole kyat, so less
+ * than 1 is never a difference either.
+ */
+export const realGap = (gap: number, pieces: number) =>
+  Math.abs(gap) < Math.max(1, pieces * 0.00005) ? 0 : Math.round(gap * 10000) / 10000;

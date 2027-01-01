@@ -1,6 +1,6 @@
 // Self-check for lib/stock-reasons.ts (no database): npx tsx scripts/test-stock-reasons.mjs
 import assert from "node:assert/strict";
-const { stockReasons } = await import("../lib/stock-reasons.ts");
+const { stockReasons, realGap } = await import("../lib/stock-reasons.ts");
 const roles = { cogsId: "cogs", heldId: "held" };
 const mv = (o) => ({ account_id: null, code: null, name: null, account_type: null, voided: false, into_stock: 0, out_of_stock: 0, entries: 1, ...o });
 const { additions, releases } = stockReasons([
@@ -23,4 +23,8 @@ assert.equal(inn["void-SALES_INVOICE"].label, "2 voided sales");
 assert.equal(inn["cust-return"].label, "Returned by customers");
 assert.equal(inn["journal-in"].label, "1 manual journal entry");
 assert.equal(releases[0].key, "counter", "largest first");
+// A carton split in three, 3,080 pieces at 666.6667 (wholesale, 2027-01-01): rounding, not a fault.
+assert.equal(realGap(0.14, 4928), 0); assert.equal(realGap(-0.99, 0), 0);
+assert.equal(realGap(4.9, 100000), 0, "many pieces, more rounding");
+assert.equal(realGap(1.5, 4928), 1.5); assert.equal(realGap(-2000, 100000), -2000, "a real difference always shows");
 console.log("stock-reasons: all checks pass");
