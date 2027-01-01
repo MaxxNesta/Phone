@@ -2909,7 +2909,11 @@
       "payables": "Payables",
       "payablesFor": "Payables: {q}",
       "sales": "Sales, {from} to {to}",
-      "income": "Income Statement, {from} to {to}"
+      "income": "Income Statement, {from} to {to}",
+      "accounts": "Cash and bank balances",
+      "accountsFor": "Account balances: {q}",
+      "prices": "Prices: {q}",
+      "opening": "Opening Balances"
     },
     "step": {
       "setup": "Checking the shop's setup",
@@ -2926,7 +2930,11 @@
       "payables": "Reading Payables",
       "payablesFor": "Reading Payables for “{q}”",
       "sales": "Adding up sales, {from} to {to}",
-      "income": "Reading the income statement, {from} to {to}"
+      "income": "Reading the income statement, {from} to {to}",
+      "accounts": "Reading cash and bank balances",
+      "accountsFor": "Reading the balance of “{q}”",
+      "prices": "Checking prices for “{q}”",
+      "opening": "Checking the opening balances"
     }
   },
   "documentsId": {

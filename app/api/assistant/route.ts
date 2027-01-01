@@ -4,7 +4,7 @@ import { switchedOff } from "@/lib/features";
 import { hasModule } from "@/lib/plans";
 import { sql } from "@/lib/db";
 import { noContacts, noNames } from "@/lib/assistant-guide";
-import { runAssistant, type ChatTurn, type Usage } from "@/lib/assistant";
+import { runAssistant, privateNames, type ChatTurn, type Usage } from "@/lib/assistant";
 import { getTranslations } from "next-intl/server";
 import { buildNav } from "@/lib/nav-tree";
 import { linkedEmployee } from "@/lib/hr-shell";
@@ -40,14 +40,7 @@ export async function POST(req: Request) {
   // What the panel read off the page (components/assistant.tsx screenText): plain text, capped.
   // Staff, drivers, shareholders and people with a loan or advance are taken out by name, whichever page showed them.
   let screen = typeof body?.screen === "string" ? noContacts(body.screen.slice(0, MAX_SCREEN)) : "";
-  if (screen) {
-    const co = user.companyId;
-    screen = noNames(screen, (await sql`
-      select name from app_user where company_id = ${co} union select full_name from employee where company_id = ${co}
-      union select name from driver where company_id = ${co} union select name_my from driver where company_id = ${co}
-      union select name from salesman where company_id = ${co} union select name from shareholder where company_id = ${co}
-      union select name from business_partner where company_id = ${co} and is_non_trade`).map((r) => r.name as string | null));
-  }
+  if (screen) screen = noNames(screen, await privateNames(user.companyId));
 
   // The month is the shop's (fn_shop_today), not the server's. Questions the
   // service failed to answer do not count.

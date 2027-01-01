@@ -23,7 +23,8 @@ export const HOWTO: GuideSection[] = [
     "7. Then products (manual chapter 1), customers and suppliers (Partners > Customers / Suppliers, each with a code), then Opening balances.",
   ]),
   sec("h2", "Opening balances", "Opening balances at the start date: stock, customers, suppliers, hundi agents, fixed assets, cash and bank; paste or upload from Excel, any column order; names shared by two records; document dated before the start date; fixed assets order; correct or undo a posted opening", [
-    "Accounting > Opening Balances. Work down the steps on the left; each can be typed row by row, pasted from Excel, or uploaded (Paste from Excel > Upload Excel or CSV).",
+    "Each branch has its own opening, in two parts posted separately, in either order, on the same start date: the stock opening (goods only) and the balances opening (everything else). Accounting > Opening Balances: choose the branch, then Start or Continue on the part. Save draft keeps the entries for the next person and computer; nothing reaches the books until Post.",
+    "Work through the steps along the top; each can be typed row by row, pasted from Excel, or uploaded (Paste from Excel > Upload Excel or CSV).",
     "An uploaded sheet may have its own headings and column order, in English or Myanmar: the app works out which column is which, shows the rows in a preview (any cell can be edited, a row removed with ×, Copy takes them back to Excel, Close starts again), and nothing is added until Add rows. Pasted rows in another order: Match columns does the same.",
     "1. Start date: the first day the app runs, usually the 1st of a month. Figures are as at the day before.",
     "2. Stock: everything on the shelf with quantity and unit cost; every phone with its IMEI.",
@@ -44,6 +45,7 @@ export const HOWTO: GuideSection[] = [
     "- Undo opening voids every opening document together (kept in the history); the fixed assets stay in the register, only their opening links go.",
     "- After Undo opening, the opening screen returns with the entries filled in; correct them and post again on the same start date.",
     "- Undo opening is refused by: a paid opening invoice, a used deposit, opening stock sold or moved, depreciation posted since, or the opening month closed. The refusal lists what to clear. Posted depreciation is never undone.",
+    "- A customer or supplier balance left out: Add balances on the posted balances opening; it joins that opening, dated like the rest.",
     "- One part only, dated on or after the start date. Customer or supplier invoice: Void on its page (refused once paid) or a credit / debit note.",
     "- Stock: a stock adjustment (one stock document cannot be voided on its own).",
     "- Cash, bank, capital and other lines: a journal voucher for the difference against Opening Balance Equity.",

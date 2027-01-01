@@ -2909,7 +2909,11 @@
       "payables": "Payables",
       "payablesFor": "Payables: {q}",
       "sales": "အရောင်း, {from} မှ {to}",
-      "income": "Income Statement, {from} မှ {to}"
+      "income": "Income Statement, {from} မှ {to}",
+      "accounts": "Cash နှင့် bank လက်ကျန်",
+      "accountsFor": "Account လက်ကျန်: {q}",
+      "prices": "ဈေးနှုန်း: {q}",
+      "opening": "Opening Balances"
     },
     "step": {
       "setup": "ဆိုင်၏ setup ကို စစ်နေသည်",
@@ -2926,7 +2930,11 @@
       "payables": "Payables ကို ဖတ်နေပါတယ်",
       "payablesFor": "“{q}” ၏ Payables ကို ဖတ်နေပါတယ်",
       "sales": "{from} မှ {to} အထိ အရောင်းကို ပေါင်းနေပါတယ်",
-      "income": "{from} မှ {to} အထိ Income Statement ကို ဖတ်နေပါတယ်"
+      "income": "{from} မှ {to} အထိ Income Statement ကို ဖတ်နေပါတယ်",
+      "accounts": "Cash နှင့် bank လက်ကျန်ကို ဖတ်နေပါတယ်",
+      "accountsFor": "“{q}” ၏ လက်ကျန်ကို ဖတ်နေပါတယ်",
+      "prices": "“{q}” ၏ ဈေးနှုန်းကို ကြည့်နေပါတယ်",
+      "opening": "Opening Balances ကို စစ်နေပါတယ်"
     }
   },
   "documentsId": {

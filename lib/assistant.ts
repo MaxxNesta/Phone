@@ -1,14 +1,14 @@
 import { can, type Permission, type SessionUser } from "./auth-core";
-import { seenLocations, scopedBranch } from "./branch-scope";
+import { seenLocations, scopedBranch, seenBranches, reportBranches } from "./branch-scope";
 import { getAdvanceBalances } from "./partner-ledger";
 import { sql } from "./db";
 import { agingReport } from "./aging";
 import { inventorySummary, phoneSales, warrantyLookup } from "./phone";
-import { getPartnerBalances, getIncomeStatement, getAccountTree } from "./queries";
+import { getPartnerBalances, getIncomeStatement, getAccountTree, getTrialBalanceAsOf, getOpeningBranches, getOpeningDraft } from "./queries";
 import { shapeIncome } from "../app/finance/income-statement/data";
 import { todayLocal } from "./format";
 import { planIncludes, type Feature, type Plan } from "./plans";
-import { GUIDE, guideForScreen, guideIndex, guideName } from "./assistant-guide";
+import { GUIDE, guideForScreen, guideIndex, guideName, noNames } from "./assistant-guide";
 import { setupCheck } from "./setup-check";
 import { getCompany } from "./queries";
 import { hasModule } from "./plans";
@@ -228,7 +228,117 @@ const TOOLS: Tool[] = [
       };
     },
   },
+  {
+    name: "account_balances",
+    description: "Balances from the books on a day: how much cash is in the tills, and in each bank and wallet (leave search empty), or any account by its name or code (e.g. 'salary', 'rent', 'capital', 'loan', '1240'). In total and for each branch. A debtor or supplier by name: use receivables or payables instead.",
+    parameters: { type: "object", properties: {
+      search: { type: "string", description: "One word of the account's English name, or its code. Empty: every cash, bank and wallet account" },
+      as_of: { type: "string", description: "The day, YYYY-MM-DD; empty for today" },
+      branch: { type: "string", description: "Optional branch name" } } },
+    perm: "accounting.view",
+    step: (a) => ({ key: text(a.search) ? "accountsFor" : "accounts", vars: { q: text(a.search) } }),
+    href: (a) => (text(a.search) ? "/ledger" : "/finance/cash-detail"),
+    run: async (a, c) => {
+      const word = text(a.search), asOf = day(a.as_of) || todayLocal();
+      const mine = await reportBranches(), chosen = mine.filter((b) => text(a.branch) && like(text(a.branch))(b.name));
+      if (text(a.branch) && !chosen.length) return { error: `No such branch. The branches: ${mine.map((b) => b.name).join(", ")}.` };
+      const [accounts, people] = await Promise.all([
+        sql`select id, is_cash_account or is_bank_account as money, account_type from account where company_id = ${c.co}
+             and ${word ? sql`(name ilike ${`%${word}%`} or name_my ilike ${`%${word}%`} or code = ${word})` : sql`(is_cash_account or is_bank_account)`}`,
+        privateNames(c.co)]);
+      if (!accounts.length) return { error: "No account with that name. Try one shorter word." };
+      const wanted = new Set(accounts.map((x) => x.id as string));
+      // Whole first, then branch by branch: the Trial Balance's own read each time.
+      const places = [null, ...(chosen.length ? chosen : mine.length > 1 ? mine : [])].slice(0, 13);
+      const reads = await Promise.all(places.map(async (b) => ({ branch: b?.name ?? null,
+        rows: (await getTrialBalanceAsOf(c.co, { asOf, locationId: (await scopedBranch(b?.id)) ?? undefined }) as any[]).filter((r) => wanted.has(r.id)) })));
+      const side = (r: any) => (["LIABILITY", "EQUITY", "REVENUE"].includes(r.account_type) ? -1 : 1) * Number(r.balance);
+      const whole = chosen.length ? reads.slice(1) : reads.slice(0, 1);
+      const found = [...new Map(whole.flatMap((p) => p.rows).map((r) => [r.id, r])).values()];
+      const at = (p: (typeof reads)[number], id: string) => r0(side(p.rows.find((r) => r.id === id) ?? { balance: 0 }));
+      return {
+        as_of: asOf, ...(chosen.length ? { branches: chosen.map((b) => b.name) } : {}), accounts_matched: accounts.length,
+        note: "An asset or expense is positive when the shop has or spent it; a liability, capital or income is positive when it is owed, put in or earned. An account not listed has no entries.",
+        ...(word ? {} : { total: whole.reduce((t, p) => t + p.rows.reduce((s, r) => s + r0(side(r)), 0), 0) }),
+        rows: found.slice(0, 25).map((r) => ({ account: `${r.code} ${noNames(r.name, people)}`, type: r.account_type,
+          balance: whole.reduce((t, p) => t + at(p, r.id), 0),
+          ...(reads.length > 2 || chosen.length ? { by_branch: Object.fromEntries(reads.slice(1).map((p) => [p.branch, at(p, r.id)]).filter(([, v]) => v)) } : {}) })),
+      };
+    },
+  },
+  {
+    name: "prices",
+    description: "Selling prices today of products matching a search, for every branch and every price level it uses (Retail, Wholesale...), for one base unit. Use for 'what is the wholesale price of', 'the price at the other branch', 'which products have no price'.",
+    parameters: { type: "object", properties: { search: { type: "string", description: "Product name, code or barcode" } }, required: ["search"] },
+    perm: "inventory.view",
+    step: (a) => ({ key: "prices", vars: { q: text(a.search) } }),
+    href: () => "/items/prices",
+    run: async (a, c) => {
+      const word = text(a.search);
+      if (!word) return { error: "Say which product." };
+      const items = await sql`
+        select i.id, i.code, i.name, u.code as unit, count(*) over ()::int as n
+          from item i join uom u on u.id = i.base_uom_id
+         where i.company_id = ${c.co} and i.is_active
+           and not exists (select 1 from item v where v.parent_item_id = i.id)
+           and not exists (select 1 from item_group g where g.id = i.item_group_id and g.purchase_only)
+           and (i.name ilike ${`%${word}%`} or i.code ilike ${`%${word}%`} or i.barcode = ${word})
+         order by lower(i.code) = lower(${word}) desc, i.name, i.code limit 12`;
+      if (!items.length) return { products_matched: 0 };
+      // fn_price_at along fn_price_chain (0306): what the POS and the invoice charge.
+      const at = await seenBranches(await sql`
+        select b.id, b.name, l.name as level, i.id as item, fn_price_at(i.id, i.base_uom_id, fn_price_chain(${c.co}, b.id, l.id))::float as price
+          from location b join price_level l on l.company_id = b.company_id and l.branch_id is null and not (b.id = any(coalesce(l.not_at, '{}')))
+          join item i on i.id = any(${items.map((i) => i.id)})
+         where b.company_id = ${c.co} and b.parent_id is null and b.is_active and not b.is_transit and not b.is_quarantine
+         order by b.name, l.sort_order, l.code` as unknown as { id: string; name: string; level: string; item: string; price: number | null }[]);
+      return { products_matched: items[0].n, rows: items.map((i) => ({ code: i.code, product: i.name, unit: i.unit,
+        prices: at.filter((p) => p.item === i.id).map((p) => ({ branch: p.name, level: p.level, price: p.price })) })) };
+    },
+  },
+  {
+    name: "opening_status",
+    description: "How far each branch's opening balances have got: stock and balances, each posted, saved as a draft or not started; what a saved balances draft holds and what is still missing from it; and what is left in Opening Balance Equity. Use for 'is the opening finished', 'what is still missing in the opening'.",
+    parameters: { type: "object", properties: {} },
+    perm: "accounting.view",
+    step: () => ({ key: "opening", vars: {} }),
+    href: () => "/finance/opening",
+    run: async (_a, c) => {
+      const branches = await seenBranches(await getOpeningBranches(c.co));
+      const money = await sql`select a.id, a.is_cash_account or a.is_bank_account as money, a.account_type = 'EQUITY' as equity,
+          exists (select 1 from system_account s where s.account_id = a.id and s.role = 'OPENING_BALANCE_EQUITY') as obe
+        from account a where a.company_id = ${c.co}`;
+      const is = (k: "money" | "equity") => new Set(money.filter((m) => m[k]).map((m) => m.id as string));
+      const cash = is("money"), equity = is("equity"), obe = money.find((m) => m.obe)?.id;
+      return { branches: await Promise.all(branches.map(async (b) => {
+        const draft = b.balances_start ? null : (await getOpeningDraft(c.co, b.id, "BALANCES"))?.draft as Record<string, any> | null | undefined;
+        const rows = (k: string, id = "partnerId") => (Array.isArray(draft?.[k]) ? draft[k] : []).filter((r: any) => r?.[id]);
+        const figure = (v: unknown) => num(String(v ?? "").replace(/,/g, ""));
+        const sum = (rs: any[]) => r0(rs.reduce((t, r) => t + figure(r.amount), 0));
+        const ar = rows("receivables"), ap = rows("payables"), other = rows("nonTrade"), acc = rows("others", "accountId");
+        const open = (await getTrialBalanceAsOf(c.co, { locationId: (await scopedBranch(b.id)) ?? undefined }) as any[]).find((r) => r.id === obe);
+        const state = (start: string | null, saved: string | null) => (start ? `posted, starts ${start}` : saved ? `draft saved ${saved}, not posted` : "not started");
+        return {
+          branch: b.name, stock: state(b.stock_start, b.stock_draft), balances: state(b.balances_start, b.balances_draft),
+          ...(draft ? { draft: {
+            customers_owe: sum(ar.filter((r: any) => !r.advance)), customers_paid_ahead: sum(ar.filter((r: any) => r.advance)),
+            owed_to_suppliers: sum(ap.filter((r: any) => !r.advance)), suppliers_paid_ahead: sum(ap.filter((r: any) => r.advance)),
+            other_receivables: sum(other.filter((r: any) => !r.owe)), other_payables: sum(other.filter((r: any) => r.owe)), other_account_lines: acc.length,
+          }, still_missing: [!ar.length && "customers", !ap.length && "suppliers", !acc.some((r: any) => cash.has(r.accountId)) && "cash and bank balances",
+            !acc.some((r: any) => equity.has(r.accountId)) && "capital", !figure(draft.profit?.amount) && "this year's profit so far"].filter(Boolean) } : {}),
+          opening_balance_equity_left: r0(-Number(open?.balance ?? 0)),
+        };
+      })), note: "Missing parts may simply be nil for that branch: ask. Opening Balance Equity should end at 0." };
+    },
+  },
 ];
+
+/** People whose names never go to the AI service: staff, drivers, salespeople, shareholders, and people with a loan or advance. */
+export const privateNames = async (co: string) => (await sql`
+  select name from app_user where company_id = ${co} union select full_name from employee where company_id = ${co}
+  union select name from driver where company_id = ${co} union select name_my from driver where company_id = ${co}
+  union select name from salesman where company_id = ${co} union select name from shareholder where company_id = ${co}
+  union select name from business_partner where company_id = ${co} and is_non_trade`).map((r) => r.name as string | null);
 
 /** The manual sections a how_to call asked for, known ids only, at most 3. */
 function pickGuide(a: Args) {
