@@ -470,7 +470,7 @@ export default async function DocumentPage({
   // What voiding would do, and what stands in the way. The same analysis the
   // engine re-runs before it writes, so the screen cannot promise something
   // the action then refuses.
-  const voidPlan = doc.status === "POSTED" ? await planVoid(doc.id, { hideValue }) : null;
+  const voidPlan = doc.status === "POSTED" ? await planVoid(doc.id, { hideValue: hidesTotal(user, doc.doc_type) }) : null;
 
   /**
    * What voiding this would put back on the shelf, and therefore whether the

@@ -14,7 +14,7 @@ import { creditState } from "@/lib/credit-state";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { RecordHistory } from "@/components/record-history";
-import { requirePermission, can } from "@/lib/auth";
+import { requirePermission, can, hidesTotal } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { money, shortDate, todayLocal } from "@/lib/format";
 import { paginate } from "@/lib/paging";
@@ -205,7 +205,7 @@ export default async function Partner({ params, searchParams }: {
                   <td>{String(d.doc_type).replace(/_/g, " ").toLowerCase()}</td>
                   <td>{d.posting_date ? shortDate(d.posting_date) : "—"}</td>
                   <td>{String(d.status).toLowerCase()}</td>
-                  <td className="r">{money(d.gross_total)}</td>
+                  <td className="r">{hidesTotal(user, d.doc_type) ? "—" : money(d.gross_total)}</td>
                 </tr>
               ))}
             </tbody>

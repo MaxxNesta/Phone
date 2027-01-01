@@ -1,4 +1,4 @@
-import { requireUser, canSeeDocument } from "@/lib/auth";
+import { requireUser, canSeeDocument, hidesTotal } from "@/lib/auth";
 import { seenLocations } from "@/lib/branch-scope";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -60,7 +60,7 @@ export default async function DocumentsPage({ searchParams }: { searchParams: Pr
         <td className="wrap">{d.partner_id ? <PartnerCell id={d.partner_id} name={d.partner_name} code={d.partner_code} /> : "—"}</td>
         <td className="code">{d.source_id ? <Link href={`/documents/${d.source_id}`} style={{ color: "var(--link)" }}>{d.source_doc_no ?? t("draft")}</Link> : "—"}</td>
         <td><span className={`pill ${String(d.status).toLowerCase()}`}>{td.has(`status.${d.status}`) ? td(`status.${d.status}`) : d.status}</span></td>
-        <td className="r">{money(d.gross_total)}</td>
+        <td className="r">{hidesTotal(user, d.doc_type) ? "—" : money(d.gross_total)}</td>
       </tr>
     ),
   }));
@@ -97,7 +97,7 @@ export default async function DocumentsPage({ searchParams }: { searchParams: Pr
           { key: "gross_total", label: t("colAmount"), sortable: true, align: "r" },
         ]}
         // One kind adds up to something; sales, payments and deliveries added together do not.
-        footerCells={types.length === 1 && total ? { span: t("totalOf", { type: listOf(types[0]) }), cells: { gross_total: money(shown.reduce((s, r) => s + r.total, 0)) } } : undefined}
+        footerCells={types.length === 1 && total && !hidesTotal(user, types[0]) ? { span: t("totalOf", { type: listOf(types[0]) }), cells: { gross_total: money(shown.reduce((s, r) => s + r.total, 0)) } } : undefined}
       />
     </section>
   );
