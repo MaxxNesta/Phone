@@ -8052,9 +8052,11 @@
       "WATER": "Water damage",
       "OTHER": "Other"
     },
+    "leftOther": "Anything else",
     "left": {
       "WARRANTY_CARD": "Warranty card",
       "ADAPTOR": "Adaptor",
+      "BATTERY": "Battery",
       "USB_WIRE": "USB wire",
       "SIM": "SIM card",
       "MEMORY_CARD": "Memory card"
@@ -8132,6 +8134,7 @@
     "deposit": "Deposit",
     "toGiveBack": "To give back",
     "now": {
+      "PAID_AHEAD": "Paid in full. The phone is being repaired.",
       "REPAIRING": "The phone is being repaired.",
       "READY_PAID": "Paid for. Waiting to be picked up.",
       "READY_UNPAID": "Finished. The invoice is made when it is paid.",
@@ -8140,6 +8143,7 @@
       "OWES": "The customer has the phone and will pay later."
     },
     "finish": "Repair finished",
+    "paysNow": "Customer pays now",
     "takeDeposit": "Take a deposit",
     "couldNot": "Could not be repaired",
     "takeMoney": "Take the money",
@@ -8177,6 +8181,7 @@
     },
     "go": {
       "deposit": "Take {n}",
+      "depositPrint": "Take {n} and print slip",
       "payTake": "Take {n} and hand over",
       "pay": "Take {n}",
       "backTake": "Give back {n} and hand over",

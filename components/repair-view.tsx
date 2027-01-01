@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Check, ChevronDown, Loader2, Minus, Plus, X } from "lucide-react";
 import { repairPart, settleRepairAction, undoStepAction, type Refused, type SettleForm } from "@/lib/repair-actions";
-import { chargeTotal, repairMoney } from "@/lib/repair-rules";
+import { chargeTotal, LEFT_WITH, otherLeft, repairMoney } from "@/lib/repair-rules";
 import type { PartLine, RepairTicket } from "@/lib/repairs";
 import type { Channel } from "@/lib/payment-channels";
 import { dateTime } from "@/lib/format";
@@ -111,7 +111,7 @@ export function RepairView({ ticket: r, names, channels, parts: shelf, work, can
         <section className="gv-card">
           <div className="gv-h"><h2>{t("thePhone")}</h2>{work && <button type="button" className="gv-link" onClick={() => setEditing(true)}>{t("change")}</button>}</div>
           <dl className="rp-facts">
-            {([[t("wrong"), [wrong, r.problem].filter(Boolean).join(". ")], [t("colour"), r.colour], [t("imei"), r.imei], [t("leftWith"), r.leftWith.map((x) => t(`left.${x}`)).join(", ")], [t("warranty"), t(`warrantyIs.${r.warranty}`)], [t("note"), r.note], [t("technician"), r.technician], [t("place"), r.place]] as [string, string][])
+            {([[t("wrong"), [wrong, r.problem].filter(Boolean).join(". ")], [t("colour"), r.colour], [t("imei"), r.imei], [t("leftWith"), [...LEFT_WITH.filter((x) => r.leftWith.includes(x)).map((x) => t(`left.${x}`)), otherLeft(r.leftWith)].filter(Boolean).join(", ")], [t("warranty"), t(`warrantyIs.${r.warranty}`)], [t("note"), r.note], [t("technician"), r.technician], [t("place"), r.place]] as [string, string][])
               .filter(([, v]) => v).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
           </dl>
         </section>
@@ -131,10 +131,10 @@ export function RepairView({ ticket: r, names, channels, parts: shelf, work, can
           {r.paid > 0 && <div><dt>{t(r.invoice ? "paid" : "deposit")}</dt><dd>{fmt(r.paid)}</dd></div>}
           {r.back > 0 && <div><dt>{t("toGiveBack")}</dt><dd>{fmt(r.back)}</dd></div>}
         </dl>
-        <p className="gv-hint">{t(`now.${r.state === "DONE" && r.left > 0.005 ? "OWES" : r.notRepaired && r.state !== "DONE" ? "NOT_REPAIRED" : r.state}`)}</p>
+        <p className="gv-hint">{t(`now.${r.state === "REPAIRING" && total > 0 && left <= 0.005 ? "PAID_AHEAD" : r.state === "DONE" && r.left > 0.005 ? "OWES" : r.notRepaired && r.state !== "DONE" ? "NOT_REPAIRED" : r.state}`)}</p>
         {work && <div className="rp-do">
           {r.state === "REPAIRING" && <><button type="button" className="gv-go" disabled={busy} onClick={() => setMode("FINISH")}>{t("finish")}</button>
-            <button type="button" className="gb-second" disabled={busy} onClick={() => setMode("DEPOSIT")}>{t("takeDeposit")}</button>
+            {(total <= 0 || left > 0.005) && <button type="button" className="gb-second" disabled={busy} onClick={() => setMode("DEPOSIT")}>{t(total > 0 ? "paysNow" : "takeDeposit")}</button>}
             <button type="button" className="gv-link" disabled={busy} onClick={() => setMode("NOT_REPAIRED")}>{t("couldNot")}</button></>}
           {r.finished && (r.left > 0.005 || (r.state !== "DONE" && left > 0.005)) && <button type="button" className="gv-go" disabled={busy} onClick={() => setMode("PAY")}>{t(r.state === "DONE" ? "takeMoney" : "takeMoneyHand")}</button>}
           {r.state === "READY_PAID" && left <= 0.005 && (r.back > 0.005 && mayRefund ? <button type="button" className="gv-go" disabled={busy} onClick={() => setMode("PAY")}>{t("giveBackHand")}</button>
@@ -148,13 +148,13 @@ export function RepairView({ ticket: r, names, channels, parts: shelf, work, can
     </div>
 
     {editing && <EditPhone id={r.id} names={names} was={{ device: r.device, colour: r.colour, imei: r.imei, damage: r.damage, problem: r.problem, leftWith: r.leftWith, warranty: r.warranty, note: r.note, technician: r.technician }} onClose={() => setEditing(false)} />}
-    {mode && <SettleBox mode={mode} ticket={r} names={names} total={mode === "NOT_REPAIRED" ? 0 : total} channels={channels} mayRefund={mayRefund} today={today} busy={busy} error={stop} onClose={() => { setMode(null); setStop(null); }} onSend={send} />}
+    {mode && <SettleBox mode={mode} ticket={r} names={names} total={mode === "NOT_REPAIRED" ? 0 : total} channels={channels} mayRefund={mayRefund} today={today} busy={busy} error={stop} onClose={() => { setMode(null); setStop(null); }} onSend={send} onPrint={() => router.push(`/repairs/${r.id}/slip?print=1`)} />}
   </div>;
 }
 
 /** Finishing, paying and handing over, in one window: most customers are waiting for the phone. */
-function SettleBox({ mode, ticket: r, names, total, channels, mayRefund, today, busy, error, onClose, onSend }: {
-  mode: Mode; ticket: RepairTicket; names: string[]; total: number; channels: Channel[]; mayRefund: boolean; today: string; busy: boolean; error: Refused | null; onClose: () => void;
+function SettleBox({ mode, ticket: r, names, total, channels, mayRefund, today, busy, error, onClose, onSend, onPrint }: {
+  mode: Mode; ticket: RepairTicket; names: string[]; total: number; channels: Channel[]; mayRefund: boolean; today: string; busy: boolean; error: Refused | null; onClose: () => void; onPrint: () => void;
   onSend: (form: Omit<SettleForm, "key" | "ticketId" | "charge">, ok: (no: string | null) => string, after?: () => void) => void;
 }) {
   const t = useTranslations("repairs");
@@ -165,19 +165,21 @@ function SettleBox({ mode, ticket: r, names, total, channels, mayRefund, today, 
   const finishing = !deposit && !r.finished;
   const m = repairMoney({ charge: total, held: r.held, owed: r.invoice ? r.left + r.held - r.back : null, finished: true, notRepaired: mode === "NOT_REPAIRED" || r.notRepaired });
   const take = !deposit && !gone && takes;
+  // Checked and priced, many pay all of it before the work: the price fills in.
+  const ahead = deposit ? Math.max(0, Math.round((total - r.held) * 100) / 100) : 0;
   // Waiting for the phone, they pay what is left. Leaving it here, they pay when they come back unless something is typed.
-  const pay = usePay(channels, !deposit && (take || gone) ? m.left : 0), back = usePay(channels, mayRefund && (take || gone) ? m.back : 0);
+  const pay = usePay(channels, deposit ? ahead : take || gone ? m.left : 0), back = usePay(channels, mayRefund && (take || gone) ? m.back : 0);
   const owing = deposit ? 0 : Math.max(0, Math.round((m.left - pay.total) * 100) / 100), over = !deposit && pay.total > m.left + 0.005;
   const sold = !deposit && !r.invoice && mode !== "NOT_REPAIRED" && !r.notRepaired && total > 0 && (take || owing < 0.005);
   const needsDay = take && owing > 0.005 && !r.invoice;
   const off = busy || over || pay.missing || back.missing || back.total > m.back + 0.005 || (needsDay && !due) || (deposit && !pay.total) || (gone && !pay.total && !back.total);
-  const submit = () => onSend({
+  const submit = (print = false) => onSend({
     finish: finishing, notRepaired: mode === "NOT_REPAIRED", ...(finishing ? { technician } : {}), take, tenders: m.left > 0 || deposit ? pay.tenders : [],
     back: m.back > 0 && mayRefund ? back.tenders[0] ?? null : null, dueDate: needsDay ? due : null,
-  }, (no) => (no && sold ? t("savedInvoice", { no }) : deposit ? t("savedDeposit") : take ? t("handed") : t("savedFinished")), () => ref.current?.close());
-  const title = t(`box.${mode === "PAY" && m.left <= 0.005 ? "BACK" : mode}`);
+  }, (no) => (no && sold ? t("savedInvoice", { no }) : deposit ? t("savedDeposit") : take ? t("handed") : t("savedFinished")), () => { ref.current?.close(); if (print) onPrint(); });
+  const title = t(`box.${mode === "PAY" && m.left <= 0.005 ? "BACK" : deposit && total > 0 ? "PAY" : mode}`);
   const says = deposit ? t("says.deposit") : sold ? t(owing > 0.005 ? "says.owes" : "says.invoice", { n: fmt(owing) }) : r.invoice || total <= 0 ? "" : t("says.later");
-  const go = deposit ? t("go.deposit", { n: fmt(pay.total) }) : pay.total > 0 && m.left > 0 ? t(take ? "go.payTake" : "go.pay", { n: fmt(pay.total) }) : back.total > 0 ? t(take ? "go.backTake" : "go.back", { n: fmt(back.total) }) : t(take ? "go.take" : "go.stay");
+  const go = deposit ? t("go.depositPrint", { n: fmt(pay.total) }) : pay.total > 0 && m.left > 0 ? t(take ? "go.payTake" : "go.pay", { n: fmt(pay.total) }) : back.total > 0 ? t(take ? "go.backTake" : "go.back", { n: fmt(back.total) }) : t(take ? "go.take" : "go.stay");
   return <dialog ref={ref} className="gb-inside gv rp-box" aria-labelledby="rp-box" onClose={onClose}><div>
     <header><h2 id="rp-box">{title}</h2><button type="button" className="gb-x" aria-label={t("close")} onClick={() => ref.current?.close()}><X size={18} aria-hidden="true" /></button></header>
     <div className="rp-boxbody gv-body rp-flush">
@@ -185,7 +187,7 @@ function SettleBox({ mode, ticket: r, names, total, channels, mayRefund, today, 
         <dl className="rp-sum">
           <div><dt>{t("price")}</dt><dd>{fmt(total)}</dd></div>
           {(r.invoice ? r.paid : r.held) > 0 && <div><dt>{t(r.invoice ? "paid" : "deposit")}</dt><dd>{fmt(r.invoice ? r.paid : r.held)}</dd></div>}
-          {!deposit && <div className="sum"><dt>{t(m.back > 0 ? "toGiveBack" : "leftToPay")}</dt><dd>{fmt(m.back > 0 ? m.back : m.left)}</dd></div>}
+          {(!deposit || ahead > 0) && <div className="sum"><dt>{t(m.back > 0 ? "toGiveBack" : "leftToPay")}</dt><dd>{fmt(m.back > 0 ? m.back : m.left)}</dd></div>}
         </dl>
         {finishing && <Technician names={names} value={technician} onPick={setTechnician} />}
         {!deposit && !gone && <div className="gv-cards rp-two" role="group" aria-label={t("whereNow")}>
@@ -203,6 +205,6 @@ function SettleBox({ mode, ticket: r, names, total, channels, mayRefund, today, 
       </div>
     </div>
     {error && <p className="rp-stop" role="alert">{error.error} {error.fix && <Link href={error.fix.href}>{error.fix.label}</Link>}</p>}
-    <footer><button type="button" className="gv-go" disabled={off} onClick={submit}>{busy && <Loader2 size={16} className="usp-spin" aria-hidden="true" />}{go}</button></footer>
+    <footer>{deposit && <button type="button" className="gb-second" disabled={off} onClick={() => submit()}>{t("go.deposit", { n: fmt(pay.total) })}</button>}<button type="button" className="gv-go" disabled={off} onClick={() => submit(deposit)}>{busy && <Loader2 size={16} className="usp-spin" aria-hidden="true" />}{go}</button></footer>
   </div></dialog>;
 }

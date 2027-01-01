@@ -11,7 +11,7 @@ import { partnerByPhone, PhoneTaken } from "./new-customer";
 import type { TenderIn } from "./payment-channels";
 import { priceFacts, priceProblem } from "./price-guard";
 import { chargeOf, editRepair, once, partFor, repairPlaces, RepairStop, sameCharge, saveCharge, settleRepair, takeIn, undoStep, type PartLine, type RepairDetails } from "./repairs";
-import { DAMAGE, LEFT_WITH, WARRANTY, type RepairCharge } from "./repair-rules";
+import { DAMAGE, LEFT_WITH, otherLeft, WARRANTY, withOther, type RepairCharge } from "./repair-rules";
 
 const RELOAD = "Could not read this. Reload the page and try again.";
 export type Refused = { error: string; fix?: { label: string; href: string }; use?: { id: string; name: string } };
@@ -34,7 +34,7 @@ async function mine(u: SessionUser, ticketId: string): Promise<{ partnerId: stri
 const chosen = (given: unknown, from: readonly string[]) => (Array.isArray(given) ? from.filter((x) => given.includes(x)) : []);
 const readDetails = (d: RepairDetails): RepairDetails => ({
   device: cleanStr(d.device, "The phone", 120), colour: cleanStr(d.colour, "The colour", 60), imei: cleanStr(d.imei, "The IMEI", 40), damage: chosen(d.damage, DAMAGE),
-  problem: cleanStr(d.problem, "What is wrong", 1000), leftWith: chosen(d.leftWith, LEFT_WITH), warranty: WARRANTY.find((w) => w === d.warranty) ?? "NO", note: cleanStr(d.note, "The note", 1000), technician: cleanStr(d.technician, "The technician", 60),
+  problem: cleanStr(d.problem, "What is wrong", 1000), leftWith: withOther(chosen(d.leftWith, LEFT_WITH), cleanStr(Array.isArray(d.leftWith) ? otherLeft(d.leftWith.map(String)) : "", "What was left with it", 120)), warranty: WARRANTY.find((w) => w === d.warranty) ?? "NO", note: cleanStr(d.note, "The note", 1000), technician: cleanStr(d.technician, "The technician", 60),
 });
 function readTenders(given: unknown): TenderIn[] {
   if (!Array.isArray(given) || given.length > 10) throw new Error(RELOAD);

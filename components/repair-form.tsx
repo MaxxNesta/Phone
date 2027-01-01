@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Loader2, X } from "lucide-react";
 import { editRepairAction, repairCustomer, takeInAction } from "@/lib/repair-actions";
-import { DAMAGE, LEFT_WITH, WARRANTY, type Warranty } from "@/lib/repair-rules";
+import { DAMAGE, LEFT_WITH, otherLeft, WARRANTY, withOther, type Warranty } from "@/lib/repair-rules";
 import type { Channel, TenderIn } from "@/lib/payment-channels";
 import type { Place } from "@/lib/give-out-why";
 import { Seg } from "./give-out";
@@ -61,9 +61,9 @@ export function PayRows({ pay, label, single }: { pay: Pay; label: string; singl
 export type Details = { device: string; colour: string; imei: string; damage: string[]; problem: string; leftWith: string[]; warranty: Warranty; note: string; technician: string };
 const BLANK: Details = { device: "", colour: "", imei: "", damage: [], problem: "", leftWith: [], warranty: "NO", note: "", technician: "" };
 
-function Chips({ all, on, label, name, onPick }: { all: readonly string[]; on: string[]; label: string; name: (x: string) => string; onPick: (v: string[]) => void }) {
+function Chips({ all, on, label, name, onPick, children }: { all: readonly string[]; on: string[]; label: string; name: (x: string) => string; onPick: (v: string[]) => void; children?: ReactNode }) {
   return <div role="group" aria-label={label}><small className="gv-lab">{label}</small><div className="rp-chips">
-    {all.map((x) => <button key={x} type="button" aria-pressed={on.includes(x)} className={on.includes(x) ? "on" : ""} onClick={() => onPick(on.includes(x) ? on.filter((y) => y !== x) : [...on, x])}>{name(x)}</button>)}
+    {all.map((x) => <button key={x} type="button" aria-pressed={on.includes(x)} className={on.includes(x) ? "on" : ""} onClick={() => onPick(on.includes(x) ? on.filter((y) => y !== x) : [...on, x])}>{name(x)}</button>)}{children}
   </div></div>;
 }
 
@@ -88,7 +88,9 @@ function PhoneFields({ d, names, set }: { d: Details; names: string[]; set: (ove
     </div>
     <Chips all={DAMAGE} on={d.damage} label={t("wrong")} name={(x) => t(`damage.${x}`)} onPick={(damage) => set({ damage })} />
     <label>{t("words")}<textarea rows={2} value={d.problem} maxLength={1000} onChange={(e) => set({ problem: e.target.value })} /></label>
-    <Chips all={LEFT_WITH} on={d.leftWith} label={t("leftWith")} name={(x) => t(`left.${x}`)} onPick={(leftWith) => set({ leftWith })} />
+    <Chips all={LEFT_WITH} on={d.leftWith} label={t("leftWith")} name={(x) => t(`left.${x}`)} onPick={(leftWith) => set({ leftWith })}>
+      <input value={otherLeft(d.leftWith)} maxLength={120} autoComplete="off" aria-label={t("leftOther")} placeholder={t("leftOther")} onChange={(e) => set({ leftWith: withOther(d.leftWith, e.target.value) })} />
+    </Chips>
     <div className="gv-cols">
       <div><small className="gv-lab">{t("warranty")}</small><Seg value={d.warranty} label={t("warranty")} onPick={(warranty) => set({ warranty })} options={WARRANTY.map((w) => ({ value: w, label: t(`warrantyIs.${w}`) }))} /></div>
       <label>{t("note")}<input value={d.note} maxLength={1000} onChange={(e) => set({ note: e.target.value })} /></label>

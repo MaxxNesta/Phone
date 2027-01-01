@@ -21,7 +21,7 @@ await takeTestLock(sql, "test-repairs.mts");
 const P = await import("../lib/posting");
 const R = await import("../lib/repairs");
 const Q = await import("../lib/queries");
-const { repairMoney, repairState } = await import("../lib/repair-rules");
+const { otherLeft, withOther, repairMoney, repairState } = await import("../lib/repair-rules");
 const { reservedProblem } = await import("../lib/reserved-guard");
 const { channelsAt } = await import("../lib/payment-channels");
 const { partnerByPhone } = await import("../lib/new-customer");
@@ -71,7 +71,7 @@ try {
     check(`${what}: every entry balances, and customers, deposits and stock agree with the ledger`, !off.length && !mix.length && near(open, b.owed) && near(adv, b.deposits), { off, mix, open, adv, b });
   };
 
-  const phone = { device: "OPPO A78", colour: "Black", imei: "", damage: ["SCREEN"], problem: "Fell down", leftWith: ["SIM"], warranty: "NO" as const, note: "", technician: "" };
+  const phone = { device: "OPPO A78", colour: "Black", imei: "", damage: ["SCREEN"], problem: "Fell down", leftWith: ["BATTERY", "SIM", "OTHER:SIM tray"], warranty: "NO" as const, note: "", technician: "" };
   let n = 0;
   const intake = (more = {}) => ({ ...phone, id: randomUUID(), locationId: wh.id as string, partnerId: null, customer: { name: `Repair customer ${++n}`, phone: `09 77${tag.padStart(5, "0")}${n}` }, tenders: [], ...more });
   const take = async (more = {}) => { const i = intake(more); return sql.begin((tx) => R.takeIn(tx, u, i as never, tr)); };
@@ -213,6 +213,7 @@ try {
   check("the list and the ticket say the same", (await Promise.all(list.map(async (r) => { const x = await see(r.id); return x.state === r.state && near(x.left, r.left) && near(x.back, r.back) && near(x.total, r.charge); }))).every(Boolean), list);
   check("another branch sees none of it", (await R.repairList(co.id, [randomUUID()])).length === 0 && (await R.getRepair(co.id, t, [randomUUID()])) === null && (await R.getRepair(co.id, t, [wh.id])) !== null);
   const ev = (await see(e1)).events.map((e) => e.kind).join(" ");
+  check("what was left with it: ticked and typed in words", (await see(e1)).leftWith.join() === "BATTERY,SIM,OTHER:SIM tray" && otherLeft((await see(e1)).leftWith) === "SIM tray" && withOther(["SIM", "OTHER:a"], "").join() === "SIM" && otherLeft(["SIM"]) === "", (await see(e1)).leftWith);
   check("the steps read in order", ev === "TAKEN_IN DEPOSIT FINISHED INVOICE PAYMENT", ev);
   check("nothing is given back before it is finished, and less than a pya is nothing", repairMoney({ charge: 100, held: 150, owed: null, finished: false, notRepaired: false }).back === 0 && repairState({ finished: true, collected: false, left: 0.001 }) === "READY_PAID");
 
