@@ -1,11 +1,11 @@
 # Starts the shop computer's ERP with Windows, whether or not anybody signs in.
 #   Run as administrator, once:
-#     powershell -ExecutionPolicy Bypass -File shop-pc\autostart.ps1 -Settings C:\ProgramData\ERP\shop.env
+#     powershell -ExecutionPolicy Bypass -File shop-pc\autostart.ps1 -Settings "C:\Program Files\ERP\shop.env"
 #   Trying it without administrator rights: add -AtSignIn. Taking it out: -Remove
 param([string]$Settings, [switch]$AtSignIn, [switch]$Remove, [string]$Name = "ERP shop computer")
 $ErrorActionPreference = "Stop"
 if ($Remove) { Stop-ScheduledTask $Name -ErrorAction SilentlyContinue; Unregister-ScheduledTask $Name -Confirm:$false; "Removed."; exit }
-if (-not $Settings -or -not (Test-Path $Settings)) { throw "Give the shop's settings file: -Settings C:\ProgramData\ERP\shop.env" }
+if (-not $Settings -or -not (Test-Path $Settings)) { throw "Give the shop's settings file: -Settings 'C:\Program Files\ERP\shop.env'" }
 $Settings = (Resolve-Path $Settings).Path
 $app = Split-Path $PSScriptRoot -Parent
 $node = (Get-Command node.exe).Source
@@ -27,24 +27,32 @@ if ($AtSignIn) {
 }
 $data = ((Get-Content $Settings) -match '^SHOP_DATA=')[0].Substring(10).Trim('"').Replace('/', '\')
 if (-not $AtSignIn) {
-  # Only here are the folders above safe too: elsewhere another user could swap the whole folder.
+  # Only administrators can create anything here, so nobody can plant a folder or a link, or swap one above it.
   foreach ($p in $app, $data, $Settings) {
-    if (-not ($p.StartsWith("$env:ProgramFiles\") -or $p.StartsWith("$env:ProgramData\")) -or $p.Contains("..")) { throw "Put it under $env:ProgramFiles or $env:ProgramData, not $p" }
+    if (-not $p.StartsWith("$env:ProgramFiles\") -or $p.Contains("..")) { throw "Put it under $env:ProgramFiles, not $p" }
   }
 }
+Stop-ScheduledTask $Name -ErrorAction SilentlyContinue
 function Set-Access { & icacls @args | Out-Null; if ($LASTEXITCODE) { throw "Could not set who may open $($args[0])" } }
-# Old permissions and owners go first; then administrators, Windows itself and that one account, nobody else.
+# Administrators, Windows itself and that one account, nobody else. The top is locked in
+# one step, never open in between; then what is inside loses its old permissions and follows it.
 function Protect-Path([string]$Path, [string]$Right) {
-  $in = if (Test-Path $Path -PathType Container) { "(OI)(CI)" } else { "" }
+  $folder = Test-Path $Path -PathType Container
+  $acl = if ($folder) { New-Object Security.AccessControl.DirectorySecurity } else { New-Object Security.AccessControl.FileSecurity }
+  $acl.SetAccessRuleProtection($true, $false)
+  foreach ($r in @("S-1-5-32-544", "FullControl"), @("S-1-5-18", "FullControl"), @($sid, $Right)) {
+    $inherit = if ($folder) { "ContainerInherit,ObjectInherit" } else { "None" }
+    $acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule((New-Object Security.Principal.SecurityIdentifier $r[0]), $r[1], $inherit, "None", "Allow")))
+  }
+  (Get-Item -Force $Path).SetAccessControl($acl)
   if (-not $AtSignIn) { Set-Access $Path /setowner "*S-1-5-32-544" /T /Q }
-  Set-Access $Path /reset /T /Q
-  Set-Access $Path /inheritance:r /grant:r "*S-1-5-32-544:${in}F" "*S-1-5-18:${in}F" "*${sid}:${in}$Right"
+  if ($folder -and (Get-ChildItem -Force $Path)) { Set-Access "$Path\*" /reset /T /Q }
 }
 New-Item -ItemType Directory -Force $data | Out-Null
-Protect-Path $data "M"       # a copy is unlocked here while it is being made
-Protect-Path $Settings "R"   # passwords
+Protect-Path $data "Modify"       # a copy is unlocked here while it is being made
+Protect-Path $Settings "Read"   # passwords
 if (-not $AtSignIn) {
-  Protect-Path $app "RX"     # Windows runs this by itself: only an administrator may change it
+  Protect-Path $app "ReadAndExecute"     # Windows runs this by itself: only an administrator may change it
   Set-Access "$app\.next" /grant "*${sid}:(OI)(CI)M"
 }
 Register-ScheduledTask -TaskName $Name -Action $action -Trigger $when -Settings $set -Principal $who -Force | Out-Null
