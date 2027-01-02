@@ -21,11 +21,11 @@ showing a failed copy inside the ERP. Until then this is not ready for a shop.
 
 ## Settings file
 
-One file, e.g. `C:\erp\shop.env`, never in this repository:
+One file, e.g. `C:\ProgramData\ERP\shop.env`, never in this repository:
 
 ```
 SHOP=shop2                      a code, used in the names of the copies
-SHOP_DATA=C:/erp/data           logs, copies, backup-status.json
+SHOP_DATA=C:/ProgramData/ERP/data logs, copies, backup-status.json
 DATABASE_URL=postgresql://erp:<password>@127.0.0.1:5432/erp
 PG_BIN=C:/Program Files/PostgreSQL/18/bin
 PORT=3000
@@ -47,10 +47,11 @@ BACKUP_R2_SECRET=
 
 ## Starting with the computer
 
-As administrator, once: `powershell -ExecutionPolicy Bypass -File shop-pc\autostart.ps1 -Settings C:\erp\shop.env`
+As administrator, once: `powershell -ExecutionPolicy Bypass -File shop-pc\autostart.ps1 -Settings C:\ProgramData\ERP\shop.env`
 
 It locks the program, the settings and the data folder so that only administrators
-can change them: install in a folder of its own, and update as administrator.
+can change them. So it insists on places Windows already protects: the program in
+`C:\Program Files\ERP`, the settings and data in `C:\ProgramData\ERP`. Update as administrator.
 
 Also set **Restore on AC power loss = Power on** in the computer's BIOS, or it
 waits for somebody to press the button after a power cut. Use a UPS for the
@@ -68,7 +69,7 @@ every copy the cloud does not have.
 On the same computer or a new one with Postgres, this program and the settings file:
 
 ```
-node --env-file=C:\erp\shop.env shop-pc/restore.mjs <copy.dump.enc> erp_back
+node --env-file=C:\ProgramData\ERP\shop.env shop-pc/restore.mjs <copy.dump.enc> erp_back
 ```
 
 It refuses a damaged copy, a wrong passphrase and a database name already in
