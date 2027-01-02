@@ -49,6 +49,9 @@ BACKUP_R2_SECRET=
 
 As administrator, once: `powershell -ExecutionPolicy Bypass -File shop-pc\autostart.ps1 -Settings C:\erp\shop.env`
 
+It locks the program, the settings and the data folder so that only administrators
+can change them: install in a folder of its own, and update as administrator.
+
 Also set **Restore on AC power loss = Power on** in the computer's BIOS, or it
 waits for somebody to press the button after a power cut. Use a UPS for the
 computer and the router: the database survives a sudden stop, a disk may not.

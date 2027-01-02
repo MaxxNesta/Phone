@@ -103,6 +103,7 @@ try {
   ok(a === b && a.split("\n").length > 150, "every table is the same as the original", `${a.trim().split("\n").length} tables`);
   const twice = spawnSync(process.execPath, ["shop-pc/restore.mjs", file, "shop_back"], { encoding: "utf8", env: { ...process.env, DATABASE_URL: url(B, "shop") } });
   ok(twice.status === 1 && /already exists/.test(twice.stderr), "a database already there is never written over");
+  ok(!existsSync(join(top, "data/restore.tmp")), "a restore that fails leaves no unprotected copy behind");
   await sql.end({ timeout: 2 });
 } catch (e: any) { failed++; console.error("  FAIL  ", e.stderr || e.stack); }
 finally {
