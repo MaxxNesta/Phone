@@ -7,6 +7,7 @@ import { useNotice } from "@/components/toast";
 import { ChangePrices } from "@/components/change-prices";
 import { useTranslations } from "next-intl";
 import { MoneyInput } from "./money-input";
+import { moveWith, pieceBefore } from "@/lib/price-levels";
 
 type Saved = { price: number | null; old?: number | null; from: string; note?: string | null; at?: string; who?: string | null };
 type Cell = { price: number | null; validFrom: string | null; history: Saved[] };
@@ -37,6 +38,15 @@ function behind(p: PriceProduct, u: PriceUnit, c: PriceColumn): { price: number;
   }
   return null;
 }
+
+/** A pack priced before its piece last moved, in a column: the piece's price then and now. Packs with no price of their own follow by themselves. */
+function leftBehind(p: PriceProduct, u: PriceUnit, c: PriceColumn, today: string): { was: number; now: number } | null {
+  if (u.isBase || !c.ownId || u.cells[c.ownId]?.price == null) return null;
+  const piece = p.units.find((x) => x.isBase)?.cells[c.ownId];
+  const was = piece?.price ? pieceBefore(piece.history, u.cells[c.ownId].history, today) : null;
+  return was && piece?.price ? { was, now: piece.price } : null;
+}
+const pct = (was: number, now: number) => (Math.abs(now / was - 1) * 100).toLocaleString("en-US", { maximumFractionDigits: 1 });
 
 const mmk = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 2 });
 const when = (iso: string) => new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
@@ -81,11 +91,15 @@ export function PriceList({ products, columns, named, branches, startView, today
 
   useEffect(() => { if (openLevels) dialog.current?.showModal(); }, [openLevels]);
 
+  const behindIds = useMemo(() => new Set(products.filter((p) => p.units.length > 1 && p.units.some((u) => levels.some((c) => leftBehind(p, u, c, today)))).map((p) => p.itemId)), [products, levels, today]);
+  // The last one put right: back to the whole list, not an empty one.
+  useEffect(() => { if (only === "behind" && behindIds.size === 0) setOnly("all"); }, [only, behindIds]);
+
   const list = useMemo(() => {
     const n = q.trim().toLowerCase();
     return products.filter((p) => !n || `${p.code} ${p.name} ${p.modelName ?? ""}`.toLowerCase().includes(n))
-      .filter((p) => only === "all" || (only === "own" || only === "none" ? (only === "own") === hasOwn(p, levels) : (only === "packs") === (p.units.length > 1)));
-  }, [products, q, only, levels]);
+      .filter((p) => only === "all" || (only === "behind" ? behindIds.has(p.itemId) : only === "own" || only === "none" ? (only === "own") === hasOwn(p, levels) : (only === "packs") === (p.units.length > 1)));
+  }, [products, q, only, levels, behindIds]);
   const priced = products.filter((p) => (one ? hasOwn(p, levels) : p.units.some((u) => u.isBase && Object.values(u.cells).some((c) => c.price != null)))).length;
   const product = pick ? products.find((p) => p.itemId === pick.itemId) : undefined;
 
@@ -119,9 +133,15 @@ export function PriceList({ products, columns, named, branches, startView, today
           </span>
         ) : <span className="pl3-count">{one ? t("countOwn", { priced, total: products.length })
           : many ? t("countBranches", { n: branches.length, priced, total: products.length }) : t("countLine", { levels: levels.length, priced, total: products.length })}</span>}
+        {behindIds.size > 0 && (
+          <button type="button" className="pl3-behind" aria-pressed={only === "behind"} title={t("behindWhy")}
+            onClick={() => { setOnly(only === "behind" ? "all" : "behind"); setShown(PAGE); }}>
+            {t("behindCount", { n: behindIds.size })}{only === "behind" && <span aria-hidden="true"> ×</span>}
+          </button>
+        )}
         <input type="search" className="pl3-search" placeholder={t("searchPh")} aria-label={t("searchLabel")} value={q}
           onChange={(e) => { setQ(e.target.value); setShown(PAGE); }} />
-        <select className="pl3-select" aria-label={t("show")} value={only} onChange={(e) => { setOnly(e.target.value); setShown(PAGE); }}>
+        <select className="pl3-select" aria-label={t("show")} value={only === "behind" ? "all" : only} onChange={(e) => { setOnly(e.target.value); setShown(PAGE); }}>
           <option value="all">{t("allProducts")}</option>
           {products.some((p) => p.units.length > 1) && <><option value="packs">{t("soldInPacks")}</option><option value="single">{t("oneUnitOnly")}</option></>}
           {one && <><option value="own">{t("hasOwn")}</option><option value="none">{t("noOwn")}</option></>}
@@ -167,12 +187,14 @@ export function PriceList({ products, columns, named, branches, startView, today
                   const own = l.ownId ? u.cells[l.ownId]?.price ?? null : null;
                   const from = own == null ? behind(p, u, l) : null;
                   const on = pick?.itemId === p.itemId && pick.uomId === u.uomId && pick.col === l.key;
-                  const shows = own != null ? mmk(own) : from ? <span className="pl3-from">{mmk(from.price)}<small>{source(from.list, l)}</small></span> : <span className="pl3-none">—</span>;
+                  const late = leftBehind(p, u, l, today), base = p.units.find((x) => x.isBase)?.code ?? "";
+                  const since = late && t(late.now > late.was ? "pieceUp" : "pieceDown", { unit: base, pct: pct(late.was, late.now) });
+                  const shows = own != null ? <>{mmk(own)}{since && <small className="pl3-late">{since}</small>}</> : from ? <span className="pl3-from">{mmk(from.price)}<small>{source(from.list, l)}</small></span> : <span className="pl3-none">—</span>;
                   return (
                     <td key={l.key} className={`r${l.editable ? "" : " pl3-ro"}${starts(levels, at)}`}>
                       {!l.editable ? <span className="pl3-cell">{shows}</span> :
                       <button type="button" className={`pl3-cell${on ? " on" : ""}`}
-                        aria-label={`${p.name}, ${u.code}, ${l.branch ? `${l.branch}, ` : ""}${l.name}: ${own != null ? mmk(own) : from ? `${mmk(from.price)}, ${source(from.list, l)}` : t("noPrice")}`}
+                        aria-label={`${p.name}, ${u.code}, ${l.branch ? `${l.branch}, ` : ""}${l.name}: ${own != null ? `${mmk(own)}${since ? `, ${since}` : ""}` : from ? `${mmk(from.price)}, ${source(from.list, l)}` : t("noPrice")}`}
                         onClick={() => setPick({ itemId: p.itemId, uomId: u.uomId, col: l.key })}>
                         {shows}
                       </button>}
@@ -242,6 +264,15 @@ function SetPrice({ product, pick, columns, branches, source, today, siblings, s
   const rows = cell?.history ?? [];
   const now = rows.find((r) => r.from <= today);
   const [open, setOpen] = useState(true);
+  const [typed, setTyped] = useState(String(now?.price ?? ""));
+  const price = Number(typed) || 0, base = product.units.find((u) => u.isBase);
+  // A pack: what it comes to for each piece, beside the piece's own price.
+  const late = leftBehind(product, unit, col, today), piece = !unit.isBase && col.ownId ? base?.cells[col.ownId]?.price ?? null : null;
+  // The piece: packs with a price of their own here, which do not follow it. Ticked, one moves by the same share unless typed over.
+  const own = unit.isBase && col.ownId && now?.price && price > 0 && price !== now.price
+    ? product.units.flatMap((u) => { const at = u.cells[col.ownId!]?.price; return !u.isBase && at ? [{ u, at, next: moveWith(at, now.price!, price) }] : []; }) : [];
+  const [also, setAlso] = useState<Record<string, string | null>>({});   // ticked packs; null = the same share
+  const ticked = own.filter((x) => x.u.uomId in also).length;
   const [saveState, save, saving] = useActionState<ActionResult | null, FormData>(setAction as never, null);
   const [clearState, clear, clearing] = useActionState<ActionResult | null, FormData>(clearAction as never, null);
   useNotice(saveState, { ok: t("priceSaved") });
@@ -299,9 +330,44 @@ function SetPrice({ product, pick, columns, branches, source, today, siblings, s
         </label>
         <label className="pl3-field">{t("priceMmk")}
           <MoneyInput name="price" min="0" required={!(from && col.branchId)} autoFocus
-            defaultValue={now?.price ?? ""} placeholder={now?.price == null ? t(col.branch == null ? "noPricePh" : "noOwnPh") : undefined} />
+            value={typed} onChange={(e) => setTyped(e.target.value)} placeholder={now?.price == null ? t(col.branch == null ? "noPricePh" : "noOwnPh") : undefined} />
+          {piece != null && price > 0 && <span className={`pl3-hint${price > piece * unit.factor ? " pl3-dear" : ""}`}>
+            {t("perPiece", { price: mmk(Math.round(price / unit.factor)), unit: base?.code ?? "" })}{" "}
+            {price > piece * unit.factor ? t("dearer", { n: mmk(unit.factor), unit: base?.code ?? "", price: mmk(piece * unit.factor) })
+              : price === piece * unit.factor ? t("samePiece") : t("cheaper", { price: mmk(piece), pct: pct(piece * unit.factor, price) })}
+          </span>}
           {col.branch != null && <span className="pl3-hint">{from && col.branchId ? t("leaveEmpty", { price: mmk(from.price), from: source(from.list, col) }) : t("othersUse")}</span>}
         </label>
+        {late && now?.price && price === now.price && (
+          <div className="pl3-latebox" role="note">
+            <strong>{t(late.now > late.was ? "lateUp" : "lateDown", { unit: base?.code ?? "", was: mmk(late.was), now: mmk(late.now) })}</strong>
+            <p>{t("lateStays", { unit: unit.code, price: mmk(now.price) })}</p>
+            <div>
+              <button type="button" className="pl3-btn primary" onClick={() => setTyped(String(moveWith(now.price!, late.was, late.now)))}>{t("lateChange", { price: mmk(moveWith(now.price, late.was, late.now)) })}</button>
+              <button type="submit" form="pl3-keep" className="pl3-btn" disabled={saving}>{t("lateKeep", { price: mmk(now.price) })}</button>
+            </div>
+          </div>
+        )}
+        {own.length > 0 && (
+          <fieldset className="pl3-also">
+            <legend>{t("alsoTitle")}</legend>
+            <p className="pl3-hint">{t("alsoHint", { dir: price > now!.price! ? "up" : "down", pct: pct(now!.price!, price) })}</p>
+            {own.map(({ u, at, next }) => {
+              const on = u.uomId in also, value = also[u.uomId] ?? String(next);
+              return (
+                <div key={u.uomId} className="pl3-also-row">
+                  <label className="pl3-check">
+                    <input type="checkbox" checked={on} onChange={(e) => setAlso((a) => { const n = { ...a }; if (e.target.checked) n[u.uomId] = null; else delete n[u.uomId]; return n; })} />
+                    <span>{u.code}<small>{t("alsoNow", { n: mmk(u.factor), unit: base?.code ?? "", price: mmk(at) })}</small></span>
+                  </label>
+                  {on ? <><input type="hidden" name="also_uom" value={u.uomId} />
+                    <MoneyInput name="also_price" min="1" required aria-label={t("alsoPrice", { unit: u.code })} value={value} onChange={(e) => setAlso((a) => ({ ...a, [u.uomId]: e.target.value }))} /></>
+                    : <span className="pl3-also-stay">{t("alsoStays", { price: mmk(at) })}</span>}
+                </div>
+              );
+            })}
+          </fieldset>
+        )}
         {siblings > 1 && (
           <label className="pl3-check">
             <input type="checkbox" name="all_variants" value="1" />
@@ -345,6 +411,16 @@ function SetPrice({ product, pick, columns, branches, source, today, siblings, s
           </ul>
         ))}
       </form>
+      {late && now?.price && (
+        <form action={save} id="pl3-keep" hidden>
+          {hidden}
+          <input type="hidden" name="price_level_id" value={col.levelId} />
+          {col.branch != null && col.branchId && <input type="hidden" name="branch_id" value={col.branchId} />}
+          <input type="hidden" name="price" value={now.price} />
+          <input type="hidden" name="valid_from" value={today} />
+          <input type="hidden" name="note" value={t("lateNote", { price: mmk(late.now) })} />
+        </form>
+      )}
       <div className="pl3-panel-foot">
         {now?.price != null && (
           <form action={clear}>
@@ -355,7 +431,7 @@ function SetPrice({ product, pick, columns, branches, source, today, siblings, s
         )}
         <span style={{ flex: 1 }} />
         <button type="button" className="pl3-btn" onClick={onClose}>{t("cancel")}</button>
-        <button type="submit" form="pl3-set" className="pl3-btn primary" disabled={saving}>{saving ? t("saving") : t("savePrice")}</button>
+        <button type="submit" form="pl3-set" className="pl3-btn primary" disabled={saving}>{saving ? t("saving") : ticked ? t("savePrices", { n: ticked + 1 }) : t("savePrice")}</button>
       </div>
     </aside>
   );

@@ -31,6 +31,7 @@ export function ChangePrices({ open, onClose, products, selected, matching, q, l
   const [un, setUn] = useState<Set<string> | null>(null);   // unit codes; null = every unit
   const [dir, setDir] = useState<"up" | "down">("up");
   const [by, setBy] = useState<"amount" | "percent">("amount");
+  const [per, setPer] = useState<"piece" | "price">("piece");   // an amount: on every piece a pack holds, or on each price as it is
   const [value, setValue] = useState("");
   const [round, setRound] = useState("0");
   const [from, setFrom] = useState(today);
@@ -50,6 +51,9 @@ export function ChangePrices({ open, onClose, products, selected, matching, q, l
   const units = [...new Set(pool.flatMap((p) => p.units.map((u) => u.code)))];
   const unitOn = (c: string) => un === null || un.has(c);
   const v = Number(value) || 0;
+  // Pieces and packs together: 100 could mean either, so it is asked. One kind alone needs no question.
+  const ticked = pool.flatMap((p) => p.units.filter((u) => unitOn(u.code))), pack = ticked.find((u) => !u.isBase), piece = ticked.find((u) => u.isBase);
+  const asks = by === "amount" && !!pack && !!piece, perPiece = asks && per === "piece";
 
   // Every price set at a chosen level and unit: the one in force on the date, and the new one.
   const rows = useMemo(() => {
@@ -59,11 +63,14 @@ export function ChangePrices({ open, onClose, products, selected, matching, q, l
       if (!unitOn(u.code) || !lv.has(l.id)) continue;
       const now = u.cells[l.id]?.history.find((h) => h.from <= from)?.price;
       if (now == null) continue;   // a blank stays blank
-      const x = by === "amount" ? now + d : now * (1 + d / 100);
+      const x = by === "amount" ? now + d * (perPiece ? u.factor : 1) : now * (1 + d / 100);
       out.push({ key: `${p.itemId}|${u.uomId}|${l.id}`, p, unit: u.code, uomId: u.uomId, level: l, now, next: r ? Math.round(x / r) * r : Math.round(x) });
     }
     return out;
-  }, [pool, levels, lv, un, v, by, dir, round, from]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [pool, levels, lv, un, v, by, perPiece, dir, round, from]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Packs left out while their pieces move: said, so nobody finds it out at the counter.
+  const left = piece ? pool.reduce((n, p) => n + (p.units.some((u) => u.isBase && unitOn(u.code)) ? p.units.filter((u) => !u.isBase && !unitOn(u.code)
+    && levels.some((l) => lv.has(l.id) && u.cells[l.id]?.history.find((h) => h.from <= from)?.price != null)).length : 0), 0) : 0;
   const changing = rows.filter((r) => r.next !== r.now);
   const below = rows.filter((r) => r.next <= 0).length;
   const hit = new Set(changing.map((r) => r.p.itemId)).size;
@@ -90,6 +97,7 @@ export function ChangePrices({ open, onClose, products, selected, matching, q, l
         {[...new Set(changing.map((r) => r.uomId))].map((id) => <input key={id} type="hidden" name="uom_id" value={id} />)}
         <input type="hidden" name="direction" value={dir} />
         <input type="hidden" name="by" value={by} />
+        <input type="hidden" name="per" value={perPiece ? "piece" : "price"} />
 
         <div className="cp-form">
           {error && <div className="alert">{error}</div>}
@@ -126,7 +134,7 @@ export function ChangePrices({ open, onClose, products, selected, matching, q, l
                   <span>{c}</span></label>
               ))}
             </div>
-            <p className="pl3-hint">An amount goes onto each ticked unit’s own price: a pack raised leaves its pieces as they are.</p>
+            {left > 0 && <p className="pl3-hint cp-left">{plural(left, "pack price")} will stay as {left === 1 ? "it is" : "they are"}. Tick the pack to change {left === 1 ? "it" : "them"} too.</p>}
           </fieldset>
 
           <hr />
@@ -145,10 +153,24 @@ export function ChangePrices({ open, onClose, products, selected, matching, q, l
             </div>
           </fieldset>
           <label className="pl3-field">{by === "amount" ? "Amount (MMK)" : "Percentage"}
-            <span className="pl3-hint">{by === "amount" ? "Added to or taken off each price as it is." : "Of each price as it is."}</span>
+            {!asks && <span className="pl3-hint">{by === "amount" ? "Added to or taken off each price as it is." : "Of each price as it is."}</span>}
             <MoneyInput name="value" min="0" required autoFocus value={value}
               placeholder={by === "amount" ? "10,000" : "1"} onChange={(e) => setValue(e.target.value)} />
           </label>
+          {asks && (
+            <fieldset className="cp-set">
+              <legend>{v > 0 ? `${mmk(v)} MMK` : "The amount"} goes on</legend>
+              {([
+                ["piece", "Per piece", pack.factor * (v || 100)],
+                ["price", "Same on every unit", v || 100],
+              ] as const).map(([k, label, n]) => (
+                <label key={k} className="cp-radio">
+                  <input type="radio" name="cp-per" checked={per === k} onChange={() => setPer(k)} />
+                  <span>{label}<small>{v > 0 ? "" : "For 100: "}1 {piece.code} {dir === "up" ? "+" : "−"}{mmk(v || 100)}, 1 {pack.code} of {mmk(pack.factor)} {dir === "up" ? "+" : "−"}{mmk(n)}</small></span>
+                </label>
+              ))}
+            </fieldset>
+          )}
           <div className="cp-pair">
             <label className="pl3-field">Round to
               <select name="round" value={round} onChange={(e) => setRound(e.target.value)}>
@@ -168,7 +190,7 @@ export function ChangePrices({ open, onClose, products, selected, matching, q, l
         <div className="cp-side">
           <div className="cp-sum">
             <strong>{v > 0 ? `${plural(changing.length, "price")} on ${plural(hit, "product")}` : "Preview"}</strong>
-            {v > 0 && <span className={`pl3-badge ${dir === "up" ? "cp-up" : "cp-down"}`}>{dir === "up" ? "+" : "−"}{by === "amount" ? `${mmk(v)} MMK` : `${v}%`}</span>}
+            {v > 0 && <span className={`pl3-badge ${dir === "up" ? "cp-up" : "cp-down"}`}>{dir === "up" ? "+" : "−"}{by === "amount" ? `${mmk(v)} MMK${perPiece ? " a piece" : ""}` : `${v}%`}</span>}
           </div>
           {below > 0 && <div className="alert">{plural(below, "price")} would fall to zero or below. Lower the amount, or leave those products out.</div>}
           {tooMuch && <div className="alert">A decrease must be less than 100%.</div>}
@@ -177,7 +199,7 @@ export function ChangePrices({ open, onClose, products, selected, matching, q, l
           ) : (
             <div className="cp-preview">
               <table className="pl3-table cp-table">
-                <colgroup><col /><col style={{ width: 64 }} /><col style={{ width: 64 }} /><col style={{ width: 112 }} /><col style={{ width: 120 }} /></colgroup>
+                <colgroup><col /><col style={{ width: 60 }} /><col style={{ width: levels.some((l) => l.name.length > 10) ? 120 : 84 }} /><col style={{ width: 92 }} /><col style={{ width: 96 }} /></colgroup>
                 <thead><tr><th>Product</th><th>Unit</th><th>Level</th><th className="r">Now</th><th className="r">New</th></tr></thead>
                 <tbody>
                   {rows.slice(0, 500).map((r) => (

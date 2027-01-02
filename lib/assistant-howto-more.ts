@@ -259,7 +259,7 @@ export const HOWTO_MORE: GuideSection[] = [
   sec("h59", "Cartons, boxes and pieces", "Packs and units: sell by carton, box or piece, open a carton, repack, set pack sizes and their prices and barcodes, quick converter (wholesale switch)", [
     "For shops with packs switched on by the provider.",
     "1. Set the packs on the product: Products > All products, open it, “Units and packs”, “+ Pack size”: the unit, how many it holds, its barcode. Stock is always counted in the base unit, which cannot change once there is stock.",
-    "2. Each pack has its own price in Products > Price levels. Without one, the piece price times the size is used.",
+    "2. Each pack has its own price in Products > Price levels. Without one, the piece price times the size is used and follows the piece by itself. A pack with its own price does not follow: when a piece price is changed in “Set price”, its packs are listed under “Change the packs too?”; tick one to move it by the same percentage, or type its price.",
     "3. On orders, invoices, receipts, returns, transfers and the POS every unit of the product has its own − and + side by side: 1 box and 3 pieces go in together. Each unit becomes its own line. On documents they are in the pencil (Edit) popup of the line; the POS, Give free and Browse / Add multiple show them directly.",
     "4. Inventory > Open & pack: choose the product, “Open” a carton into boxes or pieces, or “Repack” loose ones. The total never changes. “Quick converter” says what to take for a customer's quantity and what to open first.",
     "Units themselves are in Settings > Units.",
@@ -308,6 +308,8 @@ export const HOWTO_MORE: GuideSection[] = [
   ]),
   sec("h65", "Prices by branch and price history", "Price levels, a branch with its own prices, who may change prices, price from a future date, why the POS shows another price, price history", [
     "Products > Price levels: one column for each level, one row for each product and unit. Click a price, type the new one and “Effective from”; a later date starts on that day. Many at once: tick products, “Change selected”.",
+    "- The amber button about old pack prices above the list shows products whose piece price changed after the pack price was set. Click the pack's price: the first button fills in the matching new price, then “Save price”; the second keeps the old price and takes the note away.",
+    "- In “Change prices”, an amount with pieces and packs both ticked asks where it goes: “Per piece” (100 a piece is 1,200 on a box of 12) or “Same on every unit” (100 on each). The preview shows every new price first.",
     "- With more than one branch, every branch has its own column for each level it uses. “Branch” at the top shows one branch or “All prices”. Click a price, choose the branch and level, type the price.",
     "- A grey price is not set for that branch; the small line under it says where it comes from. The order is: the branch's price at that level, the branch's sale price, the company's price at that level, the company's sale price. Leave the price empty in “Set price” to go back to it.",
     "- So the same Wholesale customer pays each branch's own Wholesale price, on invoices, sales orders and the POS.",

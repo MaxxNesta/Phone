@@ -31,6 +31,27 @@ export function priceChain(levels: PriceLevel[], branchId: string | null | undef
   return [...new Set([own(level), own(sale), level, sale].filter((x): x is string => !!x))];
 }
 
+/** A saved price: the day it starts, and when it was saved (unknown for the oldest). */
+export type PriceSave = { price: number | null; from: string; at?: string | null };
+
+/**
+ * The piece price a pack's own price was set beside, when the piece has moved
+ * since and the pack has not; else null. Both lists newest first, one level's.
+ */
+export function pieceBefore(piece: PriceSave[], pack: PriceSave[], today: string): number | null {
+  const when = (s: PriceSave) => `${s.from}|${s.at ?? ""}`, begun = (l: PriceSave[]) => l.filter((s) => s.from <= today);
+  const [now] = begun(piece), [own] = begun(pack);
+  if (!now?.price || !own?.price) return null;
+  const then = begun(piece).find((s) => when(s) <= when(own))?.price;
+  return then && moveWith(own.price, then, now.price) !== own.price ? then : null;
+}
+
+/** A pack's price moved by the same share as its piece's, to the nearest 50 kyat once it is in the thousands. */
+export const moveWith = (pack: number, was: number, now: number) => {
+  const x = (pack * now) / was;
+  return x >= 1000 ? Math.round(x / 50) * 50 : Math.round(x);
+};
+
 /**
  * What one unit sells for along that chain: at the first level that prices it,
  * the unit's own price, else its pieces at that level's piece price. Past the

@@ -12,11 +12,26 @@
 import { unitsOn } from "./units-switch.mjs";
 import postgres from "postgres";
 const sql = postgres(process.env.DATABASE_URL, { max: 1, onnotice: () => {} });
-const { chainPrice, priceChain } = await import("../lib/price-levels.ts");
+const { chainPrice, priceChain, pieceBefore, moveWith } = await import("../lib/price-levels.ts");
 
 let bad = 0;
 const check = (label, ok, detail = "") => { if (!ok) bad++; console.log(`  ${ok ? "PASS" : "FAIL"}  ${label}${detail ? "  " + detail : ""}`); };
 const ROLLBACK = new Error("rollback");
+
+// 6. A pack priced before its piece last moved. Lists newest first, as getPriceList sends them.
+{
+  const s = (price, from, at) => ({ price, from, at }), T = "2026-12-31";
+  const old = s(1000, "2026-11-01", "2026-11-01T02:00:00+00:00"), up = s(1200, "2026-12-01", "2026-12-01T02:00:00+00:00");
+  const box = s(11000, "2026-11-01", "2026-11-01T02:00:00+00:00");
+  check("6. piece 1,000 → 1,200 after the box: left behind", pieceBefore([up, old], [box], T) === 1000);
+  check("   the matching box price is 13,200", moveWith(11000, 1000, 1200) === 13200);
+  check("   saved together, or never changed: not flagged", pieceBefore([old], [box], T) === null && pieceBefore([up, old], [s(13200, up.from, up.at), box], T) === null);
+  check("   kept on purpose (same price saved after): not flagged", pieceBefore([up, old], [s(11000, "2026-12-02", "2026-12-02T02:00:00+00:00"), box], T) === null);
+  check("   piece put back to 1,000: not flagged", pieceBefore([s(1000, "2026-12-05", "x"), up, old], [box], T) === null);
+  check("   a piece price starting later does not count yet", pieceBefore([s(1500, "2027-02-01", "x"), old], [box], T) === null);
+  check("   box or piece with no price now: not flagged", pieceBefore([up, old], [s(null, "2026-12-02", "x"), box], T) === null && pieceBefore([s(null, "2026-12-02", "x"), old], [box], T) === null);
+  check("   same day: corrected after the box was saved, left behind", pieceBefore([s(1200, old.from, "2026-11-01T05:00:00+00:00"), old], [box], T) === 1000);
+}
 
 try {
   await sql.begin(async (tx) => {

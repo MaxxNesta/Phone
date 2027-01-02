@@ -1736,14 +1736,24 @@ export async function setItemPrice(_prev: unknown, fd: FormData): Promise<Action
           .map((r) => r.id as string)
       : [itemId];
 
+    /* Packs the person ticked to move with the piece. Only one that has its
+       own price at this level: the others already follow the piece. */
+    const packs = fd.getAll("also_uom").map(String), at = fd.getAll("also_price").map((x) => Number(x));
+    if (packs.length !== at.length || packs.some((u) => !isUuid(u)) || at.some((x) => !(x > 0))) return { error: await m("packPriceWrong") };
+
     /* One price per item, level, unit and day. Asked for twice on the same
        day, the later answer wins — which is what somebody correcting a typo
        means, and a second row for the same morning would leave the two
        arguing. */
     await sql`
       insert into item_price (company_id, item_id, price_level_id, uom_id, currency, price, valid_from, note)
-      select ${co}, v, ${levelId}, ${uomId}, 'MMK', ${price}, ${from}::date, ${str(fd, "note") || null} from unnest(${ids}::uuid[]) v
+      select ${co}::uuid, v, ${levelId}::uuid, ${uomId}::uuid, 'MMK', ${price}::numeric, ${from}::date, ${str(fd, "note") || null}::text from unnest(${ids}::uuid[]) v
        where ${price}::numeric is not null or exists (select 1 from item_price ip where ip.item_id = v and ip.price_level_id = ${levelId} and ip.uom_id = ${uomId})
+      union all
+      select ${co}::uuid, v, ${levelId}::uuid, p.uom, 'MMK', p.price, ${from}::date, ${str(fd, "note") || null}::text
+        from unnest(${ids}::uuid[]) v cross join unnest(${packs}::uuid[], ${at}::numeric[]) p(uom, price)
+       where p.uom <> ${uomId} and (select ip.price from item_price ip where ip.item_id = v and ip.price_level_id = ${levelId} and ip.uom_id = p.uom
+                                      and ip.valid_from <= ${from}::date order by ip.valid_from desc limit 1) is not null
       on conflict (company_id, item_id, price_level_id, uom_id, currency, valid_from)
       do update set price = excluded.price, note = excluded.note`;
   } catch (e) {
@@ -1792,7 +1802,8 @@ export async function clearItemPrice(_prev: unknown, fd: FormData): Promise<Acti
  * each as a new dated price with the note given, so the history keeps what
  * it was. The amount goes onto each unit's own price as it is: a pack raised
  * 10,000 leaves its pieces alone; they change only when their unit is chosen
- * too. Only prices already set change (a blank stays blank), the figure being
+ * too. "Each piece" instead puts it on every piece, so a box of 12 goes up
+ * twelve times it. Only prices already set change (a blank stays blank), the figure being
  * the one in force on the effective date. Nothing is written if any price
  * would fall to zero or below.
  */
@@ -1806,6 +1817,7 @@ export async function changePrices(_prev: unknown, fd: FormData): Promise<Action
     const uomIds = fd.getAll("uom_id").map(String).filter(Boolean);
     const up = str(fd, "direction") !== "down";
     const percent = str(fd, "by") === "percent";
+    const perPiece = !percent && str(fd, "per") === "piece";
     const value = num(fd, "value");
     const round = [0, 100, 500, 1000, 10000].includes(num(fd, "round")) ? num(fd, "round") : 0;
     const from = str(fd, "valid_from") || todayLocal();
@@ -1832,7 +1844,8 @@ export async function changePrices(_prev: unknown, fd: FormData): Promise<Action
            order by ip.item_id, ip.price_level_id, ip.uom_id, ip.valid_from desc
         ), nxt as (
           select *, (case when ${round}::numeric > 0 then round(x / ${round}::numeric) * ${round}::numeric else round(x) end) as next
-            from (select *, case when ${percent} then price * (1 + ${delta}::numeric / 100) else price + ${delta}::numeric end as x
+            from (select *, case when ${percent} then price * (1 + ${delta}::numeric / 100) else price + ${delta}::numeric * case when ${perPiece} then coalesce(
+                      (select k.factor from v_item_pack k where k.item_id = base.item_id and k.uom_id = base.uom_id and not k.standard), 1) else 1 end end as x
                     from base where price is not null) b
         )
         select item_id, price_level_id, uom_id, price, next from nxt where next <> price`;
