@@ -17,7 +17,9 @@ Same program as the cloud version. What is extra lives in `shop-pc/`:
 **Not built yet:** HTTPS for the other devices with a certificate they trust
 (and the sign-in redirect behind it, which names localhost), attachments and
 photos without R2, the daily depreciation timer, an installer, updates, and
-showing a failed copy inside the ERP. Until then this is not ready for a shop.
+showing a failed copy inside the ERP. **Not tried yet:** `autostart.ps1` as
+administrator, a real power cut, real R2, a real stick. Until then this is not
+ready for a shop.
 
 ## Settings file
 

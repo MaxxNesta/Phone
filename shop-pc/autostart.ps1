@@ -34,19 +34,31 @@ if (-not $AtSignIn) {
 }
 Stop-ScheduledTask $Name -ErrorAction SilentlyContinue
 function Set-Access { & icacls @args | Out-Null; if ($LASTEXITCODE) { throw "Could not set who may open $($args[0])" } }
-# Administrators, Windows itself and that one account, nobody else. The top is locked in
-# one step, never open in between; then what is inside loses its old permissions and follows it.
-function Protect-Path([string]$Path, [string]$Right) {
+# Owner and permissions of one file or folder, set in one step: administrators, Windows itself and $Extra.
+function Set-Lock([string]$Path, [string[]]$Extra) {
   $folder = Test-Path $Path -PathType Container
   $acl = if ($folder) { New-Object Security.AccessControl.DirectorySecurity } else { New-Object Security.AccessControl.FileSecurity }
   $acl.SetAccessRuleProtection($true, $false)
-  foreach ($r in @("S-1-5-32-544", "FullControl"), @("S-1-5-18", "FullControl"), @($sid, $Right)) {
-    $inherit = if ($folder) { "ContainerInherit,ObjectInherit" } else { "None" }
-    $acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule((New-Object Security.Principal.SecurityIdentifier $r[0]), $r[1], $inherit, "None", "Allow")))
+  if (-not $AtSignIn) { $acl.SetOwner((New-Object Security.Principal.SecurityIdentifier "S-1-5-32-544")) }
+  $inherit = if ($folder) { "ContainerInherit,ObjectInherit" } else { "None" }
+  foreach ($r in @("S-1-5-32-544", "FullControl"), @("S-1-5-18", "FullControl"), $Extra) {
+    if ($r) { $acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule((New-Object Security.Principal.SecurityIdentifier $r[0]), $r[1], $inherit, "None", "Allow"))) }
   }
   (Get-Item -Force $Path).SetAccessControl($acl)
-  if (-not $AtSignIn) { Set-Access $Path /setowner "*S-1-5-32-544" /T /Q }
-  if ($folder -and (Get-ChildItem -Force $Path)) { Set-Access "$Path\*" /reset /T /Q }
+}
+# The account comes last: until what is inside is checked and follows the top, it can change nothing.
+function Protect-Path([string]$Path, [string]$Right) {
+  if (-not $AtSignIn) { Set-Lock $Path }
+  if (Test-Path $Path -PathType Container) {
+    # A link left inside would carry these changes to wherever it points.
+    $link = Get-ChildItem -Force -Recurse $Path -Attributes ReparsePoint | Select-Object -First 1
+    if ($link) { throw "Remove this link first: $($link.FullName)" }
+    if (Get-ChildItem -Force $Path) {
+      if (-not $AtSignIn) { Set-Access "$Path\*" /setowner "*S-1-5-32-544" /T /L /Q }
+      Set-Access "$Path\*" /reset /T /L /Q
+    }
+  }
+  Set-Lock $Path @($sid, $Right)
 }
 New-Item -ItemType Directory -Force $data | Out-Null
 Protect-Path $data "Modify"       # a copy is unlocked here while it is being made
