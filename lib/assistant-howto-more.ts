@@ -247,10 +247,14 @@ export const HOWTO_MORE: GuideSection[] = [
     "5. “Close count”. Not sure? “Count again”.",
     "Every difference is in Inventory > Stock movements.",
   ]),
-  sec("h58", "Give goods free, or take stock out", "Give free samples, gifts or donations with no sale; use stock in the office; write off broken, lost or expired goods; correct a count; which account it goes to", [
+  sec("h58", "Give goods free, or take stock out", "Give free samples, gifts or donations with no sale; use stock in the office; write off broken, lost or expired goods; correct a count; add stock found, plus or minus quantity; which account it goes to", [
     "- For a customer, a festival or a donation: Inventory > Give free. Who gets it, why (“Sample”, “Gift”, “Reward”, “Public event”, “Donation”), what, and whether they take it now or a driver brings it. The customer pays 0. The page shows who bought after getting a sample.",
     "- Used by the shop, a staff benefit, broken or expired: Inventory > Stock adjustments. Choose why, the goods, “Take out”.",
-    "- Counted and the number is different: “Correct the count.” on the same page, which can also add stock found.",
+    "- Inventory > Stock adjustments starts with two choices: “Take out” (shop use, staff, donation, damage: type a normal number, no minus) and “Correct the count (+ / −)” (there is more or less on the shelf than the app says).",
+    "- To add stock found or take away stock missing: Inventory > Stock adjustments, “Correct the count (+ / −)”, warehouse, Reason “Count difference”, add the product, and in “Qty (+ found / − lost)” type the difference, not the new total: 5 if there are 5 more, -3 if 3 are missing. Example: the app says 70 and the shelf has 72, type 2. “Post adjustment”.",
+    "- Plus raises On hand at that warehouse at once and minus lowers it. In the books it goes between Inventory and Adjust Amount; “Damaged or scrapped (write-off)” charges Inventory Damage and only takes away; “Opening count was wrong” goes to Opening Balance Equity and needs the accounting right. Taking away more than is on hand is refused.",
+    "- Phones with an IMEI: a loss names the exact IMEIs. They cannot be added with a plus; bring them in with a goods receipt, so each has its IMEI.",
+    "- Do not use a plus for goods bought from a supplier: make a goods receipt or purchase invoice, or the supplier is not owed.",
     "“Setup” on that page says which account each reason charges.",
     "Free together with a sale is not this: use “Give free (FOC)” on the sales line. A sales invoice where every line is free is a gift, not a sale: a popup offers “Go to Give free” and takes what was typed along, or “No, I will add a sale”. If the customer pays for the transport of a gift, keep the sales invoice and type the transport charge: it bills only the transport.",
     "Goods held by a consignor cannot be given away.",

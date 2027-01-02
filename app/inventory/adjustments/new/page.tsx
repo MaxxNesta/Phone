@@ -8,6 +8,7 @@ import { AdjustmentForm } from "@/components/adjustment-form";
 import { ErpCrumbs } from "@/components/erp-worklist";
 import { DocHeading } from "@/components/doc-heading";
 import { HelpHint } from "@/components/help-hint";
+import { OutOrCount } from "@/components/give-out-head";
 import { getTranslations } from "next-intl/server";
 
 export default async function NewStockAdjustment({
@@ -139,6 +140,8 @@ export default async function NewStockAdjustment({
           </Link>
         </HelpHint>
       </DocHeading>
+      {/* Opened from a receipt or a stock count, the choice is already made. */}
+      {!prefill && !fromCount && <div className="gv"><OutOrCount on="count" /></div>}
 
       <AdjustmentForm
         action={createStockAdjustment}

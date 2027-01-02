@@ -2,7 +2,7 @@ import Link from "next/link";
 import { getLocale, getTranslations } from "next-intl/server";
 import { DataTable, type DataRow } from "@/components/data-table";
 import { ReasonAccounts, TakeOutForm } from "@/components/give-out";
-import { GiveOutHead, GiveOutTabs } from "@/components/give-out-head";
+import { GiveOutHead, GiveOutTabs, OutOrCount } from "@/components/give-out-head";
 import { can, requirePermission } from "@/lib/auth";
 import { seenLocations } from "@/lib/branch-scope";
 import { money, shortDate, sql } from "@/lib/db";
@@ -37,7 +37,7 @@ export default async function StockAdjustments({ searchParams }: { searchParams:
   }
   const places = await outPlaces(user);
   const [products, no] = await Promise.all([packProducts(user.companyId, places.map((p) => p.id), true), nextNo(user.companyId, "STOCK_ADJUSTMENT")]);
-  return <div className="gv">{head}<TakeOutForm products={products} places={places} no={no} seeCost={seeCost} /></div>;
+  return <div className="gv">{head}<OutOrCount on="out" /><TakeOutForm products={products} places={places} no={no} seeCost={seeCost} /></div>;
 }
 
 async function TakenOut({ tab, companyId, seeCost }: { tab?: string; companyId: string; seeCost: boolean }) {

@@ -7789,8 +7789,11 @@
     "openPack": "Open a pack",
     "forCustomer": "Free goods for a customer or a festival?",
     "useGiveFree": "Use Give free.",
-    "countDiffers": "Counted, and the number is different?",
-    "useCount": "Correct the count.",
+    "useCount": "Correct the count (+ / −)",
+    "way": {
+      "out": "Shop use, staff, donation or damage",
+      "count": "You counted, and there is more or less"
+    },
     "costYou": "Cost to you",
     "costGoods": "Cost of these goods",
     "number": "Number",

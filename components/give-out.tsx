@@ -311,8 +311,7 @@ export function TakeOutForm({ products, places, no, seeCost }: { products: PackP
           <Choices value={why} label={t("whyOut")} onPick={setWhy} options={OUT_WHY.map((w) => ({ value: w, label: t(`why.${w}`), note: t(`out.${w}`) }))} />
           <div className="gv-cols"><label>{t(`ask.${why}`)}<input value={who} maxLength={160} onChange={(e) => setWho(e.target.value)} /></label>
             <label>{t("noteLabel")}<input value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} /></label></div>
-          <p className="gv-hint">{t("forCustomer")} <Link href="/inventory/give-free">{t("useGiveFree")}</Link>{" "}
-            {t("countDiffers")} <Link href="/inventory/adjustments/new">{t("useCount")}</Link></p>
+          <p className="gv-hint">{t("forCustomer")} <Link href="/inventory/give-free">{t("useGiveFree")}</Link></p>
         </div>
       </section>
       <GoodsCard goods={g} title={t("whatOut")} foot={<OpenPack goods={g} />} />

@@ -81,7 +81,7 @@ export const HOWTO: GuideSection[] = [
     "- IMEI / Serial Tracking finds any phone by IMEI; its IMEI 360 page shows supplier, purchase invoice, receipt, where it is kept, the sale and the customer. A phone from the opening balance shows Opening stock and Before the app instead of a supplier and purchase invoice.",
     "- Inventory > Stock transfers: move goods between branches or warehouses. The goods wait \"On the way\", where nobody can sell them, until somebody at the other warehouse presses Confirm arrival and counts them in, inside one branch too (− if less came). What is short stays on the way: the sender opens the transfer and presses Came back or Lost. Goods reserved for an order cannot be sent away. Faulty goods: To warehouse = the warehouse's Quarantine, and say what is wrong; back from Quarantine releases them for sale. Quarantine moves land at once.",
     "- Inventory > Stock counts: count the shelf; the app shows the difference.",
-    "- Inventory > Stock adjustments: write off damaged or lost stock, with a reason.",
+    "- Inventory > Stock adjustments: take out damaged or used stock with a reason, or correct a count with plus or minus.",
     "- Inventory > Negative stock should be empty. Nobody can sell, deliver or transfer more than is on hand, and an invoice to deliver later needs the goods here too; only a sale made offline at the POS can go below 0. To promise goods that have not come yet, make a sales order.",
   ]),
   sec("h7", "Returns and corrections", "Customer return, return to supplier, credit and debit notes, trade-in, buy secondhand, fixing a posted mistake", [
